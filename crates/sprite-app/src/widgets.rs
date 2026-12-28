@@ -1,0 +1,129 @@
+//! Small building blocks shared across the interface.
+
+use eframe::egui::{
+    self, Align2, Color32, FontId, Painter, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2,
+    WidgetInfo, accesskit::Role, pos2, vec2,
+};
+use sprite_core::Color;
+
+use crate::theme;
+
+pub fn color32(color: Color) -> Color32 {
+    let [r, g, b, a] = color;
+    Color32::from_rgba_unmultiplied(r, g, b, a)
+}
+
+/// A section title, with a divider above it unless it is the panel's first.
+pub fn section(ui: &mut Ui, title: &str, first: bool) {
+    if !first {
+        ui.add_space(6.0);
+        let y = ui.cursor().top();
+        let x = ui.max_rect().x_range().expand(theme::PANEL_PADDING.into());
+        ui.painter().hline(x, y, Stroke::new(1.0, theme::LINE));
+        ui.add_space(12.0);
+    }
+    ui.label(egui::RichText::new(title).font(theme::semibold(13.0)));
+}
+
+/// A muted label with its value to the right, filling `width`.
+pub fn field(ui: &mut Ui, label: &str, value: &str, width: f32) {
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
+    let painter = ui.painter();
+    let font = FontId::proportional(13.0);
+    let left = rect.left_center();
+    painter.text(left, Align2::LEFT_CENTER, label, font.clone(), theme::MUTED);
+    let left = left + vec2(24.0, 0.0);
+    painter.text(left, Align2::LEFT_CENTER, value, font, theme::TEXT);
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{label} {value}")));
+}
+
+/// A square icon button. `label` is the tooltip and the accessible name.
+pub fn icon_button(ui: &mut Ui, icon: &str, label: &str, hint: &str, enabled: bool) -> Response {
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), sense);
+    let color = if !enabled {
+        theme::MUTED.gamma_multiply(0.45)
+    } else if response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(rect, theme::RADIUS, theme::RAISED);
+        theme::TEXT
+    } else {
+        theme::MUTED
+    };
+    paint_icon(ui.painter(), rect, icon, 18.0, color);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
+    response.on_hover_text(format!("{label}  {hint}"))
+}
+
+/// A tool in the dock; filled with the accent colour while selected.
+pub fn tool_button(ui: &mut Ui, icon: &str, label: &str, hint: &str, selected: bool) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(46.0, 38.0), Sense::click());
+    let fill = if selected {
+        theme::ACCENT
+    } else if response.hovered() || response.has_focus() {
+        theme::RAISED
+    } else {
+        Color32::TRANSPARENT
+    };
+    ui.painter().rect_filled(rect, 10.0, fill);
+    paint_icon(ui.painter(), rect, icon, 20.0, theme::TEXT);
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label));
+    response.on_hover_text(format!("{label}  {hint}"))
+}
+
+pub fn primary_button(ui: &mut Ui, label: &str) -> Response {
+    ui.scope(|ui| {
+        let widgets = &mut ui.visuals_mut().widgets;
+        widgets.inactive.weak_bg_fill = theme::ACCENT;
+        widgets.hovered.weak_bg_fill = theme::ACCENT_HOVER;
+        widgets.active.weak_bg_fill = theme::ACCENT;
+        ui.spacing_mut().button_padding.x = 14.0;
+        ui.button(label)
+    })
+    .inner
+}
+
+pub fn swatch(ui: &mut Ui, color: Color, size: f32, selected: bool) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+    ui.painter().rect_filled(rect, 4.0, color32(color));
+    if selected {
+        let painter = ui.painter();
+        let ring = Stroke::new(2.0, theme::TEXT);
+        painter.rect_stroke(rect, 4.0, ring, StrokeKind::Inside);
+        let inner = Stroke::new(1.0, theme::PANEL);
+        painter.rect_stroke(rect.shrink(2.0), 2.0, inner, StrokeKind::Inside);
+    } else if response.hovered() {
+        let ring = Stroke::new(1.0, theme::TEXT);
+        ui.painter()
+            .rect_stroke(rect, 4.0, ring, StrokeKind::Inside);
+    }
+    let [r, g, b, _] = color;
+    let hex = format!("#{r:02X}{g:02X}{b:02X}");
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &hex));
+    response.on_hover_text(hex)
+}
+
+/// A checkerboard, for showing transparency behind small previews.
+pub fn checker(painter: &Painter, rect: Rect, cell: f32) {
+    painter.rect_filled(rect, 0.0, Color32::from_gray(52));
+    let columns = (rect.width() / cell).ceil() as i32;
+    let rows = (rect.height() / cell).ceil() as i32;
+    for y in 0..rows {
+        for x in (y % 2..columns).step_by(2) {
+            let min = rect.min + vec2(x as f32, y as f32) * cell;
+            let square = Rect::from_min_size(min, Vec2::splat(cell)).intersect(rect);
+            painter.rect_filled(square, 0.0, Color32::from_gray(68));
+        }
+    }
+}
+
+fn paint_icon(painter: &Painter, rect: Rect, icon: &str, size: f32, color: Color32) {
+    let galley = painter.layout_no_wrap(icon.into(), theme::icons(size), color);
+    // Centre the ink rather than the line box, which has room for descenders.
+    let ink = galley.mesh_bounds.center();
+    let pos = pos2(rect.center().x - ink.x, rect.center().y - ink.y);
+    painter.galley(pos, galley, color);
+}
