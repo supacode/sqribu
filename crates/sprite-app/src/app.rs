@@ -232,8 +232,12 @@ pub struct App {
     /// Asked for by a section, for once they have all been shown.
     command: Option<Command>,
     system_menu: Option<SystemMenu>,
+    /// Whether the settings of the tool are in the top bar, in place of menus.
+    slim: bool,
     /// To be opened with the next frame, and where.
     opening: Option<(Opening, Option<Pos2>)>,
+    /// What was chosen in the drop-down list with that id.
+    picked: Option<(Id, usize)>,
     /// Whether right-clicking the canvas and the palette opens menus. Otherwise
     /// it is for the second color, as dragging always is.
     right_click_menus: bool,
@@ -296,7 +300,9 @@ impl App {
             covered: None,
             command: None,
             system_menu: None,
+            slim: false,
             opening: None,
+            picked: None,
             right_click_menus: true,
             menu_at: (0, 0),
             ctrl_click: false,
@@ -462,32 +468,45 @@ impl App {
         self.redraw_onion(ctx, changes.all_frames) || changes.region.is_some()
     }
 
-    fn top_bar(&self, ui: &mut egui::Ui, command: &mut Option<Command>) {
+    fn top_bar(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
         let bar = ui.max_rect();
         self.window_drag(ui, bar);
 
         let fullscreen = ui.input(|i| i.viewport().fullscreen.unwrap_or(false));
-        // Inside a menu bar, hovering switches between open menus.
-        let menu_bar = egui::MenuBar::new().style(egui::style::StyleModifier::default());
+        let left = if fullscreen { 0.0 } else { WINDOW_BUTTONS };
         ui.horizontal_centered(|ui| {
+            if self.slim {
+                ui.add_space(left);
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    self.undo_buttons(ui, command);
+                });
+                ui.add_space(GAP);
+                // Dragging a text here moves the window.
+                ui.style_mut().interaction.selectable_labels = false;
+                self.tool_options(ui);
+                return;
+            }
+            // Inside a menu bar, hovering switches between open menus.
+            let menu_bar = egui::MenuBar::new().style(egui::style::StyleModifier::default());
             menu_bar.ui(ui, |ui| {
-                if !fullscreen {
-                    ui.add_space(WINDOW_BUTTONS);
-                }
+                ui.add_space(left);
                 ui.spacing_mut().item_spacing.x = 4.0;
-                if !self.has_system_menus() {
-                    self.menus(ui, command);
-                    ui.add_space(8.0);
-                }
-                for value in [Command::Undo, Command::Redo] {
-                    let hint = self.hint(ui.ctx(), value);
-                    let enabled = self.can_run(value);
-                    if icon_button(ui, value.icon(), value.label(), &hint, enabled).clicked() {
-                        *command = Some(value);
-                    }
-                }
-            })
+                self.menus(ui, command);
+                ui.add_space(8.0);
+                self.undo_buttons(ui, command);
+            });
         });
+    }
+
+    fn undo_buttons(&self, ui: &mut egui::Ui, command: &mut Option<Command>) {
+        for value in [Command::Undo, Command::Redo] {
+            let hint = self.hint(ui.ctx(), value);
+            let enabled = self.can_run(value);
+            if icon_button(ui, value.icon(), value.label(), &hint, enabled).clicked() {
+                *command = Some(value);
+            }
+        }
     }
 
     /// On macOS our bar is the title bar, so it has to move the window.
@@ -545,7 +564,7 @@ impl App {
     }
 
     /// What stays in place around the sections: the settings of the tool above
-    /// them, and what is only for reading below.
+    /// them, unless they are in the top bar, and what is only for reading below.
     fn around_sections(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
         let gutter = theme::GUTTER as i8;
         let window = egui::Frame::new().fill(theme::colors().window);
@@ -559,16 +578,18 @@ impl App {
             top: 0,
             bottom: gutter,
         };
-        egui::Panel::top("tool options")
-            .exact_size(theme::OPTIONS_HEIGHT + theme::GUTTER)
-            .frame(window.inner_margin(margin))
-            .show_separator_line(false)
-            .show(ui, |ui| {
-                card.inner_margin(vec2(GAP, 0.0)).show(ui, |ui| {
-                    ui.set_min_size(ui.available_size());
-                    ui.horizontal_centered(|ui| self.tool_options(ui));
+        if !self.slim {
+            egui::Panel::top("tool options")
+                .exact_size(theme::OPTIONS_HEIGHT + theme::GUTTER)
+                .frame(window.inner_margin(margin))
+                .show_separator_line(false)
+                .show(ui, |ui| {
+                    card.inner_margin(vec2(GAP, 0.0)).show(ui, |ui| {
+                        ui.set_min_size(ui.available_size());
+                        ui.horizontal_centered(|ui| self.tool_options(ui));
+                    });
                 });
-            });
+        }
         egui::Panel::bottom("status")
             .exact_size(theme::STATUS_HEIGHT)
             .frame(window.inner_margin(vec2(GAP, 0.0)))
@@ -636,7 +657,7 @@ impl App {
             (Tool::Pencil | Tool::Eraser, _) => {
                 self.brush_size_field(ui);
                 ui.add_space(GAP);
-                ui.checkbox(&mut self.pixel_perfect, "Pixel-perfect")
+                crate::widgets::check_box(ui, &mut self.pixel_perfect, "Pixel-perfect")
                     .on_hover_text("Leaves out the corners of steps, so lines stay thin");
                 ui.add_space(GAP);
                 "Shift-click for a line from the last point"
@@ -693,7 +714,8 @@ impl App {
             self.hint(ui.ctx(), Command::LargerBrush),
         );
         let range = 1..=MAX_BRUSH;
-        ui.spacing_mut().slider_width = 140.0;
+        // Shorter if there is little room for it and what comes next.
+        ui.spacing_mut().slider_width = (ui.available_width() - 240.0).clamp(60.0, 140.0);
         ui.add(egui::Slider::new(&mut self.brush_size, range.clone()).show_value(false))
             .labelled_by(label)
             .on_hover_text(hint);
@@ -1647,6 +1669,10 @@ impl eframe::App for App {
 
 /// Explains a tool, as far as there is room.
 fn tool_hint(ui: &mut egui::Ui, hint: &str) {
+    // A few letters would not help anyone.
+    if ui.available_width() < 100.0 {
+        return;
+    }
     let text = egui::RichText::new(hint).color(theme::colors().muted);
     ui.add(egui::Label::new(text).truncate());
 }
@@ -1703,17 +1729,12 @@ fn dialog_buttons(ui: &mut egui::Ui, action: &str, enter: bool) -> (bool, bool) 
     .inner
 }
 
-/// The look of every menu.
+/// The look of every menu. Rows stay flat until hovered.
 fn menu_style(ui: &mut egui::Ui) {
-    list_style(ui);
-    ui.set_min_width(200.0);
-}
-
-/// Rows in menus and drop-down lists. They stay flat until hovered.
-fn list_style(ui: &mut egui::Ui) {
     ui.spacing_mut().button_padding = vec2(10.0, 4.0);
     ui.visuals_mut().widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
     ui.spacing_mut().item_spacing.y = 2.0;
+    ui.set_min_width(ui.available_width().clamp(0.0, 200.0));
 }
 
 /// The shape of a sprite that size, drawn as an empty canvas.
@@ -1776,6 +1797,7 @@ fn color_chip(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eframe::egui::accesskit::Role;
 
     #[test]
     fn ctrl_click_is_a_right_click_until_released() {
@@ -1798,5 +1820,46 @@ mod tests {
         assert_eq!(button(false, none), PointerButton::Secondary);
         assert_eq!(button(true, none), PointerButton::Primary);
         assert_eq!(button(false, ctrl), PointerButton::Primary);
+    }
+
+    /// With the menus at the top of the screen, as on macOS.
+    #[test]
+    fn the_settings_of_every_tool_fit_in_the_top_bar() {
+        use egui_kittest::kittest::Queryable as _;
+        let mut harness = egui_kittest::Harness::builder()
+            // The smallest window the app allows.
+            .with_size(vec2(860.0, 640.0))
+            .build_ui_state(
+                |ui, app: &mut Option<App>| {
+                    let ctx = ui.ctx().clone();
+                    let new = || {
+                        let mut app = App::new(&ctx);
+                        app.slim = true;
+                        // Has a switch of its own in front of the settings.
+                        app.project.doc.add_tilemap(None, 8, 8);
+                        app
+                    };
+                    app.get_or_insert_with(new).show(ui);
+                },
+                None,
+            );
+        harness.run();
+        assert!(harness.query_by_label("File").is_none());
+        for (tool, _) in Tool::ALL {
+            harness.state_mut().as_mut().unwrap().tool = tool;
+            harness.run();
+            let name = harness.get_all_by_label(tool.name()).next().unwrap().rect();
+            assert!(name.top() < theme::BAR_HEIGHT, "{tool:?} {name}");
+            let fields = [Role::Button, Role::CheckBox, Role::SpinButton, Role::Slider];
+            for field in fields.into_iter().flat_map(|role| harness.query_all_by_role(role)) {
+                let rect = field.rect();
+                assert!(rect.right() < 852.0, "{tool:?} {rect}");
+            }
+            if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+                let image = harness.render().unwrap();
+                let name = format!("slim-{}.png", tool.name());
+                image.save(Path::new(&folder).join(name)).unwrap();
+            }
+        }
     }
 }

@@ -91,6 +91,136 @@ pub fn toggle_button(
     response
 }
 
+/// Something to turn on or off, in the middle of other settings.
+pub fn check_box(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
+    const BOX: f32 = 16.0;
+    const GAP: f32 = 7.0;
+    let colors = theme::colors();
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let text = ui.painter().layout_no_wrap(label.to_owned(), font, colors.text);
+    let size = vec2(BOX + GAP + text.size().x, 28.0);
+    let (rect, mut response) = ui.allocate_exact_size(size, Sense::click());
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    let filled = ui.ctx().animate_bool_with_time(response.id, *on, 0.1);
+    let hot = response.hovered() || response.has_focus();
+    let middle = pos2(rect.left() + BOX / 2.0, rect.center().y);
+    let square = Rect::from_center_size(middle, Vec2::splat(BOX));
+    let painter = ui.painter();
+    let line = Stroke::new(1.0, if hot { colors.muted } else { colors.edge });
+    painter.rect(square, 4.0, colors.raised, line, StrokeKind::Inside);
+    let accent = if hot { theme::ACCENT_HOVER } else { theme::ACCENT };
+    painter.rect_filled(square, 4.0, accent.gamma_multiply(filled));
+    paint_icon(painter, square, icon::CHECK, 12.0, theme::ON_ACCENT.gamma_multiply(filled));
+    let pos = pos2(square.right() + GAP, rect.center().y - text.size().y / 2.0);
+    painter.galley(pos, text, colors.text);
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, *on, label));
+    response
+}
+
+/// A setting with a switch at the end of the row. All of the row can be clicked.
+pub fn switch_row(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
+    let size = vec2(ui.available_width(), 28.0);
+    let (rect, mut response) = ui.allocate_exact_size(size, Sense::click());
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    let (colors, painter) = (theme::colors(), ui.painter());
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let left = rect.left_center();
+    painter.text(left, egui::Align2::LEFT_CENTER, label, font, colors.text);
+    paint_switch(ui, rect, &response, *on);
+    response.widget_info(|| WidgetInfo::selected(Role::Switch, true, *on, label));
+    response
+}
+
+/// At the right end of `row`.
+fn paint_switch(ui: &Ui, row: Rect, response: &Response, on: bool) {
+    let size = vec2(32.0, 18.0);
+    let track = Rect::from_min_size(
+        pos2(row.right() - size.x, row.center().y - size.y / 2.0),
+        size,
+    );
+    let slid = ui.ctx().animate_bool_with_time(response.id, on, 0.12);
+    let hot = response.hovered() || response.has_focus();
+    let accent = if hot { theme::ACCENT_HOVER } else { theme::ACCENT };
+    let fill = theme::colors().edge.lerp_to_gamma(accent, slid);
+    let radius = size.y / 2.0;
+    ui.painter().rect_filled(track, radius, fill);
+    let x = egui::lerp(track.left() + radius..=track.right() - radius, slid);
+    let knob = pos2(x, track.center().y);
+    ui.painter().circle_filled(knob, radius - 2.0, Color32::WHITE);
+}
+
+/// A number with buttons for one less and one more. It can be dragged and
+/// typed as well.
+pub fn stepper(
+    ui: &mut Ui,
+    value: &mut usize,
+    range: std::ops::RangeInclusive<usize>,
+    label: Id,
+    name: &str,
+) {
+    const SIDE: f32 = 26.0;
+    let (rect, _) = ui.allocate_exact_size(vec2(92.0, 28.0), Sense::hover());
+    ui.painter().rect_filled(rect, theme::RADIUS, theme::colors().raised);
+    let field = rect.shrink2(vec2(SIDE, 0.0));
+    ui.put(field, egui::DragValue::new(value).range(range.clone()).speed(0.05))
+        .labelled_by(label);
+    let less = Rect::from_min_max(rect.min, field.left_bottom());
+    let more = Rect::from_min_max(field.right_top(), rect.max);
+    for (rect, icon, what, possible, next) in [
+        (less, icon::MINUS, "Less", *value > *range.start(), value.saturating_sub(1)),
+        (more, icon::PLUS, "More", *value < *range.end(), *value + 1),
+    ] {
+        let label = format!("{what} {name}");
+        let sense = if possible { Sense::click() } else { Sense::hover() };
+        let response = ui.interact(rect, ui.scope_id().with(&label), sense);
+        let color = if !possible {
+            theme::colors().muted.gamma_multiply(0.45)
+        } else if response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(rect, theme::RADIUS, theme::colors().hover);
+            theme::colors().text
+        } else {
+            theme::colors().muted
+        };
+        paint_icon(ui.painter(), rect, icon, 12.0, color);
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, possible, &label));
+        if response.clicked() {
+            *value = next;
+        }
+    }
+}
+
+/// What a list to choose from looks like while it is closed.
+pub fn drop_down_button(ui: &mut Ui, id: Id, width: f32, label: Id, chosen: &str) -> Response {
+    let (_, rect) = ui.allocate_space(vec2(width, 28.0));
+    let response = ui.interact(rect, id, Sense::click());
+    let colors = theme::colors();
+    let hot = response.hovered() || response.has_focus();
+    let fill = if hot { colors.hover } else { colors.raised };
+    let painter = ui.painter();
+    painter.rect_filled(rect, theme::RADIUS, fill);
+    let arrows = rect.with_min_x(rect.right() - 28.0);
+    paint_icon(painter, arrows, icon::CARET_UP_DOWN, 14.0, colors.muted);
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let mut job =
+        egui::text::LayoutJob::simple_singleline(chosen.to_owned(), font, colors.text);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width - 10.0 - 28.0);
+    let text = painter.layout_job(job);
+    let pos = pos2(rect.left() + 10.0, rect.center().y - text.size().y / 2.0);
+    painter.galley(pos, text, colors.text);
+    response.widget_info(|| {
+        let mut info = WidgetInfo::new(Role::ComboBox);
+        info.current_text_value = Some(chosen.to_owned());
+        info
+    });
+    response.labelled_by(label)
+}
+
 /// A row of equally wide choices. Returns the one that was clicked.
 pub fn choices(ui: &mut Ui, labels: &[&str], selected: Option<usize>, gap: f32) -> Option<usize> {
     let mut clicked = None;

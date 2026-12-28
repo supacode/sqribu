@@ -1,12 +1,17 @@
 //! Showing the frames around the active one.
 
-use eframe::egui::{self, Popup, PopupCloseBehavior, Ui};
+use eframe::egui::{self, Align2, Id, Popup, PopupCloseBehavior, Sense, Ui, Vec2, vec2};
 use egui_phosphor::regular as icon;
 use serde::{Deserialize, Serialize};
-use sprite_core::OnionSkin;
+use sprite_core::{
+    Color, OnionSkin,
+    onion::{AFTER, BEFORE},
+};
 
 use super::{App, Command, theme};
-use crate::widgets::{icon_button, toggle_button};
+use crate::widgets::{
+    color32, divider, icon_button, stepper, switch_row, toggle_button,
+};
 
 const MAX_FRAMES: usize = 8;
 
@@ -86,29 +91,46 @@ impl App {
     }
 
     fn onion_settings(&mut self, ui: &mut Ui) {
-        let before = self.onion;
         let onion = &mut self.onion;
-        ui.set_width(220.0);
+        ui.set_width(236.0);
         ui.spacing_mut().item_spacing.y = 6.0;
-        let row = |ui: &mut Ui, label: &str, field: egui::DragValue<'_>| {
+        let (rect, _) = ui.allocate_exact_size(vec2(236.0, 24.0), Sense::hover());
+        let (font, color) = (theme::semibold(13.0), theme::colors().text);
+        let left = rect.left_center();
+        ui.painter().text(left, Align2::LEFT_CENTER, "Onion Skin", font, color);
+
+        let before = *onion;
+        let row = |ui: &mut Ui, label: &str, dot: Option<Color>, field: &mut dyn FnMut(&mut Ui, Id)| {
             ui.horizontal(|ui| {
                 let label = ui.colored_label(theme::colors().muted, label).id;
+                if let Some(dot) = dot {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+                    ui.painter().circle_filled(rect.center(), 4.0, color32(dot));
+                }
                 let layout = egui::Layout::right_to_left(egui::Align::Center);
-                ui.with_layout(layout, |ui| {
-                    ui.add_sized([64.0, 28.0], field).labelled_by(label);
-                });
+                ui.with_layout(layout, |ui| field(ui, label));
             });
         };
-        let frames = 0..=MAX_FRAMES;
-        let field = egui::DragValue::new(&mut onion.before).range(frames.clone()).speed(0.05);
-        row(ui, "Frames before", field);
-        let field = egui::DragValue::new(&mut onion.after).range(frames).speed(0.05);
-        row(ui, "Frames after", field);
-        let field = egui::DragValue::new(&mut onion.percent).range(5..=100).suffix("%");
-        row(ui, "Opacity", field);
-        ui.checkbox(&mut onion.tint, "Red before, blue after");
-        ui.checkbox(&mut onion.only_layer, "Only the current layer");
-        ui.checkbox(&mut onion.in_front, "In front of the artwork");
+        // Which color is which, as long as there are any.
+        let dot = |color| before.tint.then_some(color);
+        row(ui, "Frames before", dot(BEFORE), &mut |ui, label| {
+            stepper(ui, &mut onion.before, 0..=MAX_FRAMES, label, "frames before");
+        });
+        row(ui, "Frames after", dot(AFTER), &mut |ui, label| {
+            stepper(ui, &mut onion.after, 0..=MAX_FRAMES, label, "frames after");
+        });
+        row(ui, "Opacity", None, &mut |ui, label| {
+            let field = egui::DragValue::new(&mut onion.percent).range(5..=100).suffix("%");
+            ui.add_sized([48.0, 28.0], field).labelled_by(label);
+            ui.spacing_mut().slider_width = 100.0;
+            let slider = egui::Slider::new(&mut onion.percent, 5..=100).show_value(false);
+            ui.add(slider).labelled_by(label);
+        });
+        divider(ui);
+        ui.add_space(-6.0);
+        switch_row(ui, &mut onion.tint, "Tint red and blue");
+        switch_row(ui, &mut onion.only_layer, "Only the current layer");
+        switch_row(ui, &mut onion.in_front, "In front of the artwork");
         // Whoever changes something wants to see it.
         onion.on |= *onion != before;
     }

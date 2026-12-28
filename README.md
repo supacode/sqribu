@@ -22,7 +22,7 @@ original.
   tabs to reorder them; the middle mouse button closes them. A dot marks unsaved
   changes.
 - **Where things are**: the tools are at the bottom of the canvas, and the
-  settings of the current one in the bar above. Colors or tiles and the palette
+  settings of the current one in the bar at the top. Colors or tiles and the palette
   are on the left. What the sprite consists of is on the right (layers or slices,
   and the preview). Time runs below the canvas. The line at the bottom has the
   size, the position of the pointer, the frame and the zoom.

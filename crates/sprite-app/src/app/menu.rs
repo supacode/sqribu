@@ -65,6 +65,12 @@ impl<A: Clone> Menu<A> {
         }
     }
 
+    /// A list to choose one from, with a mark at the one there is now.
+    pub(super) fn choice(&mut self, label: &str, chosen: bool, action: A) {
+        let checked = Some(chosen);
+        self.add(Entry { checked, ..Entry::new("", label, true, action) });
+    }
+
     pub(super) fn entries(&self) -> &[Option<Entry<A>>] {
         &self.0
     }
@@ -79,10 +85,11 @@ impl<A: Clone> Menu<A> {
         // If some have a check mark, the others leave room for one, so that
         // the labels line up.
         let checks = self.0.iter().flatten().any(|entry| entry.checked.is_some());
+        let icons = self.0.iter().flatten().any(|entry| !entry.icon.is_empty());
         let mut chosen = None;
         for entry in &self.0 {
             match entry {
-                Some(entry) if entry.show(ui, checks) => chosen = Some(entry.action.clone()),
+                Some(entry) if entry.show(ui, checks, icons) => chosen = Some(entry.action.clone()),
                 Some(_) => {}
                 None => {
                     ui.separator();
@@ -94,15 +101,16 @@ impl<A: Clone> Menu<A> {
 }
 
 impl<A> Entry<A> {
-    fn show(&self, ui: &mut Ui, checks: bool) -> bool {
+    fn show(&self, ui: &mut Ui, checks: bool, icons: bool) -> bool {
         // The icons are painted separately, to be in the middle of the row.
         let (mark, picture) = (IdSalt::new("mark"), IdSalt::new("picture"));
         let space = |id, width| Atom::custom(id, vec2(width, 16.0));
         let label = self.label.as_str();
-        let button = if checks {
-            Button::new((space(mark, 14.0), space(picture, 16.0), label))
-        } else {
-            Button::new((space(picture, 16.0), label))
+        let button = match (checks, icons) {
+            (true, true) => Button::new((space(mark, 14.0), space(picture, 16.0), label)),
+            (true, false) => Button::new((space(mark, 14.0), label)),
+            (false, true) => Button::new((space(picture, 16.0), label)),
+            (false, false) => Button::new(label),
         };
         let hint = self.shortcut.map(|shortcut| shortcut_text(ui.ctx(), &shortcut));
         let button = button.gap(8.0).shortcut_text(hint.unwrap_or_default());

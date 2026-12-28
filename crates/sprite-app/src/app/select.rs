@@ -179,7 +179,7 @@ impl App {
         // Tiles are either the same or not.
         if !self.project.doc.places_tiles() {
             let label = ui.colored_label(theme::colors().muted, "Tolerance").id;
-            ui.spacing_mut().slider_width = 100.0;
+            ui.spacing_mut().slider_width = (ui.available_width() - 250.0).clamp(50.0, 100.0);
             ui.add(egui::Slider::new(&mut self.tolerance, 0..=255).show_value(false))
                 .labelled_by(label)
                 .on_hover_text("How different colors may be");
@@ -187,7 +187,7 @@ impl App {
             ui.add_sized([44.0, 28.0], value).labelled_by(label);
             ui.add_space(4.0);
         }
-        ui.checkbox(&mut self.connected, "Connected")
+        crate::widgets::check_box(ui, &mut self.connected, "Connected")
             .on_hover_text("Only what touches, instead of everything that looks the same");
     }
 

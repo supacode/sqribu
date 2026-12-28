@@ -80,6 +80,8 @@ pub(super) struct SystemMenu {
     target: Retained<Target>,
     /// What is in the bar, with the menus that show it.
     bar: Vec<(Menu, Retained<NSMenu>)>,
+    /// The mode that the system was told about.
+    light: Option<bool>,
 }
 
 /// Something chosen from a system menu.
@@ -149,16 +151,33 @@ impl SystemMenu {
             menus.push((Menu::default(), menu));
         }
         app.setMainMenu(Some(&bar));
-        Some(Self { target, bar: menus })
+        Some(Self { target, bar: menus, light: None })
     }
 
     /// Makes the bar show these menus, in the order of the titles.
     pub(super) fn update(&mut self, menus: Vec<Menu>) {
+        if self.light.replace(theme::is_light()) != Some(theme::is_light()) {
+            self.follow_mode();
+        }
         for (index, ((shown, native), menu)) in self.bar.iter_mut().zip(menus).enumerate() {
             if *shown != menu {
                 fill(native, &menu, index * PER_MENU, &self.target);
                 *shown = menu;
             }
+        }
+    }
+
+    /// Shows everything of the system in our mode, whatever its own is.
+    fn follow_mode(&self) {
+        let app = NSApplication::sharedApplication(self.target.mtm());
+        let appearance = appearance();
+        // For what is not a menu, such as the dialogs for files.
+        app.setAppearance(appearance.as_deref());
+        // Those in the bar could still go by the bar, which is up to the system.
+        let bar = app.mainMenu();
+        let items = bar.iter().flat_map(|bar| bar.itemArray());
+        for menu in items.filter_map(|item| item.submenu()) {
+            menu.setAppearance(appearance.as_deref());
         }
     }
 
@@ -187,25 +206,35 @@ impl SystemMenu {
         let native = NSMenu::new(mtm);
         native.setAutoenablesItems(false);
         fill(&native, menu, CONTEXT, &self.target);
-        // SAFETY: These are constants of the system.
-        let name = unsafe {
-            if theme::is_light() { NSAppearanceNameAqua } else { NSAppearanceNameDarkAqua }
-        };
-        native.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
+        native.setAppearance(appearance().as_deref());
 
         let app = NSApplication::sharedApplication(mtm);
+        // The current choice of a list goes on top of its button.
+        let current = menu.entries().iter().position(|entry| {
+            entry.as_ref().is_some_and(|e| e.icon.is_empty() && e.checked == Some(true))
+        });
+        let current = current.and_then(|index| native.itemAtIndex(index as isize));
         let view = app.keyWindow().and_then(|window| window.contentView());
         if let (Some(at), Some(view)) = (at, view) {
             let (x, mut y) = (f64::from(at.x), f64::from(at.y));
             if !view.isFlipped() {
                 y = view.bounds().size.height - y;
             }
-            native.popUpMenuPositioningItem_atLocation_inView(None, NSPoint::new(x, y), Some(&view));
+            let at = NSPoint::new(x, y);
+            native.popUpMenuPositioningItem_atLocation_inView(current.as_deref(), at, Some(&view));
         } else {
             let at = NSEvent::mouseLocation();
             native.popUpMenuPositioningItem_atLocation_inView(None, at, None);
         }
     }
+}
+
+fn appearance() -> Option<Retained<NSAppearance>> {
+    // SAFETY: These are constants of the system.
+    let name = unsafe {
+        if theme::is_light() { NSAppearanceNameAqua } else { NSAppearanceNameDarkAqua }
+    };
+    NSAppearance::appearanceNamed(name)
 }
 
 /// The system adds the open windows to it, and ways to arrange them.

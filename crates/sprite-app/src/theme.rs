@@ -17,6 +17,8 @@ pub struct Colors {
     pub raised: Color32,
     pub hover: Color32,
     pub line: Color32,
+    /// Around boxes to check, and switches that are off.
+    pub edge: Color32,
     /// The handles on the gutters.
     pub grip: Color32,
     pub text: Color32,
@@ -39,6 +41,7 @@ static DARK: Colors = Colors {
     raised: Color32::from_rgb(38, 40, 48),
     hover: Color32::from_rgb(49, 52, 62),
     line: Color32::from_rgb(42, 44, 53),
+    edge: Color32::from_rgb(78, 82, 96),
     grip: Color32::from_rgb(49, 52, 62),
     text: Color32::from_rgb(238, 239, 243),
     muted: Color32::from_rgb(142, 146, 160),
@@ -57,6 +60,7 @@ static LIGHT: Colors = Colors {
     raised: Color32::from_rgb(234, 236, 241),
     hover: Color32::from_rgb(215, 218, 226),
     line: Color32::from_rgb(224, 226, 232),
+    edge: Color32::from_rgb(184, 188, 199),
     grip: Color32::from_rgb(170, 174, 186),
     text: Color32::from_rgb(28, 30, 36),
     muted: Color32::from_rgb(92, 96, 110),

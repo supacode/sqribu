@@ -1,7 +1,8 @@
 use crate::{BlendMode, Color, Image, Sprite, TRANSPARENT, blend::blend, blend::scale_u8};
 
-const BEFORE: Color = [255, 40, 60, 255];
-const AFTER: Color = [40, 100, 255, 255];
+/// The tints of the frames before and after.
+pub const BEFORE: Color = [255, 40, 60, 255];
+pub const AFTER: Color = [40, 100, 255, 255];
 /// How much of the tint there is, out of 255.
 const TINT: u8 = 150;
 
