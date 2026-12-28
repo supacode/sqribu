@@ -7,23 +7,35 @@ use eframe::egui::{
     Margin, Shadow, Stroke, TextStyle, epaint::text::VariationCoords, vec2,
 };
 
-pub const CANVAS: Color32 = Color32::from_rgb(15, 16, 19);
-pub const PANEL: Color32 = Color32::from_rgb(25, 26, 31);
+/// Behind everything: the gutters between the sections.
+pub const WINDOW: Color32 = Color32::from_rgb(13, 14, 17);
+/// Around the sprite.
+pub const CANVAS: Color32 = Color32::from_rgb(36, 38, 45);
+pub const PANEL: Color32 = Color32::from_rgb(26, 27, 33);
 pub const RAISED: Color32 = Color32::from_rgb(38, 40, 48);
 pub const HOVER: Color32 = Color32::from_rgb(49, 52, 62);
-pub const LINE: Color32 = Color32::from_rgb(35, 37, 44);
+pub const LINE: Color32 = Color32::from_rgb(42, 44, 53);
 pub const TEXT: Color32 = Color32::from_rgb(238, 239, 243);
 pub const MUTED: Color32 = Color32::from_rgb(142, 146, 160);
 pub const ACCENT: Color32 = Color32::from_rgb(13, 110, 253);
 pub const ACCENT_HOVER: Color32 = Color32::from_rgb(51, 134, 255);
 
-pub const BAR_HEIGHT: f32 = 48.0;
-/// Distance between floating panels and the window edge.
+pub const BAR_HEIGHT: f32 = 46.0;
+/// Space between the sections, and around them.
+pub const GUTTER: f32 = 8.0;
+pub const CARD_RADIUS: u8 = 8;
+/// Tabs are round at the top and continue into what they belong to.
+pub const TAB_CORNERS: CornerRadius = CornerRadius {
+    nw: CARD_RADIUS,
+    ne: CARD_RADIUS,
+    sw: 0,
+    se: 0,
+};
+/// Height of the titles above the sections.
+pub const TITLE_HEIGHT: f32 = 34.0;
+/// Distance between what floats on the canvas and its edge.
 pub const GAP: f32 = 12.0;
-pub const PANEL_WIDTH: f32 = 232.0;
-pub const PANEL_PADDING: i8 = 14;
-pub const DOCK_HEIGHT: f32 = 48.0;
-pub const TIMELINE_HEIGHT: f32 = 124.0;
+pub const PANEL_PADDING: i8 = 12;
 pub const RADIUS: u8 = 6;
 
 const SEMIBOLD: &str = "semibold";
@@ -38,7 +50,7 @@ pub fn icons(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(ICONS.into()))
 }
 
-/// The frame shared by the side panels and the tool dock.
+/// The frame shared by the tool dock and dialogs.
 pub fn floating(radius: u8, padding: i8) -> Frame {
     Frame::new()
         .fill(PANEL)
@@ -73,6 +85,19 @@ pub fn install(ctx: &egui::Context) {
         spacing.menu_margin = Margin::same(6);
         spacing.window_margin = Margin::same(20);
         spacing.slider_rail_height = 4.0;
+
+        // Always there when something can be scrolled, wider under the pointer.
+        spacing.scroll = egui::style::ScrollStyle {
+            bar_width: 8.0,
+            floating_width: 4.0,
+            bar_outer_margin: 2.0,
+            dormant_handle_opacity: 0.2,
+            active_handle_opacity: 0.35,
+            interact_handle_opacity: 0.6,
+            active_background_opacity: 0.0,
+            interact_background_opacity: 0.0,
+            ..egui::style::ScrollStyle::floating()
+        };
 
         let visuals = &mut style.visuals;
         visuals.panel_fill = PANEL;

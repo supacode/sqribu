@@ -1,7 +1,10 @@
 //! Drives the real interface headlessly.
 
 use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2, accesskit::Role};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 use sprite_app::{App, Tool};
 use sprite_core::{BlendMode, Bounds, Direction, TRANSPARENT};
 
@@ -97,31 +100,286 @@ fn fill_covers_the_canvas() {
     );
 }
 
-#[test]
-fn new_with_unsaved_changes_asks_first() {
-    let mut harness = harness();
-    stroke(&mut harness, (1, 1), (5, 5));
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::N);
-    harness.run();
+/// The file names on the tabs, which are the ones with a close button.
+fn tabs(harness: &Harness<'_, Option<App>>) -> Vec<String> {
+    let tabs = harness.query_all_by_role(Role::Tab);
+    let names = tabs.filter_map(|tab| tab.accesskit_node().label());
+    names.filter(|name| name.contains('.')).collect()
+}
 
+/// Makes a sprite with the dialog.
+fn new_sprite(harness: &mut Harness<'_, Option<App>>, size: &str) {
+    press(harness, Modifiers::COMMAND, Key::N);
+    click(harness, size);
+    click(harness, "Create");
+}
+
+#[test]
+fn sprites_open_in_tabs() {
+    let mut harness = harness();
+    let blank = |harness: &Harness<'_, Option<App>>| app(harness).document().active_cel().is_blank();
+    let width = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().width();
+
+    // The empty sprite from the start makes way; one that was drawn on stays.
+    new_sprite(&mut harness, "16");
+    assert_eq!(app(&harness).project_count(), 1);
+    stroke(&mut harness, (3, 3), (5, 3));
+    new_sprite(&mut harness, "64");
+    new_sprite(&mut harness, "128");
+    let names = ["Untitled.aseprite", "Untitled 2.aseprite", "Untitled 3.aseprite"];
+    assert_eq!(tabs(&harness), names);
+    assert_eq!((app(&harness).active_project(), width(&harness)), (2, 128));
+    assert!(blank(&harness));
+
+    // Each has its own undo history.
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    click(&mut harness, "Untitled.aseprite");
+    assert_eq!((app(&harness).active_project(), width(&harness)), (0, 16));
+    assert!(!blank(&harness));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert!(blank(&harness));
+
+    press(&mut harness, Modifiers::CTRL | Modifiers::SHIFT, Key::Tab);
+    assert_eq!(width(&harness), 128);
+    press(&mut harness, Modifiers::CTRL, Key::Tab);
+    press(&mut harness, Modifiers::CTRL, Key::Tab);
+    assert_eq!(width(&harness), 64);
+}
+
+#[test]
+fn tabs_can_be_reordered() {
+    let mut harness = harness();
+    new_sprite(&mut harness, "16");
+    new_sprite(&mut harness, "64");
+    new_sprite(&mut harness, "128");
+    drag(&mut harness, "Untitled.aseprite", "Untitled 3.aseprite");
+    let names = ["Untitled 2.aseprite", "Untitled 3.aseprite", "Untitled.aseprite"];
+    assert_eq!(tabs(&harness), names);
+    assert_eq!(app(&harness).active_project(), 2);
+    assert_eq!(app(&harness).document().sprite().width(), 16);
+    drag(&mut harness, "Untitled.aseprite", "Untitled 2.aseprite");
+    let names = ["Untitled.aseprite", "Untitled 2.aseprite", "Untitled 3.aseprite"];
+    assert_eq!(tabs(&harness), names);
+}
+
+#[test]
+fn closing_with_unsaved_changes_asks_first() {
+    let mut harness = harness();
+    new_sprite(&mut harness, "16");
+    stroke(&mut harness, (1, 1), (5, 5));
+    new_sprite(&mut harness, "64");
+    new_sprite(&mut harness, "128");
+
+    // Nothing to lose here, and the showing one stays.
+    click(&mut harness, "Close Untitled 2.aseprite");
+    assert_eq!(tabs(&harness), ["Untitled.aseprite", "Untitled 3.aseprite"]);
+    assert_eq!(app(&harness).document().sprite().width(), 128);
+
+    // Shows the sprite that the question is about.
+    click(&mut harness, "Close Untitled.aseprite");
+    assert_eq!(app(&harness).active_project(), 0);
     // The canvas must not react while a dialog is up.
     let before = app(&harness).document().active_cel().clone();
     stroke(&mut harness, (2, 9), (9, 9));
     assert_eq!(app(&harness).document().active_cel(), &before);
-
     if harness.query_by_label("Don't Save").is_none() {
         // Clicking the backdrop dismissed it, keeping the drawing.
-        harness.key_press_modifiers(Modifiers::COMMAND, Key::N);
+        press(&mut harness, Modifiers::COMMAND, Key::W);
+    }
+    click(&mut harness, "Don't Save");
+    assert_eq!(tabs(&harness), ["Untitled 3.aseprite"]);
+
+    // There always is something to draw on.
+    press(&mut harness, Modifiers::COMMAND, Key::W);
+    assert_eq!(tabs(&harness), ["Untitled.aseprite"]);
+    assert_eq!(app(&harness).document().sprite().width(), 32);
+}
+
+#[test]
+fn quitting_asks_about_every_changed_sprite() {
+    let mut harness = harness();
+    for _ in 0..3 {
+        new_sprite(&mut harness, "16");
+    }
+    stroke(&mut harness, (1, 1), (5, 5));
+    click(&mut harness, "Untitled.aseprite");
+    stroke(&mut harness, (1, 1), (5, 5));
+
+    press(&mut harness, Modifiers::COMMAND, Key::Q);
+    assert_eq!(app(&harness).active_project(), 0);
+    click(&mut harness, "Don't Save");
+    // The second one has no changes.
+    assert_eq!(app(&harness).active_project(), 2);
+    click(&mut harness, "Cancel");
+    assert_eq!(app(&harness).project_count(), 3);
+    assert!(app(&harness).document().is_modified());
+}
+
+fn section(harness: &Harness<'_, Option<App>>, title: &str) -> Option<Pos2> {
+    let tab = harness.query_by_role_and_label(Role::Tab, title);
+    tab.map(|tab| tab.rect().center())
+}
+
+/// Drags in small steps, as the drop target is chosen on the way.
+fn drag_to(harness: &mut Harness<'_, Option<App>>, from: Pos2, to: Pos2) {
+    button(harness, from, true);
+    for step in 1..=8 {
+        harness.event(Event::PointerMoved(from.lerp(to, step as f32 / 8.0)));
         harness.run();
     }
-    harness.get_by_label("Don't Save").click();
-    harness.run();
-    harness.get_by_label("64").click();
-    harness.run();
-    harness.get_by_label("Create").click();
-    harness.run();
-    assert_eq!(app(&harness).document().sprite().width(), 64);
+    button(harness, to, false);
+}
+
+#[test]
+fn sections_resize_and_the_sprite_stays_centered() {
+    let mut harness = harness();
+    let edge = section(&harness, "Color").unwrap().x;
+    let center = app(&harness).sprite_rect().center();
+    // The gutter right of the canvas. Test windows have a margin of 8.
+    let line = Pos2::new(1240.0 - 8.0 - 8.0 - 252.0 - 4.0, 400.0);
+    drag_to(&mut harness, line, line - Vec2::new(100.0, 0.0));
+    let moved = section(&harness, "Color").unwrap().x;
+    assert!((edge - moved - 100.0).abs() < 3.0, "{edge} {moved}");
+    let shift = center.x - app(&harness).sprite_rect().center().x;
+    assert!((shift - 50.0).abs() < 3.0, "{shift}");
     assert!(!app(&harness).document().is_modified());
+
+    // A bigger window only gives the canvas more room.
+    harness.set_size(Vec2::new(1640.0, 800.0));
+    harness.run();
+    let wide = section(&harness, "Color").unwrap().x;
+    assert!((wide - moved - 400.0).abs() < 1.0, "{wide}");
+}
+
+#[test]
+fn sections_pushed_while_resizing_come_back() {
+    let mut harness = harness();
+    let places = |harness: &Harness<'_, Option<App>>| {
+        ["Layers", "Preview", "Info"].map(|title| section(harness, title).unwrap())
+    };
+    let start = places(&harness);
+    // The gutter below the layers, just above the next title.
+    let line = Pos2::new(60.0, start[1].y - 21.0);
+    let far = line + Vec2::new(0.0, 400.0);
+    let go = |harness: &mut Harness<'_, Option<App>>, to: Pos2| {
+        harness.event(Event::PointerMoved(to));
+        harness.run();
+    };
+    button(&mut harness, line, true);
+    for step in 1..=8 {
+        go(&mut harness, line.lerp(far, step as f32 / 8.0));
+    }
+    let pushed = places(&harness);
+    assert!(pushed[1].y > start[1].y + 50.0 && pushed[2].y > start[2].y + 20.0, "{pushed:?}");
+    for step in 1..=8 {
+        go(&mut harness, far.lerp(line, step as f32 / 8.0));
+    }
+    assert_eq!(places(&harness), start);
+
+    // Escape does the same, and lets go.
+    go(&mut harness, far);
+    assert_eq!(places(&harness), pushed);
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    go(&mut harness, far - Vec2::new(0.0, 50.0));
+    assert_eq!(places(&harness), start);
+    button(&mut harness, far, false);
+    assert_eq!(places(&harness), start);
+}
+
+#[test]
+fn sections_move_and_hide() {
+    let mut harness = harness();
+    let layers = section(&harness, "Layers").unwrap();
+    let color = section(&harness, "Color").unwrap();
+    assert!(layers.x < color.x);
+
+    // Onto the titles of another one: they become tabs.
+    drag_to(&mut harness, layers, color);
+    let layers = section(&harness, "Layers").unwrap();
+    assert!((layers.y - color.y).abs() < 1.0 && layers.x > 900.0, "{layers}");
+    // The list came along.
+    harness.get_by_label("Layer 1");
+    assert!(harness.query_by_label("Hue").is_none());
+    let tab = section(&harness, "Color").unwrap();
+    button(&mut harness, tab, true);
+    button(&mut harness, tab, false);
+    harness.get_by_label("Hue");
+    assert!(harness.query_by_label("Layer 1").is_none());
+
+    // Escape leaves everything as it was.
+    let info = section(&harness, "Info");
+    button(&mut harness, info.unwrap(), true);
+    for _ in 0..2 {
+        harness.event(Event::PointerMoved(Pos2::new(600.0, 400.0)));
+        harness.run();
+    }
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    button(&mut harness, Pos2::new(600.0, 400.0), false);
+    assert_eq!(section(&harness, "Info"), info);
+
+    // The same from the menu, without dragging.
+    click(&mut harness, "Info options");
+    harness.get_by_label_contains("Move to the Right").click();
+    harness.run();
+    assert!(section(&harness, "Info").unwrap().x > 900.0);
+
+    // Drawing still works after all that.
+    stroke(&mut harness, (3, 3), (5, 3));
+    assert!(!app(&harness).document().active_cel().is_blank());
+
+    let toggle = |harness: &mut Harness<'_, Option<App>>, title: &str| {
+        harness.get_by_role_and_label(Role::Button, "View").click();
+        harness.run();
+        harness.get_by_role_and_label(Role::CheckBox, title).click();
+        harness.run();
+        press(harness, Modifiers::NONE, Key::Escape);
+    };
+    toggle(&mut harness, "Preview");
+    assert_eq!(section(&harness, "Preview"), None);
+    toggle(&mut harness, "Preview");
+    assert!(section(&harness, "Preview").is_some());
+
+    menu(&mut harness, "View", "Reset Layout");
+    assert!(section(&harness, "Layers").unwrap().x < 200.0);
+}
+
+#[test]
+fn the_layout_is_kept_between_runs() {
+    #[derive(Default)]
+    struct Memory(std::collections::HashMap<String, String>);
+    impl eframe::Storage for Memory {
+        fn get_string(&self, key: &str) -> Option<String> {
+            self.0.get(key).cloned()
+        }
+        fn set_string(&mut self, key: &str, value: String) {
+            self.0.insert(key.into(), value);
+        }
+        fn remove_string(&mut self, key: &str) {
+            self.0.remove(key);
+        }
+        fn flush(&mut self) {}
+    }
+
+    let mut first = harness();
+    let (layers, color) = (section(&first, "Layers"), section(&first, "Color"));
+    drag_to(&mut first, layers.unwrap(), color.unwrap());
+    press(&mut first, Modifiers::COMMAND, Key::T);
+    let mut storage = Memory::default();
+    eframe::App::save(first.state_mut().as_mut().unwrap(), &mut storage);
+
+    let mut second = harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    second.run();
+    for title in ["Layers", "Color", "Timeline", "Info"] {
+        assert_eq!(section(&second, title), section(&first, title), "{title}");
+    }
+
+    // Something unreadable is as good as nothing.
+    storage.0.values_mut().for_each(|value| *value = "(tree:())".into());
+    let mut third = harness();
+    third.state_mut().as_mut().unwrap().restore(&storage);
+    third.run();
+    assert_eq!(section(&third, "Layers"), layers);
 }
 
 #[test]
@@ -319,10 +577,16 @@ fn files_keep_layers_and_frames() {
         run(harness.state_mut().as_mut().unwrap());
         harness.run();
     };
-    app_mut(&mut harness, &|app| {
-        assert!(app.save(Some(png.clone())));
-        app.open(png.clone());
-    });
+    app_mut(&mut harness, &|app| assert!(app.save(Some(png.clone()))));
+    // Opening it again goes to its tab.
+    click(&mut harness, "New sprite");
+    click(&mut harness, "Create");
+    app_mut(&mut harness, &|app| app.open(png.clone()));
+    assert_eq!(tabs(&harness), ["flat.png", "Untitled.aseprite"]);
+    assert_eq!(app(&harness).active_project(), 0);
+    press(&mut harness, Modifiers::COMMAND, Key::W);
+    app_mut(&mut harness, &|app| app.open(png.clone()));
+    assert_eq!(tabs(&harness), ["Untitled.aseprite", "flat.png"]);
     assert!(!app(&harness).document().is_modified());
     assert!(!app(&harness).document().active_cel().is_blank());
 
@@ -334,8 +598,12 @@ fn files_keep_layers_and_frames() {
     app_mut(&mut harness, &|app| {
         assert!(app.save(Some(file.clone())));
         app.open(png.clone());
-        app.open(file.clone());
+        // Two tabs must not write to the same file.
+        assert!(!app.save(Some(file.clone())));
     });
+    click(&mut harness, "OK");
+    click(&mut harness, "Close layered.aseprite");
+    app_mut(&mut harness, &|app| app.open(file.clone()));
     assert_eq!(app(&harness).document().sprite(), &sprite);
     std::fs::remove_dir_all(&folder).unwrap();
 }
@@ -484,8 +752,8 @@ fn slices_with_the_slice_tool() {
     }
     press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
     click(&mut harness, "Slice 1");
-    click(&mut harness, "9-slice");
     click(&mut harness, "Pivot");
+    click(&mut harness, "9-slice");
     let key = app(&harness).document().sprite().slices()[0].keys()[0];
     assert!(key.center.is_some() && key.pivot.is_some());
     click(&mut harness, "Delete slice");
@@ -595,9 +863,6 @@ fn screenshots() {
 
     harness.get_by_label_contains("New…").click();
     harness.run();
-    save(&mut harness, "unsaved.png");
-    harness.get_by_label("Don't Save").click();
-    harness.run();
     save(&mut harness, "new.png");
     click(&mut harness, "128");
     let height = harness.get_by_role_and_label(Role::SpinButton, "Height");
@@ -608,6 +873,12 @@ fn screenshots() {
     harness.run();
     save(&mut harness, "new-wide.png");
     click(&mut harness, "Create");
+    press(&mut harness, Modifiers::COMMAND, Key::T);
+    click(&mut harness, "Untitled.aseprite");
+    press(&mut harness, Modifiers::COMMAND, Key::W);
+    save(&mut harness, "unsaved.png");
+    click(&mut harness, "Cancel");
+    click(&mut harness, "Untitled 2.aseprite");
 
     // Everything else a sprite can have.
     stroke(&mut harness, (20, 10), (60, 30));
@@ -646,6 +917,46 @@ fn screenshots() {
     click(&mut harness, "9-slice");
     click(&mut harness, "Pivot");
     save(&mut harness, "slices.png");
+
+    // Sections on their way to other places.
+    let from = section(&harness, "Info").unwrap();
+    let pos = harness.get_by_label("Blend").rect().center() - Vec2::new(0.0, 100.0);
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(from.lerp(pos, 0.5)));
+    harness.run();
+    harness.event(Event::PointerMoved(pos));
+    harness.run();
+    save(&mut harness, "moving-onto.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    button(&mut harness, pos, false);
+    let (from, to) = (section(&harness, "Layers"), section(&harness, "Palette (indexed)"));
+    let (from, to) = (from.unwrap(), to.unwrap() + Vec2::new(0.0, 50.0));
+    button(&mut harness, from, true);
+    for step in 1..=20 {
+        harness.event(Event::PointerMoved(from.lerp(to, step as f32 / 20.0)));
+        harness.run();
+    }
+    save(&mut harness, "moving.png");
+    button(&mut harness, to, false);
+    save(&mut harness, "moved.png");
+    menu(&mut harness, "View", "Reset Layout");
+    harness.get_by_role_and_label(Role::Button, "View").click();
+    harness.run();
+    harness.get_by_role_and_label(Role::CheckBox, "Slices").hover();
+    harness.run();
+    save(&mut harness, "view.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    for menu in ["File", "Edit", "Sprite", "Layer", "Frame", "400%", "Layers options"] {
+        let button = harness.get_all_by_role(Role::Button).find(|node| {
+            let label = node.accesskit_node().label().unwrap_or_default();
+            label == menu || (menu.ends_with('%') && label.starts_with(menu))
+        });
+        button.unwrap().click();
+        harness.run();
+        save(&mut harness, &format!("menu-{}.png", menu.trim_end_matches('%')));
+        press(&mut harness, Modifiers::NONE, Key::Escape);
+    }
+    press(&mut harness, Modifiers::NONE, Key::Escape);
 
     // The smallest window the app allows.
     harness.set_size(Vec2::new(860.0, 640.0));

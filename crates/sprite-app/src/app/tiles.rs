@@ -8,8 +8,9 @@ use egui_phosphor::regular as icon;
 use sprite_core::{MAX_TILE_SIZE, Sprite, Tile};
 
 use super::{App, dialog_buttons, enter_pressed, size_fields, theme};
-use crate::widgets::{checker, choices, heading_with_buttons, icon_button, toggle_button};
+use crate::widgets::{checker, choices, toggle_button, trash_button};
 
+/// Tiles in a row, or more if there is room.
 const COLUMNS: usize = 5;
 const GAP: f32 = 4.0;
 const SIZE_PRESETS: [u32; 4] = [8, 16, 24, 32];
@@ -100,11 +101,12 @@ impl App {
     /// The tile that drawing places, if the active tileset has it.
     pub(super) fn current_tile(&self) -> Tile {
         let count = self
+            .project
             .doc
             .active_tileset()
-            .map_or(0, |i| self.doc.sprite().tilesets()[i].tiles().len());
-        if usize::from(self.tile.index) < count {
-            self.tile
+            .map_or(0, |i| self.project.doc.sprite().tilesets()[i].tiles().len());
+        if usize::from(self.project.tile.index) < count {
+            self.project.tile
         } else {
             Tile::EMPTY
         }
@@ -112,9 +114,9 @@ impl App {
 
     /// Size of what one brush step covers, in pixels.
     pub(super) fn brush_unit(&self) -> (i32, i32) {
-        match self.doc.active_tileset().filter(|_| self.doc.places_tiles()) {
+        match self.project.doc.active_tileset().filter(|_| self.project.doc.places_tiles()) {
             Some(index) => {
-                let tileset = &self.doc.sprite().tilesets()[index];
+                let tileset = &self.project.doc.sprite().tilesets()[index];
                 (tileset.tile_width() as i32, tileset.tile_height() as i32)
             }
             None => (1, 1),
@@ -123,27 +125,41 @@ impl App {
 
     /// Chooses between drawing pixels and placing tiles.
     pub(super) fn tile_mode_switch(&mut self, ui: &mut Ui) {
-        let selected = usize::from(self.doc.places_tiles());
+        let selected = usize::from(self.project.doc.places_tiles());
         if let Some(choice) = choices(ui, &["Pixels", "Tiles"], Some(selected), 6.0) {
-            self.doc.set_tile_mode(choice == 1);
+            self.project.doc.set_tile_mode(choice == 1);
             if self.current_tile() == Tile::EMPTY {
-                self.tile.index = 1;
+                self.project.tile.index = 1;
             }
         }
-        ui.add_space(4.0);
     }
 
-    pub(super) fn tiles_panel(&mut self, ui: &mut Ui, tileset: usize) {
-        let set = &self.doc.sprite().tilesets()[tileset];
-        let (count, name) = (set.tiles().len(), set.name.clone());
-        let size = vec2(set.tile_width() as f32, set.tile_height() as f32);
+    pub(super) fn tileset_buttons(&mut self, ui: &mut Ui) {
+        let Some(tileset) = self.project.doc.active_tileset() else {
+            return;
+        };
         let current = self.current_tile();
         let chosen = current != Tile::EMPTY;
+        ui.add_space(6.0);
+        let name = &self.project.doc.sprite().tilesets()[tileset].name;
+        ui.add(egui::Label::new(egui::RichText::new(name).color(theme::MUTED)).truncate());
+        if trash_button(ui, "Delete tile", chosen) {
+            self.project.doc.remove_tile(tileset, current.index.into());
+            self.project.tile.index = (current.index - 1).max(1);
+        }
+    }
 
-        let mut remove = false;
-        heading_with_buttons(ui, &name, |ui| {
-            remove = icon_button(ui, icon::TRASH, "Delete tile", "", chosen).clicked();
-        });
+    pub(super) fn tileset_section(&mut self, ui: &mut Ui) {
+        let Some(tileset) = self.project.doc.active_tileset() else {
+            let hint = "Shows the tiles when a tilemap layer is selected.";
+            ui.colored_label(theme::MUTED, hint);
+            return;
+        };
+        let set = &self.project.doc.sprite().tilesets()[tileset];
+        let count = set.tiles().len();
+        let size = vec2(set.tile_width() as f32, set.tile_height() as f32);
+        let current = self.current_tile();
+
         if count < 2 {
             let hint = "No tiles yet. Switch to Pixels and draw on the canvas to make some.";
             ui.colored_label(theme::MUTED, hint);
@@ -154,9 +170,9 @@ impl App {
             ui.spacing_mut().item_spacing.x = 4.0;
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(52.0), Sense::hover());
             checker(ui.painter(), rect, 6.5);
-            self.atlas.paint(ui.painter(), fit(rect, size), current);
+            self.project.atlas.paint(ui.painter(), fit(rect, size), current);
             ui.add_space(4.0);
-            let tile = &mut self.tile;
+            let tile = &mut self.project.tile;
             let square = size.x == size.y;
             for (icon, label, flag, enabled) in [
                 (icon::FLIP_HORIZONTAL, "Flip tile horizontally", &mut tile.flip_x, true),
@@ -171,45 +187,44 @@ impl App {
             }
         });
 
-        let side = (ui.available_width() - (COLUMNS - 1) as f32 * GAP) / COLUMNS as f32;
+        let width = ui.available_width();
+        let columns = ((width / 48.0) as usize).max(COLUMNS);
+        let side = (width - (columns - 1) as f32 * GAP) / columns as f32;
         ui.spacing_mut().item_spacing = Vec2::splat(GAP);
         // Tile 0 is the empty one; the eraser does its job.
-        let rows = (count - 1).div_ceil(COLUMNS);
+        let rows = (count - 1).div_ceil(columns);
         egui::ScrollArea::vertical()
             .id_salt("tiles")
-            .max_height(6.0 * (side + GAP) - GAP)
+            .auto_shrink(false)
             .show_rows(ui, side, rows, |ui, rows| {
                 ui.spacing_mut().interact_size.y = side;
                 for row in rows {
                     ui.horizontal(|ui| {
-                        for index in (row * COLUMNS + 1..count).take(COLUMNS) {
+                        for index in (row * columns + 1..count).take(columns) {
                             self.tile_button(ui, index as u16, side, size);
                         }
                     });
                 }
             });
-        if remove {
-            self.doc.remove_tile(tileset, current.index.into());
-            self.tile.index = (current.index - 1).max(1);
-        }
     }
 
     fn tile_button(&mut self, ui: &mut Ui, index: u16, side: f32, size: Vec2) {
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
-        let selected = self.tile.index == index;
+        let selected = self.project.tile.index == index;
         checker(ui.painter(), rect, side / 6.0);
         let tile = Tile {
             index,
             ..Tile::EMPTY
         };
-        self.atlas.paint(ui.painter(), fit(rect, size), tile);
+        self.project.atlas.paint(ui.painter(), fit(rect, size), tile);
         if selected || response.hovered() {
             let color = if selected { theme::ACCENT } else { theme::MUTED };
             let ring = Stroke::new(2.0, color);
             ui.painter().rect_stroke(rect, 2.0, ring, StrokeKind::Inside);
         }
         if response.clicked() {
-            self.tile.index = index;
+            self.project.tile.index = index;
+            self.project.doc.set_tile_mode(true);
         }
         let label = format!("Tile {index}");
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &label));
@@ -227,7 +242,7 @@ impl App {
         ui.heading("New tilemap layer");
         ui.add_space(8.0);
 
-        let tilesets = self.doc.sprite().tilesets();
+        let tilesets = self.project.doc.sprite().tilesets();
         if !tilesets.is_empty() {
             let label = |choice: Option<usize>| match choice {
                 None => "New tileset".to_owned(),
@@ -242,6 +257,7 @@ impl App {
                 .width(ui.available_width())
                 .selected_text(label(*tileset))
                 .show_ui(ui, |ui| {
+                    super::list_style(ui);
                     for choice in std::iter::once(None).chain((0..tilesets.len()).map(Some)) {
                         ui.selectable_value(tileset, choice, label(choice));
                     }
@@ -266,10 +282,10 @@ impl App {
         ui.add_space(12.0);
         let (create, cancel) = dialog_buttons(ui, "Create", enter);
         if create {
-            self.doc.add_tilemap(*tileset, *width, *height);
+            self.project.doc.add_tilemap(*tileset, *width, *height);
             // A new tileset has nothing to place yet.
-            self.doc.set_tile_mode(tileset.is_some());
-            self.tile = Tile {
+            self.project.doc.set_tile_mode(tileset.is_some());
+            self.project.tile = Tile {
                 index: 1,
                 ..Tile::EMPTY
             };

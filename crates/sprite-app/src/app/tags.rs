@@ -30,17 +30,17 @@ fn rows(tags: &[Tag]) -> Vec<usize> {
 impl App {
     /// Height of all tag bars together.
     pub(super) fn tags_height(&self) -> f32 {
-        let rows = rows(self.doc.sprite().tags());
+        let rows = rows(self.project.doc.sprite().tags());
         rows.into_iter().max().map_or(0.0, |last| (last + 1) as f32 * ROW)
     }
 
     /// `tile` is the distance from one frame to the next.
     pub(super) fn tag_bars(&mut self, ui: &mut Ui, tile: f32, gap: f32) {
-        let tags = self.doc.sprite().tags();
+        let tags = self.project.doc.sprite().tags();
         if tags.is_empty() {
             return;
         }
-        let width = self.doc.sprite().frames().len() as f32 * tile - gap;
+        let width = self.project.doc.sprite().frames().len() as f32 * tile - gap;
         let size = vec2(width, self.tags_height());
         let (area, _) = ui.allocate_exact_size(size, Sense::hover());
         let mut open = None;
@@ -62,7 +62,7 @@ impl App {
                 Align2::LEFT_CENTER,
                 &tag.name,
                 FontId::proportional(11.0),
-                theme::CANVAS,
+                theme::WINDOW,
             );
             let hint = format!(
                 "{}, frames {}–{}, {}",
@@ -79,17 +79,17 @@ impl App {
             }
         }
         if open.is_some() {
-            self.playback = None;
+            self.project.playback = None;
             self.dialog = open;
         }
     }
 
     pub(super) fn new_tag(&mut self) {
-        self.playback = None;
+        self.project.playback = None;
         self.show_timeline(true);
         self.dialog = Some(Dialog::Tag {
             index: None,
-            tag: self.doc.suggest_tag(),
+            tag: self.project.doc.suggest_tag(),
         });
     }
 
@@ -108,7 +108,7 @@ impl App {
 
         let gap = 12.0;
         let column = (ui.available_width() - gap) / 2.0;
-        let count = self.doc.sprite().frames().len();
+        let count = self.project.doc.sprite().frames().len();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             // Shown counting from one, like the frames.
@@ -139,6 +139,7 @@ impl App {
                     .width(column)
                     .selected_text(tag.direction.name())
                     .show_ui(ui, |ui| {
+                        super::list_style(ui);
                         for direction in Direction::ALL {
                             ui.selectable_value(&mut tag.direction, direction, direction.name());
                         }
@@ -184,7 +185,7 @@ impl App {
         if let Some(index) = index {
             let button = egui::Button::new("Delete tag").min_size(vec2(ui.available_width(), 32.0));
             if ui.add(button).clicked() {
-                self.doc.remove_tag(index);
+                self.project.doc.remove_tag(index);
                 removed = true;
             }
         }
@@ -193,8 +194,8 @@ impl App {
         if confirm {
             tag.name = tag.name.trim().to_owned();
             match index {
-                Some(index) => self.doc.set_tag(index, tag.clone()),
-                None => self.doc.add_tag(tag.clone()),
+                Some(index) => self.project.doc.set_tag(index, tag.clone()),
+                None => self.project.doc.add_tag(tag.clone()),
             }
         }
         confirm || cancel || removed

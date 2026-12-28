@@ -4,6 +4,7 @@ use eframe::egui::{
     self, Align2, Color32, FontId, Id, Painter, Rect, Response, Sense, Stroke, StrokeKind, Ui,
     Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
+use egui_phosphor::regular as icon;
 use sprite_core::Color;
 
 use crate::theme;
@@ -13,35 +14,12 @@ pub fn color32(color: Color) -> Color32 {
     Color32::from_rgba_unmultiplied(r, g, b, a)
 }
 
-/// A section title, with a divider above it unless it is the panel's first.
-pub fn section(ui: &mut Ui, title: &str, first: bool) {
-    if !first {
-        divider(ui);
-    }
-    heading(ui, title);
-}
-
 pub fn divider(ui: &mut Ui) {
     ui.add_space(6.0);
     let y = ui.cursor().top();
     let x = ui.max_rect().x_range().expand(theme::PANEL_PADDING.into());
     ui.painter().hline(x, y, Stroke::new(1.0, theme::LINE));
     ui.add_space(12.0);
-}
-
-/// A section title with buttons at the right, which are added right to left.
-pub fn heading_with_buttons(ui: &mut Ui, title: &str, buttons: impl FnOnce(&mut Ui)) {
-    ui.horizontal(|ui| {
-        heading(ui, title);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            buttons(ui);
-        });
-    });
-}
-
-pub fn heading(ui: &mut Ui, title: &str) {
-    ui.label(egui::RichText::new(title).font(theme::semibold(13.0)));
 }
 
 /// An icon toggle placed inside a list row.
@@ -95,6 +73,14 @@ pub fn icon_button(ui: &mut Ui, icon: &str, label: &str, hint: &str, enabled: bo
     paint_icon(ui.painter(), rect, icon, 18.0, color);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
     response.on_hover_text(format!("{label}  {hint}"))
+}
+
+/// The button for deleting, at the far end of a toolbar.
+pub fn trash_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        icon_button(ui, icon::TRASH, label, "", enabled).clicked()
+    })
+    .inner
 }
 
 /// An icon button that stays pressed while `on`.
