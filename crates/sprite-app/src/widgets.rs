@@ -131,7 +131,7 @@ pub fn numbers(ui: &mut Ui, fields: &mut [(&str, &mut i32, std::ops::RangeInclus
 
 /// A tool; filled with the accent colour while selected.
 pub fn tool_button(ui: &mut Ui, icon: &str, label: &str, hint: &str, selected: bool) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(38.0, 38.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(theme::TOOL_SIZE), Sense::click());
     let fill = if selected {
         theme::ACCENT
     } else if response.hovered() || response.has_focus() {

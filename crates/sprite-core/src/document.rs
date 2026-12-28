@@ -2,8 +2,8 @@ use std::{collections::HashMap, sync::Arc};
 
 use crate::{
     BlendMode, Bounds, Color, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
-    MAX_TILE_SIZE, MAX_TILES, Pixel, Region, Slice, SliceKey, Sprite, TRANSPARENT, Tag, Tile,
-    Tileset,
+    MAX_TILE_SIZE, MAX_TILES, Pixel, Region, Selection, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
+    Tile, Tileset, clip::Floating,
 };
 
 struct PixelChange {
@@ -14,10 +14,92 @@ struct PixelChange {
 
 /// The sprite together with what is selected in it.
 #[derive(Clone)]
-struct State {
-    sprite: Sprite,
-    layer: usize,
-    frame: usize,
+pub(crate) struct State {
+    pub(crate) sprite: Sprite,
+    pub(crate) layer: usize,
+    pub(crate) frame: usize,
+    /// Shared, because undo steps keep it too.
+    pub(crate) selection: Option<Arc<Selection>>,
+    /// What was moved or pasted last, for moving it on without losing what it
+    /// covers. Any other change drops it.
+    pub(crate) floating: Option<Arc<Floating>>,
+}
+
+/// Where drawing on a tile ends up.
+struct TileSpot {
+    tile: Tile,
+    /// Index in the tilemap.
+    cell: usize,
+    /// Index in the tile.
+    pixel: usize,
+}
+
+impl State {
+    /// The tileset to draw into, unless `tiles` are being placed.
+    fn drawn_tileset(&self, tiles: bool) -> Option<usize> {
+        self.sprite.layers[self.layer].tileset().filter(|_| !tiles)
+    }
+
+    /// The pixel, or tile if those are being placed, at a position.
+    pub(crate) fn read(&self, tiles: bool, x: i32, y: i32) -> Option<Pixel> {
+        if self.drawn_tileset(tiles).is_some() {
+            self.sprite.pixel_at(self.layer, self.frame, x, y)
+        } else {
+            self.sprite.layers[self.layer].cels[self.frame].get(x, y)
+        }
+    }
+
+    /// Draws without checking whether that is allowed, and without history.
+    pub(crate) fn put(&mut self, tiles: bool, x: i32, y: i32, after: Pixel) {
+        if let Some(tileset) = self.drawn_tileset(tiles) {
+            if let Some(spot) = self.tile_spot(tileset, x, y, after) {
+                self.put_into_tile(tileset, spot, after);
+            }
+            return;
+        }
+        let cel = &mut self.sprite.layers[self.layer].cels[self.frame];
+        if let Some(index) = cel.index(x, y).filter(|i| cel.pixels()[*i] != after) {
+            Arc::make_mut(cel).replace(index, after);
+        }
+    }
+
+    /// `None` if drawing there would not change anything, or is not possible.
+    fn tile_spot(&self, tileset: usize, x: i32, y: i32, after: Pixel) -> Option<TileSpot> {
+        let Self {
+            sprite,
+            layer,
+            frame,
+            ..
+        } = self;
+        let before = sprite.pixel_at(*layer, *frame, x, y)?;
+        let tile = sprite.tile_at(*layer, *frame, x, y)?;
+        let set = &sprite.tilesets[tileset];
+        if before == after || (tile == Tile::EMPTY && set.tiles.len() >= MAX_TILES) {
+            return None;
+        }
+        let (width, height) = (set.tile_width, set.tile_height);
+        let (x, y) = (x as u32, y as u32);
+        let cell = (y / height * set.grid_size(sprite.width, 0).0 + x / width) as usize;
+        // Diagonally flipped tiles that are not square have dead corners.
+        let pixel = set.locate(tile, x % width, y % height)?;
+        Some(TileSpot { tile, cell, pixel })
+    }
+
+    fn put_into_tile(&mut self, tileset: usize, spot: TileSpot, after: Pixel) {
+        let set = &mut self.sprite.tilesets[tileset];
+        let mut target = usize::from(spot.tile.index);
+        if spot.tile == Tile::EMPTY {
+            target = set.tiles.len();
+            set.tiles.push(Arc::new(Image::new(set.tile_width, set.tile_height)));
+            let new = Tile {
+                index: target as u16,
+                ..Tile::EMPTY
+            };
+            let cel = &mut self.sprite.layers[self.layer].cels[self.frame];
+            Arc::make_mut(cel).replace(spot.cell, new.to_pixel());
+        }
+        Arc::make_mut(&mut set.tiles[target]).replace(spot.pixel, after);
+    }
 }
 
 /// One undo step.
@@ -31,12 +113,17 @@ enum Edit {
     /// The state on the other side of any other change. Undoing and
     /// redoing swap it with the current one. Cheap, because images are shared.
     Structure(Box<State>),
+    /// What was selected on the other side of a change to only that.
+    Selection {
+        selection: Option<Arc<Selection>>,
+        floating: Option<Arc<Floating>>,
+    },
 }
 
 /// Edits of the same kind merge into one undo step until the next commit, so
 /// dragging a slider is a single step.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Merge {
+pub(crate) enum Merge {
     Opacity(usize),
     Duration(usize),
     LayerOrder,
@@ -45,6 +132,9 @@ enum Merge {
     Slice(usize),
     /// Drawing on the tiles of the active tilemap.
     Tiles,
+    Select,
+    /// Moving or pasting pixels.
+    Float,
 }
 
 /// What needs redrawing since [`Document::take_changes`] was last called.
@@ -61,18 +151,18 @@ pub struct Changes {
 /// Drawing calls accumulate until [`Document::commit`], so a whole brush
 /// stroke undoes in one step. They do nothing on hidden or locked layers.
 pub struct Document {
-    state: State,
+    pub(crate) state: State,
     current: Vec<PixelChange>,
-    merge: Option<Merge>,
+    pub(crate) merge: Option<Merge>,
     /// Whether drawing on a tilemap places tiles rather than changing them.
-    tile_mode: bool,
+    pub(crate) tile_mode: bool,
     /// Size of the tileset before the current stroke started adding to it.
-    old_tiles: usize,
+    pub(crate) old_tiles: usize,
     undo: Vec<Edit>,
     redo: Vec<Edit>,
     /// Undo depth that matches the file on disk; `None` once unreachable.
     saved_at: Option<usize>,
-    changes: Changes,
+    pub(crate) changes: Changes,
 }
 
 impl Document {
@@ -93,6 +183,8 @@ impl Document {
                 sprite,
                 layer,
                 frame: 0,
+                selection: None,
+                floating: None,
             },
             current: Vec::new(),
             merge: None,
@@ -147,7 +239,7 @@ impl Document {
         std::mem::take(&mut self.changes)
     }
 
-    // Selection. Not part of the undo history.
+    // What is active. Not part of the undo history.
 
     pub fn select_layer(&mut self, layer: usize) {
         self.commit();
@@ -163,13 +255,40 @@ impl Document {
         }
     }
 
+    // Selecting pixels. That is part of the undo history, but does not count as
+    // a change to the file.
+
+    /// What drawing is limited to, if anything. In pixels, also for tiles.
+    pub fn selection(&self) -> Option<&Arc<Selection>> {
+        self.state.selection.as_ref()
+    }
+
+    /// Repeated calls are one undo step, until the next commit.
+    pub fn select(&mut self, selection: Option<Selection>) {
+        if self.merge != Some(Merge::Select) {
+            self.commit();
+        }
+        if self.state.selection.as_deref() == selection.as_ref() {
+            return;
+        }
+        if self.merge.is_none() {
+            self.push(Edit::Selection {
+                selection: self.state.selection.clone(),
+                floating: self.state.floating.clone(),
+            });
+            self.merge = Some(Merge::Select);
+        }
+        self.state.selection = selection.map(Arc::new);
+        self.state.floating = None;
+    }
+
     // Drawing. Pixels come from [`Sprite::pixel_for`] or [`Tile::to_pixel`].
     //
     // Drawing pixels on a tilemap changes its tiles, wherever they are used.
     // Empty cells get a new tile.
 
     /// Writes a `size`×`size` square centred on (`x`, `y`), clipped to the
-    /// sprite. Replaces pixels; does not alpha-blend.
+    /// sprite and the selection. Replaces pixels; does not alpha-blend.
     pub fn stamp(&mut self, x: i32, y: i32, size: i32, pixel: Pixel) {
         let (left, top) = (x - size / 2, y - size / 2);
         for y in top..top + size {
@@ -221,22 +340,13 @@ impl Document {
     }
 
     /// What drawing at a position would replace.
-    fn read(&self, x: i32, y: i32) -> Option<Pixel> {
-        let State {
-            sprite,
-            layer,
-            frame,
-        } = &self.state;
-        if self.places_tiles() {
-            self.active_cel().get(x, y)
-        } else {
-            sprite.pixel_at(*layer, *frame, x, y)
-        }
+    pub(crate) fn read(&self, x: i32, y: i32) -> Option<Pixel> {
+        self.state.read(self.places_tiles(), x, y)
     }
 
     /// Returns whether anything changed.
     fn write(&mut self, x: i32, y: i32, after: Pixel) -> bool {
-        if !self.can_draw() {
+        if !self.can_draw() || !self.is_selected(x, y) {
             return false;
         }
         let tileset = self.active_tileset();
@@ -247,11 +357,14 @@ impl Document {
             sprite,
             layer,
             frame,
+            floating,
+            ..
         } = &mut self.state;
         let cel = &mut sprite.layers[*layer].cels[*frame];
         let Some(index) = cel.index(x, y).filter(|i| cel.pixels()[*i] != after) else {
             return false;
         };
+        *floating = None;
         let before = Arc::make_mut(cel).replace(index, after);
         self.current.push(PixelChange {
             index,
@@ -276,48 +389,15 @@ impl Document {
     }
 
     fn write_into_tile(&mut self, tileset: usize, x: i32, y: i32, after: Pixel) -> bool {
-        let State {
-            sprite,
-            layer,
-            frame,
-        } = &self.state;
-        let Some(before) = sprite.pixel_at(*layer, *frame, x, y) else {
+        let Some(spot) = self.state.tile_spot(tileset, x, y, after) else {
             return false;
         };
-        let Some(tile) = sprite.tile_at(*layer, *frame, x, y) else {
-            return false;
-        };
-        let set = &sprite.tilesets[tileset];
-        let count = set.tiles.len();
-        if before == after || (tile == Tile::EMPTY && count >= MAX_TILES) {
-            return false;
-        }
-        let (width, height) = (set.tile_width, set.tile_height);
-        let (x, y) = (x as u32, y as u32);
-        let cell = (y / height * set.grid_size(sprite.width, 0).0 + x / width) as usize;
-        // Diagonally flipped tiles that are not square have dead corners.
-        let Some(index) = set.locate(tile, x % width, y % height) else {
-            return false;
-        };
-
         if self.merge != Some(Merge::Tiles) {
             self.commit();
-            self.old_tiles = count;
+            self.old_tiles = self.state.sprite.tilesets[tileset].tiles.len();
         }
         self.edit(Some(Merge::Tiles), |state| {
-            let tiles = &mut state.sprite.tilesets[tileset].tiles;
-            let mut target = usize::from(tile.index);
-            if tile == Tile::EMPTY {
-                target = tiles.len();
-                tiles.push(Arc::new(Image::new(width, height)));
-                let new = Tile {
-                    index: target as u16,
-                    ..Tile::EMPTY
-                };
-                let cel = &mut state.sprite.layers[state.layer].cels[state.frame];
-                Arc::make_mut(cel).replace(cell, new.to_pixel());
-            }
-            Arc::make_mut(&mut tiles[target]).replace(index, after);
+            state.put_into_tile(tileset, spot, after);
         });
         true
     }
@@ -328,6 +408,7 @@ impl Document {
             sprite,
             layer,
             frame,
+            ..
         } = &mut self.state;
         let Some(tileset) = sprite.layers[*layer].tileset() else {
             return;
@@ -455,14 +536,17 @@ impl Document {
     }
 
     pub fn can_clear(&self) -> bool {
-        self.can_draw() && !self.active_cel().is_blank()
+        self.can_draw() && self.has_artwork()
     }
 
-    /// Erases everything the active layer has on the active frame.
+    /// Erases what is selected, or everything the active layer has on the
+    /// active frame.
     pub fn clear(&mut self) {
         // The current stroke may be all there is.
         self.commit();
-        if self.can_clear() {
+        if self.can_clear() && self.state.selection.is_some() {
+            self.clear_selected();
+        } else if self.can_clear() {
             self.edit(None, |state| {
                 let cel = &mut state.sprite.layers[state.layer].cels[state.frame];
                 *cel = Arc::new(Image::new(cel.width(), cel.height()));
@@ -894,19 +978,20 @@ impl Document {
 
     // History.
 
-    fn edit(&mut self, merge: Option<Merge>, change: impl FnOnce(&mut State)) {
+    pub(crate) fn edit(&mut self, merge: Option<Merge>, change: impl FnOnce(&mut State)) {
         if merge.is_none() || merge != self.merge {
             self.commit();
             self.push(Edit::Structure(Box::new(self.state.clone())));
             self.merge = merge;
         }
+        self.state.floating = None;
         change(&mut self.state);
         self.everything_changed();
     }
 
     /// Closes the current edit, making it one undo step.
     pub fn commit(&mut self) {
-        if self.merge.take() == Some(Merge::Tiles) {
+        if matches!(self.merge.take(), Some(Merge::Tiles | Merge::Float)) {
             self.merge_new_tiles();
             self.everything_changed();
         }
@@ -922,7 +1007,8 @@ impl Document {
 
     fn push(&mut self, edit: Edit) {
         if self.saved_at.is_some_and(|saved| saved > self.undo.len()) {
-            self.saved_at = None;
+            // The way there is about to be lost, unless this is the same.
+            self.saved_at = (!self.is_modified()).then_some(self.undo.len());
         }
         self.redo.clear();
         self.undo.push(edit);
@@ -947,6 +1033,15 @@ impl Document {
     /// Applies an edit in either direction and returns the one that reverses it.
     fn apply(&mut self, mut edit: Edit, backwards: bool) -> Edit {
         match &mut edit {
+            Edit::Selection {
+                selection,
+                floating,
+            } => {
+                std::mem::swap(&mut self.state.selection, selection);
+                std::mem::swap(&mut self.state.floating, floating);
+                // The picture is the same.
+                return edit;
+            }
             Edit::Structure(other) => std::mem::swap(&mut self.state, other),
             Edit::Pixels {
                 layer,
@@ -956,6 +1051,7 @@ impl Document {
                 // Show the user where the change happened.
                 self.state.layer = *layer;
                 self.state.frame = *frame;
+                self.state.floating = None;
                 let cel = &mut self.state.sprite.layers[*layer].cels[*frame];
                 let cel = Arc::make_mut(cel);
                 if backwards {
@@ -989,7 +1085,17 @@ impl Document {
     }
 
     pub fn is_modified(&self) -> bool {
-        !self.current.is_empty() || self.saved_at != Some(self.undo.len())
+        let Some(saved) = self.saved_at else {
+            return true;
+        };
+        // What has been done since, or undone.
+        let steps = if saved <= self.undo.len() {
+            &self.undo[saved..]
+        } else {
+            &self.redo[self.redo.len() - (saved - self.undo.len())..]
+        };
+        let harmless = |edit: &Edit| matches!(edit, Edit::Selection { .. });
+        !self.current.is_empty() || !steps.iter().all(harmless)
     }
 
     pub fn mark_saved(&mut self) {
@@ -1489,7 +1595,7 @@ mod tests {
             let depth = doc.undo.len();
             let layer = random(doc.sprite().layers.len());
             let frame = random(doc.sprite().frames.len());
-            match random(34) {
+            match random(40) {
                 0 => doc.add_layer(),
                 1 => doc.remove_layer(),
                 2 => doc.move_layer(layer, random(4) as u16),
@@ -1538,6 +1644,22 @@ mod tests {
                     }
                 }
                 30 if !doc.sprite().slices.is_empty() => doc.remove_slice(0),
+                31..=33 => {
+                    let mut corner = || (random(8) as i32 - 1, random(7) as i32 - 1);
+                    let new = doc.rectangle(corner(), corner());
+                    doc.select(new);
+                }
+                34 => doc.select(None),
+                35 => doc.select(doc.similar((random(6) as i32, random(5) as i32), 9, false)),
+                36 | 37 => doc.move_selected((random(8) as i32 - 2, random(7) as i32 - 2)),
+                38 => doc.clear(),
+                39 => {
+                    if let Some(clip) = doc.copy() {
+                        doc.select_layer(layer);
+                        doc.select_frame(frame);
+                        doc.paste(&clip, Bounds::around((random(6) as i32, 0), (5, 4)));
+                    }
+                }
                 _ => {
                     doc.select_layer(layer);
                     doc.select_frame(frame);
@@ -1563,6 +1685,7 @@ mod tests {
             }
             doc.commit();
             assert!(doc.undo.len() <= depth + 1);
+            assert_eq!(doc.redo.len(), 0);
             if doc.undo.len() > depth {
                 states.push(doc.sprite().clone());
             }

@@ -36,9 +36,10 @@ impl App {
 
     /// Whether a right-click there is for the menu, not for the tool.
     pub(super) fn opens_menu(&self, pos: Pos2) -> bool {
-        // Slices have no use for a second color, nor does what is around the
-        // sprite.
-        self.right_click_menus || self.tool == Tool::Slice || !self.sprite_rect().contains(pos)
+        // Slices and selections have no use for a second color, nor does what is
+        // around the sprite.
+        let colorless = self.tool == Tool::Slice || self.tool.selects();
+        self.right_click_menus || colorless || !self.sprite_rect().contains(pos)
     }
 
     pub(super) fn canvas_context_menu(&mut self, response: &Response, tool_wanted: bool) {
@@ -101,7 +102,13 @@ impl App {
         }
         self.item(ui, chosen, Command::Undo);
         self.item(ui, chosen, Command::Redo);
-        self.item(ui, chosen, Command::Clear);
+        ui.separator();
+        for command in [Command::Cut, Command::Copy, Command::Paste, Command::Clear] {
+            self.item(ui, chosen, command);
+        }
+        if doc.selection().is_some() {
+            self.item(ui, chosen, Command::Deselect);
+        }
         ui.separator();
         self.zoom_items(ui, chosen);
         ui.separator();

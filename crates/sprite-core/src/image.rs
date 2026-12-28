@@ -56,7 +56,7 @@ impl Image {
     }
 
     /// `pixels` holds rows from top to bottom and must fill the image.
-    pub(crate) fn from_pixels(width: u32, height: u32, pixels: Vec<Pixel>) -> Self {
+    pub fn from_pixels(width: u32, height: u32, pixels: Vec<Pixel>) -> Self {
         assert_eq!(pixels.len(), width as usize * height as usize);
         let painted = pixels.iter().filter(|p| p[3] != 0).count();
         Self {

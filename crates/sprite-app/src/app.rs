@@ -3,6 +3,7 @@ mod layers;
 mod layout;
 mod menus;
 mod projects;
+mod select;
 mod slices;
 mod tags;
 mod tiles;
@@ -16,7 +17,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{
-    Color, Document, Image, MAX_SIZE, Pixel, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
+    Clip, Color, Combine, Document, Image, MAX_SIZE, Pixel, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
     decode_aseprite, decode_png, encode_aseprite, encode_png, is_aseprite,
 };
 
@@ -31,10 +32,14 @@ use commands::Command;
 use layers::Rename;
 use layout::{Layout, Moving, Resizing, Section};
 use projects::Project;
+use select::{MoveDrag, SelectDrag};
 use slices::SliceDrag;
 
 const MAX_BRUSH: i32 = 32;
 const GAP: f32 = theme::GAP;
+/// Between the tools, and around them.
+const DOCK_GAP: f32 = 4.0;
+const DOCK_PADDING: f32 = 5.0;
 /// Square sizes offered for a new sprite.
 const SIZE_PRESETS: [u32; 5] = [16, 32, 64, 128, 256];
 
@@ -57,15 +62,19 @@ pub enum Tool {
     Eraser,
     Fill,
     Eyedropper,
+    Marquee,
+    Wand,
     Slice,
 }
 
 impl Tool {
-    const ALL: [(Self, &str); 5] = [
+    const ALL: [(Self, &str); 7] = [
         (Self::Pencil, icon::PENCIL_SIMPLE),
         (Self::Eraser, icon::ERASER),
         (Self::Fill, icon::PAINT_BUCKET),
         (Self::Eyedropper, icon::EYEDROPPER),
+        (Self::Marquee, icon::SELECTION),
+        (Self::Wand, icon::MAGIC_WAND),
         (Self::Slice, icon::BOUNDING_BOX),
     ];
 
@@ -75,8 +84,15 @@ impl Tool {
             Self::Eraser => "Eraser",
             Self::Fill => "Fill",
             Self::Eyedropper => "Eyedropper",
+            Self::Marquee => "Marquee",
+            Self::Wand => "Magic Wand",
             Self::Slice => "Slice",
         }
+    }
+
+    /// Whether it selects pixels, which needs Alt for something else.
+    fn selects(self) -> bool {
+        matches!(self, Self::Marquee | Self::Wand)
     }
 }
 
@@ -127,6 +143,8 @@ enum Drag {
     Pan,
     Draw { pixel: Pixel, last: (i32, i32) },
     Pick { secondary: bool },
+    Select(SelectDrag),
+    Move(MoveDrag),
     Slice(SliceDrag),
 }
 
@@ -180,6 +198,14 @@ pub struct App {
     canvas_rect: Rect,
     tool: Tool,
     brush_size: i32,
+    /// What selecting does with the selection there is.
+    combine: Combine,
+    /// How different colors the magic wand takes for the same.
+    tolerance: u8,
+    /// Whether it only takes what is connected.
+    connected: bool,
+    /// What was copied or pasted last.
+    clip: Option<Clip>,
     primary: Ink,
     secondary: Ink,
     /// Whether the picker edits the right mouse button's colour.
@@ -223,6 +249,10 @@ impl App {
             canvas_rect: Rect::ZERO,
             tool: Tool::Pencil,
             brush_size: 1,
+            combine: Combine::Replace,
+            tolerance: 0,
+            connected: true,
+            clip: None,
             primary: Ink::from_palette(10),
             secondary: Ink::from_palette(6),
             editing_secondary: false,
@@ -435,7 +465,12 @@ impl App {
                 self.check_item(ui, command, None, Command::Undo);
                 self.check_item(ui, command, None, Command::Redo);
                 ui.separator();
-                self.check_item(ui, command, None, Command::Clear);
+                for value in [Command::Cut, Command::Copy, Command::Paste, Command::Clear] {
+                    self.check_item(ui, command, None, value);
+                }
+                ui.separator();
+                self.check_item(ui, command, None, Command::SelectAll);
+                self.check_item(ui, command, None, Command::Deselect);
                 ui.separator();
                 let menus = Some(self.right_click_menus);
                 self.check_item(ui, command, menus, Command::ToggleRightClickMenus);
@@ -500,7 +535,7 @@ impl App {
     }
 
     /// What stays in place around the sections: the settings of the tool above
-    /// them, the tools on the left, and what is only for reading below.
+    /// them, and what is only for reading below.
     fn around_sections(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
         let gutter = theme::GUTTER as i8;
         let window = egui::Frame::new().fill(theme::colors().window);
@@ -531,28 +566,43 @@ impl App {
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| self.status(ui, command));
             });
-        let margin = egui::Margin {
-            left: gutter,
-            ..egui::Margin::ZERO
-        };
-        egui::Panel::left("tools")
-            .exact_size(theme::TOOLS_WIDTH + theme::GUTTER)
-            .resizable(false)
-            .frame(window.inner_margin(margin))
-            .show_separator_line(false)
-            .show(ui, |ui| {
-                card.inner_margin(4).show(ui, |ui| {
-                    ui.set_min_size(ui.available_size());
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    for (tool, icon) in Tool::ALL {
-                        let hint = self.hint(ui.ctx(), Command::Tool(tool));
-                        let selected = self.tool == tool;
-                        if tool_button(ui, icon, tool.name(), &hint, selected).clicked() {
-                            self.tool = tool;
-                        }
+    }
+
+    /// The tools, floating above the lower edge of the canvas.
+    fn dock(&mut self, ui: &egui::Ui) {
+        let area = self.canvas_rect;
+        let in_row = Tool::ALL.len().div_ceil(self.dock_rows());
+        egui::Area::new(Id::unique("dock"))
+            .pivot(Align2::CENTER_BOTTOM)
+            .fixed_pos(pos2(area.center().x, area.bottom() - GAP))
+            .constrain(false)
+            .fade_in(false)
+            .show(ui.ctx(), |ui| {
+                ui.set_clip_rect(area);
+                theme::floating(12, DOCK_PADDING as i8).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing = Vec2::splat(DOCK_GAP);
+                    for row in Tool::ALL.chunks(in_row) {
+                        ui.horizontal(|ui| {
+                            for (tool, icon) in row {
+                                let hint = self.hint(ui.ctx(), Command::Tool(*tool));
+                                let selected = self.tool == *tool;
+                                if tool_button(ui, icon, tool.name(), &hint, selected).clicked() {
+                                    self.tool = *tool;
+                                }
+                            }
+                        });
                     }
                 });
             });
+    }
+
+    /// More than one if the canvas is too narrow for all tools side by side.
+    fn dock_rows(&self) -> usize {
+        let fits = |rows: &usize| {
+            let width = dock_length(Tool::ALL.len().div_ceil(*rows));
+            width <= self.canvas_rect.width() - 2.0 * GAP
+        };
+        (1..Tool::ALL.len()).find(fits).unwrap_or(Tool::ALL.len())
     }
 
     /// How the current tool works. Everything about it belongs here, so that
@@ -561,8 +611,8 @@ impl App {
         let tool = self.tool;
         // As wide for every tool, so that what follows stays in place.
         let layout = egui::Layout::left_to_right(Align::Center);
-        ui.allocate_ui_with_layout(vec2(76.0, ui.available_height()), layout, |ui| {
-            ui.set_min_width(76.0);
+        ui.allocate_ui_with_layout(vec2(84.0, ui.available_height()), layout, |ui| {
+            ui.set_min_width(84.0);
             ui.label(egui::RichText::new(tool.name()).font(theme::semibold(13.0)));
         });
         if tool != Tool::Slice && self.project.doc.active_tileset().is_some() {
@@ -574,6 +624,7 @@ impl App {
         }
         let hint = match (tool, self.project.doc.places_tiles()) {
             (Tool::Pencil | Tool::Eraser, _) => return self.brush_size_field(ui),
+            (Tool::Marquee | Tool::Wand, _) => return self.selection_options(ui),
             (Tool::Fill, false) => "Fills connected pixels of the same color",
             (Tool::Fill, true) => "Fills connected cells with the same tile",
             (Tool::Eyedropper, false) => "Picks a color. With other tools, hold Alt",
@@ -617,7 +668,11 @@ impl App {
             color.to_owned(),
             format!("Frame {} of {}", doc.active_frame() + 1, sprite.frames().len()),
         ];
-        // Comes and goes, so it is last.
+        // These come and go, so they are last.
+        if let Some(selection) = doc.selection() {
+            let bounds = selection.bounds();
+            facts.push(format!("Selected {} × {}", bounds.width, bounds.height));
+        }
         facts.extend(self.hover.map(|(x, y)| format!("X {x}  Y {y}")));
         for fact in facts {
             let text = egui::RichText::new(fact).size(12.0).color(theme::colors().muted);
@@ -811,7 +866,9 @@ impl App {
     fn canvas_area(&mut self, ui: &mut egui::Ui, popup_open: bool) {
         let rect = ui.available_rect_before_wrap();
         self.canvas_rect = rect;
-        let clear = rect.shrink(GAP);
+        // The tools cover the rest.
+        let mut clear = rect.shrink(GAP);
+        clear.max.y -= dock_length(self.dock_rows()) + GAP;
         // Changing the zoom while something is being resized would be jumpy.
         let settled = !ui.input(|i| i.pointer.any_down());
         let dt = ui.input(|i| i.stable_dt);
@@ -828,7 +885,9 @@ impl App {
             self.navigate(ui);
         }
         self.drag_canvas(ui, hovered && !popup_open);
-        let tool_wanted = ui.input(|i| i.modifiers.alt || i.key_down(Key::Space));
+        let alt_picks = !self.tool.selects();
+        let tool_wanted =
+            ui.input(|i| (alt_picks && i.modifiers.alt) || i.key_down(Key::Space));
         self.canvas_context_menu(&response, tool_wanted);
 
         let painter = ui.painter().with_clip_rect(rect);
@@ -841,6 +900,7 @@ impl App {
         if self.tool == Tool::Slice {
             self.paint_slices(&painter);
         }
+        self.paint_selection(ui, &painter);
 
         self.hover = None;
         let pointer = ui.input(|i| i.pointer.hover_pos());
@@ -849,8 +909,11 @@ impl App {
                 ui.set_cursor_icon(egui::CursorIcon::Grabbing);
             } else {
                 let pixel = self.project.canvas.pixel_at(pos, rect);
-                let picking = self.tool == Tool::Eyedropper || ui.input(|i| i.modifiers.alt);
-                if self.tool == Tool::Slice && !picking {
+                let modifiers = ui.input(|i| i.modifiers);
+                let picking = self.tool == Tool::Eyedropper || (alt_picks && modifiers.alt);
+                if self.tool.selects() {
+                    ui.set_cursor_icon(self.select_cursor(pos, modifiers));
+                } else if self.tool == Tool::Slice && !picking {
                     let cursor = match &self.drag {
                         Some(_) => egui::CursorIcon::Crosshair,
                         None => self.slice_cursor(pos),
@@ -860,7 +923,7 @@ impl App {
                     ui.set_cursor_icon(egui::CursorIcon::Crosshair);
                     let brush = !picking && self.tool != Tool::Fill;
                     let size = if brush { self.brush_size } else { 1 };
-                    let unit = self.brush_unit();
+                    let unit = self.project.doc.cell_size();
                     let cell = (pixel.0.div_euclid(unit.0), pixel.1.div_euclid(unit.1));
                     self.project.canvas.paint_brush(&painter, rect, cell, size, unit);
                 } else {
@@ -871,6 +934,7 @@ impl App {
                 self.hover = inside.then_some(pixel);
             }
         }
+        self.dock(ui);
     }
 
     /// Mouse wheel and pinch zoom; trackpad scrolling pans.
@@ -895,6 +959,7 @@ impl App {
     }
 
     fn drag_canvas(&mut self, ui: &egui::Ui, may_start: bool) {
+        let alt_picks = !self.tool.selects();
         let (pressed, any_down, dragging, tool_wanted, pointer, delta) = ui.input(|i| {
             let pressed = [
                 PointerButton::Primary,
@@ -907,7 +972,7 @@ impl App {
                 pressed,
                 i.pointer.any_down(),
                 i.pointer.is_decidedly_dragging(),
-                i.modifiers.alt || i.key_down(Key::Space),
+                (alt_picks && i.modifiers.alt) || i.key_down(Key::Space),
                 i.pointer.interact_pos(),
                 i.pointer.delta(),
             )
@@ -954,11 +1019,14 @@ impl App {
                 self.project.doc.line(*last, cell, self.brush_size, *pixel);
                 *last = cell;
             }
+            Some(Drag::Select(select)) => self.drag_selection(select, cell),
+            Some(Drag::Move(moving)) => self.drag_selected(moving, cell),
             Some(Drag::Slice(slice)) => self.drag_slice(slice, position),
             None | Some(Drag::Draw { .. } | Drag::Undecided(_)) => {}
         }
         self.drag = drag;
         if !any_down {
+            self.finish_selecting();
             self.end_drag();
         }
     }
@@ -966,19 +1034,22 @@ impl App {
     /// What a brush step at a screen position covers: a pixel, or a tile.
     fn cell_at(&self, pos: Pos2) -> (i32, i32) {
         let (x, y) = self.project.canvas.pixel_at(pos, self.canvas_rect);
-        let unit = self.brush_unit();
+        let unit = self.project.doc.cell_size();
         (x.div_euclid(unit.0), y.div_euclid(unit.1))
     }
 
     /// Begins what a button does at a screen position.
     fn start_drag(&mut self, ui: &egui::Ui, button: PointerButton, pos: Pos2) {
-        let (space, alt) = ui.input(|i| (i.key_down(Key::Space), i.modifiers.alt));
+        let (space, modifiers) = ui.input(|i| (i.key_down(Key::Space), i.modifiers));
         let secondary = button == PointerButton::Secondary;
         let pixel = self.pixel(secondary);
         let cell = self.cell_at(pos);
         if button == PointerButton::Middle || space {
             self.drag = Some(Drag::Pan);
-        } else if alt || self.tool == Tool::Eyedropper {
+        } else if self.tool.selects() {
+            self.project.playback = None;
+            self.drag = self.start_selecting(pos, modifiers);
+        } else if modifiers.alt || self.tool == Tool::Eyedropper {
             self.drag = Some(Drag::Pick { secondary });
         } else if self.tool == Tool::Slice {
             self.project.playback = None;
@@ -1058,7 +1129,15 @@ impl App {
             }
             Command::Undo => self.project.doc.undo(),
             Command::Redo => self.project.doc.redo(),
+            Command::Cut => self.cut(),
+            Command::Copy => self.copy(),
+            Command::Paste => self.request_paste(),
             Command::Clear => self.project.doc.clear(),
+            Command::SelectAll => self.project.doc.select_all(),
+            Command::Deselect => {
+                self.project.doc.select(None);
+                self.project.doc.commit();
+            }
             Command::ToggleRightClickMenus => self.right_click_menus = !self.right_click_menus,
             Command::Tool(tool) => self.tool = tool,
             Command::SmallerBrush => self.brush_size = (self.brush_size - 1).max(1),
@@ -1420,6 +1499,11 @@ impl eframe::App for App {
     fn persist_egui_memory(&self) -> bool {
         false
     }
+}
+
+/// How long a row or column of tools is, with what is around it.
+fn dock_length(tools: usize) -> f32 {
+    tools as f32 * (theme::TOOL_SIZE + DOCK_GAP) - DOCK_GAP + 2.0 * DOCK_PADDING
 }
 
 fn has_extension(path: &Path, extensions: &[&str]) -> bool {

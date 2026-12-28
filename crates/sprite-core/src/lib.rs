@@ -3,11 +3,13 @@
 mod aseprite;
 mod blend;
 pub mod brand;
+mod clip;
 mod color_mode;
 mod document;
 mod image;
 pub mod palette;
 mod png_io;
+mod selection;
 mod slice;
 mod sprite;
 mod tag;
@@ -15,10 +17,12 @@ mod tile;
 
 pub use aseprite::{AsepriteError, Loaded, decode_aseprite, encode_aseprite, is_aseprite};
 pub use blend::BlendMode;
+pub use clip::Clip;
 pub use color_mode::{ColorMode, MAX_INDEXED};
 pub use document::{Changes, Document, LABEL_COLORS};
 pub use image::{Color, Image, MAX_SIZE, Pixel, Region, TRANSPARENT};
 pub use png_io::{PngError, decode_png, encode_png};
+pub use selection::{Combine, Selection};
 pub use slice::{Bounds, Slice, SliceKey};
 pub use sprite::{Frame, Layer, LayerKind, MAX_FRAMES, MAX_LAYERS, Sprite};
 pub use tag::{Direction, Tag};

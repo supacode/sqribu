@@ -11,6 +11,7 @@ use sprite_core::{Document, Sprite, Tile};
 
 use super::{
     App, Command, Dialog, Pending, Reorder, menu_style, menus, theme,
+    select::Outline,
     tiles::Atlas,
     timeline::{Playback, Thumbnails},
 };
@@ -41,6 +42,7 @@ pub(super) struct Project {
     /// The tile that gets placed on tilemaps.
     pub(super) tile: Tile,
     pub(super) atlas: Atlas,
+    pub(super) outline: Outline,
     /// The selected slice, and its name while that is being typed.
     pub(super) slice: Option<usize>,
     pub(super) slice_name: Option<(usize, String)>,
@@ -63,6 +65,7 @@ impl Project {
             thumbnails: Thumbnails::default(),
             tile: Tile::EMPTY,
             atlas: Atlas::default(),
+            outline: Outline::default(),
             slice: None,
             slice_name: None,
             focus_slice_name: false,
