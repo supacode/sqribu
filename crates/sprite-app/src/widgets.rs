@@ -16,13 +16,28 @@ pub fn color32(color: Color) -> Color32 {
 /// A section title, with a divider above it unless it is the panel's first.
 pub fn section(ui: &mut Ui, title: &str, first: bool) {
     if !first {
-        ui.add_space(6.0);
-        let y = ui.cursor().top();
-        let x = ui.max_rect().x_range().expand(theme::PANEL_PADDING.into());
-        ui.painter().hline(x, y, Stroke::new(1.0, theme::LINE));
-        ui.add_space(12.0);
+        divider(ui);
     }
     heading(ui, title);
+}
+
+pub fn divider(ui: &mut Ui) {
+    ui.add_space(6.0);
+    let y = ui.cursor().top();
+    let x = ui.max_rect().x_range().expand(theme::PANEL_PADDING.into());
+    ui.painter().hline(x, y, Stroke::new(1.0, theme::LINE));
+    ui.add_space(12.0);
+}
+
+/// A section title with buttons at the right, which are added right to left.
+pub fn heading_with_buttons(ui: &mut Ui, title: &str, buttons: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        heading(ui, title);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            buttons(ui);
+        });
+    });
 }
 
 pub fn heading(ui: &mut Ui, title: &str) {
@@ -82,6 +97,57 @@ pub fn icon_button(ui: &mut Ui, icon: &str, label: &str, hint: &str, enabled: bo
     response.on_hover_text(format!("{label}  {hint}"))
 }
 
+/// An icon button that stays pressed while `on`.
+pub fn toggle_button(ui: &mut Ui, icon: &str, label: &str, on: bool, enabled: bool) -> Response {
+    let background = ui.painter().add(egui::Shape::Noop);
+    let response = icon_button(ui, icon, label, "", enabled);
+    if on {
+        let fill = egui::Shape::rect_filled(response.rect, theme::RADIUS, theme::HOVER);
+        ui.painter().set(background, fill);
+        paint_icon(ui.painter(), response.rect, icon, 18.0, theme::TEXT);
+    }
+    response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, label));
+    response
+}
+
+/// A row of equally wide choices. Returns the one that was clicked.
+pub fn choices(ui: &mut Ui, labels: &[&str], selected: Option<usize>, gap: f32) -> Option<usize> {
+    let mut clicked = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        ui.visuals_mut().selection.bg_fill = theme::HOVER;
+        let count = labels.len() as f32;
+        let size = vec2((ui.available_width() - gap * (count - 1.0)) / count, 30.0);
+        for (index, label) in labels.iter().enumerate() {
+            let selected = selected == Some(index);
+            let mut button = egui::Button::new(*label).selected(selected);
+            if selected {
+                button = button.stroke(Stroke::new(1.5, theme::ACCENT));
+            }
+            if ui.add_sized(size, button).clicked() {
+                clicked = Some(index);
+            }
+        }
+    });
+    clicked
+}
+
+/// Labelled number fields, two to a row.
+pub fn numbers(ui: &mut Ui, fields: &mut [(&str, &mut i32, std::ops::RangeInclusive<i32>)]) {
+    let width = (ui.available_width() - 8.0) / 2.0;
+    for row in fields.chunks_mut(2) {
+        ui.horizontal(|ui| {
+            for (label, value, range) in row {
+                let field = egui::DragValue::new(*value)
+                    .range(range.clone())
+                    .speed(0.2)
+                    .prefix(format!("{label}  "));
+                ui.add_sized(vec2(width, 28.0), field);
+            }
+        });
+    }
+}
+
 /// A tool in the dock; filled with the accent colour while selected.
 pub fn tool_button(ui: &mut Ui, icon: &str, label: &str, hint: &str, selected: bool) -> Response {
     dock_button(ui, icon, label, hint, selected, theme::ACCENT)
@@ -133,6 +199,9 @@ pub fn primary_button_sized(ui: &mut Ui, label: &str, size: Vec2) -> Response {
 
 pub fn swatch(ui: &mut Ui, color: Color, size: f32, selected: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+    if color[3] == 0 {
+        checker(ui.painter(), rect.shrink(1.0), size / 4.0);
+    }
     ui.painter().rect_filled(rect, 4.0, color32(color));
     if selected {
         let painter = ui.painter();
@@ -146,7 +215,11 @@ pub fn swatch(ui: &mut Ui, color: Color, size: f32, selected: bool) -> Response 
             .rect_stroke(rect, 4.0, ring, StrokeKind::Inside);
     }
     let [r, g, b, _] = color;
-    let hex = format!("#{r:02X}{g:02X}{b:02X}");
+    let hex = if color[3] == 0 {
+        "Transparent".into()
+    } else {
+        format!("#{r:02X}{g:02X}{b:02X}")
+    };
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &hex));
     response.on_hover_text(hex)
 }
@@ -165,7 +238,7 @@ pub fn checker(painter: &Painter, rect: Rect, cell: f32) {
     }
 }
 
-fn paint_icon(painter: &Painter, rect: Rect, icon: &str, size: f32, color: Color32) {
+pub fn paint_icon(painter: &Painter, rect: Rect, icon: &str, size: f32, color: Color32) {
     let galley = painter.layout_no_wrap(icon.into(), theme::icons(size), color);
     // Centre the ink rather than the line box, which has room for descenders.
     let ink = galley.mesh_bounds.center();

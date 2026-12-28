@@ -4,12 +4,14 @@ use eframe::egui::{
     self, Color32, ColorImage, Pos2, Rect, Stroke, StrokeKind, TextureHandle, TextureOptions, Vec2,
     pos2, vec2,
 };
-use sprite_core::{Image, Region, Sprite};
+use sprite_core::{Bounds, Image, Region, Sprite};
 
 const LEVELS: [f32; 15] = [
     0.125, 0.25, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0,
 ];
 const GRID_FROM_ZOOM: f32 = 12.0;
+/// Smallest tile, in points, that still gets grid lines.
+const TILE_GRID_FROM: f32 = 6.0;
 const CHECKER_CELL: f32 = 8.0;
 
 pub struct Canvas {
@@ -122,6 +124,13 @@ impl Canvas {
         (p.x.floor() as i32, p.y.floor() as i32)
     }
 
+    /// Where part of the sprite is on screen.
+    pub fn screen_rect(&self, bounds: Bounds, viewport: Rect) -> Rect {
+        let min = vec2(bounds.x as f32, bounds.y as f32) * self.zoom;
+        let size = vec2(bounds.width as f32, bounds.height as f32) * self.zoom;
+        Rect::from_min_size(self.sprite_rect(viewport).min + min, size)
+    }
+
     /// The sprite on its own, scaled to fit inside `rect`.
     pub fn paint_preview(&self, painter: &egui::Painter, rect: Rect) {
         let size = self.size;
@@ -134,7 +143,8 @@ impl Canvas {
         painter.image(self.sprite.id(), target, unit, Color32::WHITE);
     }
 
-    pub fn paint(&self, painter: &egui::Painter, viewport: Rect) {
+    /// `tile` is the tile size to draw a second grid for, if any.
+    pub fn paint(&self, painter: &egui::Painter, viewport: Rect, tile: Option<(u32, u32)>) {
         let rect = self.sprite_rect(viewport);
         let unit = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         let checker_uv = Rect::from_min_size(Pos2::ZERO, rect.size() / (2.0 * CHECKER_CELL));
@@ -143,33 +153,36 @@ impl Canvas {
 
         if self.zoom >= GRID_FROM_ZOOM {
             let line = Stroke::new(1.0, Color32::from_black_alpha(48));
-            let visible = rect.intersect(viewport);
-            let first = ((visible.min - rect.min) / self.zoom).ceil();
-            let last = ((visible.max - rect.min) / self.zoom).floor();
-            for x in first.x as i32..=last.x as i32 {
-                painter.vline(rect.min.x + x as f32 * self.zoom, visible.y_range(), line);
-            }
-            for y in first.y as i32..=last.y as i32 {
-                painter.hline(visible.x_range(), rect.min.y + y as f32 * self.zoom, line);
+            paint_grid(painter, rect, viewport, Vec2::splat(self.zoom), line);
+        }
+        if let Some((width, height)) = tile {
+            let step = vec2(width as f32, height as f32) * self.zoom;
+            if step.min_elem() >= TILE_GRID_FROM {
+                let line = Stroke::new(1.0, Color32::from_white_alpha(56));
+                paint_grid(painter, rect, viewport, step, line);
             }
         }
         let border = Stroke::new(1.0, Color32::BLACK);
         painter.rect_stroke(rect, 0.0, border, StrokeKind::Outside);
     }
 
-    /// Outlines the pixels a `size`-wide brush at `pixel` would touch.
+    /// Outlines the cells a `size`-wide brush at `cell` would touch. A cell is
+    /// `unit` pixels large.
     pub fn paint_brush(
         &self,
         painter: &egui::Painter,
         viewport: Rect,
-        pixel: (i32, i32),
+        cell: (i32, i32),
         size: i32,
+        unit: (i32, i32),
     ) {
-        let left_top = vec2((pixel.0 - size / 2) as f32, (pixel.1 - size / 2) as f32);
-        let rect = Rect::from_min_size(
-            self.sprite_rect(viewport).min + left_top * self.zoom,
-            Vec2::splat(size as f32 * self.zoom),
-        );
+        let bounds = Bounds {
+            x: (cell.0 - size / 2) * unit.0,
+            y: (cell.1 - size / 2) * unit.1,
+            width: size * unit.0,
+            height: size * unit.1,
+        };
+        let rect = self.screen_rect(bounds, viewport);
         painter.rect_stroke(
             rect,
             0.0,
@@ -182,6 +195,19 @@ impl Canvas {
             Stroke::new(1.0, Color32::BLACK),
             StrokeKind::Outside,
         );
+    }
+}
+
+/// Lines every `step` points from the corner of `rect`, where it is visible.
+fn paint_grid(painter: &egui::Painter, rect: Rect, viewport: Rect, step: Vec2, line: Stroke) {
+    let visible = rect.intersect(viewport);
+    let first = ((visible.min - rect.min) / step).ceil();
+    let last = ((visible.max - rect.min) / step).floor();
+    for x in first.x as i32..=last.x as i32 {
+        painter.vline(rect.min.x + x as f32 * step.x, visible.y_range(), line);
+    }
+    for y in first.y as i32..=last.y as i32 {
+        painter.hline(visible.x_range(), rect.min.y + y as f32 * step.y, line);
     }
 }
 

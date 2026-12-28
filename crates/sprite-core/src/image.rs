@@ -1,6 +1,11 @@
 /// Straight (unmultiplied) RGBA, 8 bits per channel.
 pub type Color = [u8; 4];
 
+/// What an [`Image`] holds. Depending on the image this is a colour, a palette
+/// entry (see [`crate::Sprite::pixel_for`]) or a [`crate::Tile`]. Whatever it
+/// is, the last byte is 0 for empty pixels.
+pub type Pixel = [u8; 4];
+
 pub const TRANSPARENT: Color = [0; 4];
 
 /// Largest supported sprite width or height, in pixels.
@@ -28,11 +33,11 @@ impl Region {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Image {
     width: u32,
     height: u32,
-    pixels: Vec<Color>,
+    pixels: Vec<Pixel>,
     /// How many pixels are not fully transparent.
     painted: usize,
 }
@@ -51,7 +56,7 @@ impl Image {
     }
 
     /// `pixels` holds rows from top to bottom and must fill the image.
-    pub(crate) fn from_pixels(width: u32, height: u32, pixels: Vec<Color>) -> Self {
+    pub(crate) fn from_pixels(width: u32, height: u32, pixels: Vec<Pixel>) -> Self {
         assert_eq!(pixels.len(), width as usize * height as usize);
         let painted = pixels.iter().filter(|p| p[3] != 0).count();
         Self {
@@ -71,7 +76,7 @@ impl Image {
     }
 
     /// Rows from top to bottom.
-    pub fn pixels(&self) -> &[Color] {
+    pub fn pixels(&self) -> &[Pixel] {
         &self.pixels
     }
 
@@ -101,7 +106,7 @@ impl Image {
         region
     }
 
-    pub fn get(&self, x: i32, y: i32) -> Option<Color> {
+    pub fn get(&self, x: i32, y: i32) -> Option<Pixel> {
         self.index(x, y).map(|i| self.pixels[i])
     }
 
@@ -111,10 +116,15 @@ impl Image {
         Some(y as usize * self.width as usize + x as usize)
     }
 
-    /// Sets a pixel and returns the previous colour.
-    pub(crate) fn replace(&mut self, index: usize, color: Color) -> Color {
-        let before = std::mem::replace(&mut self.pixels[index], color);
-        self.painted += usize::from(color[3] != 0);
+    pub(crate) fn map(&self, f: impl Fn(Pixel) -> Pixel) -> Self {
+        let pixels = self.pixels.iter().map(|pixel| f(*pixel)).collect();
+        Self::from_pixels(self.width, self.height, pixels)
+    }
+
+    /// Sets a pixel and returns the previous one.
+    pub(crate) fn replace(&mut self, index: usize, pixel: Pixel) -> Pixel {
+        let before = std::mem::replace(&mut self.pixels[index], pixel);
+        self.painted += usize::from(pixel[3] != 0);
         self.painted -= usize::from(before[3] != 0);
         before
     }

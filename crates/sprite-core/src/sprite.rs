@@ -1,6 +1,9 @@
-use std::sync::Arc;
+use std::{ops::Range, sync::Arc};
 
-use crate::{Color, Image, Region, TRANSPARENT, palette};
+use crate::{
+    BlendMode, Color, ColorMode, Image, Pixel, Region, Slice, TRANSPARENT, Tag, Tile, Tileset,
+    blend::blend, palette,
+};
 
 pub const MAX_FRAMES: usize = u16::MAX as usize;
 pub const MAX_LAYERS: usize = u16::MAX as usize;
@@ -16,20 +19,50 @@ impl Default for Frame {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayerKind {
+    Image,
+    Group,
+    Tilemap {
+        /// Position in [`Sprite::tilesets`].
+        tileset: usize,
+    },
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layer {
     pub name: String,
+    pub kind: LayerKind,
+    /// How many groups the layer is in.
+    pub level: u16,
+    /// The layer's own switch. See also [`Sprite::is_visible`].
     pub visible: bool,
+    /// The layer's own switch. See also [`Sprite::is_locked`].
     pub locked: bool,
     pub opacity: u8,
-    /// One sprite-sized image per frame. Shared until drawn on, so copying a
-    /// frame or a whole sprite costs next to nothing.
+    pub blend: BlendMode,
+    /// Whether the layer list hides this group's contents.
+    pub collapsed: bool,
+    /// One image per frame: sprite-sized for image layers, a grid of tiles for
+    /// tilemaps, and an unused blank for groups. Shared until drawn on, so
+    /// copying a frame or a whole sprite costs next to nothing.
     pub(crate) cels: Vec<Arc<Image>>,
 }
 
 impl Layer {
     pub fn cel(&self, frame: usize) -> &Image {
         &self.cels[frame]
+    }
+
+    pub fn is_group(&self) -> bool {
+        self.kind == LayerKind::Group
+    }
+
+    pub fn tileset(&self) -> Option<usize> {
+        match self.kind {
+            LayerKind::Tilemap { tileset } => Some(tileset),
+            _ => None,
+        }
     }
 }
 
@@ -38,10 +71,19 @@ impl Layer {
 pub struct Sprite {
     pub(crate) width: u32,
     pub(crate) height: u32,
-    /// Bottom to top.
+    /// Bottom to top. A group sits right above its contents, which are the
+    /// layers below it with a higher level.
     pub(crate) layers: Vec<Layer>,
     pub(crate) frames: Vec<Frame>,
     pub(crate) palette: Arc<[Color]>,
+    pub(crate) color_mode: ColorMode,
+    pub(crate) tilesets: Vec<Tileset>,
+    pub(crate) tags: Vec<Tag>,
+    pub(crate) slices: Vec<Slice>,
+    /// Whether each group is merged on its own before it goes onto what is
+    /// below, which gives it an opacity and blend mode. Otherwise groups only
+    /// organize layers. A setting of the whole file in Aseprite.
+    pub(crate) blend_groups: bool,
 }
 
 impl Sprite {
@@ -55,13 +97,22 @@ impl Sprite {
             height: image.height(),
             layers: vec![Layer {
                 name: "Layer 1".into(),
+                kind: LayerKind::Image,
+                level: 0,
                 visible: true,
                 locked: false,
                 opacity: 255,
+                blend: BlendMode::Normal,
+                collapsed: false,
                 cels: vec![Arc::new(image)],
             }],
             frames: vec![Frame::default()],
             palette: palette::DEFAULT.into(),
+            color_mode: ColorMode::Rgb,
+            tilesets: Vec::new(),
+            tags: Vec::new(),
+            slices: Vec::new(),
+            blend_groups: false,
         }
     }
 
@@ -85,27 +136,124 @@ impl Sprite {
         &self.palette
     }
 
+    pub fn tilesets(&self) -> &[Tileset] {
+        &self.tilesets
+    }
+
+    pub fn tags(&self) -> &[Tag] {
+        &self.tags
+    }
+
+    pub fn slices(&self) -> &[Slice] {
+        &self.slices
+    }
+
     /// Whether a plain image can hold everything in this sprite.
     pub fn is_flat(&self) -> bool {
         let [layer] = &self.layers[..] else {
             return false;
         };
-        self.frames.len() == 1 && layer.visible && layer.opacity == 255
+        self.frames.len() == 1
+            && layer.kind == LayerKind::Image
+            && layer.visible
+            && layer.opacity == 255
+            && layer.blend == BlendMode::Normal
+            && !self.is_indexed()
+            && self.tags.is_empty()
+            && self.slices.is_empty()
     }
+
+    // The layer tree.
+
+    /// The layers inside a group, at any depth. Empty for other layers.
+    pub fn contents(&self, layer: usize) -> Range<usize> {
+        let level = self.layers[layer].level;
+        let inside = self.layers[..layer].iter().rev();
+        layer - inside.take_while(|l| l.level > level).count()..layer
+    }
+
+    /// The groups a layer is in, innermost first.
+    pub fn parents(&self, layer: usize) -> impl Iterator<Item = usize> {
+        let mut level = self.layers[layer].level;
+        (layer + 1..self.layers.len()).filter(move |i| {
+            let outer = self.layers[*i].level < level;
+            if outer {
+                level = self.layers[*i].level;
+            }
+            outer
+        })
+    }
+
+    /// Whether neither the layer nor a group around it is hidden.
+    pub fn is_visible(&self, layer: usize) -> bool {
+        self.layers[layer].visible && self.parents(layer).all(|i| self.layers[i].visible)
+    }
+
+    /// Whether the layer or a group around it is locked.
+    pub fn is_locked(&self, layer: usize) -> bool {
+        self.layers[layer].locked || self.parents(layer).any(|i| self.layers[i].locked)
+    }
+
+    /// [`Self::is_visible`] for every layer at once.
+    fn visibility(&self) -> Vec<bool> {
+        let mut hidden_level = None;
+        let mut visible = vec![false; self.layers.len()];
+        for (layer, visible) in self.layers.iter().zip(&mut visible).rev() {
+            if hidden_level.is_some_and(|hidden| layer.level > hidden) {
+                continue;
+            }
+            hidden_level = (!layer.visible).then_some(layer.level);
+            *visible = layer.visible;
+        }
+        visible
+    }
+
+    // Looking at the picture.
 
     pub fn contains(&self, x: i32, y: i32) -> bool {
         (0..self.width as i32).contains(&x) && (0..self.height as i32).contains(&y)
     }
 
+    /// The tile of a tilemap layer covering a sprite pixel.
+    pub fn tile_at(&self, layer: usize, frame: usize, x: i32, y: i32) -> Option<Tile> {
+        let layer = &self.layers[layer];
+        let tileset = &self.tilesets[layer.tileset()?];
+        let cell = (
+            x.div_euclid(tileset.tile_width as i32),
+            y.div_euclid(tileset.tile_height as i32),
+        );
+        layer.cels[frame].get(cell.0, cell.1).map(Tile::from_pixel)
+    }
+
+    /// One pixel of one layer, looking through tiles.
+    pub(crate) fn pixel_at(&self, layer: usize, frame: usize, x: i32, y: i32) -> Option<Pixel> {
+        if !self.contains(x, y) {
+            return None;
+        }
+        let Some(tileset) = self.layers[layer].tileset() else {
+            return self.layers[layer].cels[frame].get(x, y);
+        };
+        let tile = self.tile_at(layer, frame, x, y)?;
+        let tileset = &self.tilesets[tileset];
+        let (x, y) = (x as u32 % tileset.tile_width, y as u32 % tileset.tile_height);
+        Some(tileset.pixel(tile, x, y))
+    }
+
     /// The visible colour of one pixel.
     pub fn color_at(&self, frame: usize, x: i32, y: i32) -> Option<Color> {
-        let mut color = self.contains(x, y).then_some(TRANSPARENT)?;
-        for layer in self.layers.iter().filter(|l| l.visible) {
-            if let Some(source) = layer.cels[frame].get(x, y) {
-                color = blend(color, source, layer.opacity);
-            }
-        }
-        Some(color)
+        self.contains(x, y)
+            .then(|| self.sample(frame, &[x as u32], &[y as u32]).pixels()[0])
+    }
+
+    /// The palette entry a layer has at a pixel, in an indexed sprite.
+    pub fn index_at(&self, layer: usize, frame: usize, x: i32, y: i32) -> Option<usize> {
+        let pixel = self.pixel_at(layer, frame, x, y)?;
+        (self.is_indexed() && pixel[3] != 0).then_some(pixel[0].into())
+    }
+
+    /// A tile's picture in plain colours.
+    pub fn tile_image(&self, tileset: usize, tile: usize) -> Image {
+        self.tilesets[tileset].tiles[tile].map(|pixel| self.resolve(pixel))
     }
 
     pub fn full_region(&self) -> Region {
@@ -124,22 +272,71 @@ impl Sprite {
 
     /// Like [`Self::flatten`], for a region that lies within the sprite.
     pub fn flatten_region(&self, frame: usize, region: Region) -> Image {
-        let width = region.width as usize;
-        let mut out = vec![TRANSPARENT; width * region.height as usize];
-        for layer in self.layers.iter().filter(|l| l.visible) {
-            let cel = &layer.cels[frame];
-            if cel.is_blank() {
+        let xs: Vec<u32> = (region.x..region.x + region.width).collect();
+        let ys: Vec<u32> = (region.y..region.y + region.height).collect();
+        self.sample(frame, &xs, &ys)
+    }
+
+    /// Like [`Self::flatten`], for the pixels where the given columns and rows
+    /// meet. They must lie within the sprite.
+    pub fn sample(&self, frame: usize, xs: &[u32], ys: &[u32]) -> Image {
+        // The picture so far, then one for each group being put together.
+        // They stay `None` until something gets drawn.
+        let mut pictures: Vec<Option<Vec<Color>>> = vec![None];
+        let empty = || vec![TRANSPARENT; xs.len() * ys.len()];
+
+        for (layer, visible) in self.layers.iter().zip(self.visibility()) {
+            let level = if self.blend_groups {
+                usize::from(layer.level)
+            } else {
+                0
+            };
+            if layer.is_group() {
+                // Its contents came just before it.
+                if pictures.len() == level + 2
+                    && let Some(content) = pictures.pop().flatten()
+                {
+                    let target = pictures[level].get_or_insert_with(empty);
+                    for (target, source) in target.iter_mut().zip(content) {
+                        *target = blend(*target, source, layer.opacity, layer.blend);
+                    }
+                }
                 continue;
             }
-            for (row, target) in out.chunks_exact_mut(width).enumerate() {
-                let start = (region.y as usize + row) * self.width as usize + region.x as usize;
-                let source = &cel.pixels()[start..start + width];
-                for (target, source) in target.iter_mut().zip(source) {
-                    *target = blend(*target, *source, layer.opacity);
+            let cel = &layer.cels[frame];
+            if !visible || cel.is_blank() {
+                continue;
+            }
+            if pictures.len() <= level {
+                pictures.resize_with(level + 1, || None);
+            }
+            let target = pictures[level].get_or_insert_with(empty);
+            let draw = |target: &mut Color, pixel: Pixel| {
+                if pixel[3] != 0 {
+                    *target = blend(*target, self.resolve(pixel), layer.opacity, layer.blend);
+                }
+            };
+            for (y, target) in ys.iter().zip(target.chunks_exact_mut(xs.len())) {
+                if let Some(tileset) = layer.tileset() {
+                    let tileset = &self.tilesets[tileset];
+                    let (width, height) = (tileset.tile_width, tileset.tile_height);
+                    let start = (y / height * cel.width()) as usize;
+                    let row = &cel.pixels()[start..start + cel.width() as usize];
+                    for (x, target) in xs.iter().zip(target) {
+                        let tile = Tile::from_pixel(row[(x / width) as usize]);
+                        draw(target, tileset.pixel(tile, x % width, y % height));
+                    }
+                } else {
+                    let start = *y as usize * self.width as usize;
+                    let row = &cel.pixels()[start..start + self.width as usize];
+                    for (x, target) in xs.iter().zip(target) {
+                        draw(target, row[*x as usize]);
+                    }
                 }
             }
         }
-        Image::from_pixels(region.width, region.height, out)
+        let pixels = pictures.swap_remove(0).unwrap_or_else(empty);
+        Image::from_pixels(xs.len() as u32, ys.len() as u32, pixels)
     }
 
     /// Every frame side by side, wrapping into rows when that gets too wide.
@@ -167,47 +364,5 @@ impl Sprite {
             }
         }
         Some(Image::from_pixels(width, height, out))
-    }
-}
-
-pub(crate) fn scale_u8(a: u8, b: u8) -> u8 {
-    ((u32::from(a) * u32::from(b) + 127) / 255) as u8
-}
-
-/// Draws `source`, faded by `opacity`, over `under`.
-fn blend(under: Color, source: Color, opacity: u8) -> Color {
-    let alpha = scale_u8(source[3], opacity);
-    if alpha == 0 {
-        return under;
-    }
-    if alpha == 255 || under[3] == 0 {
-        return [source[0], source[1], source[2], alpha];
-    }
-    let out = i32::from(alpha) + i32::from(under[3]) - i32::from(scale_u8(alpha, under[3]));
-    let mix = |below: u8, above: u8| {
-        let (below, above) = (i32::from(below), i32::from(above));
-        (below + (above - below) * i32::from(alpha) / out) as u8
-    };
-    [
-        mix(under[0], source[0]),
-        mix(under[1], source[1]),
-        mix(under[2], source[2]),
-        out as u8,
-    ]
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn blending() {
-        let red = [255, 0, 0, 255];
-        let blue = [0, 0, 255, 255];
-        assert_eq!(blend(red, blue, 255), blue);
-        assert_eq!(blend(red, blue, 0), red);
-        assert_eq!(blend(TRANSPARENT, blue, 128), [0, 0, 255, 128]);
-        assert_eq!(blend(red, blue, 128), [127, 0, 128, 255]);
-        assert_eq!(blend(red, TRANSPARENT, 255), red);
     }
 }

@@ -1,0 +1,338 @@
+//! The slice tool: drawing, moving and describing slices.
+
+use eframe::egui::{
+    self, Align, Align2, CursorIcon, FontId, Layout, Painter, Pos2, Rect, Stroke, StrokeKind, Ui,
+    Vec2, pos2, vec2,
+};
+use egui_phosphor::regular as icon;
+use sprite_core::{Bounds, Slice, SliceKey};
+
+use super::{App, theme};
+use crate::widgets::{color32, divider, heading_with_buttons, icon_button, numbers};
+
+/// How far from a handle the pointer may be, in points.
+const REACH: f32 = 7.0;
+const LIMIT: i32 = 1 << 16;
+
+/// What dragging does to a slice.
+#[derive(Clone, Copy)]
+pub(super) enum Grab {
+    /// Nothing is made before the pointer moves.
+    Create,
+    Move,
+    /// Which edges move: -1 for left or top, 1 for right or bottom, else 0.
+    Resize(i32, i32),
+}
+
+/// A slice being dragged.
+pub(super) struct SliceDrag {
+    pub(super) grab: Grab,
+    /// The pixel where dragging started.
+    pub(super) start: (i32, i32),
+    /// The slice and how it was at the start. `None` until created.
+    slice: Option<(usize, SliceKey)>,
+}
+
+impl App {
+    pub(super) fn selected_slice(&self) -> Option<usize> {
+        self.slice.filter(|i| *i < self.doc.sprite().slices().len())
+    }
+
+    /// What pressing the button at a position would take hold of.
+    fn slice_under(&self, pos: Pos2) -> Option<(usize, SliceKey, Grab)> {
+        let frame = self.doc.active_frame();
+        let slices = self.doc.sprite().slices();
+        let key = |i: usize| slices[i].visible_key(frame).copied();
+        let screen = |key: &SliceKey| self.canvas.screen_rect(key.bounds, self.canvas_rect);
+
+        // The selected one shows handles, so it goes first.
+        if let Some((index, key)) = self.selected_slice().and_then(|i| Some((i, key(i)?)))
+            && let Some((x, y, _)) = handles(screen(&key))
+                .into_iter()
+                .find(|(_, _, handle)| (*handle - pos).abs().max_elem() <= REACH)
+        {
+            return Some((index, key, Grab::Resize(x, y)));
+        }
+        let (x, y) = self.canvas.pixel_at(pos, self.canvas_rect);
+        (0..slices.len())
+            .filter_map(|i| Some((i, key(i)?, Grab::Move)))
+            .filter(|(_, key, _)| key.bounds.contains(x, y))
+            // Slices inside others have to stay reachable.
+            .min_by_key(|(_, key, _)| i64::from(key.bounds.width) * i64::from(key.bounds.height))
+    }
+
+    pub(super) fn slice_cursor(&self, pos: Pos2) -> CursorIcon {
+        match self.slice_under(pos).map(|(_, _, grab)| grab) {
+            Some(Grab::Move) => CursorIcon::Move,
+            Some(Grab::Resize(0, _)) => CursorIcon::ResizeVertical,
+            Some(Grab::Resize(_, 0)) => CursorIcon::ResizeHorizontal,
+            Some(Grab::Resize(x, y)) if x == y => CursorIcon::ResizeNwSe,
+            Some(Grab::Resize(..)) => CursorIcon::ResizeNeSw,
+            _ => CursorIcon::Crosshair,
+        }
+    }
+
+    pub(super) fn grab_slice(&mut self, pos: Pos2) -> SliceDrag {
+        let start = self.canvas.pixel_at(pos, self.canvas_rect);
+        let found = self.slice_under(pos);
+        self.slice = found.map(|(index, _, _)| index);
+        SliceDrag {
+            grab: found.map_or(Grab::Create, |(_, _, grab)| grab),
+            start,
+            slice: found.map(|(index, key, _)| (index, key)),
+        }
+    }
+
+    pub(super) fn drag_slice(&mut self, drag: &mut SliceDrag, pixel: (i32, i32)) {
+        let sprite = self.doc.sprite();
+        let inside = |(x, y): (i32, i32)| {
+            (
+                x.clamp(0, sprite.width() as i32 - 1),
+                y.clamp(0, sprite.height() as i32 - 1),
+            )
+        };
+        let new = Bounds::around(inside(drag.start), inside(pixel));
+        let Some((index, before)) = drag.slice else {
+            if pixel != drag.start {
+                let index = self.doc.add_slice(new);
+                self.slice = Some(index);
+                let key = self.doc.sprite().slices()[index].keys()[0];
+                drag.slice = Some((index, key));
+            }
+            return;
+        };
+        let delta = (pixel.0 - drag.start.0, pixel.1 - drag.start.1);
+        let bounds = match drag.grab {
+            Grab::Create => new,
+            Grab::Move => Bounds {
+                x: before.bounds.x + delta.0,
+                y: before.bounds.y + delta.1,
+                ..before.bounds
+            },
+            Grab::Resize(x, y) => resized(before.bounds, (x, y), delta),
+        };
+        self.doc.set_slice_key(index, SliceKey { bounds, ..before });
+    }
+
+    pub(super) fn paint_slices(&self, painter: &Painter) {
+        let frame = self.doc.active_frame();
+        for (index, slice) in self.doc.sprite().slices().iter().enumerate() {
+            let selected = self.selected_slice() == Some(index);
+            if let Some(key) = slice.visible_key(frame) {
+                self.paint_slice(painter, slice, key, selected);
+            }
+        }
+    }
+
+    fn paint_slice(&self, painter: &Painter, slice: &Slice, key: &SliceKey, selected: bool) {
+        let color = color32(slice.color);
+        let rect = self.canvas.screen_rect(key.bounds, self.canvas_rect);
+        let line = Stroke::new(if selected { 2.0 } else { 1.0 }, color);
+        painter.rect_stroke(rect, 0.0, line, StrokeKind::Outside);
+
+        let absolute = |(x, y): (i32, i32), width, height| {
+            let bounds = Bounds {
+                x: key.bounds.x + x,
+                y: key.bounds.y + y,
+                width,
+                height,
+            };
+            self.canvas.screen_rect(bounds, self.canvas_rect)
+        };
+        if let Some(center) = key.center {
+            let center = absolute((center.x, center.y), center.width, center.height);
+            let thin = Stroke::new(1.0, color.gamma_multiply(0.7));
+            for x in [center.left(), center.right()] {
+                painter.vline(x, rect.y_range(), thin);
+            }
+            for y in [center.top(), center.bottom()] {
+                painter.hline(rect.x_range(), y, thin);
+            }
+        }
+        if let Some(pivot) = key.pivot {
+            let center = absolute(pivot, 1, 1).center();
+            for (width, color) in [(4.0, egui::Color32::BLACK), (2.0, color)] {
+                let line = Stroke::new(width, color);
+                painter.hline(center.x - 7.0..=center.x + 7.0, center.y, line);
+                painter.vline(center.x, center.y - 7.0..=center.y + 7.0, line);
+            }
+        }
+
+        let font = FontId::proportional(11.0);
+        let galley = painter.layout_no_wrap(slice.name.clone(), font, theme::CANVAS);
+        let label = Align2::LEFT_BOTTOM
+            .anchor_size(rect.left_top() - vec2(line.width, 1.0), galley.size() + vec2(8.0, 2.0));
+        painter.rect_filled(label, 2.0, color);
+        painter.galley(label.min + vec2(4.0, 1.0), galley, theme::CANVAS);
+
+        if selected {
+            for (_, _, handle) in handles(rect) {
+                let square = Rect::from_center_size(handle, Vec2::splat(7.0));
+                painter.rect_filled(square, 1.0, egui::Color32::WHITE);
+                painter.rect_stroke(square, 1.0, Stroke::new(1.0, color), StrokeKind::Inside);
+            }
+        }
+    }
+
+    pub(super) fn slices_panel(&mut self, ui: &mut Ui) {
+        let selected = self.selected_slice();
+        let mut remove = false;
+        heading_with_buttons(ui, "Slices", |ui| {
+            let enabled = selected.is_some();
+            remove = icon_button(ui, icon::TRASH, "Delete slice", "", enabled).clicked();
+        });
+        if self.doc.sprite().slices().is_empty() {
+            let hint = "Drag on the canvas to mark a part of the sprite as a slice.";
+            ui.colored_label(theme::MUTED, hint);
+            return;
+        }
+        egui::ScrollArea::vertical()
+            .id_salt("slices")
+            .max_height(150.0)
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.visuals_mut().selection.bg_fill = theme::RAISED;
+                ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
+                    for (index, slice) in self.doc.sprite().slices().iter().enumerate() {
+                        let button = egui::Button::selectable(selected == Some(index), &slice.name)
+                            .truncate()
+                            .min_size(vec2(0.0, 28.0));
+                        if ui.add(button).clicked() {
+                            self.slice = Some(index);
+                        }
+                    }
+                });
+            });
+        if let Some(index) = selected {
+            divider(ui);
+            self.slice_fields(ui, index);
+            if remove {
+                self.doc.remove_slice(index);
+                self.slice = None;
+                self.slice_name = None;
+            }
+        }
+    }
+
+    fn slice_fields(&mut self, ui: &mut Ui, index: usize) {
+        let slice = &self.doc.sprite().slices()[index];
+        let typing = self.slice_name.take().filter(|(i, _)| *i == index);
+        let mut name = typing.map_or_else(|| slice.name.clone(), |(_, name)| name);
+        let edit = egui::TextEdit::singleline(&mut name)
+            .char_limit(200)
+            .hint_text("Slice name")
+            .desired_width(f32::INFINITY);
+        // Named after the slice, so that selecting another one ends editing.
+        let response = ui.add(edit.id_salt(("slice name", index)));
+        let frame = self.doc.active_frame();
+        let key = slice.key(frame).copied();
+        if response.has_focus() {
+            self.slice_name = Some((index, name));
+        } else if response.lost_focus() && !name.trim().is_empty() {
+            self.doc.rename_slice(index, name.trim());
+        }
+
+        let Some(mut key) = key else {
+            ui.colored_label(theme::MUTED, "Not on this frame yet.");
+            return;
+        };
+        let bounds = &mut key.bounds;
+        numbers(
+            ui,
+            &mut [
+                ("X", &mut bounds.x, -LIMIT..=LIMIT),
+                ("Y", &mut bounds.y, -LIMIT..=LIMIT),
+                ("W", &mut bounds.width, 0..=LIMIT),
+                ("H", &mut bounds.height, 0..=LIMIT),
+            ],
+        );
+        let (width, height) = (key.bounds.width, key.bounds.height);
+
+        let mut nine = key.center.is_some();
+        ui.checkbox(&mut nine, "9-slice")
+            .on_hover_text("Marks the middle part that stretches");
+        let middle = Bounds {
+            x: width / 3,
+            y: height / 3,
+            width: width - 2 * (width / 3),
+            height: height - 2 * (height / 3),
+        };
+        key.center = nine.then(|| key.center.unwrap_or(middle));
+        if let Some(center) = &mut key.center {
+            numbers(
+                ui,
+                &mut [
+                    ("X", &mut center.x, 0..=width.max(0)),
+                    ("Y", &mut center.y, 0..=height.max(0)),
+                    ("W", &mut center.width, 0..=width.max(0)),
+                    ("H", &mut center.height, 0..=height.max(0)),
+                ],
+            );
+        }
+
+        let mut pivot = key.pivot.is_some();
+        ui.checkbox(&mut pivot, "Pivot")
+            .on_hover_text("Marks the point it turns around or stands on");
+        key.pivot = pivot.then(|| key.pivot.unwrap_or((width / 2, height / 2)));
+        if let Some((x, y)) = &mut key.pivot {
+            numbers(ui, &mut [("X", x, -LIMIT..=LIMIT), ("Y", y, -LIMIT..=LIMIT)]);
+        }
+        self.doc.set_slice_key(index, key);
+
+        if self.doc.sprite().frames().len() > 1 {
+            ui.add_space(4.0);
+            let text = format!("Set on frame {}, lasts until changed.", key.frame + 1);
+            ui.colored_label(theme::MUTED, text);
+            let button = egui::Button::new("Change from this frame on");
+            if ui
+                .add_enabled(key.frame != frame, button)
+                .on_hover_text("Lets the slice move or resize during the animation")
+                .clicked()
+            {
+                self.doc.add_slice_key(index);
+            }
+        }
+    }
+}
+
+/// The corners and edge middles of a rectangle, with the edges they move.
+fn handles(rect: Rect) -> [(i32, i32, Pos2); 8] {
+    let at = |x: i32, y: i32| {
+        let along = |side: i32, range: egui::Rangef| match side {
+            -1 => range.min,
+            0 => range.center(),
+            _ => range.max,
+        };
+        (x, y, pos2(along(x, rect.x_range()), along(y, rect.y_range())))
+    };
+    [
+        at(-1, -1),
+        at(1, -1),
+        at(-1, 1),
+        at(1, 1),
+        at(0, -1),
+        at(0, 1),
+        at(-1, 0),
+        at(1, 0),
+    ]
+}
+
+/// Moves some edges, leaving at least one pixel.
+fn resized(bounds: Bounds, (x, y): (i32, i32), delta: (i32, i32)) -> Bounds {
+    let axis = |start: i32, length: i32, side: i32, delta: i32| match side {
+        -1 => {
+            let delta = delta.min(length - 1);
+            (start + delta, length - delta)
+        }
+        0 => (start, length),
+        _ => (start, (length + delta).max(1)),
+    };
+    let (left, width) = axis(bounds.x, bounds.width, x, delta.0);
+    let (top, height) = axis(bounds.y, bounds.height, y, delta.1);
+    Bounds {
+        x: left,
+        y: top,
+        width,
+        height,
+    }
+}
