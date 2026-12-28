@@ -1179,6 +1179,146 @@ fn selecting_and_moving() {
 }
 
 #[test]
+fn selecting_ellipses_and_with_the_lasso() {
+    let mut harness = harness();
+    let count = |harness: &Harness<'_, Option<App>>| selected(harness).map_or(0, |s| s.2);
+    let shift = |harness: &mut Harness<'_, Option<App>>, held| {
+        let modifiers = if held { Modifiers::SHIFT } else { Modifiers::NONE };
+        harness.event(Event::ModifiersChanged(modifiers));
+        harness.run();
+    };
+    press(&mut harness, Modifiers::SHIFT, Key::M);
+    assert_eq!(app(&harness).tool(), Tool::EllipseMarquee);
+    stroke(&mut harness, (4, 4), (8, 8));
+    assert_eq!(selected(&harness), Some(((5, 4), (7, 8), 21)));
+    // Moving it works as with the others.
+    stroke(&mut harness, (6, 6), (16, 6));
+    assert_eq!(selected(&harness), Some(((15, 4), (17, 8), 21)));
+
+    // Shift makes a circle, but only adds to the selection when it was held from
+    // the beginning.
+    let (from, to) = (at(&harness, 2, 14), at(&harness, 6, 16));
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(to));
+    harness.run();
+    assert!(count(&harness) < 21);
+    shift(&mut harness, true);
+    assert_eq!(selected(&harness), Some(((3, 14), (5, 18), 21)));
+    button(&mut harness, to, false);
+    let (from, to) = (at(&harness, 20, 20), at(&harness, 24, 20));
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(to));
+    harness.run();
+    assert_eq!(count(&harness), 21 + 5);
+    button(&mut harness, to, false);
+    shift(&mut harness, false);
+    stroke(&mut harness, (30, 1), (30, 1));
+    assert_eq!(count(&harness), 0);
+
+    press(&mut harness, Modifiers::NONE, Key::Q);
+    assert_eq!(app(&harness).tool(), Tool::Lasso);
+    let path = [(4, 4), (12, 4), (12, 12), (4, 12)].map(|(x, y)| at(&harness, x, y));
+    button(&mut harness, path[0], true);
+    for pos in &path[1..] {
+        harness.event(Event::PointerMoved(*pos));
+        harness.run();
+    }
+    button(&mut harness, path[3], false);
+    assert_eq!(selected(&harness), Some(((4, 4), (12, 12), 81)));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(selected(&harness), None);
+}
+
+#[test]
+fn selecting_with_the_polygonal_lasso() {
+    let mut harness = harness();
+    let click_at = |harness: &mut Harness<'_, Option<App>>, x, y| stroke(harness, (x, y), (x, y));
+    press(&mut harness, Modifiers::SHIFT, Key::Q);
+    assert_eq!(app(&harness).tool(), Tool::PolygonLasso);
+
+    // Closed by a click on the first corner.
+    for (x, y) in [(4, 4), (12, 4), (12, 12), (4, 12)] {
+        click_at(&mut harness, x, y);
+        assert_eq!(selected(&harness), None);
+    }
+    click_at(&mut harness, 4, 4);
+    assert_eq!(selected(&harness), Some(((4, 4), (12, 12), 81)));
+
+    // Drawing the lines by dragging works too, up to a click where the last one
+    // ended. The old selection stays until then.
+    stroke(&mut harness, (20, 4), (24, 4));
+    stroke(&mut harness, (20, 8), (24, 8));
+    assert_eq!(selected(&harness).unwrap().2, 81);
+    click_at(&mut harness, 24, 8);
+    assert_eq!(selected(&harness), Some(((20, 4), (24, 8), 15)));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(selected(&harness).unwrap().2, 81);
+
+    // Keys take corners back, finish or give up.
+    for (x, y) in [(16, 20), (20, 20), (30, 30), (28, 2)] {
+        click_at(&mut harness, x, y);
+    }
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::NONE, Key::Backspace);
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(selected(&harness), Some(((16, 20), (20, 20), 5)));
+    click_at(&mut harness, 2, 2);
+    click_at(&mut harness, 9, 2);
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(selected(&harness), Some(((16, 20), (20, 20), 5)));
+
+    // Shift from the first click on adds, and keeps the lines even later.
+    harness.event(Event::ModifiersChanged(Modifiers::SHIFT));
+    click_at(&mut harness, 2, 2);
+    click_at(&mut harness, 9, 3);
+    click_at(&mut harness, 9, 3);
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    harness.run();
+    assert_eq!(selected(&harness), Some(((2, 2), (20, 20), 5 + 8)));
+
+    // Another tool forgets it. A double-click elsewhere selects nothing.
+    click_at(&mut harness, 2, 28);
+    press(&mut harness, Modifiers::NONE, Key::B);
+    press(&mut harness, Modifiers::SHIFT, Key::Q);
+    click_at(&mut harness, 28, 28);
+    click_at(&mut harness, 28, 28);
+    assert_eq!(selected(&harness), None);
+}
+
+#[test]
+fn expanding_and_selecting_again() {
+    let mut harness = harness();
+    press(&mut harness, Modifiers::NONE, Key::M);
+    stroke(&mut harness, (10, 10), (14, 14));
+    menu(&mut harness, "Edit", "Expand Selection");
+    type_into(&mut harness, Role::SpinButton, "Expand by", "2");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    if harness.query_by_label("Cancel").is_some() {
+        click(&mut harness, "Expand");
+    }
+    let round = selected(&harness).unwrap();
+    assert_eq!((round.0, round.1), ((9, 8), (15, 16)));
+
+    // The settings are still there.
+    menu(&mut harness, "Edit", "Contract Selection");
+    click(&mut harness, "Square");
+    click(&mut harness, "Contract");
+    assert!(selected(&harness).unwrap().2 < 25 + 1);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(selected(&harness), Some(round));
+    menu(&mut harness, "Edit", "Border of Selection");
+    click(&mut harness, "Select");
+    assert!(!app(&harness).document().selection().unwrap().contains(12, 12));
+
+    let last = selected(&harness);
+    press(&mut harness, Modifiers::COMMAND, Key::D);
+    assert_eq!(selected(&harness), None);
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::D);
+    assert_eq!(selected(&harness), last);
+}
+
+#[test]
 fn shift_clicking_draws_lines() {
     let mut harness = harness();
     let painted = |harness: &Harness<'_, Option<App>>| {
@@ -2237,6 +2377,29 @@ fn screenshots() {
     stroke(&mut harness, (15, 10), (28, 20));
     click(&mut harness, "New selection");
     save(&mut harness, "marquee.png");
+    press(&mut harness, Modifiers::COMMAND, Key::D);
+    press(&mut harness, Modifiers::SHIFT, Key::Q);
+    for (x, y) in [(6, 5), (20, 3), (25, 16)] {
+        stroke(&mut harness, (x, y), (x, y));
+    }
+    harness.event(Event::PointerMoved(at(&harness, 12, 20)));
+    harness.run();
+    save(&mut harness, "polygon.png");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    menu(&mut harness, "Edit", "Expand Selection");
+    save(&mut harness, "expand.png");
+    click(&mut harness, "Expand");
+    harness.get_by_role_and_label(Role::Button, "Edit").click();
+    harness.run();
+    save(&mut harness, "edit-menu.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press(&mut harness, Modifiers::NONE, Key::M);
+    stroke(&mut harness, (1, 1), (1, 1));
+    stroke(&mut harness, (1, 1), (1, 1));
+    stroke(&mut harness, (8, 4), (20, 14));
+    click(&mut harness, "Subtract from selection");
+    stroke(&mut harness, (15, 10), (28, 20));
+    click(&mut harness, "New selection");
     click(&mut harness, "RotSprite");
     type_into(&mut harness, Role::SpinButton, "Selection angle", "30");
     press(&mut harness, Modifiers::NONE, Key::Enter);

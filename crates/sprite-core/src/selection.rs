@@ -36,6 +36,24 @@ impl Selection {
         Self { bounds, mask }.trimmed()
     }
 
+    /// The pixels within `bounds` that are part of any of the `rows`, which are
+    /// one pixel high.
+    pub(crate) fn from_rows(bounds: Bounds, rows: Vec<Bounds>) -> Option<Self> {
+        if bounds.is_empty() {
+            return None;
+        }
+        let mut mask = vec![false; bounds.width as usize * bounds.height as usize];
+        for row in rows {
+            let row = row.intersection(bounds);
+            if !row.is_empty() {
+                let start = (row.y - bounds.y) as usize * bounds.width as usize;
+                let start = start + (row.x - bounds.x) as usize;
+                mask[start..start + row.width as usize].fill(true);
+            }
+        }
+        Self { bounds, mask }.trimmed()
+    }
+
     fn trimmed(self) -> Option<Self> {
         let width = self.bounds.width as usize;
         let rows = || self.mask.chunks(width);

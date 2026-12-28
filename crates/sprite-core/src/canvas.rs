@@ -134,7 +134,7 @@ fn is_aligned(set: &Tileset, offset: (i32, i32)) -> bool {
 }
 
 impl Sprite {
-    fn whole(&self) -> Bounds {
+    pub(crate) fn whole(&self) -> Bounds {
         Bounds {
             x: 0,
             y: 0,

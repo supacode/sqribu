@@ -29,7 +29,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{
-    Bounds, Brush, Clip, Color, Combine, Document, FillOptions, Image, MAX_BRUSH, MAX_INDEXED, MAX_SIZE, Pixel, Selection, Shape, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
+    Bounds, Brush, Clip, Color, Combine, Document, FillOptions, Image, MAX_BRUSH, MAX_INDEXED, MAX_SIZE, Pixel, Reshape, Selection, Shape, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
     decode_aseprite, decode_png, encode_aseprite, encode_png, is_aseprite,
 };
 
@@ -52,7 +52,7 @@ use onion::Onion;
 use palettes::{OwnPreset, PaletteChoice};
 use projects::Project;
 use resize::{CanvasSize, SpriteSize};
-use select::{MoveDrag, SelectDrag};
+use select::{EdgeSettings, MoveDrag, SelectDrag};
 use slices::SliceDrag;
 use symmetry::Axis;
 use system_menu::SystemMenu;
@@ -91,12 +91,15 @@ pub enum Tool {
     Gradient,
     Eyedropper,
     Marquee,
+    EllipseMarquee,
+    Lasso,
+    PolygonLasso,
     Wand,
     Slice,
 }
 
 impl Tool {
-    const ALL: [(Self, &str); 11] = [
+    const ALL: [(Self, &str); 14] = [
         (Self::Pencil, icon::PENCIL_SIMPLE),
         (Self::Eraser, icon::ERASER),
         (Self::Line, icon::LINE_SEGMENT),
@@ -106,6 +109,9 @@ impl Tool {
         (Self::Gradient, icon::GRADIENT),
         (Self::Eyedropper, icon::EYEDROPPER),
         (Self::Marquee, icon::SELECTION),
+        (Self::EllipseMarquee, icon::CIRCLE_DASHED),
+        (Self::Lasso, icon::LASSO),
+        (Self::PolygonLasso, icon::POLYGON),
         (Self::Wand, icon::MAGIC_WAND),
         (Self::Slice, icon::BOUNDING_BOX),
     ];
@@ -126,6 +132,9 @@ impl Tool {
             Self::Gradient => "Gradient",
             Self::Eyedropper => "Eyedropper",
             Self::Marquee => "Marquee",
+            Self::EllipseMarquee => "Oval Marquee",
+            Self::Lasso => "Lasso",
+            Self::PolygonLasso => "Polygon Lasso",
             Self::Wand => "Magic Wand",
             Self::Slice => "Slice",
         }
@@ -143,7 +152,10 @@ impl Tool {
 
     /// Whether it selects pixels, which needs Alt for something else.
     fn selects(self) -> bool {
-        matches!(self, Self::Marquee | Self::Wand)
+        matches!(
+            self,
+            Self::Marquee | Self::EllipseMarquee | Self::Lasso | Self::PolygonLasso | Self::Wand
+        )
     }
 }
 
@@ -187,6 +199,7 @@ enum Dialog {
     SavePreset(String),
     /// How many colors to use at most.
     PaletteFromSprite(usize),
+    ReshapeSelection(Reshape),
     /// Settings for a tilemap layer. The size is for a new tileset.
     Tilemap {
         tileset: Option<usize>,
@@ -214,6 +227,8 @@ enum Drag {
     Gradient(GradientDrag),
     Pick { secondary: bool },
     Select(SelectDrag),
+    /// The last corner of the polygon being put into place.
+    Corner,
     Move(MoveDrag),
     /// Scaling or turning what is selected.
     Handle(HandleDrag),
@@ -298,6 +313,7 @@ pub struct App {
     filled: bool,
     /// What selecting does with the selection there is.
     combine: Combine,
+    edge: EdgeSettings,
     /// How different colors the magic wand takes for the same.
     tolerance: u8,
     turning: Turning,
@@ -362,6 +378,7 @@ impl App {
             onion: Onion::default(),
             filled: false,
             combine: Combine::Replace,
+            edge: EdgeSettings::default(),
             tolerance: 0,
             turning: Turning::default(),
             connected: true,
@@ -466,6 +483,7 @@ impl App {
 
         let mut command = self.system_choice();
         if self.dialog.is_none() && command.is_none() {
+            self.polygon_keys(&ctx);
             command = self.shortcuts(&ctx);
         }
         egui::Panel::top("bar")
@@ -722,7 +740,14 @@ impl App {
                 "Shift-click for a line from the last point"
             }
             (Tool::Line | Tool::Rectangle | Tool::Ellipse, _) => return self.shape_options(ui),
-            (Tool::Marquee | Tool::Wand, _) => return self.selection_options(ui),
+            (
+                Tool::Marquee
+                | Tool::EllipseMarquee
+                | Tool::Lasso
+                | Tool::PolygonLasso
+                | Tool::Wand,
+                _,
+            ) => return self.selection_options(ui),
             (Tool::Fill, _) => return self.fill_options(ui),
             (Tool::Gradient, _) => return self.gradient_options(ui),
             (Tool::Eyedropper, false) => "Picks a color. With other tools, hold Alt",
@@ -1081,6 +1106,7 @@ impl App {
         }
         self.paint_selection(ui, &painter);
         self.paint_handles(ui, &painter, hovered);
+        self.paint_polygon(ui, &painter, hovered);
 
         self.hover = None;
         let pointer = ui.input(|i| i.pointer.hover_pos());
@@ -1232,7 +1258,14 @@ impl App {
                 let shift = ui.input(|i| i.modifiers.shift);
                 self.drag_gradient(gradient, cell, shift);
             }
-            Some(Drag::Select(select)) => self.drag_selection(select, cell),
+            Some(Drag::Select(select)) => {
+                let shift = ui.input(|i| i.modifiers.shift);
+                self.drag_selection(select, cell, shift);
+            }
+            Some(Drag::Corner) => {
+                let shift = ui.input(|i| i.modifiers.shift);
+                self.drag_corner(cell, shift);
+            }
             Some(Drag::Move(moving)) => self.drag_selected(moving, cell),
             Some(Drag::Handle(handle)) => {
                 let modifiers = ui.input(|i| i.modifiers);
@@ -1446,6 +1479,7 @@ impl App {
             Command::SaveAs => {
                 self.save(None);
             }
+            Command::Undo if self.project.polygon.is_some() => self.remove_corner(),
             Command::Undo => self.project.doc.undo(),
             Command::Redo => self.project.doc.redo(),
             Command::Cut => self.cut(),
@@ -1453,7 +1487,11 @@ impl App {
             Command::Paste => self.request_paste(),
             Command::Clear => self.project.doc.clear(),
             Command::SelectAll => self.project.doc.select_all(),
+            Command::Reselect => self.project.doc.reselect(),
             Command::InvertSelection => self.project.doc.invert_selection(),
+            Command::ReshapeSelection(reshape) => {
+                self.dialog = Some(Dialog::ReshapeSelection(reshape));
+            }
             Command::Nudge { x, y } => {
                 self.project.playback = None;
                 self.project.doc.nudge((x, y));
@@ -1761,6 +1799,7 @@ impl App {
                     Dialog::Sheet(preview) => self.sheet_dialog(ui, preview),
                     Dialog::SavePreset(name) => self.save_preset_dialog(ui, name),
                     Dialog::PaletteFromSprite(limit) => self.palette_from_sprite_dialog(ui, limit),
+                    Dialog::ReshapeSelection(reshape) => self.reshape_dialog(ui, *reshape),
                     Dialog::Tilemap {
                         tileset,
                         width,

@@ -3,28 +3,72 @@
 use std::{sync::Arc, time::Duration};
 
 use eframe::egui::{
-    self, Color32, ColorImage, CursorIcon, Modifiers, Painter, Pos2, Stroke, Ui, ViewportCommand,
-    pos2,
+    self, Color32, ColorImage, CursorIcon, Key, Modifiers, Painter, Pos2, Stroke, Ui, ViewportCommand,
+    pos2, vec2,
 };
 use egui_phosphor::regular as icon;
-use sprite_core::{Bounds, Clip, Color, Combine, Image, MAX_SIZE, Selection};
+use sprite_core::{Bounds, Clip, Color, Combine, Image, MAX_RESHAPE, MAX_SIZE, Reshape, Selection, Shape};
 
-use super::{App, Command, Drag, Tool};
-use crate::widgets::{color32, toggle_button, tolerance_field};
+use super::{App, Command, Drag, Tool, dialog_buttons, enter_pressed, theme};
+use crate::widgets::{choices, color32, toggle_button, tolerance_field};
 
 /// Length of the dashes around the selection, in points.
 const DASH: f32 = 4.0;
 /// Outlines with more lines than this are too busy to be of use.
 const MAX_LINES: usize = 20_000;
+/// How close to the first corner of a polygon a click closes it, in points.
+const CLOSING: f32 = 5.0;
 
 /// A selection being made.
 pub(super) struct SelectDrag {
-    from: (i32, i32),
-    last: (i32, i32),
+    /// Stays the same even if a key changes the tool on the way.
+    tool: Tool,
+    /// The cells it went through with the lasso, otherwise only the first and
+    /// the last one.
+    path: Vec<(i32, i32)>,
+    /// Shift makes squares and circles, but not while it is still held for
+    /// adding to the selection.
+    shift_was_up: bool,
     /// Until the pointer moves it is a click, which selects nothing.
     moved: bool,
     before: Option<Arc<Selection>>,
     how: Combine,
+}
+
+/// Corners that have been clicked, for selecting what is between them.
+pub(super) struct Polygon {
+    corners: Vec<(i32, i32)>,
+    /// Where the pointer was for the last corner, which may be next to it.
+    clicked: (i32, i32),
+    how: Combine,
+    /// Pixels and tiles do not mix.
+    cell_size: (i32, i32),
+    /// The corners that `outline` is for, with the one at the pointer.
+    shown: Vec<(i32, i32)>,
+    outline: Vec<[(i32, i32); 2]>,
+}
+
+impl Polygon {
+    /// The cell to use for the last corner. `even` keeps the angle of its line
+    /// even.
+    fn corner(&self, before: Option<&(i32, i32)>, cell: (i32, i32), even: bool) -> (i32, i32) {
+        match before {
+            Some(before) if even => Shape::Line.constrain(*before, cell),
+            _ => cell,
+        }
+    }
+}
+
+/// How to move the edge of a selection.
+pub(super) struct EdgeSettings {
+    by: u32,
+    round: bool,
+}
+
+impl Default for EdgeSettings {
+    fn default() -> Self {
+        Self { by: 1, round: true }
+    }
 }
 
 /// What is selected being moved.
@@ -60,6 +104,7 @@ impl App {
         let doc = &self.project.doc;
         let (x, y) = self.project.canvas.pixel_at(pos, self.canvas_rect);
         self.combine(modifiers) == Combine::Replace
+            && self.project.polygon.is_none()
             && doc.can_draw()
             && doc.selection().is_some_and(|selection| selection.contains(x, y))
     }
@@ -97,15 +142,19 @@ impl App {
             self.select_similar(from, how);
             return None;
         }
+        if self.tool == Tool::PolygonLasso {
+            return self.click_corner(pos, from, how, modifiers.shift);
+        }
         let mut drag = SelectDrag {
-            from,
-            last: from,
+            tool: self.tool,
+            path: vec![from],
+            shift_was_up: !modifiers.shift,
             moved: false,
             before: doc.selection().cloned(),
             how,
         };
         if how != Combine::Replace {
-            self.update_selection(&mut drag, from);
+            self.update_selection(&mut drag);
         }
         Some(Drag::Select(drag))
     }
@@ -117,18 +166,204 @@ impl App {
         doc.commit();
     }
 
-    fn update_selection(&mut self, drag: &mut SelectDrag, cell: (i32, i32)) {
+    fn update_selection(&mut self, drag: &mut SelectDrag) {
         drag.moved = true;
-        drag.last = cell;
         let doc = &mut self.project.doc;
-        let new = doc.rectangle(drag.from, cell);
+        let (from, to) = (drag.path[0], drag.path[drag.path.len() - 1]);
+        let new = match drag.tool {
+            Tool::Lasso => doc.polygon(&drag.path),
+            Tool::EllipseMarquee => doc.ellipse(from, to),
+            _ => doc.rectangle(from, to),
+        };
         doc.select(Selection::combine(drag.before.as_deref(), new, drag.how));
     }
 
-    pub(super) fn drag_selection(&mut self, drag: &mut SelectDrag, cell: (i32, i32)) {
-        if cell != drag.last {
-            self.update_selection(drag, cell);
+    pub(super) fn drag_selection(&mut self, drag: &mut SelectDrag, cell: (i32, i32), shift: bool) {
+        drag.shift_was_up |= !shift;
+        let even = shift && drag.shift_was_up && drag.tool != Tool::Lasso;
+        let to = if even { Shape::Rectangle.constrain(drag.path[0], cell) } else { cell };
+        if drag.path.last() == Some(&to) {
+            return;
         }
+        if drag.tool != Tool::Lasso {
+            drag.path.truncate(1);
+        }
+        drag.path.push(to);
+        self.update_selection(drag);
+    }
+
+    /// Adds a corner to the polygon, or finishes it with a click on the first
+    /// one or a second click on the last one.
+    fn click_corner(&mut self, pos: Pos2, cell: (i32, i32), how: Combine, shift: bool) -> Option<Drag> {
+        let Some(polygon) = &mut self.project.polygon else {
+            self.project.polygon = Some(Polygon {
+                corners: vec![cell],
+                clicked: cell,
+                how,
+                cell_size: self.project.doc.cell_size(),
+                shown: Vec::new(),
+                outline: Vec::new(),
+            });
+            return Some(Drag::Corner);
+        };
+        // Left from dragging a corner back to the one before it.
+        polygon.corners.dedup();
+        let to = polygon.corner(polygon.corners.last(), cell, shift);
+        let again = std::mem::replace(&mut polygon.clicked, cell) == cell;
+        if again || self.closes_polygon(pos) {
+            self.finish_polygon();
+            return None;
+        }
+        if let Some(polygon) = &mut self.project.polygon {
+            polygon.corners.push(to);
+        }
+        Some(Drag::Corner)
+    }
+
+    /// Whether a click would go back to the first corner.
+    fn closes_polygon(&self, pos: Pos2) -> bool {
+        let Some(polygon) = &self.project.polygon else {
+            return false;
+        };
+        let first = polygon.corners[0];
+        polygon.corners.len() > 1
+            && (self.cell_at(pos) == first || self.cell_center(first).distance(pos) <= CLOSING)
+    }
+
+    fn cell_center(&self, (x, y): (i32, i32)) -> Pos2 {
+        let (width, height) = self.project.doc.cell_size();
+        let bounds = Bounds {
+            x: x * width,
+            y: y * height,
+            width,
+            height,
+        };
+        self.project.canvas.screen_rect(bounds, self.canvas_rect).center()
+    }
+
+    /// Moves the last corner while the button is held.
+    pub(super) fn drag_corner(&mut self, cell: (i32, i32), shift: bool) {
+        let Some(polygon) = &mut self.project.polygon else {
+            return;
+        };
+        // From the first one, that makes a line to the second.
+        if polygon.corners.len() == 1 {
+            if polygon.corners[0] == cell {
+                return;
+            }
+            polygon.corners.push(cell);
+        }
+        polygon.clicked = cell;
+        let last = polygon.corners.len() - 1;
+        polygon.corners[last] = polygon.corner(polygon.corners.get(last - 1), cell, shift);
+    }
+
+    /// Selects what is inside of the corners. A single one is like a click with
+    /// the other tools.
+    fn finish_polygon(&mut self) {
+        let Some(polygon) = self.project.polygon.take() else {
+            return;
+        };
+        let doc = &mut self.project.doc;
+        let click = polygon.corners.len() == 1 && polygon.how == Combine::Replace;
+        let new = if click { None } else { doc.polygon(&polygon.corners) };
+        doc.select(Selection::combine(doc.selection().map(Arc::as_ref), new, polygon.how));
+        doc.commit();
+    }
+
+    /// Takes back the last corner of the polygon.
+    pub(super) fn remove_corner(&mut self) {
+        if let Some(polygon) = &mut self.project.polygon {
+            polygon.corners.pop();
+            match polygon.corners.last() {
+                Some(last) => polygon.clicked = *last,
+                None => self.project.polygon = None,
+            }
+        }
+    }
+
+    /// Keys that mean something else until the polygon is finished.
+    pub(super) fn polygon_keys(&mut self, ctx: &egui::Context) {
+        // Something else may have been switched to in the middle of it.
+        let fits = |polygon: &Polygon| {
+            self.tool == Tool::PolygonLasso && polygon.cell_size == self.project.doc.cell_size()
+        };
+        if !self.project.polygon.as_ref().is_some_and(fits) {
+            self.project.polygon = None;
+            return;
+        }
+        let busy = self.drag.is_some() || egui::Popup::is_any_open(ctx);
+        if busy || ctx.memory(|m| m.focused().is_some()) {
+            return;
+        }
+        let pressed = |key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key));
+        if pressed(Key::Escape) {
+            self.project.polygon = None;
+        } else if pressed(Key::Enter) {
+            self.finish_polygon();
+        } else if pressed(Key::Delete) || pressed(Key::Backspace) {
+            self.remove_corner();
+        }
+    }
+
+    /// The outline of what the polygon would select, with a corner at the
+    /// pointer.
+    pub(super) fn paint_polygon(&mut self, ui: &Ui, painter: &Painter, hovered: bool) {
+        let (pointer, shift) = ui.input(|i| (i.pointer.hover_pos(), i.modifiers.shift));
+        let pointer = pointer.filter(|_| hovered && self.drag.is_none());
+        let next = pointer.map(|pos| (self.cell_at(pos), self.closes_polygon(pos)));
+        let Some(polygon) = &mut self.project.polygon else {
+            return;
+        };
+        let mut corners = polygon.corners.clone();
+        let mut closes = false;
+        if let Some((cell, on_first)) = next {
+            closes = on_first;
+            if !closes {
+                corners.push(polygon.corner(corners.last(), cell, shift));
+            }
+        }
+        if polygon.shown != corners {
+            let inside = self.project.doc.polygon(&corners);
+            polygon.outline = inside.map_or_else(Vec::new, |inside| inside.outline());
+            polygon.shown = corners;
+        }
+        self.project.canvas.paint_brush(painter, self.canvas_rect, &polygon.outline);
+        let first = polygon.corners[0];
+        let color = if closes { theme::ACCENT } else { Color32::WHITE };
+        painter.circle(self.cell_center(first), 3.5, color, Stroke::new(1.0, Color32::BLACK));
+    }
+
+    pub(super) fn reshape_dialog(&mut self, ui: &mut Ui, reshape: Reshape) -> bool {
+        let enter = enter_pressed(ui.ctx());
+        let (title, amount, action) = match reshape {
+            Reshape::Expand => ("Expand selection", "Expand by", "Expand"),
+            Reshape::Contract => ("Contract selection", "Contract by", "Contract"),
+            Reshape::Border => ("Border of selection", "Width", "Select"),
+        };
+        ui.heading(title);
+        ui.add_space(8.0);
+        let label = ui.colored_label(theme::colors().muted, amount).id;
+        let tiles = self.project.doc.places_tiles();
+        let unit = match (tiles, self.edge.by) {
+            (false, _) => " px",
+            (true, 1) => " tile",
+            (true, _) => " tiles",
+        };
+        let field = egui::DragValue::new(&mut self.edge.by).range(1..=MAX_RESHAPE).speed(0.1);
+        ui.add_sized(vec2(ui.available_width(), 32.0), field.suffix(unit)).labelled_by(label);
+        ui.add_space(8.0);
+        ui.colored_label(theme::colors().muted, "Corners");
+        let selected = usize::from(!self.edge.round);
+        if let Some(choice) = choices(ui, &["Round", "Square"], Some(selected), 6.0) {
+            self.edge.round = choice == 0;
+        }
+        ui.add_space(12.0);
+        let (go, cancel) = dialog_buttons(ui, action, enter);
+        if go {
+            self.project.doc.reshape_selection(reshape, self.edge.by, self.edge.round);
+        }
+        go || cancel
     }
 
     pub(super) fn drag_selected(&mut self, drag: &mut MoveDrag, cell: (i32, i32)) {
@@ -146,6 +381,12 @@ impl App {
 
     /// Does what a click is for, if the button was let go without moving.
     pub(super) fn finish_selecting(&mut self) {
+        if let (Some(Drag::Corner), Some(polygon)) = (&self.drag, &self.project.polygon)
+            && polygon.corners.len() > 3
+            && polygon.corners.first() == polygon.corners.last()
+        {
+            self.finish_polygon();
+        }
         match &self.drag {
             Some(Drag::Move(drag)) if !drag.moved && self.tool == Tool::Wand => {
                 self.select_similar(drag.from, Combine::Replace);
@@ -177,13 +418,21 @@ impl App {
         }
         ui.add_space(12.0);
         ui.spacing_mut().item_spacing.x = 8.0;
-        if self.tool == Tool::Marquee
+        if self.tool != Tool::Wand
+            && self.project.polygon.is_none()
             && let Some(placement) = self.project.doc.placement()
         {
             return self.placement_options(ui, &placement);
         }
-        if self.tool == Tool::Marquee {
-            let hint = "Drag to select, or inside the selection to move it";
+        if self.tool != Tool::Wand {
+            let hint = match self.tool {
+                Tool::Lasso => "Drag around what to select, or inside the selection to move it",
+                Tool::PolygonLasso if self.project.polygon.is_some() => {
+                    "Double-click or Enter finishes, Delete takes a corner back, Esc cancels"
+                }
+                Tool::PolygonLasso => "Click the corners of what to select",
+                _ => "Drag to select, or inside the selection to move it",
+            };
             super::tool_hint(ui, hint);
             return;
         }
@@ -285,6 +534,7 @@ impl App {
     /// has something else.
     pub(super) fn paste(&mut self, image: Option<&ColorImage>) {
         self.end_drag();
+        self.project.polygon = None;
         self.rename = None;
         if !self.can_run(Command::Paste) {
             return;

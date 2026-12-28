@@ -20,6 +20,7 @@ mod placement;
 mod playing;
 mod png_io;
 mod scaling;
+mod selecting;
 mod selection;
 mod shape;
 mod sheet;
@@ -47,6 +48,7 @@ pub use palette_file::{PaletteError, PaletteFormat, palette_from_image};
 pub use placement::Placement;
 pub use png_io::{PngError, decode_png, encode_png};
 pub use scaling::Scaling;
+pub use selecting::{MAX_RESHAPE, Reshape};
 pub use selection::{Combine, Selection};
 pub use shape::Shape;
 pub use sheet::{

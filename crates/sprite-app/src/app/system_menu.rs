@@ -379,6 +379,10 @@ fn symbol(icon: &str) -> &'static str {
         icon::ERASER => "eraser",
         icon::SELECTION_ALL => "square.dashed.inset.filled",
         icon::SELECTION_SLASH => "square.slash",
+        icon::SELECTION => "square.dashed",
+        icon::ARROWS_OUT_SIMPLE => "arrow.up.left.and.arrow.down.right.square",
+        icon::ARROWS_IN_SIMPLE => "arrow.down.right.and.arrow.up.left.square",
+        icon::SELECTION_BACKGROUND => "inset.filled.square.dashed",
         icon::SELECTION_INVERSE => "circle.lefthalf.filled",
         icon::FLIP_HORIZONTAL => {
             "arrow.left.and.right.righttriangle.left.righttriangle.right"
