@@ -52,6 +52,12 @@ pub(super) enum Command {
     Tool(Tool),
     SmallerBrush,
     LargerBrush,
+    /// Of what is selected, or dragged over next.
+    NewBrush,
+    /// A saved one, by its place.
+    UseBrush(usize),
+    /// Of a brush made of pixels.
+    TransformBrush(Transform),
 
     /// Takes the colour or tile at a pixel.
     Pick {
@@ -269,6 +275,8 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::Tool(Tool::Slice), &[key(Key::S)]),
             (Command::SmallerBrush, &[key(Key::OpenBracket)]),
             (Command::LargerBrush, &[key(Key::CloseBracket)]),
+            (Command::NewBrush, &[command(Key::B)]),
+            (Command::TransformBrush(Transform::Clockwise), &[shift(Key::R)]),
             (Command::SwapColors, &[key(Key::X)]),
         ],
     ),
@@ -338,6 +346,21 @@ const NUDGES: &[Binding] = &[
     (Command::Nudge { x: 0, y: -FAR }, &[shift(Key::ArrowUp)]),
     (Command::Nudge { x: 0, y: FAR }, &[shift(Key::ArrowDown)]),
 ];
+
+/// Bringing back saved brushes, also summed up.
+const BRUSHES: &[Binding] = &[
+    (Command::UseBrush(0), &[alt(Key::Num1)]),
+    (Command::UseBrush(1), &[alt(Key::Num2)]),
+    (Command::UseBrush(2), &[alt(Key::Num3)]),
+    (Command::UseBrush(3), &[alt(Key::Num4)]),
+    (Command::UseBrush(4), &[alt(Key::Num5)]),
+    (Command::UseBrush(5), &[alt(Key::Num6)]),
+    (Command::UseBrush(6), &[alt(Key::Num7)]),
+    (Command::UseBrush(7), &[alt(Key::Num8)]),
+    (Command::UseBrush(8), &[alt(Key::Num9)]),
+];
+const SAVED_BRUSHES: &[(&str, &str)] = &[("Use a saved brush", "Alt 1 to 9")];
+
 const SELECTION_TOOLS: &[(&str, &str)] = &[
     ("Move selection by 1", "Arrow keys"),
     ("Move selection by 8", "Shift arrow keys"),
@@ -365,7 +388,7 @@ const MOUSE: &[(&str, &str)] = &[
 ];
 
 fn bindings() -> impl Iterator<Item = &'static Binding> {
-    BINDINGS.iter().flat_map(|(_, bindings)| *bindings).chain(NUDGES)
+    BINDINGS.iter().flat_map(|(_, bindings)| *bindings).chain(NUDGES).chain(BRUSHES)
 }
 
 /// The command for a key press.
@@ -425,6 +448,15 @@ impl Command {
             Self::Tool(tool) => tool.name(),
             Self::SmallerBrush => "Smaller Brush",
             Self::LargerBrush => "Larger Brush",
+            Self::NewBrush => "New Brush",
+            Self::UseBrush(_) => "Use Saved Brush",
+            Self::TransformBrush(transform) => match transform {
+                Transform::FlipX => "Flip Brush Horizontally",
+                Transform::FlipY => "Flip Brush Vertically",
+                Transform::Clockwise => "Rotate Brush 90° Clockwise",
+                Transform::Counterclockwise => "Rotate Brush 90° Counterclockwise",
+                Transform::HalfTurn => "Rotate Brush 180°",
+            },
             Self::Pick { secondary, .. } => {
                 if secondary {
                     "Pick as Right Color"
@@ -563,7 +595,9 @@ impl Command {
                 Reshape::Border => icon::SELECTION_BACKGROUND,
             },
             Self::Nudge { .. } => icon::ARROWS_OUT_CARDINAL,
-            Self::Transform(transform) | Self::TransformSprite(transform) => match transform {
+            Self::Transform(transform)
+            | Self::TransformSprite(transform)
+            | Self::TransformBrush(transform) => match transform {
                 Transform::FlipX => icon::FLIP_HORIZONTAL,
                 Transform::FlipY => icon::FLIP_VERTICAL,
                 Transform::Clockwise => icon::ARROW_CLOCKWISE,
@@ -574,6 +608,7 @@ impl Command {
             Self::Tool(tool) => tool.icon(),
             Self::SmallerBrush => icon::MINUS,
             Self::LargerBrush => icon::PLUS,
+            Self::NewBrush | Self::UseBrush(_) => icon::PAINT_BRUSH,
             Self::Pick { secondary, .. } | Self::UsePaletteColor { secondary, .. } => {
                 if secondary {
                     icon::MOUSE_RIGHT_CLICK
@@ -791,6 +826,15 @@ impl App {
                 _ => {}
             }
         }
+        // The same goes for a picture to draw with.
+        if self.custom_brush().is_some() {
+            match command {
+                Command::Transform(transform @ (Transform::FlipX | Transform::FlipY)) => {
+                    return Command::TransformBrush(transform);
+                }
+                _ => {}
+            }
+        }
         if self.tool != Tool::Slice {
             let several = !self.selected_cels().is_single();
             if several && command == Command::Clear && self.project.doc.selection().is_none() {
@@ -823,6 +867,8 @@ impl App {
                 self.tool.selects() && doc.selection().is_some() && doc.can_draw()
             }
             Command::Transform(transform) => doc.can_transform(transform),
+            Command::UseBrush(place) => self.has_saved_brush(place),
+            Command::TransformBrush(_) => self.custom_brush().is_some(),
             Command::CropToSelection => doc.can_crop(),
             // Both need any artwork at all.
             Command::Trim | Command::PaletteFromSprite => doc.can_trim(),
@@ -873,6 +919,12 @@ impl App {
 
     /// The same as text. Empty if there is none.
     pub(super) fn hint(&self, ctx: &egui::Context, command: Command) -> String {
+        let command = match command {
+            Command::Tool(tool) if tool.is_filled() => {
+                Command::Tool(tool.counterpart().unwrap_or(tool))
+            }
+            _ => command,
+        };
         let shortcut = self.shortcut(command);
         shortcut.map_or_else(String::new, |shortcut| shortcut_text(ctx, &shortcut))
     }
@@ -923,7 +975,8 @@ impl App {
             });
             (*title, rows.collect::<Vec<_>>())
         });
-        let others = [("Selection tools", SELECTION_TOOLS), ("Mouse", MOUSE)];
+        let others =
+            [("Brushes", SAVED_BRUSHES), ("Selection tools", SELECTION_TOOLS), ("Mouse", MOUSE)];
         let others = others.map(|(title, rows)| {
             let rows = rows.iter().map(|(label, input)| (*label, (*input).to_owned()));
             (title, rows.collect())
@@ -1030,7 +1083,7 @@ mod tests {
         assert_eq!(command(Key::S, both), Some(Command::SaveAs));
         assert_eq!(command(Key::Plus, both), Some(Command::ZoomIn));
         assert_eq!(command(Key::E, Modifiers::SHIFT), None);
-        assert_eq!(command(Key::B, Modifiers::COMMAND), None);
+        assert_eq!(command(Key::B, Modifiers::COMMAND), Some(Command::NewBrush));
         assert_eq!(command(Key::B, Modifiers::ALT), Some(Command::NewEmptyFrame));
     }
 }

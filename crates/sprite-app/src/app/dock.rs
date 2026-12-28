@@ -13,11 +13,12 @@ const DOCK_PADDING: f32 = 5.0;
 /// Between the dock and the strip above it.
 const STRIP_GAP: f32 = 6.0;
 
-const GROUPS: [&[Tool]; 9] = [
+const GROUPS: [&[Tool]; 10] = [
     &[Tool::Pencil, Tool::Spray],
     &[Tool::Eraser],
     &[Tool::Line, Tool::Curve],
-    &[Tool::Rectangle, Tool::Ellipse],
+    &[Tool::Rectangle, Tool::FilledRectangle],
+    &[Tool::Ellipse, Tool::FilledEllipse],
     &[Tool::Contour, Tool::Polygon],
     &[Tool::Fill, Tool::Gradient],
     &[Tool::Eyedropper],
@@ -59,6 +60,22 @@ impl Dock {
 }
 
 impl App {
+    /// What the key of a tool stands for. Those that come outlined and filled
+    /// have the same one: it brings back the last one used, and pressing it again
+    /// switches to the other.
+    pub(super) fn tool_for_key(&self, tool: Tool) -> Tool {
+        let Some(other) = tool.counterpart() else {
+            return tool;
+        };
+        if self.tool == tool {
+            other
+        } else if self.tool != other && self.dock.shown.contains(&other) {
+            other
+        } else {
+            tool
+        }
+    }
+
     pub(super) fn dock(&mut self, ui: &Ui) {
         // Keys choose tools too.
         if let Some(group) = GROUPS.iter().position(|tools| tools.contains(&self.tool)) {
@@ -133,6 +150,7 @@ impl App {
         // The strip is where the name would be.
         let hint = self.dock.open.is_none().then(|| self.hint(ui.ctx(), Command::Tool(tool)));
         let response = tool_button(ui, tool.icon(), tool.name(), hint.as_deref(), selected, false);
+        fill_icon(ui, tool, response.rect, selected);
         let rect = response.rect;
         if GROUPS[group].len() > 1 {
             let corner = rect.max - Vec2::splat(5.0);
@@ -173,6 +191,7 @@ impl App {
                             let hint = self.hint(ui.ctx(), Command::Tool(*tool));
                             let selected = self.tool == *tool;
                             let button = tool_button(ui, tool.icon(), tool.name(), Some(&hint), selected, held);
+                            fill_icon(ui, *tool, button.rect, selected);
                             let dropped = held && released.is_some_and(|pos| button.rect.contains(pos));
                             if button.clicked() || dropped {
                                 self.tool = *tool;
@@ -198,6 +217,22 @@ impl App {
     /// How much of the canvas the dock takes up.
     pub(super) fn dock_height(&self) -> f32 {
         dock_length(self.dock_rows())
+    }
+}
+
+/// Fills the icon of a tool that draws filled shapes. The font only has outlines.
+fn fill_icon(ui: &Ui, tool: Tool, button: Rect, selected: bool) {
+    let color = if selected { theme::ON_ACCENT } else { theme::colors().text };
+    let middle = button.center();
+    match tool {
+        Tool::FilledRectangle => {
+            let inside = Rect::from_center_size(middle, vec2(15.0, 11.5));
+            ui.painter().rect_filled(inside, 1.0, color);
+        }
+        Tool::FilledEllipse => {
+            ui.painter().circle_filled(middle, 7.5, color);
+        }
+        _ => {}
     }
 }
 

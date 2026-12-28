@@ -104,6 +104,8 @@ impl App {
             self.item(menu, Command::ReshapeSelection(reshape));
         }
         menu.separator();
+        self.item(menu, Command::NewBrush);
+        menu.separator();
         for transform in TRANSFORMS {
             self.item(menu, Command::Transform(transform));
         }

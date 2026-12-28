@@ -10,6 +10,12 @@ impl Document {
     /// as a brush of that `size` makes them. If it is `filled`, it has what is
     /// inside instead, with lines of one pixel around it.
     pub fn draw_polygon(&mut self, corners: &[(i32, i32)], size: i32, filled: bool, pixel: Pixel) {
+        if !filled {
+            return self.outline(corners, size, pixel);
+        }
+        if let Some(first) = corners.first() {
+            self.start_pattern(*first);
+        }
         for part in self.polygon_parts(corners, size, filled) {
             self.fill(part, pixel);
         }
@@ -34,16 +40,14 @@ impl Document {
             }
             return polygon(corners, Bounds::around(start, end));
         }
-        let next = corners.iter().cycle().skip(1);
-        let lines = corners.iter().zip(next).flat_map(|(from, to)| shape::line(*from, *to));
-        self.stamps(lines, size)
+        self.stamps(around(corners), size)
     }
 
     /// Draws a curve between the first two points, bent towards the others, of
     /// which there may be up to two.
     pub fn draw_curve(&mut self, points: &[(i32, i32)], size: i32, pixel: Pixel) {
-        for part in self.stamps(curve(points), size) {
-            self.fill(part, pixel);
+        for (x, y) in curve(points) {
+            self.stamp(x, y, size, pixel);
         }
     }
 
@@ -53,8 +57,28 @@ impl Document {
     }
 
     fn stamps(&self, at: impl IntoIterator<Item = (i32, i32)>, size: i32) -> Vec<Bounds> {
-        at.into_iter().flat_map(|at| self.brush.parts(at, size)).collect()
+        at.into_iter().flat_map(|at| self.brush_parts(at, size)).collect()
     }
+
+    /// Goes around a shape with the brush.
+    pub(crate) fn outline(&mut self, corners: &[(i32, i32)], size: i32, pixel: Pixel) {
+        for (x, y) in around(corners) {
+            self.stamp(x, y, size, pixel);
+        }
+    }
+}
+
+/// The pixels from each corner to the next and back to the first. Those at the
+/// corners come only once, as faint brushes would show.
+fn around(corners: &[(i32, i32)]) -> Vec<(i32, i32)> {
+    let next = corners.iter().cycle().skip(1);
+    let lines = corners.iter().zip(next).flat_map(|(from, to)| shape::line(*from, *to));
+    let mut pixels: Vec<_> = lines.collect();
+    pixels.dedup();
+    if pixels.len() > 1 && pixels.first() == pixels.last() {
+        pixels.pop();
+    }
+    pixels
 }
 
 /// The pixels along a Bézier curve, one pixel thin everywhere. The ends come

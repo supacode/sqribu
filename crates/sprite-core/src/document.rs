@@ -6,7 +6,7 @@ use std::{
 use crate::{
     BlendMode, Bounds, Brush, CelRange, Color, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
     MAX_TILE_SIZE, MAX_TILES, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Symmetry, Tile, Tileset, brush::filled_ellipse, ink::Inking, cels::{self, Cels}, clip::Floating, placement::Enlarged, shape, symmetry::Mirror,
+    Symmetry, Tile, Tileset, brush::filled_ellipse, ink::Inking, picture::{ImageBrush, Painting}, cels::{self, Cels}, clip::Floating, placement::Enlarged, shape, symmetry::Mirror,
 };
 
 struct PixelChange {
@@ -172,6 +172,10 @@ pub struct Document {
     /// Whether drawing on a tilemap places tiles rather than changing them.
     pub(crate) tile_mode: bool,
     pub(crate) brush: Brush,
+    /// Used instead of the brush.
+    pub(crate) image_brush: Option<ImageBrush>,
+    /// The current stroke with it.
+    pub(crate) painting: Option<Box<Painting>>,
     pub(crate) inking: Inking,
     symmetry: Symmetry,
     tiled: Tiled,
@@ -215,6 +219,8 @@ impl Document {
             merge: None,
             tile_mode: false,
             brush: Brush::default(),
+            image_brush: None,
+            painting: None,
             inking: Inking::default(),
             symmetry: Symmetry::default(),
             tiled: Tiled::default(),
@@ -331,7 +337,7 @@ impl Document {
 
     /// The parts of the sprite that `cells` cover, which are several if they
     /// come in again on the opposite side.
-    fn on_sprite(&self, cells: Bounds) -> impl Iterator<Item = Bounds> + use<> {
+    pub(crate) fn on_sprite(&self, cells: Bounds) -> impl Iterator<Item = Bounds> + use<> {
         let grid = self.grid();
         let across = spans(cells.x, cells.width, grid.width, self.tiled.x);
         let down = spans(cells.y, cells.height, grid.height, self.tiled.y);
@@ -426,13 +432,27 @@ impl Document {
     /// Puts the brush at (`x`, `y`), clipped to the sprite and the selection.
     /// The ink says what happens to the pixels.
     pub fn stamp(&mut self, x: i32, y: i32, size: i32, pixel: Pixel) {
+        if self.picture().is_some() {
+            return self.stamp_picture((x, y), pixel);
+        }
         for part in self.brush.parts((x, y), size) {
             self.fill(part, pixel);
         }
     }
 
+    /// What the brush covers at a position, in pixels or tiles.
+    pub(crate) fn brush_parts(&self, at: (i32, i32), size: i32) -> Vec<Bounds> {
+        match self.picture() {
+            Some(brush) => brush.image.parts(at).collect(),
+            None => self.brush.parts(at, size),
+        }
+    }
+
     /// Also fills the images of `bounds`.
     pub(crate) fn fill(&mut self, bounds: Bounds, pixel: Pixel) {
+        if self.picture().is_some() {
+            return self.fill_with_picture(bounds, pixel);
+        }
         for mirror in self.mirrors() {
             let pixel = self.mirrored(mirror, pixel);
             for part in self.on_sprite(mirror.bounds(bounds)) {
@@ -457,16 +477,17 @@ impl Document {
         pixel: Pixel,
     ) {
         let bounds = Bounds::around(from, to);
+        if filled {
+            self.start_pattern(from);
+        }
         match shape {
             Shape::Line => self.line(from, to, size, pixel),
             Shape::Rectangle if filled => self.fill(bounds, pixel),
-            Shape::Rectangle if self.brush != Brush::Square => {
+            Shape::Rectangle if self.brush != Brush::Square || self.picture().is_some() => {
                 let last = (bounds.x + bounds.width - 1, bounds.y + bounds.height - 1);
                 let corners =
                     [(bounds.x, bounds.y), (last.0, bounds.y), last, (bounds.x, last.1)];
-                for i in 0..4 {
-                    self.line(corners[i], corners[(i + 1) % 4], size, pixel);
-                }
+                self.outline(&corners, size, pixel);
             }
             Shape::Rectangle => {
                 let first = self.brush.parts((bounds.x, bounds.y), size)[0];
@@ -494,6 +515,7 @@ impl Document {
     /// happened.
     pub fn cancel_stroke(&mut self) {
         self.tip = None;
+        self.painting = None;
         if self.merge == Some(Merge::Tiles) {
             self.merge = None;
             if let Some(Edit::Structure(before)) = self.undo.pop() {
@@ -566,6 +588,10 @@ impl Document {
 
     /// What [`Self::line`] would cover, in pixels or tiles.
     pub fn line_preview(&self, from: (i32, i32), to: (i32, i32), size: i32) -> Vec<Bounds> {
+        if self.picture().is_some() {
+            let at = shape::line(from, to).into_iter();
+            return self.covered(at.flat_map(|at| self.brush_parts(at, size)));
+        }
         // Each row is covered from its first to its last pixel.
         let mut rows: BTreeMap<i32, (i32, i32)> = BTreeMap::new();
         for (x, y) in shape::line(from, to) {
@@ -614,8 +640,20 @@ impl Document {
     /// The lines around what the brush would cover at a position, along with
     /// its images. As pairs of corners of pixels.
     pub fn brush_outline(&self, at: (i32, i32), size: i32) -> Vec<[(i32, i32); 2]> {
-        let shape = self.brush.shape(at, size);
-        let lines = shape.map_or_else(Vec::new, |shape| shape.outline());
+        let lines = match self.picture() {
+            Some(brush) => brush.image.outline(at),
+            None => self.brush.shape(at, size).map_or_else(Vec::new, |shape| shape.outline()),
+        };
+        self.mirrored_lines(&lines)
+    }
+
+    /// The lines around a single cell and its images.
+    pub fn cell_outline(&self, at: (i32, i32)) -> Vec<[(i32, i32); 2]> {
+        let cell = Selection::rect(Bounds::around(at, at));
+        self.mirrored_lines(&cell.map_or_else(Vec::new, |cell| cell.outline()))
+    }
+
+    fn mirrored_lines(&self, lines: &[[(i32, i32); 2]]) -> Vec<[(i32, i32); 2]> {
         let mirrors = self.mirrors().into_iter();
         let images = mirrors.map(|mirror| lines.iter().map(move |line| line.map(|at| self.corner_of(mirror.corner(at)))));
         images.flatten().collect()
@@ -631,6 +669,7 @@ impl Document {
         if !self.can_draw() {
             return;
         }
+        self.start_pattern(at);
         let mut done: Vec<Selection> = Vec::new();
         // What was asked for comes first, as the others may be part of it.
         for mirror in self.mirrors().into_iter().rev() {
@@ -642,8 +681,12 @@ impl Document {
                 continue;
             };
             let pixel = self.mirrored(mirror, pixel);
-            for (x, y) in cells.pixels() {
-                self.write(x, y, pixel);
+            if self.picture().is_some() {
+                self.fill_cells_with_picture(mirror, &cells, pixel);
+            } else {
+                for (x, y) in cells.pixels() {
+                    self.write(x, y, pixel);
+                }
             }
             done.push(cells);
         }
@@ -656,12 +699,23 @@ impl Document {
 
     /// Draws with the ink. Returns whether anything changed.
     pub(crate) fn write(&mut self, x: i32, y: i32, pixel: Pixel) -> bool {
+        self.write_over(x, y, pixel, false)
+    }
+
+    /// The same, but it may go `on_top` of what the stroke has drawn already.
+    pub(crate) fn write_over(&mut self, x: i32, y: i32, pixel: Pixel, on_top: bool) -> bool {
         if !self.can_draw() || !self.is_selected(x, y) {
             return false;
         }
-        let Some(after) = self.inked(x, y, pixel) else {
+        let after = self.inked(x, y, pixel, on_top);
+        after.is_some_and(|after| self.replace(x, y, after))
+    }
+
+    /// Draws without the ink. Returns whether anything changed.
+    pub(crate) fn replace(&mut self, x: i32, y: i32, after: Pixel) -> bool {
+        if !self.can_draw() || !self.is_selected(x, y) {
             return false;
-        };
+        }
         let tileset = self.active_tileset();
         if let Some(tileset) = tileset.filter(|_| !self.tile_mode) {
             return self.keep_inking(|doc| doc.write_into_tile(tileset, x, y, after));
@@ -1306,6 +1360,7 @@ impl Document {
     /// Closes the current edit, making it one undo step.
     pub fn commit(&mut self) {
         self.tip = None;
+        self.painting = None;
         self.inking.finish();
         self.enlarged = None;
         if matches!(self.merge.take(), Some(Merge::Tiles | Merge::Float)) {
@@ -1464,7 +1519,7 @@ fn spans(start: i32, length: i32, size: i32, tiled: bool) -> Vec<(i32, i32)> {
 
 /// The cells within `bounds` that are `wanted`, in pieces that are one row high
 /// and do not overlap.
-fn runs(bounds: Bounds, wanted: impl Fn(i32, i32) -> bool) -> Vec<Bounds> {
+pub(crate) fn runs(bounds: Bounds, wanted: impl Fn(i32, i32) -> bool) -> Vec<Bounds> {
     let mut parts = Vec::new();
     for y in bounds.y..bounds.y + bounds.height {
         let mut part: Option<Bounds> = None;

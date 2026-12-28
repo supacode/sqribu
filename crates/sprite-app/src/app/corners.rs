@@ -26,7 +26,7 @@ pub(super) struct Corners {
     /// For selecting.
     how: Combine,
     /// Whether to draw with the color of the right button.
-    secondary: bool,
+    pub(super) secondary: bool,
     /// Pixels and tiles do not mix.
     cell_size: (i32, i32),
     /// The corners with the one at the pointer, the brush size and whether it
@@ -229,7 +229,7 @@ impl App {
         }
         let doc = &self.project.doc;
         let selects = made.tool.selects();
-        let shown = (corners, self.brush_size, self.fill_polygons);
+        let shown = (corners, self.brush_width(), self.fill_polygons);
         if made.shown != shown {
             let (corners, size, filled) = &shown;
             match made.tool {
