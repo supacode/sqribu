@@ -142,7 +142,8 @@ impl App {
         let chosen = current != Tile::EMPTY;
         ui.add_space(6.0);
         let name = &self.project.doc.sprite().tilesets()[tileset].name;
-        ui.add(egui::Label::new(egui::RichText::new(name).color(theme::MUTED)).truncate());
+        let name = egui::RichText::new(name).color(theme::colors().muted);
+        ui.add(egui::Label::new(name).truncate());
         if trash_button(ui, "Delete tile", chosen) {
             self.project.doc.remove_tile(tileset, current.index.into());
             self.project.tile.index = (current.index - 1).max(1);
@@ -152,7 +153,7 @@ impl App {
     pub(super) fn tileset_section(&mut self, ui: &mut Ui) {
         let Some(tileset) = self.project.doc.active_tileset() else {
             let hint = "Shows the tiles when a tilemap layer is selected.";
-            ui.colored_label(theme::MUTED, hint);
+            ui.colored_label(theme::colors().muted, hint);
             return;
         };
         let set = &self.project.doc.sprite().tilesets()[tileset];
@@ -162,7 +163,7 @@ impl App {
 
         if count < 2 {
             let hint = "No tiles yet. Switch to Pixels and draw on the canvas to make some.";
-            ui.colored_label(theme::MUTED, hint);
+            ui.colored_label(theme::colors().muted, hint);
             return;
         }
 
@@ -218,7 +219,7 @@ impl App {
         };
         self.project.atlas.paint(ui.painter(), fit(rect, size), tile);
         if selected || response.hovered() {
-            let color = if selected { theme::ACCENT } else { theme::MUTED };
+            let color = if selected { theme::ACCENT } else { theme::colors().muted };
             let ring = Stroke::new(2.0, color);
             ui.painter().rect_stroke(rect, 2.0, ring, StrokeKind::Inside);
         }
@@ -252,7 +253,7 @@ impl App {
                     format!("{} ({width} × {height})", set.name)
                 }
             };
-            let heading = ui.colored_label(theme::MUTED, "Tileset").id;
+            let heading = ui.colored_label(theme::colors().muted, "Tileset").id;
             egui::ComboBox::from_id_salt("tileset")
                 .width(ui.available_width())
                 .selected_text(label(*tileset))

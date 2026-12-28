@@ -75,6 +75,8 @@ const PNG: &[&str] = &["png"];
 
 /// Where the arrangement of the sections is kept between runs.
 const LAYOUT_KEY: &str = "sections";
+/// Whether light mode is on.
+const LIGHT_KEY: &str = "light mode";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -127,6 +129,7 @@ enum Command {
     ToggleTimeline,
     ToggleSection(Section),
     ResetLayout,
+    ToggleLightMode,
 }
 
 /// Which list has something being dragged to a new position.
@@ -273,6 +276,9 @@ impl App {
         if let Some(layout) = layout.filter(Layout::is_complete) {
             self.layout = layout;
         }
+        if let Some(light) = eframe::get_value(storage, LIGHT_KEY) {
+            theme::set_light(&self.ctx, light);
+        }
     }
 
     pub fn document(&self) -> &Document {
@@ -339,7 +345,7 @@ impl App {
             .exact_size(theme::BAR_HEIGHT)
             .frame(
                 egui::Frame::new()
-                    .fill(theme::WINDOW)
+                    .fill(theme::colors().window)
                     .inner_margin(vec2(GAP, 0.0)),
             )
             .show_separator_line(false)
@@ -352,7 +358,7 @@ impl App {
             ..egui::Margin::same(gutter)
         };
         egui::CentralPanel::no_frame()
-            .frame(egui::Frame::new().fill(theme::WINDOW).inner_margin(around))
+            .frame(egui::Frame::new().fill(theme::colors().window).inner_margin(around))
             .show(ui, |ui| self.sections(ui, popup_open));
 
         let command = command.or(self.command.take());
@@ -628,6 +634,10 @@ impl App {
                 ui.separator();
                 let label = "Reset Layout";
                 check_item(ui, command, label, None, None, Command::ResetLayout);
+                ui.separator();
+                let light = Some(theme::is_light());
+                let value = Command::ToggleLightMode;
+                check_item(ui, command, "Light Mode", None, light, value);
             });
         });
     }
@@ -676,8 +686,8 @@ impl App {
                             ui.add_space(4.0);
                             let (line, _) =
                                 ui.allocate_exact_size(vec2(1.0, 38.0), Sense::hover());
-                            ui.painter()
-                                .rect_filled(line.shrink2(vec2(0.0, 8.0)), 0.0, theme::HOVER);
+                            let line = line.shrink2(vec2(0.0, 8.0));
+                            ui.painter().rect_filled(line, 0.0, theme::colors().hover);
                             ui.add_space(4.0);
                         }
                         let hint = ui.ctx().format_shortcut(&TIMELINE);
@@ -772,7 +782,7 @@ impl App {
             self.palette_grid(ui, &palette, columns, size);
         });
         if indexed && ink.color[3] != 0 && !palette.contains(&ink.color) {
-            ui.colored_label(theme::MUTED, "Draws in the closest palette color.");
+            ui.colored_label(theme::colors().muted, "Draws in the closest palette color.");
         }
     }
 
@@ -841,7 +851,7 @@ impl App {
         let painter = ui.painter().with_clip_rect(rect);
         checker(&painter, rect, 6.0);
         self.project.canvas.paint_preview(&painter, rect.shrink(4.0));
-        let border = egui::Stroke::new(3.0, theme::PANEL);
+        let border = egui::Stroke::new(3.0, theme::colors().panel);
         ui.painter()
             .rect_stroke(rect, theme::RADIUS, border, egui::StrokeKind::Outside);
     }
@@ -897,7 +907,7 @@ impl App {
             corners.nw = 0;
         }
         let width = theme::GUTTER / 2.0;
-        let line = egui::Stroke::new(width, theme::WINDOW);
+        let line = egui::Stroke::new(width, theme::colors().window);
         let sides = body.expand(width).with_min_y(body.top());
         ui.painter()
             .with_clip_rect(sides)
@@ -929,7 +939,7 @@ impl App {
         self.drag_canvas(ui, hovered && !popup_open);
 
         let painter = ui.painter().with_clip_rect(rect);
-        painter.rect_filled(rect, 0.0, theme::CANVAS);
+        painter.rect_filled(rect, 0.0, theme::colors().canvas);
         let tile = self.project.doc.active_tileset().map(|index| {
             let tileset = &self.project.doc.sprite().tilesets()[index];
             (tileset.tile_width(), tileset.tile_height())
@@ -1161,6 +1171,7 @@ impl App {
                 self.layout.set_open(section, !self.layout.is_open(section));
             }
             Command::ResetLayout => self.layout = Layout::default(),
+            Command::ToggleLightMode => theme::set_light(ctx, !theme::is_light()),
         }
         ctx.request_repaint();
     }
@@ -1400,9 +1411,10 @@ impl eframe::App for App {
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, LAYOUT_KEY, &self.layout);
+        eframe::set_value(storage, LIGHT_KEY, &theme::is_light());
     }
 
-    /// Only the layout and the window are worth remembering.
+    /// Only the layout, the mode and the window are worth remembering.
     fn persist_egui_memory(&self) -> bool {
         false
     }
@@ -1435,7 +1447,7 @@ fn size_fields(ui: &mut egui::Ui, fields: [(&str, &mut u32); 2], max: u32) {
             ui.vertical(|ui| {
                 ui.set_width(column);
                 ui.spacing_mut().item_spacing.y = 4.0;
-                let label = ui.colored_label(theme::MUTED, label).id;
+                let label = ui.colored_label(theme::colors().muted, label).id;
                 let field = egui::DragValue::new(value).range(1..=max).suffix(" px");
                 ui.add_sized(vec2(column, 32.0), field).labelled_by(label);
             });
@@ -1497,7 +1509,7 @@ fn check_item(
 ) {
     // Invisible rather than left out, to take up the same space.
     let color = if checked == Some(true) {
-        theme::TEXT
+        theme::colors().text
     } else {
         egui::Color32::TRANSPARENT
     };
@@ -1535,7 +1547,7 @@ fn size_preview(ui: &mut egui::Ui, width: u32, height: u32) {
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), 156.0), Sense::hover());
     let painter = ui.painter();
-    painter.rect_filled(rect, 10.0, theme::CANVAS);
+    painter.rect_filled(rect, 10.0, theme::colors().canvas);
 
     let caption = 28.0;
     let mut room = rect.shrink(14.0);
@@ -1553,7 +1565,7 @@ fn size_preview(ui: &mut egui::Ui, width: u32, height: u32) {
     let label = format!("{width} × {height} px");
     let pos = pos2(rect.center().x, rect.bottom() - caption / 2.0);
     let font = egui::FontId::proportional(12.0);
-    painter.text(pos, Align2::CENTER_CENTER, &label, font, theme::MUTED);
+    painter.text(pos, Align2::CENTER_CENTER, &label, font, theme::colors().muted);
     response.widget_info(|| {
         let role = egui::accesskit::Role::Label;
         egui::WidgetInfo::labeled(role, true, format!("Preview, {label}"))
@@ -1571,12 +1583,12 @@ fn color_chip(
     let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
     let painter = ui.painter();
     if selected || response.hovered() {
-        painter.rect_filled(rect, theme::RADIUS, theme::RAISED);
+        painter.rect_filled(rect, theme::RADIUS, theme::colors().raised);
     }
     let square = Rect::from_center_size(rect.left_center() + vec2(16.0, 0.0), Vec2::splat(18.0));
     checker(painter, square.shrink(1.0), 4.0);
     painter.rect_filled(square, 4.0, color32(color));
-    let text = if selected { theme::TEXT } else { theme::MUTED };
+    let text = if selected { theme::colors().text } else { theme::colors().muted };
     let pos = rect.left_center() + vec2(32.0, 0.0);
     let font = egui::FontId::proportional(13.0);
     painter.text(pos, Align2::LEFT_CENTER, label, font, text);

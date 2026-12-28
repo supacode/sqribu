@@ -27,6 +27,8 @@ original.
   Escape cancels. Drag the gutters to resize. The ⋮ menu moves or hides a
   section too, and the View menu brings it back. The layout is remembered;
   View → Reset Layout brings back the original one.
+- **Light mode**: View → Light Mode switches between dark and light. The choice
+  is remembered.
 - **Groups**: Cmd G puts the active layer into a new group. Drag layers in and
   out; moving sideways while dragging chooses the group where there is a choice.
 - **Tilemaps**: a tilemap layer is drawn on in two ways. "Pixels" changes the

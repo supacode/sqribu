@@ -158,11 +158,11 @@ impl App {
         }
 
         let font = FontId::proportional(11.0);
-        let galley = painter.layout_no_wrap(slice.name.clone(), font, theme::WINDOW);
+        let galley = painter.layout_no_wrap(slice.name.clone(), font, theme::INK);
         let label = Align2::LEFT_BOTTOM
             .anchor_size(rect.left_top() - vec2(line.width, 1.0), galley.size() + vec2(8.0, 2.0));
         painter.rect_filled(label, 2.0, color);
-        painter.galley(label.min + vec2(4.0, 1.0), galley, theme::WINDOW);
+        painter.galley(label.min + vec2(4.0, 1.0), galley, theme::INK);
 
         if selected {
             for (_, _, handle) in handles(rect) {
@@ -178,7 +178,7 @@ impl App {
         let count = self.project.doc.sprite().slices().len();
         ui.add_space(6.0);
         let text = if count == 1 { "1 slice".into() } else { format!("{count} slices") };
-        ui.colored_label(theme::MUTED, text);
+        ui.colored_label(theme::colors().muted, text);
         if trash_button(ui, "Delete slice", selected.is_some())
             && let Some(index) = selected
         {
@@ -192,7 +192,7 @@ impl App {
         let selected = self.selected_slice();
         if self.project.doc.sprite().slices().is_empty() {
             let hint = "Drag on the canvas with the slice tool to mark a part of the sprite.";
-            ui.colored_label(theme::MUTED, hint);
+            ui.colored_label(theme::colors().muted, hint);
             return;
         }
         egui::ScrollArea::vertical()
@@ -200,7 +200,7 @@ impl App {
             .max_height(150.0)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
-                ui.visuals_mut().selection.bg_fill = theme::RAISED;
+                ui.visuals_mut().selection.bg_fill = theme::colors().raised;
                 ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
                     for (index, slice) in self.project.doc.sprite().slices().iter().enumerate() {
                         let button = egui::Button::selectable(selected == Some(index), &slice.name)
@@ -237,7 +237,7 @@ impl App {
         }
 
         let Some(mut key) = key else {
-            ui.colored_label(theme::MUTED, "Not on this frame yet.");
+            ui.colored_label(theme::colors().muted, "Not on this frame yet.");
             return;
         };
         let bounds = &mut key.bounds;
@@ -286,7 +286,7 @@ impl App {
         if self.project.doc.sprite().frames().len() > 1 {
             ui.add_space(4.0);
             let text = format!("Set on frame {}, lasts until changed.", key.frame + 1);
-            ui.colored_label(theme::MUTED, text);
+            ui.colored_label(theme::colors().muted, text);
             let button = egui::Button::new("Change from this frame on");
             if ui
                 .add_enabled(key.frame != frame, button)

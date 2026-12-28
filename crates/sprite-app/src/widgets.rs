@@ -18,7 +18,7 @@ pub fn divider(ui: &mut Ui) {
     ui.add_space(6.0);
     let y = ui.cursor().top();
     let x = ui.max_rect().x_range().expand(theme::PANEL_PADDING.into());
-    ui.painter().hline(x, y, Stroke::new(1.0, theme::LINE));
+    ui.painter().hline(x, y, Stroke::new(1.0, theme::colors().line));
     ui.add_space(12.0);
 }
 
@@ -33,9 +33,9 @@ pub fn small_icon(
 ) -> Response {
     let response = ui.interact(rect, id, Sense::click());
     let color = if strong || response.hovered() {
-        theme::TEXT
+        theme::colors().text
     } else {
-        theme::MUTED
+        theme::colors().muted
     };
     paint_icon(ui.painter(), rect, icon, 15.0, color);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
@@ -48,9 +48,9 @@ pub fn field(ui: &mut Ui, label: &str, value: &str, width: f32) {
     let painter = ui.painter();
     let font = FontId::proportional(13.0);
     let left = rect.left_center();
-    painter.text(left, Align2::LEFT_CENTER, label, font.clone(), theme::MUTED);
+    painter.text(left, Align2::LEFT_CENTER, label, font.clone(), theme::colors().muted);
     let left = left + vec2(24.0, 0.0);
-    painter.text(left, Align2::LEFT_CENTER, value, font, theme::TEXT);
+    painter.text(left, Align2::LEFT_CENTER, value, font, theme::colors().text);
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{label} {value}")));
 }
 
@@ -63,12 +63,12 @@ pub fn icon_button(ui: &mut Ui, icon: &str, label: &str, hint: &str, enabled: bo
     };
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), sense);
     let color = if !enabled {
-        theme::MUTED.gamma_multiply(0.45)
+        theme::colors().muted.gamma_multiply(0.45)
     } else if response.hovered() || response.has_focus() {
-        ui.painter().rect_filled(rect, theme::RADIUS, theme::RAISED);
-        theme::TEXT
+        ui.painter().rect_filled(rect, theme::RADIUS, theme::colors().raised);
+        theme::colors().text
     } else {
-        theme::MUTED
+        theme::colors().muted
     };
     paint_icon(ui.painter(), rect, icon, 18.0, color);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
@@ -88,9 +88,9 @@ pub fn toggle_button(ui: &mut Ui, icon: &str, label: &str, on: bool, enabled: bo
     let background = ui.painter().add(egui::Shape::Noop);
     let response = icon_button(ui, icon, label, "", enabled);
     if on {
-        let fill = egui::Shape::rect_filled(response.rect, theme::RADIUS, theme::HOVER);
+        let fill = egui::Shape::rect_filled(response.rect, theme::RADIUS, theme::colors().hover);
         ui.painter().set(background, fill);
-        paint_icon(ui.painter(), response.rect, icon, 18.0, theme::TEXT);
+        paint_icon(ui.painter(), response.rect, icon, 18.0, theme::colors().text);
     }
     response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, label));
     response
@@ -101,7 +101,7 @@ pub fn choices(ui: &mut Ui, labels: &[&str], selected: Option<usize>, gap: f32) 
     let mut clicked = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
-        ui.visuals_mut().selection.bg_fill = theme::HOVER;
+        ui.visuals_mut().selection.bg_fill = theme::colors().hover;
         let count = labels.len() as f32;
         let size = vec2((ui.available_width() - gap * (count - 1.0)) / count, 30.0);
         for (index, label) in labels.iter().enumerate() {
@@ -136,12 +136,14 @@ pub fn numbers(ui: &mut Ui, fields: &mut [(&str, &mut i32, std::ops::RangeInclus
 
 /// A tool in the dock; filled with the accent colour while selected.
 pub fn tool_button(ui: &mut Ui, icon: &str, label: &str, hint: &str, selected: bool) -> Response {
-    dock_button(ui, icon, label, hint, selected, theme::ACCENT)
+    let colors = (theme::ACCENT, theme::ON_ACCENT);
+    dock_button(ui, icon, label, hint, selected, colors)
 }
 
 /// Shows or hides a panel. Quieter than a tool, as it is not one.
 pub fn panel_button(ui: &mut Ui, icon: &str, label: &str, hint: &str, open: bool) -> Response {
-    dock_button(ui, icon, label, hint, open, theme::HOVER)
+    let colors = (theme::colors().hover, theme::colors().text);
+    dock_button(ui, icon, label, hint, open, colors)
 }
 
 fn dock_button(
@@ -150,18 +152,23 @@ fn dock_button(
     label: &str,
     hint: &str,
     selected: bool,
-    selected_fill: Color32,
+    (selected_fill, selected_icon): (Color32, Color32),
 ) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(46.0, 38.0), Sense::click());
     let fill = if selected {
         selected_fill
     } else if response.hovered() || response.has_focus() {
-        theme::RAISED
+        theme::colors().raised
     } else {
         Color32::TRANSPARENT
     };
     ui.painter().rect_filled(rect, 10.0, fill);
-    paint_icon(ui.painter(), rect, icon, 20.0, theme::TEXT);
+    let color = if selected {
+        selected_icon
+    } else {
+        theme::colors().text
+    };
+    paint_icon(ui.painter(), rect, icon, 20.0, color);
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label));
     response.on_hover_text(format!("{label}  {hint}"))
 }
@@ -177,6 +184,13 @@ pub fn primary_button_sized(ui: &mut Ui, label: &str, size: Vec2) -> Response {
         widgets.inactive.weak_bg_fill = theme::ACCENT;
         widgets.hovered.weak_bg_fill = theme::ACCENT_HOVER;
         widgets.active.weak_bg_fill = theme::ACCENT;
+        for state in [
+            &mut widgets.inactive,
+            &mut widgets.hovered,
+            &mut widgets.active,
+        ] {
+            state.fg_stroke.color = theme::ON_ACCENT;
+        }
         ui.spacing_mut().button_padding.x = 14.0;
         ui.add(egui::Button::new(label).min_size(size))
     })
@@ -191,12 +205,12 @@ pub fn swatch(ui: &mut Ui, color: Color, size: f32, selected: bool) -> Response 
     ui.painter().rect_filled(rect, 4.0, color32(color));
     if selected {
         let painter = ui.painter();
-        let ring = Stroke::new(2.0, theme::TEXT);
+        let ring = Stroke::new(2.0, theme::colors().text);
         painter.rect_stroke(rect, 4.0, ring, StrokeKind::Inside);
-        let inner = Stroke::new(1.0, theme::PANEL);
+        let inner = Stroke::new(1.0, theme::colors().panel);
         painter.rect_stroke(rect.shrink(2.0), 2.0, inner, StrokeKind::Inside);
     } else if response.hovered() {
-        let ring = Stroke::new(1.0, theme::TEXT);
+        let ring = Stroke::new(1.0, theme::colors().text);
         ui.painter()
             .rect_stroke(rect, 4.0, ring, StrokeKind::Inside);
     }
@@ -212,14 +226,15 @@ pub fn swatch(ui: &mut Ui, color: Color, size: f32, selected: bool) -> Response 
 
 /// A checkerboard, for showing transparency behind small previews.
 pub fn checker(painter: &Painter, rect: Rect, cell: f32) {
-    painter.rect_filled(rect, 0.0, Color32::from_gray(52));
+    let [even, odd] = theme::colors().checker;
+    painter.rect_filled(rect, 0.0, even);
     let columns = (rect.width() / cell).ceil() as i32;
     let rows = (rect.height() / cell).ceil() as i32;
     for y in 0..rows {
         for x in (y % 2..columns).step_by(2) {
             let min = rect.min + vec2(x as f32, y as f32) * cell;
             let square = Rect::from_min_size(min, Vec2::splat(cell)).intersect(rect);
-            painter.rect_filled(square, 0.0, Color32::from_gray(68));
+            painter.rect_filled(square, 0.0, odd);
         }
     }
 }

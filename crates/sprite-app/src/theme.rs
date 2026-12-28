@@ -1,24 +1,93 @@
 //! Every colour, font and size the interface uses.
 
-use std::sync::Arc;
+use std::{cell::Cell, sync::Arc};
 
 use eframe::egui::{
     self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, FontTweak, Frame,
     Margin, Shadow, Stroke, TextStyle, epaint::text::VariationCoords, vec2,
 };
 
-/// Behind everything: the gutters between the sections.
-pub const WINDOW: Color32 = Color32::from_rgb(13, 14, 17);
-/// Around the sprite.
-pub const CANVAS: Color32 = Color32::from_rgb(36, 38, 45);
-pub const PANEL: Color32 = Color32::from_rgb(26, 27, 33);
-pub const RAISED: Color32 = Color32::from_rgb(38, 40, 48);
-pub const HOVER: Color32 = Color32::from_rgb(49, 52, 62);
-pub const LINE: Color32 = Color32::from_rgb(42, 44, 53);
-pub const TEXT: Color32 = Color32::from_rgb(238, 239, 243);
-pub const MUTED: Color32 = Color32::from_rgb(142, 146, 160);
+/// The colours that differ between dark and light mode.
+pub struct Colors {
+    /// Behind everything: the gutters between the sections.
+    pub window: Color32,
+    /// Around the sprite.
+    pub canvas: Color32,
+    pub panel: Color32,
+    pub raised: Color32,
+    pub hover: Color32,
+    pub line: Color32,
+    /// The handles on the gutters.
+    pub grip: Color32,
+    pub text: Color32,
+    pub muted: Color32,
+    /// Behind selected text and entries, which are drawn in `on_selection`.
+    pub selection: Color32,
+    pub on_selection: Color32,
+    pub shadow: Color32,
+    /// The checkerboard behind the sprite.
+    pub canvas_checker: [Color32; 2],
+    /// The one behind small previews.
+    pub checker: [Color32; 2],
+    pub tile_grid: Color32,
+}
+
+static DARK: Colors = Colors {
+    window: Color32::from_rgb(13, 14, 17),
+    canvas: Color32::from_rgb(36, 38, 45),
+    panel: Color32::from_rgb(26, 27, 33),
+    raised: Color32::from_rgb(38, 40, 48),
+    hover: Color32::from_rgb(49, 52, 62),
+    line: Color32::from_rgb(42, 44, 53),
+    grip: Color32::from_rgb(49, 52, 62),
+    text: Color32::from_rgb(238, 239, 243),
+    muted: Color32::from_rgb(142, 146, 160),
+    selection: ACCENT,
+    on_selection: Color32::WHITE,
+    shadow: Color32::from_black_alpha(80),
+    canvas_checker: [Color32::from_gray(52), Color32::from_gray(64)],
+    checker: [Color32::from_gray(52), Color32::from_gray(68)],
+    tile_grid: Color32::from_rgba_premultiplied(56, 56, 56, 56),
+};
+
+static LIGHT: Colors = Colors {
+    window: Color32::from_rgb(222, 224, 230),
+    canvas: Color32::from_rgb(196, 199, 208),
+    panel: Color32::from_rgb(250, 250, 252),
+    raised: Color32::from_rgb(234, 236, 241),
+    hover: Color32::from_rgb(215, 218, 226),
+    line: Color32::from_rgb(224, 226, 232),
+    grip: Color32::from_rgb(170, 174, 186),
+    text: Color32::from_rgb(28, 30, 36),
+    muted: Color32::from_rgb(92, 96, 110),
+    selection: Color32::from_rgb(158, 197, 255),
+    on_selection: Color32::from_rgb(28, 30, 36),
+    shadow: Color32::from_black_alpha(40),
+    canvas_checker: [Color32::from_gray(255), Color32::from_gray(228)],
+    checker: [Color32::from_gray(255), Color32::from_gray(220)],
+    tile_grid: Color32::from_black_alpha(130),
+};
+
+thread_local! {
+    /// The interface lives on one thread, so this needs no passing around.
+    static IS_LIGHT: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The colours of the current mode.
+pub fn colors() -> &'static Colors {
+    if is_light() { &LIGHT } else { &DARK }
+}
+
+pub fn is_light() -> bool {
+    IS_LIGHT.get()
+}
+
 pub const ACCENT: Color32 = Color32::from_rgb(13, 110, 253);
 pub const ACCENT_HOVER: Color32 = Color32::from_rgb(51, 134, 255);
+/// On top of the accent colour.
+pub const ON_ACCENT: Color32 = Color32::WHITE;
+/// On top of the colours of tags and slices.
+pub const INK: Color32 = Color32::from_rgb(13, 14, 17);
 
 pub const BAR_HEIGHT: f32 = 46.0;
 /// Space between the sections, and around them.
@@ -53,21 +122,32 @@ pub fn icons(size: f32) -> FontId {
 /// The frame shared by the tool dock and dialogs.
 pub fn floating(radius: u8, padding: i8) -> Frame {
     Frame::new()
-        .fill(PANEL)
+        .fill(colors().panel)
         .corner_radius(radius)
         .inner_margin(Margin::same(padding))
-        .stroke(Stroke::new(1.0, LINE))
+        .stroke(Stroke::new(1.0, colors().line))
         .shadow(Shadow {
             offset: [0, 6],
             blur: 20,
             spread: 0,
-            color: Color32::from_black_alpha(80),
+            color: colors().shadow,
         })
 }
 
 pub fn install(ctx: &egui::Context) {
     install_fonts(ctx);
-    ctx.set_theme(egui::Theme::Dark);
+    set_light(ctx, false);
+}
+
+/// Switches between light and dark mode.
+pub fn set_light(ctx: &egui::Context, light: bool) {
+    IS_LIGHT.set(light);
+    let colors = colors();
+    ctx.set_theme(if light {
+        egui::Theme::Light
+    } else {
+        egui::Theme::Dark
+    });
     ctx.global_style_mut(|style| {
         style.text_styles = [
             (TextStyle::Small, FontId::proportional(11.0)),
@@ -100,32 +180,32 @@ pub fn install(ctx: &egui::Context) {
         };
 
         let visuals = &mut style.visuals;
-        visuals.panel_fill = PANEL;
-        visuals.window_fill = PANEL;
-        visuals.extreme_bg_color = RAISED;
-        visuals.faint_bg_color = RAISED;
-        visuals.window_stroke = Stroke::new(1.0, RAISED);
+        visuals.panel_fill = colors.panel;
+        visuals.window_fill = colors.panel;
+        visuals.extreme_bg_color = colors.raised;
+        visuals.faint_bg_color = colors.raised;
+        visuals.window_stroke = Stroke::new(1.0, colors.raised);
         visuals.window_corner_radius = CornerRadius::same(14);
         visuals.menu_corner_radius = CornerRadius::same(10);
-        visuals.weak_text_color = Some(MUTED);
-        visuals.selection.bg_fill = ACCENT;
-        visuals.selection.stroke = Stroke::new(1.0, Color32::WHITE);
+        visuals.weak_text_color = Some(colors.muted);
+        visuals.selection.bg_fill = colors.selection;
+        visuals.selection.stroke = Stroke::new(1.0, colors.on_selection);
         visuals.slider_trailing_fill = true;
         visuals.handle_shape = egui::style::HandleShape::Circle;
 
         let widgets = &mut visuals.widgets;
-        widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT);
-        widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
+        widgets.noninteractive.fg_stroke = Stroke::new(1.0, colors.text);
+        widgets.noninteractive.bg_stroke = Stroke::new(1.0, colors.line);
         for (state, fill) in [
-            (&mut widgets.inactive, RAISED),
-            (&mut widgets.hovered, HOVER),
-            (&mut widgets.active, HOVER),
-            (&mut widgets.open, HOVER),
+            (&mut widgets.inactive, colors.raised),
+            (&mut widgets.hovered, colors.hover),
+            (&mut widgets.active, colors.hover),
+            (&mut widgets.open, colors.hover),
         ] {
             state.bg_fill = fill;
             state.weak_bg_fill = fill;
             state.bg_stroke = Stroke::NONE;
-            state.fg_stroke = Stroke::new(1.0, TEXT);
+            state.fg_stroke = Stroke::new(1.0, colors.text);
             state.corner_radius = CornerRadius::same(RADIUS);
             state.expansion = 0.0;
         }

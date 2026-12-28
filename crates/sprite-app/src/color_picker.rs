@@ -101,7 +101,7 @@ impl ColorPicker {
             let text = self
                 .hex
                 .get_or_insert_with(|| format!("{r:02X}{g:02X}{b:02X}"));
-            ui.colored_label(theme::MUTED, "#");
+            ui.colored_label(theme::colors().muted, "#");
             let edit = egui::TextEdit::singleline(text)
                 .desired_width(84.0)
                 .char_limit(7)
@@ -185,7 +185,7 @@ fn gradient(rect: Rect, colors: [Color32; 4]) -> Shape {
 
 /// Hides a gradient's square corners behind a rounded, panel-coloured border.
 fn round_corners(ui: &Ui, rect: Rect) {
-    let border = Stroke::new(3.0, theme::PANEL);
+    let border = Stroke::new(3.0, theme::colors().panel);
     ui.painter()
         .rect_stroke(rect, theme::RADIUS, border, StrokeKind::Outside);
 }

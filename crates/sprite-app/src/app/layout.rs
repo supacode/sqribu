@@ -707,7 +707,7 @@ impl Behavior<Section> for Sections<'_> {
         if meets {
             corners.nw = 0;
         }
-        ui.painter().rect_filled(card, corners, theme::PANEL);
+        ui.painter().rect_filled(card, corners, theme::colors().panel);
         self.app.card(ui, *section);
         UiResponse::None
     }
@@ -744,14 +744,14 @@ impl Behavior<Section> for Sections<'_> {
             .ctx()
             .animate_bool_with_time(response.id, response.hovered() || moving, 0.1);
         let fill = if state.active {
-            theme::PANEL
+            theme::colors().panel
         } else {
-            theme::PANEL.gamma_multiply(0.7 * hover)
+            theme::colors().panel.gamma_multiply(0.7 * hover)
         };
         let color = if state.active {
-            theme::TEXT
+            theme::colors().text
         } else {
-            theme::MUTED.lerp_to_gamma(theme::TEXT, hover)
+            theme::colors().muted.lerp_to_gamma(theme::colors().text, hover)
         };
         ui.painter().rect_filled(rect, theme::TAB_CORNERS, fill);
         let pos = Align2::CENTER_CENTER.align_size_within_rect(galley.size(), rect);
@@ -792,10 +792,10 @@ impl Behavior<Section> for Sections<'_> {
         let (rect, response) = ui.allocate_exact_size(vec2(24.0, 28.0), Sense::click());
         let open = egui::Popup::menu(&response).is_open();
         let color = if response.hovered() || open {
-            ui.painter().rect_filled(rect, theme::RADIUS, theme::PANEL);
-            theme::TEXT
+            ui.painter().rect_filled(rect, theme::RADIUS, theme::colors().panel);
+            theme::colors().text
         } else {
-            theme::MUTED
+            theme::colors().muted
         };
         paint_icon(ui.painter(), rect, icon::DOTS_THREE_VERTICAL, 18.0, color);
         let label = format!("{} options", section.title());
@@ -822,7 +822,7 @@ impl Behavior<Section> for Sections<'_> {
     }
 
     fn tab_bar_color(&self, _: &Visuals) -> Color32 {
-        theme::WINDOW
+        theme::colors().window
     }
 
     fn gap_width(&self, _: &Style) -> f32 {
@@ -936,7 +936,7 @@ impl App {
                 }
 
                 let grip = Rect::from_center_size(center, grip);
-                ui.painter().rect_filled(grip, 1.5, theme::HOVER);
+                ui.painter().rect_filled(grip, 1.5, theme::colors().grip);
                 let strength = ui.ctx().animate_bool_with_time(id, on, 0.12);
                 let color = theme::ACCENT.gamma_multiply(strength);
                 ui.painter().rect_filled(line, 0.0, color);
@@ -1004,7 +1004,7 @@ impl App {
             && let Some(Container::Tabs(tabs)) = self.layout.tree.tiles.get_container(stack)
             && tabs.active == self.layout.tree.tiles.find_pane(&section)
         {
-            let shade = theme::WINDOW.gamma_multiply(0.55);
+            let shade = theme::colors().window.gamma_multiply(0.55);
             painter.rect_filled(*rect, theme::CARD_RADIUS, shade);
         }
         let accent = theme::ACCENT.gamma_multiply(moving.strength);
@@ -1030,21 +1030,22 @@ impl App {
                     pos2(x.max(stack.left() + 1.5) - 1.5, top),
                     vec2(3.0, theme::TITLE_HEIGHT - 10.0),
                 );
-                painter.rect_filled(line, 1.5, theme::TEXT);
+                painter.rect_filled(line, 1.5, theme::colors().text);
             }
         }
 
         let font = theme::semibold(13.0);
         let title = self.section_title(section).to_owned();
-        let galley = painter.layout_no_wrap(title, font, theme::TEXT);
+        let galley = painter.layout_no_wrap(title, font, theme::colors().text);
         let size = vec2(galley.size().x + 2.0 * TITLE_PADDING, theme::TITLE_HEIGHT - 4.0);
         let chip = Rect::from_min_size(pos - moving.grab, size);
         let frame = theme::floating(theme::CARD_RADIUS, 0);
         painter.add(frame.shadow.as_shape(chip, frame.corner_radius));
         let line = Stroke::new(1.0, theme::ACCENT);
-        painter.rect(chip, theme::CARD_RADIUS, theme::RAISED, line, StrokeKind::Inside);
+        let fill = theme::colors().raised;
+        painter.rect(chip, theme::CARD_RADIUS, fill, line, StrokeKind::Inside);
         let text = Align2::CENTER_CENTER.align_size_within_rect(galley.size(), chip);
-        painter.galley(text.min, galley, theme::TEXT);
+        painter.galley(text.min, galley, theme::colors().text);
 
         ctx.set_cursor_icon(if area.expand(GUTTER).contains(pos) {
             CursorIcon::Grabbing
