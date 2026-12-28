@@ -1,14 +1,14 @@
 //! The layer list.
 
 use eframe::egui::{
-    self, Align, Align2, FontId, Id, Key, Layout, Rect, Sense, Ui, UiBuilder, Vec2, WidgetInfo,
+    self, Align, Align2, FontId, Id, Key, Layout, PointerButton, Rect, Sense, Ui, UiBuilder, Vec2, WidgetInfo,
     accesskit::Role, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
 
 use sprite_core::{BlendMode, LayerKind};
 
-use super::{App, Dialog, Reorder, theme};
+use super::{App, Command, Dialog, Reorder, Section, theme};
 use crate::widgets::{icon_button, paint_icon, small_icon, trash_button};
 
 const ROW: f32 = 32.0;
@@ -28,13 +28,15 @@ pub(super) struct Rename {
 
 impl App {
     pub(super) fn layers_buttons(&mut self, ui: &mut Ui) {
-        if icon_button(ui, icon::PLUS, "New layer", "Shift+N", true).clicked() {
+        let hint = self.hint(ui.ctx(), Command::NewLayer);
+        if icon_button(ui, icon::PLUS, "New layer", &hint, true).clicked() {
             self.project.doc.add_layer();
         }
-        if icon_button(ui, icon::GRID_FOUR, "New tilemap layer", "", true).clicked() {
+        let hint = self.hint(ui.ctx(), Command::NewTilemap);
+        if icon_button(ui, icon::GRID_FOUR, "New tilemap layer", &hint, true).clicked() {
             self.new_tilemap();
         }
-        let hint = ui.ctx().format_shortcut(&super::GROUP);
+        let hint = self.hint(ui.ctx(), Command::Group);
         if icon_button(ui, icon::FOLDER_PLUS, "Group layer", &hint, true).clicked() {
             self.project.doc.group_layer();
         }
@@ -59,6 +61,12 @@ impl App {
             .auto_shrink([false, !scrolls])
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
+                if scrolls {
+                    // Behind the rows, so this is for the space below them.
+                    let id = ui.scope_id().with("below layers");
+                    let rest = ui.interact(ui.clip_rect(), id, Sense::CLICK);
+                    self.context_menu(&rest, Self::new_layer_items);
+                }
                 let top = ui.cursor().top();
                 for layer in self.layer_rows() {
                     self.layer_row(ui, layer);
@@ -146,6 +154,24 @@ impl App {
         });
     }
 
+    /// Lets the name of the active layer be typed.
+    pub(super) fn rename_layer(&mut self) {
+        let layer = self.project.doc.active_layer();
+        self.layout.set_open(Section::Layers, true);
+        // It may be folded away.
+        let parents: Vec<usize> = self.project.doc.sprite().parents(layer).collect();
+        for group in parents {
+            if self.project.doc.sprite().layers()[group].collapsed {
+                self.project.doc.toggle_group_collapsed(group);
+            }
+        }
+        self.rename = Some(Rename {
+            layer,
+            text: self.project.doc.sprite().layers()[layer].name.clone(),
+            focused: false,
+        });
+    }
+
     fn layer_row(&mut self, ui: &mut Ui, index: usize) {
         let layer = &self.project.doc.sprite().layers()[index];
         let (name, visible, locked) = (layer.name.clone(), layer.visible, layer.locked);
@@ -164,7 +190,7 @@ impl App {
         if row.is_pointer_button_down_on() && !selected && self.reorder.is_none() {
             self.project.doc.select_layer(index);
         }
-        if row.drag_started() {
+        if row.drag_started_by(PointerButton::Primary) {
             let origin = ui.input(|i| i.pointer.press_origin());
             self.reorder = Some(Reorder::Layer {
                 start_x: origin.map_or(rect.center().x, |pos| pos.x),
@@ -183,6 +209,8 @@ impl App {
         if eye.clicked() {
             self.project.doc.toggle_layer_visible(index);
         }
+        // Right-clicking the buttons on the row is for its menu too.
+        let mut anywhere = row.union(eye);
         // The open lock only appears when it is useful.
         if locked || row.contains_pointer() {
             let (icon, label) = if locked {
@@ -195,6 +223,7 @@ impl App {
             if lock.clicked() {
                 self.project.doc.toggle_layer_locked(index);
             }
+            anywhere = anywhere.union(lock);
         }
 
         let mut text = rect;
@@ -211,9 +240,11 @@ impl App {
                 };
                 let id = row.id.with("caret");
                 let caret = button(text.left() + 5.0).shrink2(vec2(4.0, 0.0));
-                if small_icon(ui, caret, id, icon, &label, false).clicked() {
+                let caret = small_icon(ui, caret, id, icon, &label, false);
+                if caret.clicked() {
                     self.project.doc.toggle_group_collapsed(index);
                 }
+                anywhere = anywhere.union(caret);
                 let folder = if collapsed {
                     icon::FOLDER_SIMPLE
                 } else {
@@ -246,6 +277,10 @@ impl App {
                 });
             }
         }
+        if anywhere.secondary_clicked() {
+            self.project.doc.select_layer(index);
+        }
+        self.context_menu(&anywhere, Self::layer_menu);
     }
 
     fn rename_field(&mut self, ui: &mut Ui, rect: Rect) {

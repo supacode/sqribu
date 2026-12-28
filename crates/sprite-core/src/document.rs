@@ -430,6 +430,46 @@ impl Document {
         });
     }
 
+    pub fn can_duplicate_layer(&self) -> bool {
+        let State { sprite, layer, .. } = &self.state;
+        sprite.layers.len() + sprite.contents(*layer).len() < MAX_LAYERS
+    }
+
+    /// Puts a copy of the active layer, with everything in it, above it and
+    /// selects that.
+    pub fn duplicate_layer(&mut self) {
+        if !self.can_duplicate_layer() {
+            return;
+        }
+        self.edit(None, |state| {
+            let start = state.sprite.contents(state.layer).start;
+            let layers = &mut state.sprite.layers;
+            let mut copies = layers[start..=state.layer].to_vec();
+            if let Some(top) = copies.last_mut() {
+                top.name = copy_name(&top.name, |name| layers.iter().any(|l| l.name == name));
+            }
+            let above = state.layer + 1;
+            state.layer += copies.len();
+            layers.splice(above..above, copies);
+        });
+    }
+
+    pub fn can_clear(&self) -> bool {
+        self.can_draw() && !self.active_cel().is_blank()
+    }
+
+    /// Erases everything the active layer has on the active frame.
+    pub fn clear(&mut self) {
+        // The current stroke may be all there is.
+        self.commit();
+        if self.can_clear() {
+            self.edit(None, |state| {
+                let cel = &mut state.sprite.layers[state.layer].cels[state.frame];
+                *cel = Arc::new(Image::new(cel.width(), cel.height()));
+            });
+        }
+    }
+
     pub fn can_ungroup(&self) -> bool {
         let layers = &self.state.sprite.layers;
         layers[self.state.layer].is_group() && layers.len() > 1
@@ -708,6 +748,30 @@ impl Document {
         index
     }
 
+    /// Puts a copy of a slice next to it, or on top if there is no room, and
+    /// returns its position.
+    pub fn duplicate_slice(&mut self, index: usize) -> usize {
+        let State { sprite, frame, .. } = &self.state;
+        let mut copy = sprite.slices[index].clone();
+        copy.name = copy_name(&copy.name, |name| sprite.slices.iter().any(|s| s.name == name));
+        let key = copy.key(*frame).unwrap_or(&copy.keys[0]);
+        let bounds = key.bounds;
+        let (width, height) = (sprite.width as i32, sprite.height as i32);
+        let offset = if bounds.x + 2 * bounds.width <= width {
+            (bounds.width, 0)
+        } else if bounds.y + 2 * bounds.height <= height {
+            (0, bounds.height)
+        } else {
+            (0, 0)
+        };
+        for key in &mut copy.keys {
+            key.bounds.x += offset.0;
+            key.bounds.y += offset.1;
+        }
+        self.edit(None, |state| state.sprite.slices.push(copy));
+        self.state.sprite.slices.len() - 1
+    }
+
     pub fn rename_slice(&mut self, index: usize, name: &str) {
         if self.state.sprite.slices[index].name != name {
             self.edit(None, |state| {
@@ -816,6 +880,15 @@ impl Document {
             self.edit(Some(Merge::Duration(frame)), |state| {
                 state.sprite.frames[frame] = Frame { duration_ms };
             });
+        }
+    }
+
+    /// Makes every frame show as long as the active one.
+    pub fn use_duration_for_all(&mut self) {
+        let frames = &self.state.sprite.frames;
+        let frame = frames[self.state.frame].clone();
+        if frames.iter().any(|other| *other != frame) {
+            self.edit(None, |state| state.sprite.frames.fill(frame));
         }
     }
 
@@ -943,6 +1016,22 @@ fn unused_name(kind: &str, first: usize, taken: impl Fn(&str) -> bool) -> String
         .unwrap_or_default()
 }
 
+/// "`name` copy", or "`name` copy 2" and so on if that is taken.
+fn copy_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    // Copies of copies are numbered instead of getting longer.
+    let base = match name.rsplit_once(" copy") {
+        Some((base, "")) => base,
+        Some((base, n)) if n.trim_start().parse::<u32>().is_ok() => base,
+        _ => name,
+    };
+    let first = format!("{base} copy");
+    if taken(&first) {
+        unused_name(&first, 2, taken)
+    } else {
+        first
+    }
+}
+
 fn new_layer(sprite: &Sprite, kind: LayerKind, name: &str, level: u16) -> Layer {
     let (width, height) = match kind {
         LayerKind::Image => (sprite.width, sprite.height),
@@ -988,6 +1077,76 @@ mod tests {
         assert!(!doc.can_undo());
         doc.redo();
         assert_eq!(doc.active_cel(), &drawn);
+    }
+
+    #[test]
+    fn duplicating_a_group_copies_what_is_in_it() {
+        let mut doc = Document::new(4, 4);
+        doc.stamp(1, 1, 1, RED);
+        doc.group_layer();
+        doc.duplicate_layer();
+        let names = |doc: &Document| -> Vec<_> {
+            doc.sprite().layers().iter().map(|l| (l.name.clone(), l.level)).collect()
+        };
+        let layer = ("Layer 1".to_owned(), 1);
+        let expected = [
+            layer.clone(),
+            ("Group 1".into(), 0),
+            layer.clone(),
+            ("Group 1 copy".into(), 0),
+        ];
+        assert_eq!(names(&doc), expected);
+        assert_eq!(doc.active_layer(), 3);
+        doc.duplicate_layer();
+        assert_eq!(names(&doc)[5], ("Group 1 copy 2".into(), 0));
+
+        // They do not share what is drawn afterwards.
+        doc.select_layer(2);
+        doc.stamp(1, 1, 1, BLUE);
+        let pixel = |layer: usize| doc.sprite().layers()[layer].cel(0).get(1, 1);
+        assert_eq!([0, 2, 4].map(pixel), [Some(RED), Some(BLUE), Some(RED)]);
+    }
+
+    #[test]
+    fn clearing_leaves_other_frames_and_locked_layers_alone() {
+        let mut doc = Document::new(4, 4);
+        doc.stamp(1, 1, 1, RED);
+        doc.add_frame(true);
+        doc.toggle_layer_locked(0);
+        assert!(!doc.can_clear());
+        doc.clear();
+        assert!(!doc.active_cel().is_blank());
+        doc.toggle_layer_locked(0);
+        doc.clear();
+        assert!(doc.active_cel().is_blank());
+        assert!(!doc.sprite().layers()[0].cel(0).is_blank());
+        doc.undo();
+        assert_eq!(doc.active_cel().get(1, 1), Some(RED));
+    }
+
+    #[test]
+    fn copied_slices_go_where_there_is_room() {
+        let mut doc = Document::new(16, 16);
+        let first = doc.add_slice(Bounds::around((0, 0), (7, 7)));
+        let second = doc.duplicate_slice(first);
+        let third = doc.duplicate_slice(second);
+        let slice = |i: usize| {
+            let slice = &doc.sprite().slices()[i];
+            (slice.name.as_str(), slice.keys()[0].bounds)
+        };
+        assert_eq!(slice(second), ("Slice 1 copy", Bounds::around((8, 0), (15, 7))));
+        assert_eq!(slice(third), ("Slice 1 copy 2", Bounds::around((8, 8), (15, 15))));
+    }
+
+    #[test]
+    fn one_duration_for_all_frames() {
+        let mut doc = Document::new(4, 4);
+        doc.add_frame(true);
+        doc.set_frame_duration(1, 250);
+        doc.use_duration_for_all();
+        assert!(doc.sprite().frames().iter().all(|f| f.duration_ms == 250));
+        doc.undo();
+        assert_eq!(doc.sprite().frames()[0].duration_ms, 100);
     }
 
     #[test]

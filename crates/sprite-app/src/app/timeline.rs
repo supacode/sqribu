@@ -3,13 +3,13 @@
 use std::time::Duration;
 
 use eframe::egui::{
-    self, Align, Align2, Color32, ColorImage, Context, FontId, Layout, Rect, Sense, Stroke,
+    self, Align, Align2, Color32, ColorImage, Context, FontId, Layout, PointerButton, Rect, Sense, Stroke,
     StrokeKind, TextureHandle, TextureOptions, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
 use sprite_core::Sprite;
 
-use super::{App, Reorder, theme};
+use super::{App, Command, Reorder, theme};
 use crate::widgets::{checker, icon_button};
 
 const TILE: f32 = 48.0;
@@ -150,6 +150,13 @@ impl App {
         self.project.scroll_to_frame = true;
     }
 
+    /// Selects a frame, or the last one if there are not that many.
+    pub(super) fn go_to_frame(&mut self, frame: usize) {
+        self.project.playback = None;
+        self.project.doc.select_frame(frame);
+        self.project.scroll_to_frame = true;
+    }
+
     pub(super) fn add_frame(&mut self, copy: bool) {
         self.project.playback = None;
         self.project.doc.add_frame(copy);
@@ -165,7 +172,8 @@ impl App {
         let wide = ui.available_width() > 300.0;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            if icon_button(ui, icon::CARET_LEFT, "Previous frame", "←", several).clicked() {
+            let hint = self.hint(ui.ctx(), Command::PreviousFrame);
+            if icon_button(ui, icon::CARET_LEFT, "Previous frame", &hint, several).clicked() {
                 self.step_frame(false);
             }
             let (icon, label) = if self.project.playback.is_some() {
@@ -173,10 +181,12 @@ impl App {
             } else {
                 (icon::PLAY, "Play")
             };
-            if icon_button(ui, icon, label, "Enter", several).clicked() {
+            let hint = self.hint(ui.ctx(), Command::Play);
+            if icon_button(ui, icon, label, &hint, several).clicked() {
                 self.toggle_playback(ui.ctx());
             }
-            if icon_button(ui, icon::CARET_RIGHT, "Next frame", "→", several).clicked() {
+            let hint = self.hint(ui.ctx(), Command::NextFrame);
+            if icon_button(ui, icon::CARET_RIGHT, "Next frame", &hint, several).clicked() {
                 self.step_frame(true);
             }
             // The buttons on the right need this much; the tiles have numbers too.
@@ -200,6 +210,10 @@ impl App {
             .id_salt("frames")
             .auto_shrink(false)
             .show(ui, |ui| {
+                // Behind the frames, so this is for the space around them.
+                let id = ui.scope_id().with("around frames");
+                let rest = ui.interact(ui.clip_rect(), id, Sense::CLICK);
+                self.context_menu(&rest, Self::new_frame_items);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing = vec2(TILE_GAP, 0.0);
                     self.tag_bars(ui, TILE + TILE_GAP, TILE_GAP);
@@ -218,14 +232,17 @@ impl App {
     fn frame_buttons(&mut self, ui: &mut Ui) {
         let several = self.project.doc.sprite().frames().len() > 1;
         ui.spacing_mut().item_spacing.x = 2.0;
-        let copy = icon_button(ui, icon::COPY, "New frame", "copies this one, Alt+N", true);
+        let hint = format!("copies this one, {}", self.hint(ui.ctx(), Command::NewFrame));
+        let copy = icon_button(ui, icon::COPY, "New frame", &hint, true);
         if copy.clicked() {
             self.add_frame(true);
         }
-        if icon_button(ui, icon::PLUS, "New empty frame", "Alt+B", true).clicked() {
+        let hint = self.hint(ui.ctx(), Command::NewEmptyFrame);
+        if icon_button(ui, icon::PLUS, "New empty frame", &hint, true).clicked() {
             self.add_frame(false);
         }
-        if icon_button(ui, icon::TRASH, "Delete frame", "Alt+C", several).clicked() {
+        let hint = self.hint(ui.ctx(), Command::DeleteFrame);
+        if icon_button(ui, icon::TRASH, "Delete frame", &hint, several).clicked() {
             self.project.doc.remove_frame();
         }
         if icon_button(ui, icon::TAG, "New tag", "names a run of frames", true).clicked() {
@@ -257,10 +274,15 @@ impl App {
             self.project.playback = None;
             self.project.doc.select_frame(frame);
         }
-        if response.drag_started() {
+        if response.drag_started_by(PointerButton::Primary) {
             self.project.playback = None;
             self.reorder = Some(Reorder::Frame);
         }
+        if response.secondary_clicked() {
+            self.project.playback = None;
+            self.project.doc.select_frame(frame);
+        }
+        self.context_menu(&response, Self::frame_menu);
         if selected && std::mem::take(&mut self.project.scroll_to_frame) {
             response.scroll_to_me(None);
         }

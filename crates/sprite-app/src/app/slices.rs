@@ -4,9 +4,9 @@ use eframe::egui::{
     self, Align, Align2, CursorIcon, FontId, Layout, Painter, Pos2, Rect, Stroke, StrokeKind, Ui,
     Vec2, pos2, vec2,
 };
-use sprite_core::{Bounds, Slice, SliceKey};
+use sprite_core::{Bounds, Region, Slice, SliceKey};
 
-use super::{App, theme};
+use super::{App, Section, theme};
 use crate::widgets::{color32, divider, numbers, trash_button};
 
 /// How far from a handle the pointer may be, in points.
@@ -56,8 +56,99 @@ impl App {
         (0..slices.len())
             .filter_map(|i| Some((i, key(i)?, Grab::Move)))
             .filter(|(_, key, _)| key.bounds.contains(x, y))
-            // Slices inside others have to stay reachable.
-            .min_by_key(|(_, key, _)| i64::from(key.bounds.width) * i64::from(key.bounds.height))
+            // Slices inside others have to stay reachable, and so does the
+            // selected one if another is as large.
+            .min_by_key(|(index, key, _)| {
+                let area = i64::from(key.bounds.width) * i64::from(key.bounds.height);
+                (area, self.selected_slice() != Some(*index))
+            })
+    }
+
+    /// What the selected slice is like on the active frame.
+    pub(super) fn slice_key(&self) -> Option<SliceKey> {
+        let slice = &self.project.doc.sprite().slices()[self.selected_slice()?];
+        slice.key(self.project.doc.active_frame()).copied()
+    }
+
+    /// The part of the sprite that the selected slice covers.
+    pub(super) fn slice_region(&self) -> Option<Region> {
+        let bounds = self.slice_key()?.bounds;
+        let sprite = self.project.doc.sprite();
+        let within = |start: i32, length: i32, limit: u32| {
+            let end = start.saturating_add(length).clamp(0, limit as i32);
+            let start = start.clamp(0, limit as i32);
+            (end > start).then_some((start as u32, (end - start) as u32))
+        };
+        let (x, width) = within(bounds.x, bounds.width, sprite.width())?;
+        let (y, height) = within(bounds.y, bounds.height, sprite.height())?;
+        Some(Region {
+            x,
+            y,
+            width,
+            height,
+        })
+    }
+
+    pub(super) fn select_slice_at(&mut self, pos: Pos2) {
+        self.project.slice = self.slice_under(pos).map(|(index, _, _)| index);
+    }
+
+    /// Lets the name of the selected slice be typed.
+    pub(super) fn rename_slice(&mut self) {
+        self.layout.set_open(Section::Slices, true);
+        self.project.focus_slice_name = true;
+    }
+
+    pub(super) fn duplicate_slice(&mut self) {
+        if let Some(index) = self.selected_slice() {
+            self.project.slice = Some(self.project.doc.duplicate_slice(index));
+        }
+    }
+
+    pub(super) fn toggle_nine_slice(&mut self) {
+        if let (Some(index), Some(mut key)) = (self.selected_slice(), self.slice_key()) {
+            key.center = match key.center {
+                Some(_) => None,
+                None => Some(middle(key.bounds)),
+            };
+            self.project.doc.set_slice_key(index, key);
+            self.project.doc.commit();
+        }
+    }
+
+    pub(super) fn toggle_pivot(&mut self) {
+        if let (Some(index), Some(mut key)) = (self.selected_slice(), self.slice_key()) {
+            key.pivot = match key.pivot {
+                Some(_) => None,
+                None => Some((key.bounds.width / 2, key.bounds.height / 2)),
+            };
+            self.project.doc.set_slice_key(index, key);
+            self.project.doc.commit();
+        }
+    }
+
+    pub(super) fn change_slice_from_here(&mut self) {
+        if let Some(index) = self.selected_slice() {
+            self.project.doc.add_slice_key(index);
+        }
+    }
+
+    pub(super) fn export_slice(&mut self) {
+        if let (Some(index), Some(region)) = (self.selected_slice(), self.slice_region()) {
+            let sprite = self.project.doc.sprite();
+            let image = sprite.flatten_region(self.project.doc.active_frame(), region);
+            // Names may have characters that files cannot.
+            let name = sprite.slices()[index].name.replace(['/', '\\', ':'], "-");
+            self.export(&image, &format!("-{name}"));
+        }
+    }
+
+    pub(super) fn delete_slice(&mut self) {
+        if let Some(index) = self.selected_slice() {
+            self.project.doc.remove_slice(index);
+            self.project.slice = None;
+            self.project.slice_name = None;
+        }
     }
 
     pub(super) fn slice_cursor(&self, pos: Pos2) -> CursorIcon {
@@ -179,12 +270,8 @@ impl App {
         ui.add_space(6.0);
         let text = if count == 1 { "1 slice".into() } else { format!("{count} slices") };
         ui.colored_label(theme::colors().muted, text);
-        if trash_button(ui, "Delete slice", selected.is_some())
-            && let Some(index) = selected
-        {
-            self.project.doc.remove_slice(index);
-            self.project.slice = None;
-            self.project.slice_name = None;
+        if trash_button(ui, "Delete slice", selected.is_some()) {
+            self.delete_slice();
         }
     }
 
@@ -202,13 +289,16 @@ impl App {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 ui.visuals_mut().selection.bg_fill = theme::colors().raised;
                 ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
-                    for (index, slice) in self.project.doc.sprite().slices().iter().enumerate() {
-                        let button = egui::Button::selectable(selected == Some(index), &slice.name)
+                    for index in 0..self.project.doc.sprite().slices().len() {
+                        let name = &self.project.doc.sprite().slices()[index].name;
+                        let button = egui::Button::selectable(selected == Some(index), name)
                             .truncate()
                             .min_size(vec2(0.0, 28.0));
-                        if ui.add(button).clicked() {
+                        let response = ui.add(button);
+                        if response.clicked() || response.secondary_clicked() {
                             self.project.slice = Some(index);
                         }
+                        self.context_menu(&response, Self::slice_menu);
                     }
                 });
             });
@@ -228,6 +318,9 @@ impl App {
             .desired_width(f32::INFINITY);
         // Named after the slice, so that selecting another one ends editing.
         let response = ui.add(edit.id_salt(("slice name", index)));
+        if std::mem::take(&mut self.project.focus_slice_name) {
+            response.request_focus();
+        }
         let frame = self.project.doc.active_frame();
         let key = slice.key(frame).copied();
         if response.has_focus() {
@@ -255,13 +348,7 @@ impl App {
         let mut nine = key.center.is_some();
         ui.checkbox(&mut nine, "9-slice")
             .on_hover_text("Marks the middle part that stretches");
-        let middle = Bounds {
-            x: width / 3,
-            y: height / 3,
-            width: width - 2 * (width / 3),
-            height: height - 2 * (height / 3),
-        };
-        key.center = nine.then(|| key.center.unwrap_or(middle));
+        key.center = nine.then(|| key.center.unwrap_or(middle(key.bounds)));
         if let Some(center) = &mut key.center {
             numbers(
                 ui,
@@ -296,6 +383,17 @@ impl App {
                 self.project.doc.add_slice_key(index);
             }
         }
+    }
+}
+
+/// The part of a slice that stretches, unless chosen otherwise.
+fn middle(bounds: Bounds) -> Bounds {
+    let (width, height) = (bounds.width, bounds.height);
+    Bounds {
+        x: width / 3,
+        y: height / 3,
+        width: width - 2 * (width / 3),
+        height: height - 2 * (height / 3),
     }
 }
 

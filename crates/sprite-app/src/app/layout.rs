@@ -52,13 +52,11 @@ pub(super) enum Section {
     Tileset,
     Slices,
     Preview,
-    Info,
-    Brush,
 }
 
 impl Section {
     /// Those that benefit most from more space come first.
-    pub(super) const ALL: [Self; 10] = [
+    pub(super) const ALL: [Self; 8] = [
         Self::Canvas,
         Self::Layers,
         Self::Palette,
@@ -67,14 +65,12 @@ impl Section {
         Self::Tileset,
         Self::Slices,
         Self::Preview,
-        Self::Info,
-        Self::Brush,
     ];
 
     /// The ones that can be hidden, grouped by where they are at first.
     pub(super) const MENU: &[&[Self]] = &[
-        &[Self::Layers, Self::Preview, Self::Info],
-        &[Self::Color, Self::Tileset, Self::Slices, Self::Palette, Self::Brush],
+        &[Self::Color, Self::Tileset, Self::Palette],
+        &[Self::Layers, Self::Slices, Self::Preview],
         &[Self::Timeline],
     ];
 
@@ -88,8 +84,6 @@ impl Section {
             Self::Tileset => "Tileset",
             Self::Slices => "Slices",
             Self::Preview => "Preview",
-            Self::Info => "Info",
-            Self::Brush => "Brush",
         }
     }
 
@@ -112,8 +106,6 @@ impl Section {
             Self::Palette => 204.0,
             Self::Timeline => 204.0,
             Self::Preview => 184.0,
-            Self::Info => 124.0,
-            Self::Brush => 88.0,
         }
     }
 }
@@ -175,12 +167,17 @@ impl Default for Layout {
             let panes = sections.iter().map(|s| tiles.insert_pane(*s)).collect();
             tiles.insert_tab_tile(panes)
         };
-        let left = [Section::Layers, Section::Preview, Section::Info].map(|s| tabs(&[s]));
+        // What to draw with is on the left, next to the tools. What the sprite
+        // consists of is on the right, and time runs below the canvas. What
+        // cannot be needed at the same time shares a place.
+        let left = [
+            tabs(&[Section::Color, Section::Tileset]),
+            tabs(&[Section::Palette]),
+        ];
         let middle = [Section::Canvas, Section::Timeline].map(|s| tabs(&[s]));
         let right = [
-            tabs(&[Section::Color, Section::Tileset, Section::Slices]),
-            tabs(&[Section::Palette]),
-            tabs(&[Section::Brush]),
+            tabs(&[Section::Layers, Section::Slices]),
+            tabs(&[Section::Preview]),
         ];
         let left = tiles.insert_vertical_tile(left.into());
         let middle = tiles.insert_vertical_tile(middle.into());
@@ -226,6 +223,15 @@ impl Layout {
     fn bring_up(&mut self, section: Section) {
         self.tree
             .make_active(|_, tile| matches!(tile, Tile::Pane(pane) if *pane == section));
+    }
+
+    /// The section showing in the place of this one, which can be itself.
+    fn showing_at(&self, section: Section) -> Option<Section> {
+        let tiles = &self.tree.tiles;
+        let Container::Tabs(tabs) = tiles.get_container(self.stack_of(section)?)? else {
+            return None;
+        };
+        tiles.get_pane(&tabs.active?).copied()
     }
 
     /// Whether two sections are tabs in the same place.
@@ -1065,13 +1071,23 @@ impl App {
             Section::Color
         };
         let before = std::mem::replace(&mut self.tool_section, section);
-        // Colors are always useful, so they do not push others aside, except
-        // for the one that is not needed anymore.
-        let wanted = section != Section::Color || self.layout.are_stacked(before, section);
-        if section != before && wanted && self.layout.is_open(section) {
-            self.layout.bring_up(section);
-            self.ctx.request_repaint();
+        if section == before {
+            return;
         }
+        // Goes back to what was there, unless something else has been chosen.
+        if let Some(covered) = self.covered.take()
+            && self.layout.showing_at(before) == Some(before)
+            && self.layout.are_stacked(before, covered)
+            && self.layout.is_open(covered)
+        {
+            self.layout.bring_up(covered);
+        }
+        // Colors are always useful, so they do not push others aside.
+        if section != Section::Color && self.layout.is_open(section) {
+            self.covered = self.layout.showing_at(section).filter(|s| *s != section);
+            self.layout.bring_up(section);
+        }
+        self.ctx.request_repaint();
     }
 
     fn section_title(&self, section: Section) -> &'static str {
@@ -1155,8 +1171,6 @@ impl App {
             Section::Tileset => self.tileset_section(ui),
             Section::Slices => self.slices_section(ui),
             Section::Preview => self.preview_section(ui),
-            Section::Info => self.info_section(ui),
-            Section::Brush => self.brush_section(ui),
         }
     }
 }
@@ -1206,12 +1220,32 @@ mod tests {
         assert!((widths(&layout)[1] - (400.0 - LINES) / 2.0).abs() < 0.01);
     }
 
+    /// Drawing on the left, the sprite's parts on the right, time below.
+    #[test]
+    fn the_default_layout_follows_its_pattern() {
+        let mut layout = Layout::default();
+        layout.set_open(Section::Timeline, true);
+        layout.arrange(area(1000.0, 700.0));
+        let canvas = rect(&layout, Section::Canvas);
+        for section in [Section::Color, Section::Tileset, Section::Palette] {
+            assert!(rect(&layout, section).right() < canvas.left(), "{section:?}");
+        }
+        for section in [Section::Layers, Section::Preview, Section::Slices] {
+            assert!(rect(&layout, section).left() > canvas.right(), "{section:?}");
+        }
+        let timeline = rect(&layout, Section::Timeline);
+        assert!(timeline.top() > canvas.bottom());
+        assert_eq!(timeline.x_range(), canvas.x_range());
+    }
+
     #[test]
     fn pushed_sections_come_back() {
         let space = area(1000.0, 700.0);
         let mut layout = Layout::default();
         layout.arrange(space);
-        let sections = [Section::Layers, Section::Preview, Section::Info];
+        layout.dock(Section::Slices, Side::Right);
+        layout.arrange(space);
+        let sections = [Section::Layers, Section::Preview, Section::Slices];
         let rects = |layout: &Layout| sections.map(|s| rect(layout, s));
         let start = rects(&layout);
         let column = layout.tree.tiles.parent_of(layout.stack_of(Section::Layers).unwrap());
@@ -1236,22 +1270,22 @@ mod tests {
         let before = rect(&layout, Section::Preview);
 
         // Above another one: they share its space.
-        drop(&mut layout, Section::Brush, before.center_top() + vec2(0.0, 40.0));
-        let (brush, preview) = (rect(&layout, Section::Brush), rect(&layout, Section::Preview));
-        assert_eq!((brush.min, preview.max), (before.min, before.max));
-        assert_eq!(brush.height(), preview.height());
+        drop(&mut layout, Section::Tileset, before.center_top() + vec2(0.0, 40.0));
+        let (tileset, preview) = (rect(&layout, Section::Tileset), rect(&layout, Section::Preview));
+        assert_eq!((tileset.min, preview.max), (before.min, before.max));
+        assert_eq!(tileset.height(), preview.height());
 
         // Next to one that is too narrow to share: a new column.
-        let pos = rect(&layout, Section::Info).right_center() - vec2(3.0, -10.0);
-        drop(&mut layout, Section::Palette, pos);
-        let palette = rect(&layout, Section::Palette);
-        assert_eq!((palette.width(), palette.height()), (SIDE_WIDTH, 700.0));
-        assert_eq!(palette.left(), SIDE_WIDTH + GUTTER);
+        let pos = rect(&layout, Section::Palette).right_center() - vec2(3.0, -10.0);
+        drop(&mut layout, Section::Slices, pos);
+        let slices = rect(&layout, Section::Slices);
+        assert_eq!((slices.width(), slices.height()), (SIDE_WIDTH, 700.0));
+        assert_eq!(slices.left(), SIDE_WIDTH + GUTTER);
 
         // At the edge of the window: all along it.
-        drop(&mut layout, Section::Info, pos2(500.0, 698.0));
-        let info = rect(&layout, Section::Info);
-        assert_eq!((info.width(), info.bottom()), (1000.0, 700.0));
+        drop(&mut layout, Section::Preview, pos2(500.0, 698.0));
+        let preview = rect(&layout, Section::Preview);
+        assert_eq!((preview.width(), preview.bottom()), (1000.0, 700.0));
     }
 
     #[test]
@@ -1259,15 +1293,15 @@ mod tests {
         let mut layout = Layout::default();
         layout.arrange(area(1000.0, 700.0));
         let middle = rect(&layout, Section::Layers).center();
-        drop(&mut layout, Section::Info, middle);
-        assert!(layout.are_stacked(Section::Info, Section::Layers));
+        drop(&mut layout, Section::Palette, middle);
+        assert!(layout.are_stacked(Section::Palette, Section::Layers));
         let middle = rect(&layout, Section::Canvas).center();
-        drop(&mut layout, Section::Info, middle);
-        assert_ne!(layout.stack_of(Section::Info), layout.stack_of(Section::Canvas));
+        drop(&mut layout, Section::Palette, middle);
+        assert_ne!(layout.stack_of(Section::Palette), layout.stack_of(Section::Canvas));
         // On itself nothing happens.
-        let own = rect(&layout, Section::Info).center();
+        let own = rect(&layout, Section::Palette).center();
         let space = area(1000.0, 700.0);
-        let place = layout.place_at(Section::Info, own, space, &HashMap::new());
+        let place = layout.place_at(Section::Palette, own, space, &HashMap::new());
         assert_eq!(place, None);
     }
 
@@ -1300,12 +1334,12 @@ mod tests {
     #[test]
     fn hidden_sections_keep_their_place() {
         let mut layout = Layout::default();
-        for section in [Section::Layers, Section::Preview, Section::Info] {
+        for section in [Section::Color, Section::Tileset, Section::Palette] {
             layout.set_open(section, false);
         }
         layout.arrange(area(1000.0, 700.0));
         assert_eq!(widths(&layout)[1], 1000.0 - SIDE_WIDTH - GUTTER);
-        for section in [Section::Layers, Section::Preview, Section::Info] {
+        for section in [Section::Color, Section::Tileset, Section::Palette] {
             layout.set_open(section, true);
         }
         layout.arrange(area(1000.0, 700.0));

@@ -233,12 +233,12 @@ fn drag_to(harness: &mut Harness<'_, Option<App>>, from: Pos2, to: Pos2) {
 #[test]
 fn sections_resize_and_the_sprite_stays_centered() {
     let mut harness = harness();
-    let edge = section(&harness, "Color").unwrap().x;
+    let edge = section(&harness, "Layers").unwrap().x;
     let center = app(&harness).sprite_rect().center();
     // The gutter right of the canvas. Test windows have a margin of 8.
     let line = Pos2::new(1240.0 - 8.0 - 8.0 - 252.0 - 4.0, 400.0);
     drag_to(&mut harness, line, line - Vec2::new(100.0, 0.0));
-    let moved = section(&harness, "Color").unwrap().x;
+    let moved = section(&harness, "Layers").unwrap().x;
     assert!((edge - moved - 100.0).abs() < 3.0, "{edge} {moved}");
     let shift = center.x - app(&harness).sprite_rect().center().x;
     assert!((shift - 50.0).abs() < 3.0, "{shift}");
@@ -247,19 +247,25 @@ fn sections_resize_and_the_sprite_stays_centered() {
     // A bigger window only gives the canvas more room.
     harness.set_size(Vec2::new(1640.0, 800.0));
     harness.run();
-    let wide = section(&harness, "Color").unwrap().x;
+    let wide = section(&harness, "Layers").unwrap().x;
     assert!((wide - moved - 400.0).abs() < 1.0, "{wide}");
 }
 
 #[test]
 fn sections_pushed_while_resizing_come_back() {
     let mut harness = harness();
+    click(&mut harness, "Slices");
+    click(&mut harness, "Slices options");
+    entry(&mut harness, "Move to the Right");
     let places = |harness: &Harness<'_, Option<App>>| {
-        ["Layers", "Preview", "Info"].map(|title| section(harness, title).unwrap())
+        ["Layers", "Preview", "Slices"].map(|title| section(harness, title).unwrap())
     };
+    // Makes room in the last one, by the gutter above its title.
+    let above = Pos2::new(1100.0, places(&harness)[2].y - 21.0);
+    drag_to(&mut harness, above, above - Vec2::new(0.0, 100.0));
     let start = places(&harness);
     // The gutter below the layers, just above the next title.
-    let line = Pos2::new(60.0, start[1].y - 21.0);
+    let line = Pos2::new(1100.0, start[1].y - 21.0);
     let far = line + Vec2::new(0.0, 400.0);
     let go = |harness: &mut Harness<'_, Option<App>>, to: Pos2| {
         harness.event(Event::PointerMoved(to));
@@ -291,12 +297,12 @@ fn sections_move_and_hide() {
     let mut harness = harness();
     let layers = section(&harness, "Layers").unwrap();
     let color = section(&harness, "Color").unwrap();
-    assert!(layers.x < color.x);
+    assert!(color.x < layers.x);
 
     // Onto the titles of another one: they become tabs.
     drag_to(&mut harness, layers, color);
     let layers = section(&harness, "Layers").unwrap();
-    assert!((layers.y - color.y).abs() < 1.0 && layers.x > 900.0, "{layers}");
+    assert!((layers.y - color.y).abs() < 1.0 && layers.x < 330.0, "{layers}");
     // The list came along.
     harness.get_by_label("Layer 1");
     assert!(harness.query_by_label("Hue").is_none());
@@ -307,21 +313,21 @@ fn sections_move_and_hide() {
     assert!(harness.query_by_label("Layer 1").is_none());
 
     // Escape leaves everything as it was.
-    let info = section(&harness, "Info");
-    button(&mut harness, info.unwrap(), true);
+    let palette = section(&harness, "Palette");
+    button(&mut harness, palette.unwrap(), true);
     for _ in 0..2 {
         harness.event(Event::PointerMoved(Pos2::new(600.0, 400.0)));
         harness.run();
     }
     press(&mut harness, Modifiers::NONE, Key::Escape);
     button(&mut harness, Pos2::new(600.0, 400.0), false);
-    assert_eq!(section(&harness, "Info"), info);
+    assert_eq!(section(&harness, "Palette"), palette);
 
     // The same from the menu, without dragging.
-    click(&mut harness, "Info options");
+    click(&mut harness, "Palette options");
     harness.get_by_label_contains("Move to the Right").click();
     harness.run();
-    assert!(section(&harness, "Info").unwrap().x > 900.0);
+    assert!(section(&harness, "Palette").unwrap().x > 900.0);
 
     // Drawing still works after all that.
     stroke(&mut harness, (3, 3), (5, 3));
@@ -340,7 +346,25 @@ fn sections_move_and_hide() {
     assert!(section(&harness, "Preview").is_some());
 
     menu(&mut harness, "View", "Reset Layout");
-    assert!(section(&harness, "Layers").unwrap().x < 200.0);
+    assert!(section(&harness, "Layers").unwrap().x > 900.0);
+}
+
+#[test]
+fn tools_bring_up_their_section_and_put_back_what_was_there() {
+    let mut harness = harness();
+    let shows = |harness: &Harness<'_, Option<App>>, title: &str| {
+        harness.query_by_label(&format!("{title} options")).is_some()
+    };
+    assert!(shows(&harness, "Layers") && shows(&harness, "Color"));
+    press(&mut harness, Modifiers::NONE, Key::S);
+    assert!(shows(&harness, "Slices") && !shows(&harness, "Layers"));
+    press(&mut harness, Modifiers::NONE, Key::B);
+    assert!(shows(&harness, "Layers") && !shows(&harness, "Slices"));
+
+    // The settings are those of the tool.
+    assert!(harness.query_by_role_and_label(Role::SpinButton, "Size").is_some());
+    press(&mut harness, Modifiers::NONE, Key::G);
+    assert!(harness.query_by_role_and_label(Role::SpinButton, "Size").is_none());
 }
 
 #[derive(Default)]
@@ -393,7 +417,7 @@ fn the_layout_is_kept_between_runs() {
     let mut second = harness();
     second.state_mut().as_mut().unwrap().restore(&storage);
     second.run();
-    for title in ["Layers", "Color", "Timeline", "Info"] {
+    for title in ["Layers", "Color", "Timeline", "Palette"] {
         assert_eq!(section(&second, title), section(&first, title), "{title}");
     }
 
@@ -430,7 +454,7 @@ fn enter_creates_a_sprite_of_the_typed_size() {
 #[test]
 fn panels_do_not_draw_on_the_canvas_behind_them() {
     let mut harness = harness();
-    // Zoom until the sprite runs underneath both panels and the dock.
+    // Zoom until the sprite runs underneath the panels and the tools.
     for _ in 0..4 {
         harness.key_press_modifiers(Modifiers::COMMAND, Key::Equals);
         harness.run();
@@ -853,6 +877,234 @@ fn indexed_color_and_palette_editing() {
     assert_eq!(shown(&harness), color);
 }
 
+/// Presses the right button, moves it, and lets go.
+fn right_drag(harness: &mut Harness<'_, Option<App>>, from: Pos2, to: Pos2) {
+    for (pos, pressed) in [(from, true), (to, false)] {
+        harness.event(Event::PointerMoved(pos));
+        harness.run();
+        harness.event(Event::PointerButton {
+            pos,
+            button: PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        harness.run();
+    }
+}
+
+fn right_click(harness: &mut Harness<'_, Option<App>>, pos: Pos2) {
+    right_drag(harness, pos, pos);
+}
+
+fn right_click_on(harness: &mut Harness<'_, Option<App>>, label: &str) {
+    let pos = harness.get_by_label(label).rect().center();
+    right_click(harness, pos);
+}
+
+/// Chooses an entry of the open menu. Entries have their shortcut in the label.
+fn entry(harness: &mut Harness<'_, Option<App>>, label: &str) {
+    harness.get_by_label_contains(label).click();
+    harness.run();
+}
+
+#[test]
+fn right_clicking_the_canvas_opens_a_menu_and_dragging_paints() {
+    let mut harness = harness();
+    let pixel = |harness: &Harness<'_, Option<App>>, x, y| {
+        app(harness).document().active_cel().get(x, y).unwrap()
+    };
+    stroke(&mut harness, (4, 4), (4, 4));
+    let left = app(&harness).primary();
+    let pos = at(&harness, 4, 4);
+    right_click(&mut harness, pos);
+    assert_eq!(pixel(&harness, 4, 4), left);
+    entry(&mut harness, "Clear Artwork");
+    assert!(app(&harness).document().active_cel().is_blank());
+
+    // From where the button was pressed, not from where it became a drag.
+    let (from, to) = (at(&harness, 10, 10), at(&harness, 14, 10));
+    right_drag(&mut harness, from, to);
+    let right = pixel(&harness, 10, 10);
+    assert!(right != TRANSPARENT && right != left);
+    assert_eq!(pixel(&harness, 14, 10), right);
+    assert!(harness.query_by_label_contains("Clear Artwork").is_none());
+
+    // The menu knows what was clicked.
+    let pos = at(&harness, 12, 10);
+    right_click(&mut harness, pos);
+    entry(&mut harness, "Pick as Left Color");
+    assert_eq!(app(&harness).primary(), right);
+
+    // It can be the other way around, except next to the sprite.
+    let pos = at(&harness, 20, 20);
+    right_click(&mut harness, pos);
+    entry(&mut harness, "Paint with Right-Click Instead");
+    right_click(&mut harness, pos);
+    assert_eq!(pixel(&harness, 20, 20), right);
+    assert!(harness.query_by_label_contains("Clear Artwork").is_none());
+    let outside = app(&harness).sprite_rect().left_top() - Vec2::splat(12.0);
+    right_click(&mut harness, outside);
+    entry(&mut harness, "Open Menus with Right-Click");
+    right_click(&mut harness, pos);
+    assert!(harness.query_by_label_contains("Clear Artwork").is_some());
+
+    // The click that closes a menu does not paint.
+    let before = app(&harness).document().active_cel().clone();
+    stroke(&mut harness, (1, 1), (1, 1));
+    assert_eq!(app(&harness).document().active_cel(), &before);
+}
+
+#[test]
+fn layer_menu_is_about_the_clicked_layer() {
+    let mut harness = harness();
+    click(&mut harness, "New layer");
+    right_click_on(&mut harness, "Layer 1");
+    assert_eq!(app(&harness).document().active_layer(), 0);
+    entry(&mut harness, "Duplicate Layer");
+    assert_eq!(layer_names(&harness), ["Layer 1", "Layer 1 copy", "Layer 2"]);
+
+    // On the buttons of a row, too.
+    right_click_on(&mut harness, "Hide Layer 2");
+    entry(&mut harness, "Rename Layer");
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    harness.event(Event::Text("Top".into()));
+    harness.run();
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(layer_names(&harness), ["Layer 1", "Layer 1 copy", "Top"]);
+
+    // Dragging with the right button does not reorder.
+    let (from, to) = (harness.get_by_label("Top").rect(), harness.get_by_label("Layer 1").rect());
+    right_drag(&mut harness, from.center(), to.center());
+    assert_eq!(layer_names(&harness), ["Layer 1", "Layer 1 copy", "Top"]);
+}
+
+#[test]
+fn frame_and_tag_menus() {
+    let mut harness = harness();
+    for _ in 0..2 {
+        press(&mut harness, Modifiers::ALT, Key::N);
+    }
+    let frame = |harness: &Harness<'_, Option<App>>| app(harness).document().active_frame();
+    right_click_on(&mut harness, "Frame 2");
+    assert_eq!(frame(&harness), 1);
+    entry(&mut harness, "New Tag…");
+    type_into(&mut harness, Role::SpinButton, "To frame", "3");
+    click(&mut harness, "Create");
+    right_click_on(&mut harness, "Tag Tag 1");
+    entry(&mut harness, "Go to Last Frame");
+    assert_eq!(frame(&harness), 2);
+    press(&mut harness, Modifiers::NONE, Key::Home);
+    assert_eq!(frame(&harness), 0);
+    right_click_on(&mut harness, "Tag Tag 1");
+    entry(&mut harness, "Delete Tag");
+    assert!(app(&harness).document().sprite().tags().is_empty());
+    right_click_on(&mut harness, "Frame 3");
+    entry(&mut harness, "Delete Frame");
+    assert_eq!(app(&harness).document().sprite().frames().len(), 2);
+}
+
+#[test]
+fn slice_menu_and_keys() {
+    let mut harness = harness();
+    stroke(&mut harness, (1, 1), (1, 1));
+    press(&mut harness, Modifiers::NONE, Key::S);
+    stroke(&mut harness, (4, 4), (11, 11));
+    let names = |harness: &Harness<'_, Option<App>>| -> Vec<String> {
+        let slices = app(harness).document().sprite().slices();
+        slices.iter().map(|slice| slice.name.clone()).collect()
+    };
+    let pos = at(&harness, 8, 8);
+    right_click(&mut harness, pos);
+    entry(&mut harness, "Add Pivot");
+    let key = |harness: &Harness<'_, Option<App>>| {
+        app(harness).document().sprite().slices()[0].keys()[0]
+    };
+    assert_eq!(key(&harness).pivot, Some((4, 4)));
+    right_click(&mut harness, pos);
+    entry(&mut harness, "Duplicate Slice");
+    assert_eq!(names(&harness), ["Slice 1", "Slice 1 copy"]);
+    press(&mut harness, Modifiers::NONE, Key::F2);
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    harness.event(Event::Text("Door".into()));
+    harness.run();
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(names(&harness), ["Slice 1", "Door"]);
+
+    // Deletes slices one by one, but never the artwork.
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert_eq!(names(&harness), ["Slice 1"]);
+    assert!(!app(&harness).document().active_cel().is_blank());
+}
+
+#[test]
+fn swatch_menu_and_swatches_for_the_right_button() {
+    let mut harness = harness();
+    let color = app(&harness).primary();
+    let [r, g, b, _] = color;
+    let label = format!("#{r:02X}{g:02X}{b:02X}");
+    let count = app(&harness).document().sprite().palette().len();
+    right_click_on(&mut harness, &label);
+    entry(&mut harness, "Use as Right Color");
+    press(&mut harness, Modifiers::NONE, Key::X);
+    assert_eq!(app(&harness).primary(), color);
+    right_click_on(&mut harness, &label);
+    entry(&mut harness, "Delete Color");
+    let palette = app(&harness).document().sprite().palette();
+    assert_eq!(palette.len(), count - 1);
+    assert!(!palette.contains(&color));
+}
+
+#[test]
+fn closing_several_tabs_asks_about_changed_ones() {
+    let mut harness = harness();
+    for _ in 0..4 {
+        new_sprite(&mut harness, "16");
+    }
+    stroke(&mut harness, (1, 1), (5, 5));
+    right_click_on(&mut harness, "Untitled 3.aseprite");
+    entry(&mut harness, "Close Tabs to the Right");
+    assert_eq!(app(&harness).active_project(), 3);
+    click(&mut harness, "Cancel");
+    assert_eq!(app(&harness).project_count(), 4);
+
+    right_click_on(&mut harness, "Untitled 2.aseprite");
+    entry(&mut harness, "Close Others");
+    click(&mut harness, "Don't Save");
+    assert_eq!(tabs(&harness), ["Untitled 2.aseprite"]);
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::W);
+    assert_eq!(tabs(&harness), ["Untitled.aseprite"]);
+}
+
+#[test]
+fn shortcuts_work_everywhere_but_in_text() {
+    let mut harness = harness();
+    press(&mut harness, Modifiers::COMMAND, Key::J);
+    press(&mut harness, Modifiers::SHIFT, Key::X);
+    let layers = app(&harness).document().sprite().layers();
+    assert_eq!(layers.iter().map(|l| l.visible).collect::<Vec<_>>(), [true, false]);
+
+    // Deleting text must not delete the layer.
+    press(&mut harness, Modifiers::NONE, Key::F2);
+    for key in [Key::Backspace, Key::Delete] {
+        press(&mut harness, Modifiers::COMMAND, key);
+        press(&mut harness, Modifiers::NONE, key);
+    }
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    assert_eq!(layer_names(&harness), ["Layer 1", "Layer 1 copy"]);
+
+    // They close a menu that is open.
+    right_click_on(&mut harness, "Layer 1");
+    press(&mut harness, Modifiers::COMMAND, Key::Backspace);
+    assert_eq!(layer_names(&harness), ["Layer 1 copy"]);
+    assert!(harness.query_by_label_contains("Duplicate Layer").is_none());
+
+    press(&mut harness, Modifiers::COMMAND, Key::Slash);
+    assert!(harness.query_by_label("Keyboard shortcuts").is_some());
+    click(&mut harness, "Done");
+    assert!(harness.query_by_label("Keyboard shortcuts").is_none());
+}
+
 /// Saves pictures of the interface into a folder, for looking at by eye:
 /// `SPRITE_SCREENSHOTS=shots cargo test --test ui screenshots`
 #[test]
@@ -942,7 +1194,8 @@ fn screenshots() {
     save(&mut harness, "slices.png");
 
     // Sections on their way to other places.
-    let from = section(&harness, "Info").unwrap();
+    press(&mut harness, Modifiers::NONE, Key::B);
+    let from = section(&harness, "Preview").unwrap();
     let pos = harness.get_by_label("Blend").rect().center() - Vec2::new(0.0, 100.0);
     button(&mut harness, from, true);
     harness.event(Event::PointerMoved(from.lerp(pos, 0.5)));
@@ -969,7 +1222,7 @@ fn screenshots() {
     harness.run();
     save(&mut harness, "view.png");
     press(&mut harness, Modifiers::NONE, Key::Escape);
-    for menu in ["File", "Edit", "Sprite", "Layer", "Frame", "400%", "Layers options"] {
+    for menu in ["File", "Edit", "Sprite", "Layer", "Frame", "400%", "Help", "Layers options"] {
         let button = harness.get_all_by_role(Role::Button).find(|node| {
             let label = node.accesskit_node().label().unwrap_or_default();
             label == menu || (menu.ends_with('%') && label.starts_with(menu))
@@ -980,6 +1233,38 @@ fn screenshots() {
         press(&mut harness, Modifiers::NONE, Key::Escape);
     }
     press(&mut harness, Modifiers::NONE, Key::Escape);
+
+    // Context menus.
+    let context = |harness: &mut Harness<'static, Option<App>>, pos: Pos2, name: &str| {
+        right_click(harness, pos);
+        save(harness, &format!("context-{name}.png"));
+        press(harness, Modifiers::NONE, Key::Escape);
+    };
+    press(&mut harness, Modifiers::NONE, Key::S);
+    let pos = at(&harness, 30, 20);
+    context(&mut harness, pos, "slice");
+    press(&mut harness, Modifiers::NONE, Key::B);
+    context(&mut harness, pos, "canvas");
+    press(&mut harness, Modifiers::COMMAND, Key::T);
+    let layer = app(&harness).document().active_layer();
+    let layer = layer_names(&harness)[layer].clone();
+    for (label, name) in [
+        (layer.as_str(), "layer"),
+        ("Frame 2", "frame"),
+        ("Tag Tag 1", "tag"),
+        ("Untitled 2.aseprite", "tab"),
+        ("Left color", "color"),
+    ] {
+        let pos = harness.get_by_label(label).rect().center();
+        context(&mut harness, pos, name);
+    }
+    press(&mut harness, Modifiers::COMMAND, Key::Slash);
+    save(&mut harness, "shortcuts.png");
+    click(&mut harness, "Done");
+
+    menu(&mut harness, "View", "Light Mode");
+    save(&mut harness, "light.png");
+    menu(&mut harness, "View", "Light Mode");
 
     // The smallest window the app allows.
     harness.set_size(Vec2::new(860.0, 640.0));

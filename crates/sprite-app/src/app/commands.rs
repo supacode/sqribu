@@ -1,0 +1,662 @@
+//! What can be done from menus and with keys. The menu bar, the context menus,
+//! the hints on buttons and the list of shortcuts all take it from here.
+
+use eframe::egui::{
+    self, Align, Event, Key, KeyboardShortcut, Layout, Modifiers, Popup, RichText, Ui, vec2,
+};
+use egui_phosphor::regular as icon;
+use sprite_core::{Color, Tile};
+
+use super::{App, Section, Tool, theme};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Command {
+    New,
+    Open,
+    Save,
+    SaveAs,
+    ExportFrame,
+    ExportSheet,
+    CloseTab,
+    CloseAllTabs,
+    NextTab,
+    PreviousTab,
+    Quit,
+
+    Undo,
+    Redo,
+    Clear,
+    ToggleRightClickMenus,
+
+    Tool(Tool),
+    SmallerBrush,
+    LargerBrush,
+
+    /// Takes the colour or tile at a pixel.
+    Pick {
+        at: (i32, i32),
+        secondary: bool,
+    },
+    SwapColors,
+    CopyHex(Color),
+    AddToPalette(Color),
+    /// Draws with a palette entry.
+    UsePaletteColor {
+        index: usize,
+        secondary: bool,
+    },
+    EditPaletteColor(usize),
+    DeletePaletteColor(usize),
+    ConvertToIndexed,
+    ConvertToRgb,
+
+    // These are about the active layer.
+    NewLayer,
+    NewTilemap,
+    RenameLayer,
+    DuplicateLayer,
+    ToggleLayerVisible,
+    ToggleLayerLocked,
+    ToggleGroupCollapsed,
+    Group,
+    Ungroup,
+    DeleteLayer,
+    LayerAbove,
+    LayerBelow,
+    SelectLayer(usize),
+
+    // These are about the active frame.
+    NewFrame,
+    NewEmptyFrame,
+    UseDurationForAll,
+    DeleteFrame,
+    PreviousFrame,
+    NextFrame,
+    FirstFrame,
+    LastFrame,
+    GoToFrame(usize),
+    Play,
+    NewTag,
+    EditTag(usize),
+    DeleteTag(usize),
+
+    // These are about the selected slice.
+    RenameSlice,
+    DuplicateSlice,
+    ToggleNineSlice,
+    TogglePivot,
+    ChangeSliceFromHere,
+    ExportSlice,
+    DeleteSlice,
+
+    // These are about the selected tile.
+    FlipTileX,
+    FlipTileY,
+    SwapTileAxes,
+    DeleteTile,
+
+    ZoomIn,
+    ZoomOut,
+    Fit,
+    ToggleTimeline,
+    ToggleSection(Section),
+    ResetLayout,
+    ToggleLightMode,
+    Shortcuts,
+}
+
+const fn key(key: Key) -> KeyboardShortcut {
+    KeyboardShortcut::new(Modifiers::NONE, key)
+}
+
+const fn shift(key: Key) -> KeyboardShortcut {
+    KeyboardShortcut::new(Modifiers::SHIFT, key)
+}
+
+const fn alt(key: Key) -> KeyboardShortcut {
+    KeyboardShortcut::new(Modifiers::ALT, key)
+}
+
+const fn ctrl(key: Key) -> KeyboardShortcut {
+    KeyboardShortcut::new(Modifiers::CTRL, key)
+}
+
+const fn command(key: Key) -> KeyboardShortcut {
+    KeyboardShortcut::new(Modifiers::COMMAND, key)
+}
+
+const fn command_shift(key: Key) -> KeyboardShortcut {
+    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), key)
+}
+
+/// The key that people expect to delete with, and the other one. What says
+/// "delete" on Apple's keyboards is Backspace.
+const DELETE: [Key; 2] = if cfg!(target_os = "macos") {
+    [Key::Backspace, Key::Delete]
+} else {
+    [Key::Delete, Key::Backspace]
+};
+
+type Binding = (Command, &'static [KeyboardShortcut]);
+
+/// Every shortcut, in the groups that the list of them has. Menus show the
+/// first one of each command.
+const BINDINGS: &[(&str, &[Binding])] = &[
+    (
+        "File",
+        &[
+            (Command::New, &[command(Key::N)]),
+            (Command::Open, &[command(Key::O)]),
+            (Command::Save, &[command(Key::S)]),
+            (Command::SaveAs, &[command_shift(Key::S)]),
+            (Command::ExportFrame, &[command_shift(Key::E)]),
+            (Command::ExportSheet, &[command(Key::E)]),
+            (Command::CloseTab, &[command(Key::W)]),
+            (Command::CloseAllTabs, &[command_shift(Key::W)]),
+            (Command::NextTab, &[ctrl(Key::Tab)]),
+            (
+                Command::PreviousTab,
+                &[KeyboardShortcut::new(
+                    Modifiers::CTRL.plus(Modifiers::SHIFT),
+                    Key::Tab,
+                )],
+            ),
+            (Command::Quit, &[command(Key::Q)]),
+        ],
+    ),
+    (
+        "Edit",
+        &[
+            (Command::Undo, &[command(Key::Z)]),
+            (Command::Redo, &[command_shift(Key::Z), command(Key::Y)]),
+            (Command::Clear, &[key(DELETE[0]), key(DELETE[1])]),
+        ],
+    ),
+    (
+        "Tools",
+        &[
+            (Command::Tool(Tool::Pencil), &[key(Key::B)]),
+            (Command::Tool(Tool::Eraser), &[key(Key::E)]),
+            (Command::Tool(Tool::Fill), &[key(Key::G)]),
+            (Command::Tool(Tool::Eyedropper), &[key(Key::I)]),
+            (Command::Tool(Tool::Slice), &[key(Key::S)]),
+            (Command::SmallerBrush, &[key(Key::OpenBracket)]),
+            (Command::LargerBrush, &[key(Key::CloseBracket)]),
+            (Command::SwapColors, &[key(Key::X)]),
+            (Command::FlipTileX, &[shift(Key::H)]),
+            (Command::FlipTileY, &[shift(Key::V)]),
+        ],
+    ),
+    (
+        "Layers",
+        &[
+            (Command::NewLayer, &[shift(Key::N)]),
+            (Command::NewTilemap, &[shift(Key::T)]),
+            (Command::RenameLayer, &[key(Key::F2)]),
+            (Command::DuplicateLayer, &[command(Key::J)]),
+            (Command::ToggleLayerVisible, &[shift(Key::X)]),
+            (Command::ToggleLayerLocked, &[shift(Key::L)]),
+            (Command::Group, &[command(Key::G)]),
+            (Command::Ungroup, &[command_shift(Key::G)]),
+            (
+                Command::DeleteLayer,
+                &[command(DELETE[0]), command(DELETE[1])],
+            ),
+            (Command::LayerAbove, &[key(Key::ArrowUp)]),
+            (Command::LayerBelow, &[key(Key::ArrowDown)]),
+        ],
+    ),
+    (
+        "Animation",
+        &[
+            (Command::Play, &[key(Key::Enter)]),
+            (Command::PreviousFrame, &[key(Key::ArrowLeft)]),
+            (Command::NextFrame, &[key(Key::ArrowRight)]),
+            (Command::FirstFrame, &[key(Key::Home)]),
+            (Command::LastFrame, &[key(Key::End)]),
+            (Command::NewFrame, &[alt(Key::N)]),
+            (Command::NewEmptyFrame, &[alt(Key::B)]),
+            (Command::DeleteFrame, &[alt(Key::C)]),
+            (Command::NewTag, &[alt(Key::T)]),
+        ],
+    ),
+    (
+        "View",
+        &[
+            // Plus often is on the key of the equals sign, with Shift.
+            (Command::ZoomIn, &[command(Key::Equals), command(Key::Plus)]),
+            (Command::ZoomOut, &[command(Key::Minus)]),
+            (Command::Fit, &[command(Key::Num0)]),
+            (Command::ToggleTimeline, &[command(Key::T)]),
+            (Command::Shortcuts, &[command(Key::Slash), key(Key::F1)]),
+        ],
+    ),
+];
+
+/// What the mouse does, for the list of shortcuts.
+const MOUSE: &[(&str, &str)] = &[
+    ("Paint with the left / right color", "Left / right drag"),
+    ("Open a menu", "Right-click"),
+    ("Pick a color with any tool", "Alt click"),
+    ("Pan", "Space drag, middle drag"),
+    ("Zoom", "Wheel, pinch"),
+    ("Close a tab", "Middle-click"),
+    ("Rename a layer", "Double-click"),
+];
+
+fn bindings() -> impl Iterator<Item = &'static Binding> {
+    BINDINGS.iter().flat_map(|(_, bindings)| *bindings)
+}
+
+/// The command for a key press.
+fn command_for(pressed: Key, modifiers: Modifiers) -> Option<(Command, KeyboardShortcut)> {
+    let find = |matches: &dyn Fn(Modifiers) -> bool| {
+        let all = bindings().flat_map(|(command, keys)| keys.iter().map(|key| (*command, *key)));
+        let mut all = all.filter(|(_, shortcut)| shortcut.logical_key == pressed);
+        all.find(|(_, shortcut)| matches(shortcut.modifiers))
+    };
+    find(&|pattern| modifiers.matches_exact(pattern)).or_else(|| {
+        // Some keyboards need Shift for characters such as plus. Without Cmd
+        // this would take Shift+B for B.
+        find(&|pattern| pattern.command && modifiers.matches_logically(pattern))
+    })
+}
+
+impl Command {
+    /// The name in menus and in the list of shortcuts.
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::New => "New…",
+            Self::Open => "Open…",
+            Self::Save => "Save",
+            Self::SaveAs => "Save As…",
+            Self::ExportFrame => "Export Frame as PNG…",
+            Self::ExportSheet => "Export Sprite Sheet…",
+            Self::CloseTab => "Close",
+            Self::CloseAllTabs => "Close All",
+            Self::NextTab => "Next Tab",
+            Self::PreviousTab => "Previous Tab",
+            Self::Quit => "Quit",
+            Self::Undo => "Undo",
+            Self::Redo => "Redo",
+            Self::Clear => "Clear Artwork",
+            Self::ToggleRightClickMenus => "Right-Click Opens Menus",
+            Self::Tool(tool) => tool.name(),
+            Self::SmallerBrush => "Smaller Brush",
+            Self::LargerBrush => "Larger Brush",
+            Self::Pick { secondary, .. } => {
+                if secondary {
+                    "Pick as Right Color"
+                } else {
+                    "Pick as Left Color"
+                }
+            }
+            Self::SwapColors => "Swap Colors",
+            Self::CopyHex(_) => "Copy Hex Code",
+            Self::AddToPalette(_) => "Add to Palette",
+            Self::UsePaletteColor { secondary, .. } => {
+                if secondary {
+                    "Use as Right Color"
+                } else {
+                    "Use as Left Color"
+                }
+            }
+            Self::EditPaletteColor(_) => "Edit Color",
+            Self::DeletePaletteColor(_) => "Delete Color",
+            Self::ConvertToIndexed => "Convert to Indexed Color",
+            Self::ConvertToRgb => "Convert to RGB Color",
+            Self::NewLayer => "New Layer",
+            Self::NewTilemap => "New Tilemap Layer…",
+            Self::RenameLayer => "Rename Layer",
+            Self::DuplicateLayer => "Duplicate Layer",
+            Self::ToggleLayerVisible => "Show / Hide Layer",
+            Self::ToggleLayerLocked => "Lock / Unlock Layer",
+            Self::ToggleGroupCollapsed => "Collapse / Expand Group",
+            Self::Group => "Group Layer",
+            Self::Ungroup => "Ungroup",
+            Self::DeleteLayer => "Delete Layer",
+            Self::LayerAbove => "Select Layer Above",
+            Self::LayerBelow => "Select Layer Below",
+            Self::SelectLayer(_) => "Go to Layer",
+            Self::NewFrame => "New Frame",
+            Self::NewEmptyFrame => "New Empty Frame",
+            Self::UseDurationForAll => "Use Duration for All Frames",
+            Self::DeleteFrame => "Delete Frame",
+            Self::PreviousFrame => "Previous Frame",
+            Self::NextFrame => "Next Frame",
+            Self::FirstFrame => "First Frame",
+            Self::LastFrame => "Last Frame",
+            Self::GoToFrame(_) => "Go to Frame",
+            Self::Play => "Play / Pause",
+            Self::NewTag => "New Tag…",
+            Self::EditTag(_) => "Edit Tag…",
+            Self::DeleteTag(_) => "Delete Tag",
+            Self::RenameSlice => "Rename Slice",
+            Self::DuplicateSlice => "Duplicate Slice",
+            Self::ToggleNineSlice => "Add / Remove 9-Slice",
+            Self::TogglePivot => "Add / Remove Pivot",
+            Self::ChangeSliceFromHere => "Change From This Frame On",
+            Self::ExportSlice => "Export Slice as PNG…",
+            Self::DeleteSlice => "Delete Slice",
+            Self::FlipTileX => "Flip Tile Horizontally",
+            Self::FlipTileY => "Flip Tile Vertically",
+            Self::SwapTileAxes => "Swap Tile Rows and Columns",
+            Self::DeleteTile => "Delete Tile",
+            Self::ZoomIn => "Zoom In",
+            Self::ZoomOut => "Zoom Out",
+            Self::Fit => "Fit to Window",
+            Self::ToggleTimeline => "Timeline",
+            Self::ToggleSection(section) => section.title(),
+            Self::ResetLayout => "Reset Layout",
+            Self::ToggleLightMode => "Light Mode",
+            Self::Shortcuts => "Keyboard Shortcuts",
+        }
+    }
+
+    /// Whether it works in the middle of a stroke, without ending it.
+    pub(super) fn is_instant(self) -> bool {
+        matches!(
+            self,
+            Self::Tool(_)
+                | Self::SmallerBrush
+                | Self::LargerBrush
+                | Self::SwapColors
+                | Self::LayerAbove
+                | Self::LayerBelow
+                | Self::PreviousFrame
+                | Self::NextFrame
+                | Self::FirstFrame
+                | Self::LastFrame
+        )
+    }
+
+    /// Whether its shortcut means something else in a text field.
+    fn is_for_typing(self, shortcut: KeyboardShortcut) -> bool {
+        let modifiers = shortcut.modifiers;
+        !(modifiers.command || modifiers.ctrl)
+            || matches!(self, Self::Undo | Self::Redo | Self::DeleteLayer)
+    }
+}
+
+impl App {
+    /// Runs what the pressed keys stand for. What has to wait until everything
+    /// has been shown is returned instead.
+    pub(super) fn shortcuts(&mut self, ctx: &egui::Context) -> Option<Command> {
+        let pressed: Vec<_> = ctx.input(|i| {
+            let keys = i.events.iter().filter_map(|event| match event {
+                Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } => Some((*key, *modifiers)),
+                _ => None,
+            });
+            keys.collect()
+        });
+        let typing = ctx.text_edit_focused();
+        let focused = ctx.memory(|m| m.focused().is_some());
+        for (pressed, modifiers) in pressed {
+            let Some((command, shortcut)) = command_for(pressed, modifiers) else {
+                continue;
+            };
+            // Sliders and buttons use these themselves.
+            let theirs = matches!(
+                pressed,
+                Key::Enter
+                    | Key::ArrowLeft
+                    | Key::ArrowRight
+                    | Key::ArrowUp
+                    | Key::ArrowDown
+                    | Key::Home
+                    | Key::End
+            );
+            if (typing && command.is_for_typing(shortcut)) || (focused && theirs) {
+                continue;
+            }
+            ctx.input_mut(|i| i.consume_shortcut(&shortcut));
+            // An open menu is about what was there before.
+            Popup::close_all(ctx);
+            let command = self.in_context(command);
+            if !self.can_run(command) {
+                continue;
+            }
+            if !command.is_instant() {
+                return Some(command);
+            }
+            self.run(command, ctx);
+        }
+        None
+    }
+
+    /// With the slice tool, some keys are for the slices instead of the layers.
+    fn in_context(&self, command: Command) -> Command {
+        if self.tool != Tool::Slice {
+            return command;
+        }
+        let selected = self.selected_slice().is_some();
+        match command {
+            Command::Clear => Command::DeleteSlice,
+            Command::RenameLayer if selected => Command::RenameSlice,
+            Command::DuplicateLayer if selected => Command::DuplicateSlice,
+            _ => command,
+        }
+    }
+
+    /// Whether a command would do anything.
+    pub(super) fn can_run(&self, command: Command) -> bool {
+        let doc = &self.project.doc;
+        let sprite = doc.sprite();
+        match command {
+            Command::Undo => doc.can_undo(),
+            Command::Redo => doc.can_redo(),
+            Command::Clear => doc.can_clear(),
+            Command::AddToPalette(_) => doc.can_add_palette_color(),
+            Command::EditPaletteColor(index) => !sprite.is_transparent_index(index),
+            Command::DeletePaletteColor(index) => doc.can_remove_palette_color(index),
+            Command::DuplicateLayer => doc.can_duplicate_layer(),
+            Command::Ungroup => doc.can_ungroup(),
+            Command::DeleteLayer => doc.can_remove_layer(),
+            Command::Play | Command::DeleteFrame | Command::UseDurationForAll => {
+                sprite.frames().len() > 1
+            }
+            Command::EditTag(index) | Command::DeleteTag(index) => index < sprite.tags().len(),
+            Command::RenameSlice | Command::DuplicateSlice | Command::DeleteSlice => {
+                self.selected_slice().is_some()
+            }
+            Command::ToggleNineSlice | Command::TogglePivot => self.slice_key().is_some(),
+            Command::ChangeSliceFromHere => {
+                self.slice_key().is_some_and(|key| key.frame != doc.active_frame())
+            }
+            Command::ExportSlice => self.slice_region().is_some(),
+            Command::FlipTileX | Command::FlipTileY | Command::DeleteTile => {
+                self.current_tile() != Tile::EMPTY
+            }
+            Command::SwapTileAxes => {
+                let square = doc.active_tileset().is_some_and(|i| {
+                    let tileset = &sprite.tilesets()[i];
+                    tileset.tile_width() == tileset.tile_height()
+                });
+                square && self.current_tile() != Tile::EMPTY
+            }
+            _ => true,
+        }
+    }
+
+    /// The shortcut that runs a command at the moment, as text. Empty if there
+    /// is none.
+    pub(super) fn hint(&self, ctx: &egui::Context, command: Command) -> String {
+        let binding = bindings().find(|(bound, _)| self.in_context(*bound) == command);
+        binding.map_or_else(String::new, |(_, keys)| shortcut_text(ctx, &keys[0]))
+    }
+
+    /// A menu entry.
+    pub(super) fn item(&self, ui: &mut Ui, chosen: &mut Option<Command>, command: Command) {
+        self.item_as(ui, chosen, command.label(), command);
+    }
+
+    /// A menu entry with a more fitting name than the usual one.
+    pub(super) fn item_as(
+        &self,
+        ui: &mut Ui,
+        chosen: &mut Option<Command>,
+        label: &str,
+        command: Command,
+    ) {
+        let hint = self.hint(ui.ctx(), command);
+        let button = egui::Button::new(label).shortcut_text(hint);
+        if ui.add_enabled(self.can_run(command), button).clicked() {
+            *chosen = Some(command);
+        }
+    }
+
+    /// An entry in a menu where some can be on or off. `checked` is `None` for
+    /// those that cannot.
+    pub(super) fn check_item(
+        &self,
+        ui: &mut Ui,
+        chosen: &mut Option<Command>,
+        checked: Option<bool>,
+        command: Command,
+    ) {
+        let enabled = self.can_run(command);
+        let label = command.label();
+        // Invisible rather than left out, to take up the same space.
+        let color = if checked == Some(true) {
+            theme::colors().text
+        } else {
+            egui::Color32::TRANSPARENT
+        };
+        let mark = RichText::new(icon::CHECK).font(theme::icons(14.0));
+        let button = egui::Button::new((mark.color(color), label));
+        let button = button.shortcut_text(self.hint(ui.ctx(), command));
+        let response = ui.add_enabled(enabled, button);
+        response.widget_info(|| match checked {
+            Some(on) => {
+                egui::WidgetInfo::selected(egui::accesskit::Role::CheckBox, enabled, on, label)
+            }
+            None => egui::WidgetInfo::labeled(egui::accesskit::Role::Button, enabled, label),
+        });
+        if response.clicked() {
+            *chosen = Some(command);
+        }
+    }
+
+    /// Every shortcut there is. Returns whether the dialog is finished.
+    pub(super) fn shortcuts_dialog(&self, ui: &mut Ui) -> bool {
+        ui.heading("Keyboard shortcuts");
+        ui.add_space(8.0);
+        let keyboard = BINDINGS.iter().map(|(title, bindings)| {
+            let rows = bindings.iter().map(|(command, keys)| {
+                let label = command.label().trim_end_matches('…');
+                (label, shortcut_text(ui.ctx(), &keys[0]))
+            });
+            (*title, rows.collect::<Vec<_>>())
+        });
+        let mouse = MOUSE.iter().map(|(label, input)| (*label, (*input).to_owned()));
+        let groups: Vec<_> = keyboard.chain([("Mouse", mouse.collect())]).collect();
+        let height = ui.ctx().content_rect().height() - 220.0;
+        egui::ScrollArea::vertical()
+            .max_height(height)
+            // Right away, instead of growing into the space it has.
+            .min_scrolled_height(height)
+            .show(ui, |ui| {
+                ui.columns(2, |columns| {
+                    // Fills the first column up to about half of all rows.
+                    let size = |rows: &Vec<_>| rows.len() + 2;
+                    let total: usize = groups.iter().map(|(_, rows)| size(rows)).sum();
+                    let mut before = 0;
+                    for (title, rows) in &groups {
+                        let ui = &mut columns[usize::from(2 * before + size(rows) > total)];
+                        before += size(rows);
+                        shortcut_group(ui, title, rows);
+                    }
+                });
+            });
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            let size = vec2(96.0, 34.0);
+            ui.add_space(ui.available_width() - size.x);
+            ui.add_sized(size, egui::Button::new("Done")).clicked()
+        })
+        .inner
+    }
+}
+
+fn shortcut_group(ui: &mut Ui, title: &str, rows: &[(&str, String)]) {
+    ui.spacing_mut().item_spacing.y = 2.0;
+    ui.label(RichText::new(title).font(theme::semibold(13.0)));
+    ui.add_space(2.0);
+    for (label, keys) in rows {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().interact_size.y = 24.0;
+            ui.colored_label(theme::colors().muted, *label);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add_space(12.0);
+                egui::Frame::new()
+                    .fill(theme::colors().raised)
+                    .corner_radius(4)
+                    .inner_margin(vec2(6.0, 2.0))
+                    .show(ui, |ui| ui.label(RichText::new(keys).size(12.0)));
+            });
+        });
+    }
+    ui.add_space(12.0);
+}
+
+/// A shortcut for showing. egui spells out some keys, and has symbols for others
+/// that do not match our font.
+fn shortcut_text(ctx: &egui::Context, shortcut: &KeyboardShortcut) -> String {
+    let mut text = ctx.format_shortcut(shortcut);
+    for (from, to) in [
+        ("Equals", "="),
+        ("Minus", "-"),
+        ("Slash", "/"),
+        ("OpenBracket", "["),
+        ("CloseBracket", "]"),
+        ("⏴", "←"),
+        ("⏵", "→"),
+        ("⏶", "↑"),
+        ("⏷", "↓"),
+        ("Left", "←"),
+        ("Right", "→"),
+        ("Up", "↑"),
+        ("Down", "↓"),
+    ] {
+        text = text.replace(from, to);
+    }
+    if cfg!(target_os = "macos") {
+        text = text.replace("Backspace", "Delete");
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shortcuts_are_unambiguous() {
+        let mut seen: Vec<KeyboardShortcut> = Vec::new();
+        for (command, keys) in bindings() {
+            assert!(!keys.is_empty(), "{command:?}");
+            for key in *keys {
+                assert!(!seen.contains(key), "{command:?} shares {key:?}");
+                seen.push(*key);
+                let found = command_for(key.logical_key, key.modifiers);
+                assert_eq!(found.map(|(command, _)| command), Some(*command));
+            }
+        }
+    }
+
+    #[test]
+    fn extra_modifiers_only_matter_where_they_should() {
+        let command = |key, modifiers| command_for(key, modifiers).map(|(command, _)| command);
+        let both = Modifiers::COMMAND | Modifiers::SHIFT;
+        assert_eq!(command(Key::S, both), Some(Command::SaveAs));
+        assert_eq!(command(Key::Plus, both), Some(Command::ZoomIn));
+        assert_eq!(command(Key::B, Modifiers::SHIFT), None);
+        assert_eq!(command(Key::B, Modifiers::COMMAND), None);
+        assert_eq!(command(Key::B, Modifiers::ALT), Some(Command::NewEmptyFrame));
+    }
+}
