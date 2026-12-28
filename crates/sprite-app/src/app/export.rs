@@ -1,0 +1,693 @@
+//! The dialogs for exporting animated GIFs and sprite sheets.
+
+use std::{path::{Path, PathBuf}, time::Duration};
+
+use eframe::egui::{
+    self, Align2, Color32, ColorImage, FontId, Rect, Sense, TextureHandle, TextureOptions, Ui,
+    Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
+};
+use sprite_core::{
+    Color, Direction, GifOptions, Image, Sheet, SheetData, SheetLayout, SheetNames, SheetOptions,
+    SheetTrim, Sprite, encode_gif, encode_png, gif_frame,
+};
+
+use super::{
+    App, DIALOG_GAP, Dialog, PNG, dialog_buttons, enter_pressed, menu::Menu, stem, theme,
+};
+use crate::{
+    canvas::to_texture,
+    widgets::{check_box, checker, choices, color32},
+};
+
+const GIF: &[&str] = &["gif"];
+const JSON: &str = "json";
+/// Most times that a GIF can be enlarged.
+const MAX_SCALE: u32 = 20;
+/// Longest side of the picture of a sheet in the dialog, in pixels.
+const MAX_PREVIEW: u32 = 2048;
+/// Most pixels around and between frames.
+const MAX_SPACE: u32 = 256;
+/// Largest sheet that can be asked for.
+const MAX_SHEET: u32 = 16_384;
+
+/// How a sprite was exported as a GIF last time.
+#[derive(Clone, Default, PartialEq)]
+pub(super) struct GifSettings {
+    tag: Option<usize>,
+    /// Instead of everything visible.
+    layer: Option<usize>,
+    direction: Direction,
+    /// Whether tags inside play in their own direction.
+    inner_tags: bool,
+    /// Whether the right color goes behind the artwork.
+    fill: bool,
+    options: GifOptions,
+}
+
+/// The same for sprite sheets.
+#[derive(Clone, Default, PartialEq)]
+pub(super) struct SheetSettings {
+    options: SheetOptions,
+    data: Option<SheetData>,
+    /// What frames are called in the data. Empty for the usual.
+    pattern: String,
+}
+
+/// An animation playing in the dialog.
+#[derive(Default)]
+pub(super) struct GifPreview {
+    settings: GifSettings,
+    background: Option<Color>,
+    /// Only with the layers that are exported.
+    sprite: Option<Sprite>,
+    /// `None` if it goes on for too long.
+    order: Option<Vec<usize>>,
+    /// When it started over.
+    since: f64,
+    /// The last frame that was showing.
+    texture: Option<(usize, TextureHandle)>,
+}
+
+/// A picture of the sheet, or why there is none.
+#[derive(Default)]
+pub(super) struct SheetPreview {
+    made_for: Option<SheetOptions>,
+    result: Option<Result<(TextureHandle, String), String>>,
+}
+
+impl GifSettings {
+    fn background(&self, color: Color) -> Option<Color> {
+        Some(color).filter(|color| self.fill && color[3] != 0)
+    }
+
+    fn sprite(&self, sprite: &Sprite) -> Sprite {
+        match self.layer {
+            Some(layer) => sprite.layer_shown_alone(layer),
+            None => sprite.clone(),
+        }
+    }
+
+    fn order(&self, sprite: &Sprite) -> Option<Vec<usize>> {
+        sprite.playing_order(self.tag, self.direction, self.inner_tags, self.options.loops)
+    }
+}
+
+impl App {
+    pub(super) fn ask_about_gif(&mut self) {
+        self.project.playback = None;
+        let sprite = self.project.doc.sprite();
+        let gif = &mut self.project.gif;
+        // Those of last time may be gone.
+        gif.layer = gif.layer.filter(|layer| *layer < sprite.layers().len());
+        if gif.tag.is_some_and(|tag| tag >= sprite.tags().len()) {
+            gif.tag = None;
+            gif.direction = Direction::Forward;
+        }
+        self.dialog = Some(Dialog::Gif(GifPreview::default()));
+    }
+
+    pub(super) fn ask_about_sheet(&mut self) {
+        self.project.playback = None;
+        let sprite = self.project.doc.sprite();
+        let options = &mut self.project.sheet.options;
+        options.layer = options.layer.filter(|layer| *layer < sprite.layers().len());
+        options.tag = options.tag.filter(|tag| *tag < sprite.tags().len());
+        self.dialog = Some(Dialog::Sheet(SheetPreview::default()));
+    }
+
+    pub(super) fn gif_dialog(&mut self, ui: &mut Ui, preview: &mut GifPreview) -> bool {
+        let enter = enter_pressed(ui.ctx());
+        let mut gif = self.project.gif.clone();
+        ui.heading("Export animated GIF");
+        ui.add_space(4.0);
+        self.gif_preview(ui, &gif, preview);
+        ui.add_space(4.0);
+
+        let column = (ui.available_width() - DIALOG_GAP) / 2.0;
+        let old_tag = gif.tag;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = DIALOG_GAP;
+            self.frames_field(ui, column, &mut gif.tag);
+            self.layers_field(ui, column, &mut gif.layer);
+        });
+        if gif.tag != old_tag {
+            let tag = gif.tag.map(|tag| &self.project.doc.sprite().tags()[tag]);
+            gif.direction = tag.map_or(Direction::Forward, |tag| tag.direction);
+        }
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = DIALOG_GAP;
+            let names = Direction::ALL.map(Direction::name);
+            let chosen = Direction::ALL.iter().position(|d| *d == gif.direction).unwrap_or(0);
+            if let Some(chosen) = self.list_field(ui, column, "Direction", &names, chosen) {
+                gif.direction = Direction::ALL[chosen];
+            }
+            let scale = egui::DragValue::new(&mut gif.options.scale)
+                .range(1..=MAX_SCALE)
+                .speed(0.05)
+                .suffix(" ×");
+            number_field(ui, column, "Enlarge", scale);
+        });
+        ui.add_space(4.0);
+
+        check_box(ui, &mut gif.options.loops, "Loop forever");
+        if !self.project.doc.sprite().tags().is_empty() {
+            check_box(ui, &mut gif.inner_tags, "Play tags inside their own way")
+                .on_hover_text("In their own direction, and as often as they say");
+        }
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            check_box(ui, &mut gif.fill, "Right color as background")
+                .on_hover_text("GIFs cannot have partly transparent colors without one");
+            let (rect, _) = ui.allocate_exact_size(vec2(18.0, 28.0), Sense::hover());
+            let square = Rect::from_center_size(rect.center(), Vec2::splat(18.0));
+            checker(ui.painter(), square.shrink(1.0), 4.0);
+            ui.painter().rect_filled(square, 4.0, color32(self.secondary.color));
+        });
+        ui.add_space(12.0);
+
+        self.project.gif = gif;
+        let (export, cancel) = dialog_buttons(ui, "Export…", enter);
+        if export {
+            let suffix = self.tag_suffix(self.project.gif.tag);
+            if let Some(path) = self.ask_where(&suffix, "GIF animation", GIF) {
+                self.write_gif(&path);
+                return true;
+            }
+        }
+        cancel
+    }
+
+    /// Plays what would be exported.
+    fn gif_preview(&self, ui: &mut Ui, gif: &GifSettings, preview: &mut GifPreview) {
+        let sprite = self.project.doc.sprite();
+        let background = gif.background(self.secondary.color);
+        if preview.sprite.is_none()
+            || preview.settings != *gif
+            || preview.background != background
+        {
+            *preview = GifPreview {
+                settings: gif.clone(),
+                background,
+                sprite: Some(gif.sprite(sprite)),
+                order: gif.order(sprite),
+                since: ui.input(|i| i.time),
+                texture: None,
+            };
+        }
+        let scale = gif.options.scale;
+        let size = format!("{} × {} px", sprite.width() * scale, sprite.height() * scale);
+        let (Some(shown), Some(order)) = (&preview.sprite, &preview.order) else {
+            let room = picture_box(ui, 156.0, &size);
+            explain(ui, room, "The tags repeat too often for a GIF.");
+            return;
+        };
+
+        let seconds = |frame: usize| f64::from(sprite.frames()[frame].duration_ms) / 1000.0;
+        let total: f64 = order.iter().map(|frame| seconds(*frame)).sum();
+        let mut passed = ui.input(|i| i.time) - preview.since;
+        // It is easier to see what it is like if it always starts over.
+        passed %= total.max(0.001);
+        let mut frame = order[0];
+        for next in order {
+            frame = *next;
+            if passed < seconds(frame) {
+                break;
+            }
+            passed -= seconds(frame);
+        }
+        if order.len() > 1 {
+            let wait = (seconds(frame) - passed).max(0.0);
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(wait));
+        }
+        let count = match order.len() {
+            1 => "1 frame".to_owned(),
+            count => format!("{count} frames"),
+        };
+        let room = picture_box(ui, 156.0, &format!("{size}, {count}, {total:.1} s"));
+        if preview.texture.as_ref().is_none_or(|(showing, _)| *showing != frame) {
+            let image = to_texture(&gif_frame(shown, frame, background));
+            match &mut preview.texture {
+                Some((showing, texture)) => {
+                    *showing = frame;
+                    texture.set(image, TextureOptions::NEAREST);
+                }
+                texture => {
+                    let new = ui.ctx().load_texture("gif", image, TextureOptions::NEAREST);
+                    *texture = Some((frame, new));
+                }
+            }
+        }
+        if let Some((_, texture)) = &preview.texture {
+            paint_picture(ui, room, texture);
+        }
+    }
+
+    /// Writes a GIF the way the dialog was set last.
+    pub fn write_gif(&mut self, path: &Path) {
+        let gif = &self.project.gif;
+        let sprite = gif.sprite(self.project.doc.sprite());
+        let options = GifOptions {
+            background: gif.background(self.secondary.color),
+            ..gif.options
+        };
+        let written = match gif.order(&sprite) {
+            Some(order) => encode_gif(&sprite, &order, &options)
+                .map_err(|e| e.to_string())
+                .and_then(|bytes| std::fs::write(path, bytes).map_err(|e| e.to_string())),
+            None => Err("The tags repeat too often for a GIF.".into()),
+        };
+        if let Err(e) = written {
+            self.fail("export", path, &e);
+        }
+    }
+
+    pub(super) fn sheet_dialog(&mut self, ui: &mut Ui, preview: &mut SheetPreview) -> bool {
+        let enter = enter_pressed(ui.ctx());
+        let mut settings = self.project.sheet.clone();
+        ui.heading("Export sprite sheet");
+        ui.add_space(4.0);
+        let gap = 20.0;
+        let half = (ui.available_width() - gap) / 2.0;
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            ui.vertical(|ui| {
+                ui.set_width(half);
+                self.sheet_preview(ui, preview);
+                ui.add_space(4.0);
+                self.sheet_source(ui, &mut settings.options);
+            });
+            ui.vertical(|ui| {
+                ui.set_width(half);
+                self.sheet_arrangement(ui, &mut settings.options);
+                ui.add_space(4.0);
+                self.sheet_data(ui, &mut settings);
+            });
+        });
+        ui.add_space(12.0);
+
+        self.project.sheet = settings;
+        let (export, cancel) = dialog_buttons(ui, "Export…", enter);
+        let possible = !matches!(preview.result, Some(Err(_)));
+        if export && possible {
+            let suffix = format!("{}-sheet", self.tag_suffix(self.project.sheet.options.tag));
+            if let Some(path) = self.ask_where(&suffix, "PNG image", PNG) {
+                self.write_sheet(&path);
+                return true;
+            }
+        }
+        cancel
+    }
+
+    fn sheet_preview(&self, ui: &mut Ui, preview: &mut SheetPreview) {
+        let options = &self.project.sheet.options;
+        if preview.made_for.as_ref() != Some(options) {
+            preview.made_for = Some(options.clone());
+            let sheet = self.project.doc.sprite().sheet(options);
+            preview.result = Some(sheet.map_err(|e| e.to_string()).map(|sheet| {
+                let image = reduced(&sheet.image());
+                let texture = ui.ctx().load_texture("sheet", image, TextureOptions::NEAREST);
+                (texture, caption(&sheet))
+            }));
+        }
+        match &preview.result {
+            Some(Ok((texture, caption))) => {
+                let room = picture_box(ui, 220.0, caption);
+                paint_picture(ui, room, texture);
+            }
+            Some(Err(error)) => {
+                let room = picture_box(ui, 220.0, "");
+                explain(ui, room, error);
+            }
+            None => {}
+        }
+    }
+
+    /// What goes into the sheet.
+    fn sheet_source(&mut self, ui: &mut Ui, options: &mut SheetOptions) {
+        let column = (ui.available_width() - DIALOG_GAP) / 2.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = DIALOG_GAP;
+            self.frames_field(ui, column, &mut options.tag);
+            self.layers_field(ui, column, &mut options.layer);
+        });
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            if options.tag.is_none() && !self.project.doc.sprite().tags().is_empty() {
+                cell(ui, column + DIALOG_GAP, |ui| {
+                    check_box(ui, &mut options.split_tags, "Split tags")
+                        .on_hover_text("Goes tag by tag, without frames that have none");
+                });
+            }
+            check_box(ui, &mut options.split_layers, "Split layers")
+                .on_hover_text("Every layer gets its own frames");
+        });
+        for row in [
+            [
+                (&mut options.merge_duplicates, "Merge duplicates", "Equal frames share a place"),
+                (&mut options.ignore_empty, "Skip empty frames", ""),
+            ],
+            [
+                (&mut options.extrude, "Extrude edges", "Repeats the outermost pixels around each frame, against seams in games"),
+                (&mut options.power_of_two, "Power of two", "Rounds the width and height up to 64, 128, 256…"),
+            ],
+        ] {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                for (on, label, hint) in row {
+                    cell(ui, column + DIALOG_GAP, |ui| {
+                        let response = check_box(ui, on, label);
+                        if !hint.is_empty() {
+                            response.on_hover_text(hint);
+                        }
+                    });
+                }
+            });
+        }
+    }
+
+    fn sheet_arrangement(&mut self, ui: &mut Ui, options: &mut SheetOptions) {
+        let whole = ui.available_width();
+        let column = (whole - DIALOG_GAP) / 2.0;
+        let names = SheetLayout::ALL.map(SheetLayout::name);
+        let chosen = SheetLayout::ALL.iter().position(|l| *l == options.layout).unwrap_or(0);
+        if let Some(chosen) = self.list_field(ui, whole, "Arrange as", &names, chosen) {
+            options.layout = SheetLayout::ALL[chosen];
+            (options.count, options.width, options.height) = (None, None, None);
+            let split = options.split_layers || options.split_tags;
+            if matches!(options.layout, SheetLayout::Rows | SheetLayout::Columns) && !split {
+                options.count = Some(self.squarish_count(options.tag));
+            }
+        }
+        self.sheet_limits(ui, column, options);
+        ui.add_space(4.0);
+
+        let third = (whole - 2.0 * DIALOG_GAP) / 3.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = DIALOG_GAP;
+            for (label, value) in [
+                ("Border", &mut options.border),
+                ("Spacing", &mut options.spacing),
+                ("Padding", &mut options.padding),
+            ] {
+                let field = egui::DragValue::new(value).range(0..=MAX_SPACE).speed(0.1).suffix(" px");
+                number_field(ui, third, label, field).on_hover_text(match label {
+                    "Border" => "Around all frames",
+                    "Spacing" => "Between frames",
+                    _ => "Inside each frame, around its picture",
+                });
+            }
+        });
+        ui.add_space(4.0);
+        let trims = [SheetTrim::None, SheetTrim::Sprite, SheetTrim::Frames];
+        let names = ["Nothing", "What is empty in every frame", "Each frame on its own"];
+        let chosen = trims.iter().position(|trim| *trim == options.trim).unwrap_or(0);
+        if let Some(chosen) = self.list_field(ui, whole, "Trim", &names, chosen) {
+            options.trim = trims[chosen];
+        }
+    }
+
+    /// So many that rows and columns get about equally long.
+    fn squarish_count(&self, tag: Option<usize>) -> u32 {
+        let sprite = self.project.doc.sprite();
+        let count = tag.map_or(sprite.frames().len(), |tag| {
+            let tag = &sprite.tags()[tag];
+            tag.to - tag.from + 1
+        });
+        (count as f64).sqrt().ceil() as u32
+    }
+
+    /// Where rows or columns end, or how large the sheet gets.
+    fn sheet_limits(&mut self, ui: &mut Ui, column: f32, options: &mut SheetOptions) {
+        let SheetOptions { count, width, height, .. } = *options;
+        // Which of the count, the width and the height each choice sets.
+        let limits: &[(&str, [bool; 3])] = match options.layout {
+            SheetLayout::Horizontal | SheetLayout::Vertical => return,
+            SheetLayout::Rows => &[
+                ("None", [false; 3]),
+                ("Frames per row", [true, false, false]),
+                ("Sheet width", [false, true, false]),
+            ],
+            SheetLayout::Columns => &[
+                ("None", [false; 3]),
+                ("Frames per column", [true, false, false]),
+                ("Sheet height", [false, false, true]),
+            ],
+            SheetLayout::Packed => &[
+                ("None", [false; 3]),
+                ("Sheet width", [false, true, false]),
+                ("Sheet height", [false, false, true]),
+                ("Width and height", [false, true, true]),
+            ],
+        };
+        let set = [count.is_some(), width.is_some(), height.is_some()];
+        let names: Vec<&str> = limits.iter().map(|(name, _)| *name).collect();
+        let chosen = limits.iter().position(|(_, sets)| *sets == set).unwrap_or(0);
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = DIALOG_GAP;
+            if let Some(chosen) = self.list_field(ui, column, "Limit", &names, chosen) {
+                let [counts, wide, high] = limits[chosen].1;
+                // Starts with what there is without a limit.
+                let free = SheetOptions { count: None, width: None, height: None, ..options.clone() };
+                let size = self.project.doc.sprite().sheet(&free);
+                let size = size.map_or((256, 256), |sheet| (sheet.width, sheet.height));
+                options.count = counts.then(|| count.unwrap_or(self.squarish_count(options.tag)));
+                options.width = wide.then(|| width.unwrap_or(size.0));
+                options.height = high.then(|| height.unwrap_or(size.1));
+            }
+            let sizes = u32::from(options.width.is_some()) + u32::from(options.height.is_some());
+            let width = if sizes == 2 { (column - DIALOG_GAP) / 2.0 } else { column };
+            if let Some(count) = &mut options.count {
+                let field = egui::DragValue::new(count).range(1..=MAX_SHEET).speed(0.1);
+                number_field(ui, width, "Frames", field);
+            }
+            for (label, side) in [("Width", &mut options.width), ("Height", &mut options.height)] {
+                if let Some(side) = side {
+                    let field = egui::DragValue::new(side).range(1..=MAX_SHEET).suffix(" px");
+                    number_field(ui, width, label, field);
+                }
+            }
+        });
+    }
+
+    fn sheet_data(&mut self, ui: &mut Ui, settings: &mut SheetSettings) {
+        ui.colored_label(theme::colors().muted, "JSON data with tags, layers and slices");
+        let kinds = [None, Some(SheetData::Hash), Some(SheetData::Array)];
+        let selected = kinds.iter().position(|kind| *kind == settings.data);
+        if let Some(chosen) = choices(ui, &["No data", "Hash", "Array"], selected, 6.0) {
+            settings.data = kinds[chosen];
+        }
+        if settings.data.is_some() {
+            ui.add_space(4.0);
+            let label = ui.colored_label(theme::colors().muted, "Names of frames").id;
+            let usual = Sheet::name_pattern(self.project.doc.sprite(), &settings.options);
+            let field = egui::TextEdit::singleline(&mut settings.pattern)
+                .hint_text(usual)
+                .char_limit(200)
+                .desired_width(f32::INFINITY);
+            ui.add(field).labelled_by(label).on_hover_text(
+                "Can have {title}, {layer}, {group}, {tag}, {frame}, {tagframe}, {duration} \
+                 and {extension}. {frame001} counts from 1 with three digits.",
+            );
+        }
+    }
+
+    /// Writes a sprite sheet the way the dialog was set last, and its data next
+    /// to it.
+    pub fn write_sheet(&mut self, path: &Path) {
+        if let Err((path, error)) = self.try_write_sheet(path) {
+            self.fail("export", &path, &error);
+        }
+    }
+
+    fn try_write_sheet(&self, path: &Path) -> Result<(), (PathBuf, String)> {
+        let sprite = self.project.doc.sprite();
+        let SheetSettings { options, data, pattern } = &self.project.sheet;
+        let failed = |path: &Path, error: &dyn ToString| (path.to_owned(), error.to_string());
+        let sheet = sprite.sheet(options).map_err(|e| failed(path, &e))?;
+        let bytes = encode_png(&sheet.image()).map_err(|e| failed(path, &e))?;
+        let Some(format) = data else {
+            return std::fs::write(path, bytes).map_err(|e| failed(path, &e));
+        };
+
+        let data_path = path.with_extension(JSON);
+        // The system has only asked about replacing the image.
+        if data_path.exists() && !is_sheet_data(&data_path) {
+            let error = "This file is there already and is not data of a sprite sheet. \
+                         Choose another name for the sheet.";
+            return Err(failed(&data_path, &error));
+        }
+        let usual = Sheet::name_pattern(sprite, options);
+        let names = SheetNames {
+            image: &path.file_name().unwrap_or_default().to_string_lossy(),
+            sprite: &self.project.file_name(),
+            pattern: if pattern.trim().is_empty() { &usual } else { pattern },
+        };
+        let text = sheet.data(sprite, options, *format, names);
+        std::fs::write(path, bytes).map_err(|e| failed(path, &e))?;
+        std::fs::write(&data_path, text).map_err(|e| failed(&data_path, &e))
+    }
+
+    /// For the name of a file with only a tag in it.
+    fn tag_suffix(&self, tag: Option<usize>) -> String {
+        let tag = tag.map(|tag| self.project.doc.sprite().tags()[tag].name.as_str());
+        let name = tag.unwrap_or_default().replace(['/', '\\', ':'], "-");
+        if name.is_empty() { name } else { format!("-{name}") }
+    }
+
+    fn ask_where(&self, suffix: &str, kind: &str, extensions: &[&str]) -> Option<PathBuf> {
+        let name = stem(Path::new(&self.project.file_name()));
+        rfd::FileDialog::new()
+            .set_title("Export")
+            .set_file_name(format!("{name}{suffix}.{}", extensions[0]))
+            .add_filter(kind, extensions)
+            .save_file()
+    }
+
+    fn frames_field(&mut self, ui: &mut Ui, width: f32, tag: &mut Option<usize>) {
+        let tags = self.project.doc.sprite().tags();
+        let mut names = vec!["All".to_owned()];
+        names.extend(tags.iter().map(|tag| tag.name.clone()));
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let chosen = tag.map_or(0, |tag| tag + 1);
+        if let Some(chosen) = self.list_field(ui, width, "Frames", &names, chosen) {
+            *tag = chosen.checked_sub(1);
+        }
+    }
+
+    fn layers_field(&mut self, ui: &mut Ui, width: f32, layer: &mut Option<usize>) {
+        let layers = self.project.doc.sprite().layers();
+        // From top to bottom, as in the list of layers.
+        let mut names = vec!["Visible ones".to_owned()];
+        names.extend(layers.iter().rev().map(|layer| layer.name.clone()));
+        let count = layers.len();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let chosen = layer.map_or(0, |layer| count - layer);
+        if let Some(chosen) = self.list_field(ui, width, "Layers", &names, chosen) {
+            *layer = (chosen > 0).then(|| count - chosen);
+        }
+    }
+
+    /// A drop-down list with a label above. Returns what was chosen just now.
+    fn list_field(
+        &mut self,
+        ui: &mut Ui,
+        width: f32,
+        label: &str,
+        names: &[&str],
+        chosen: usize,
+    ) -> Option<usize> {
+        let mut menu = Menu::default();
+        for (index, name) in names.iter().enumerate() {
+            menu.choice(name, index == chosen, index);
+        }
+        ui.vertical(|ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing.y = 4.0;
+            let id = ui.colored_label(theme::colors().muted, label).id;
+            self.drop_down(ui, label, width, id, menu)
+        })
+        .inner
+    }
+}
+
+fn number_field(ui: &mut Ui, width: f32, label: &str, field: egui::DragValue<'_>) -> egui::Response {
+    ui.vertical(|ui| {
+        ui.set_width(width);
+        ui.spacing_mut().item_spacing.y = 4.0;
+        let label = ui.colored_label(theme::colors().muted, label).id;
+        ui.add_sized(vec2(width, 28.0), field).labelled_by(label)
+    })
+    .inner
+}
+
+/// Something at the left of a space that is as wide as others above or below.
+fn cell(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui)) {
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    ui.allocate_ui_with_layout(vec2(width, 28.0), layout, |ui| {
+        ui.set_width(width);
+        content(ui);
+    });
+}
+
+/// Room for a picture with a text below. Returns where the picture goes.
+fn picture_box(ui: &mut Ui, height: f32, caption: &str) -> Rect {
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    ui.painter().rect_filled(rect, 10.0, theme::colors().canvas);
+    let below = 28.0;
+    let pos = pos2(rect.center().x, rect.bottom() - below / 2.0);
+    let (font, muted) = (FontId::proportional(12.0), theme::colors().muted);
+    ui.painter().text(pos, Align2::CENTER_CENTER, caption, font, muted);
+    response.widget_info(|| {
+        WidgetInfo::labeled(Role::Label, true, format!("Preview, {caption}"))
+    });
+    let mut room = rect.shrink(14.0);
+    room.max.y = rect.bottom() - below;
+    room
+}
+
+fn explain(ui: &Ui, room: Rect, text: &str) {
+    let font = FontId::proportional(13.0);
+    let galley = ui.painter().layout(text.to_owned(), font, theme::colors().text, room.width());
+    let pos = room.center() - galley.size() / 2.0;
+    ui.painter().galley(pos, galley, theme::colors().text);
+    let response = ui.interact(room, ui.scope_id().with("explanation"), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
+}
+
+fn paint_picture(ui: &Ui, room: Rect, texture: &TextureHandle) {
+    let size = texture.resolution_vec2();
+    let scale = (room.width() / size.x).min(room.height() / size.y);
+    // Only whole steps keep all pixels equally large.
+    let scale = if scale > 1.0 { scale.floor() } else { scale };
+    let size = (size * scale).max(Vec2::splat(1.0));
+    let target = Rect::from_min_size((room.center() - size / 2.0).round(), size);
+    checker(ui.painter(), target, 6.0);
+    let unit = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    ui.painter().image(texture.id(), target, unit, Color32::WHITE);
+}
+
+fn caption(sheet: &Sheet) -> String {
+    let (frames, places) = (sheet.frames.len(), sheet.places());
+    let mut text = format!("{} × {} px, {frames} frame", sheet.width, sheet.height);
+    if frames != 1 {
+        text.push('s');
+    }
+    if places < frames {
+        text += &format!(" in {places} place");
+        if places != 1 {
+            text.push('s');
+        }
+    }
+    text
+}
+
+/// Leaves out pixels of large images, which would not be seen anyway.
+fn reduced(image: &Image) -> ColorImage {
+    let longest = image.width().max(image.height());
+    if longest <= MAX_PREVIEW {
+        return to_texture(image);
+    }
+    let spread = |side: u32| {
+        let count = (u64::from(side) * u64::from(MAX_PREVIEW) / u64::from(longest)).max(1) as usize;
+        let side = side as usize;
+        (count, (0..count).map(move |i| (2 * i + 1) * side / (2 * count)))
+    };
+    let ((width, columns), (height, rows)) = (spread(image.width()), spread(image.height()));
+    let columns: Vec<usize> = columns.collect();
+    let start = |row: usize| row * image.width() as usize;
+    let pixels = rows.flat_map(|row| columns.iter().map(move |column| start(row) + column));
+    let pixels = pixels.map(|i| color32(image.pixels()[i])).collect();
+    ColorImage::new([width, height], pixels)
+}
+
+/// Whether a file is what an earlier export has left, which may be replaced.
+fn is_sheet_data(path: &Path) -> bool {
+    std::fs::read_to_string(path).is_ok_and(|text| {
+        text.trim_start().starts_with('{')
+            && ["\"frames\"", "\"meta\"", "\"spriteSourceSize\""].iter().all(|key| text.contains(key))
+    })
+}

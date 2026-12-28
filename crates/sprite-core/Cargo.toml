@@ -8,3 +8,4 @@ publish.workspace = true
 [dependencies]
 png = "0.18"
 flate2 = "1.1"
+weezl = "0.1"

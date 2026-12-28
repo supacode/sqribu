@@ -3145,6 +3145,7 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "png",
+ "weezl",
 ]
 
 [[package]]

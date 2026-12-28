@@ -71,6 +71,7 @@ impl App {
         self.item(menu, Command::SaveAs);
         menu.separator();
         self.item(menu, Command::ExportFrame);
+        self.item(menu, Command::ExportGif);
         self.item(menu, Command::ExportSheet);
         menu.separator();
         self.item(menu, Command::CloseTab);
@@ -494,6 +495,7 @@ impl App {
         self.play_item(menu);
         menu.separator();
         self.item(menu, Command::ExportFrame);
+        self.item(menu, Command::ExportGif);
         self.item(menu, Command::ExportSheet);
     }
 

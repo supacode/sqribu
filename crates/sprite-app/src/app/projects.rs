@@ -11,6 +11,7 @@ use sprite_core::{Document, Sprite, Tile};
 
 use super::{
     App, Command, Dialog, Pending, Reorder, menus, theme,
+    export::{GifSettings, SheetSettings},
     menu::{Entry, Menu},
     onion::OnionKey,
     select::Outline,
@@ -55,6 +56,8 @@ pub(super) struct Project {
     /// Whether to start typing the name.
     pub(super) focus_slice_name: bool,
     pub(super) playback: Option<Playback>,
+    pub(super) gif: GifSettings,
+    pub(super) sheet: SheetSettings,
     pub(super) scroll_to_frame: bool,
 }
 
@@ -78,6 +81,8 @@ impl Project {
             slice_name: None,
             focus_slice_name: false,
             playback: None,
+            gif: GifSettings::default(),
+            sheet: SheetSettings::default(),
             scroll_to_frame: false,
         }
     }
