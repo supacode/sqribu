@@ -2,8 +2,8 @@ use std::{collections::HashMap, sync::Arc};
 
 use crate::{
     BlendMode, Bounds, Color, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
-    MAX_TILE_SIZE, MAX_TILES, Pixel, Region, Selection, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Tile, Tileset, clip::Floating,
+    MAX_TILE_SIZE, MAX_TILES, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
+    Tile, Tileset, clip::Floating, shape,
 };
 
 struct PixelChange {
@@ -290,11 +290,86 @@ impl Document {
     /// Writes a `size`×`size` square centred on (`x`, `y`), clipped to the
     /// sprite and the selection. Replaces pixels; does not alpha-blend.
     pub fn stamp(&mut self, x: i32, y: i32, size: i32, pixel: Pixel) {
-        let (left, top) = (x - size / 2, y - size / 2);
-        for y in top..top + size {
-            for x in left..left + size {
+        self.fill(square(x, y, size), pixel);
+    }
+
+    fn fill(&mut self, bounds: Bounds, pixel: Pixel) {
+        let Bounds {
+            x,
+            y,
+            width,
+            height,
+        } = bounds.intersection(self.grid());
+        for y in y..y + height {
+            for x in x..x + width {
                 self.write(x, y, pixel);
             }
+        }
+    }
+
+    /// Draws a shape between two points, both included. The outline is as wide
+    /// as a brush of that `size` makes it; `filled` ones have none.
+    pub fn draw_shape(
+        &mut self,
+        shape: Shape,
+        from: (i32, i32),
+        to: (i32, i32),
+        size: i32,
+        filled: bool,
+        pixel: Pixel,
+    ) {
+        let bounds = Bounds::around(from, to);
+        match shape {
+            Shape::Line => self.line(from, to, size, pixel),
+            Shape::Rectangle if filled => self.fill(bounds, pixel),
+            Shape::Rectangle => {
+                let first = square(bounds.x, bounds.y, size);
+                let (width, height) = (bounds.width - 1 + size, bounds.height - 1 + size);
+                let (right, bottom) = (first.x + bounds.width - 1, first.y + bounds.height - 1);
+                self.fill(Bounds { width, ..first }, pixel);
+                self.fill(Bounds { width, y: bottom, ..first }, pixel);
+                self.fill(Bounds { height, ..first }, pixel);
+                self.fill(Bounds { height, x: right, ..first }, pixel);
+            }
+            Shape::Ellipse if filled => {
+                let mut rows = vec![(i32::MAX, i32::MIN); bounds.height as usize];
+                for (x, y) in shape::ellipse(bounds) {
+                    let (start, end) = &mut rows[(y - bounds.y) as usize];
+                    (*start, *end) = ((*start).min(x), (*end).max(x));
+                }
+                for (y, (start, end)) in (bounds.y..).zip(rows) {
+                    self.fill(Bounds::around((start, y), (end, y)), pixel);
+                }
+            }
+            Shape::Ellipse => {
+                for (x, y) in shape::ellipse(bounds) {
+                    self.stamp(x, y, size, pixel);
+                }
+            }
+        }
+    }
+
+    /// Takes back what has been drawn since the last commit, as if it had never
+    /// happened.
+    pub fn cancel_stroke(&mut self) {
+        if self.merge == Some(Merge::Tiles) {
+            self.merge = None;
+            if let Some(Edit::Structure(before)) = self.undo.pop() {
+                self.state = *before;
+            }
+            self.everything_changed();
+        }
+        for change in std::mem::take(&mut self.current).into_iter().rev() {
+            let State {
+                sprite,
+                layer,
+                frame,
+                ..
+            } = &mut self.state;
+            let cel = Arc::make_mut(&mut sprite.layers[*layer].cels[*frame]);
+            cel.replace(change.index, change.before);
+            let width = cel.width() as usize;
+            self.touch((change.index % width) as u32, (change.index / width) as u32);
         }
     }
 
@@ -371,12 +446,19 @@ impl Document {
             before,
             after,
         });
-        let (width, height) = tileset.map_or((1, 1), |i| {
+        self.touch(x as u32, y as u32);
+        true
+    }
+
+    /// Has a pixel or tile of the active cel redrawn.
+    fn touch(&mut self, x: u32, y: u32) {
+        let sprite = &self.state.sprite;
+        let (width, height) = self.active_tileset().map_or((1, 1), |i| {
             let tileset = &sprite.tilesets[i];
             (tileset.tile_width, tileset.tile_height)
         });
         // Tiles at the edge may reach past the sprite.
-        let (x, y) = (x as u32 * width, y as u32 * height);
+        let (x, y) = (x * width, y * height);
         let changed = Region {
             x,
             y,
@@ -385,7 +467,6 @@ impl Document {
         };
         let region = &mut self.changes.region;
         *region = Some(region.map_or(changed, |r| r.union(changed)));
-        true
     }
 
     fn write_into_tile(&mut self, tileset: usize, x: i32, y: i32, after: Pixel) -> bool {
@@ -1104,6 +1185,16 @@ impl Document {
     }
 }
 
+/// What a brush covers.
+fn square(x: i32, y: i32, size: i32) -> Bounds {
+    Bounds {
+        x: x - size / 2,
+        y: y - size / 2,
+        width: size,
+        height: size,
+    }
+}
+
 /// Colours for telling tags and slices apart.
 pub const LABEL_COLORS: [Color; 6] = [
     [74, 148, 221, 255],
@@ -1184,6 +1275,74 @@ mod tests {
         assert!(!doc.can_undo());
         doc.redo();
         assert_eq!(doc.active_cel(), &drawn);
+    }
+
+    #[test]
+    fn shapes() {
+        let draw = |shape, size, filled| {
+            let mut doc = Document::new(8, 8);
+            doc.draw_shape(shape, (6, 5), (1, 1), size, filled, RED);
+            let cel = doc.active_cel().clone();
+            let dot = |x, y| if cel.get(x, y) == Some(RED) { '#' } else { '.' };
+            let row = |y| (0..8).map(|x| dot(x, y)).collect();
+            (0..8).map(row).collect::<Vec<String>>()
+        };
+        let (empty, full) = ("........", ".######.");
+        let hollow = ".#....#.";
+        assert_eq!(
+            draw(Shape::Rectangle, 1, false),
+            [empty, full, hollow, hollow, hollow, full, empty, empty]
+        );
+        assert_eq!(
+            draw(Shape::Rectangle, 1, true),
+            [empty, full, full, full, full, full, empty, empty]
+        );
+        assert_eq!(
+            draw(Shape::Rectangle, 3, false),
+            ["########", "########", "########", "###..###", "########", "########", "########", empty]
+        );
+        let (cap, side) = ("..####..", ".#....#.");
+        assert_eq!(
+            draw(Shape::Ellipse, 1, false),
+            [empty, cap, side, side, side, cap, empty, empty]
+        );
+        assert_eq!(
+            draw(Shape::Ellipse, 1, true),
+            [empty, cap, full, full, full, cap, empty, empty]
+        );
+    }
+
+    #[test]
+    fn constrained_lines_have_even_steps() {
+        for end in [(9, 4), (-8, 5), (4, 9), (-5, -9)] {
+            let mut doc = Document::new(24, 24);
+            let from = (12, 12);
+            let to = Shape::Line.constrain(from, (from.0 + end.0, from.1 + end.1));
+            doc.draw_shape(Shape::Line, from, to, 1, false, RED);
+            let cel = doc.active_cel();
+            let wide = end.0.abs() > end.1.abs();
+            for a in 0..24 {
+                let red = |b: &i32| {
+                    let (x, y) = if wide { (*b, a) } else { (a, *b) };
+                    cel.get(x, y) == Some(RED)
+                };
+                assert!(matches!((0..24).filter(red).count(), 0 | 2), "{end:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_cancelled_stroke_leaves_no_trace() {
+        let mut doc = Document::new(8, 8);
+        doc.draw_shape(Shape::Rectangle, (0, 0), (5, 5), 1, true, RED);
+        doc.cancel_stroke();
+        assert!(doc.active_cel().is_blank() && !doc.can_undo() && !doc.is_modified());
+        doc.add_tilemap(None, 4, 4);
+        doc.mark_saved();
+        doc.stamp(1, 1, 1, RED);
+        doc.cancel_stroke();
+        assert!(doc.active_cel().is_blank() && !doc.is_modified());
+        assert_eq!(doc.sprite().tilesets()[0].tiles().len(), 1);
     }
 
     #[test]
@@ -1596,7 +1755,7 @@ mod tests {
             let depth = doc.undo.len();
             let layer = random(doc.sprite().layers.len());
             let frame = random(doc.sprite().frames.len());
-            match random(43) {
+            match random(46) {
                 0 => doc.add_layer(),
                 1 => doc.remove_layer(),
                 2 => doc.move_layer(layer, random(4) as u16),
@@ -1655,6 +1814,23 @@ mod tests {
                 36 | 37 => doc.move_selected((random(8) as i32 - 2, random(7) as i32 - 2)),
                 38 => doc.clear(),
                 40 => doc.invert_selection(),
+                43..=45 => {
+                    let pixel = if doc.places_tiles() {
+                        TRANSPARENT
+                    } else {
+                        doc.sprite().pixel_for([9, random(256) as u8, 0, 255], None)
+                    };
+                    let all = [Shape::Line, Shape::Rectangle, Shape::Ellipse];
+                    let shape = all[random(3)];
+                    let filled = random(2) == 0;
+                    let before = doc.sprite().clone();
+                    for _ in 0..3 {
+                        doc.cancel_stroke();
+                        assert_eq!(doc.sprite(), &before);
+                        let mut corner = || (random(10) as i32 - 2, random(9) as i32 - 2);
+                        doc.draw_shape(shape, corner(), corner(), 2, filled, pixel);
+                    }
+                }
                 41 | 42 => {
                     let all = [
                         Transform::FlipX,

@@ -156,7 +156,7 @@ impl Document {
     }
 
     /// All cells of the sprite.
-    fn grid(&self) -> Bounds {
+    pub(crate) fn grid(&self) -> Bounds {
         let (width, height) = self.cell_size();
         Bounds {
             x: 0,

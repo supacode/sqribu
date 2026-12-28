@@ -1155,6 +1155,52 @@ fn selecting_and_moving() {
 }
 
 #[test]
+fn drawing_shapes() {
+    let mut harness = harness();
+    let painted = |harness: &Harness<'_, Option<App>>| {
+        let cel = app(harness).document().active_cel();
+        cel.pixels().iter().filter(|p| p[3] != 0).count()
+    };
+    let undo = |harness: &mut Harness<'_, Option<App>>| {
+        press(harness, Modifiers::COMMAND, Key::Z);
+        assert!(!app(harness).document().can_undo());
+    };
+    press(&mut harness, Modifiers::NONE, Key::L);
+    assert_eq!(app(&harness).tool(), Tool::Line);
+    // Only where the pointer ends up, not where it was on the way.
+    let points = [(2, 2), (20, 9), (2, 20), (12, 2)].map(|(x, y)| at(&harness, x, y));
+    button(&mut harness, points[0], true);
+    for point in points {
+        harness.event(Event::PointerMoved(point));
+        harness.run();
+    }
+    button(&mut harness, points[3], false);
+    assert_eq!(painted(&harness), 11);
+    undo(&mut harness);
+
+    press(&mut harness, Modifiers::NONE, Key::U);
+    stroke(&mut harness, (10, 8), (4, 4));
+    assert_eq!(painted(&harness), 7 * 5 - 5 * 3);
+    undo(&mut harness);
+    click(&mut harness, "Filled");
+    stroke(&mut harness, (10, 8), (4, 4));
+    assert_eq!(painted(&harness), 7 * 5);
+    undo(&mut harness);
+    harness.event(Event::ModifiersChanged(Modifiers::SHIFT));
+    stroke(&mut harness, (10, 8), (4, 4));
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    assert_eq!(painted(&harness), 7 * 7);
+    undo(&mut harness);
+
+    press(&mut harness, Modifiers::SHIFT, Key::U);
+    assert_eq!(app(&harness).tool(), Tool::Ellipse);
+    let (from, to) = (at(&harness, 4, 4), at(&harness, 8, 8));
+    right_drag(&mut harness, from, to);
+    assert_eq!(painted(&harness), 21);
+    assert_ne!(app(&harness).document().active_cel().get(6, 6), Some(app(&harness).primary()));
+}
+
+#[test]
 fn nudging_inverting_and_flipping() {
     let mut harness = harness();
     stroke(&mut harness, (4, 4), (6, 4));
@@ -1282,6 +1328,14 @@ fn screenshots() {
     stroke(&mut harness, (6, 6), (25, 12));
     stroke(&mut harness, (25, 12), (10, 26));
     save(&mut harness, "main.png");
+    press(&mut harness, Modifiers::SHIFT, Key::U);
+    stroke(&mut harness, (2, 18), (14, 29));
+    press(&mut harness, Modifiers::NONE, Key::U);
+    stroke(&mut harness, (18, 20), (29, 29));
+    save(&mut harness, "shapes.png");
+    for _ in 0..2 {
+        press(&mut harness, Modifiers::COMMAND, Key::Z);
+    }
     press(&mut harness, Modifiers::NONE, Key::M);
     stroke(&mut harness, (8, 4), (20, 14));
     click(&mut harness, "Subtract from selection");

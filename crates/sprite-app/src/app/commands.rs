@@ -210,6 +210,9 @@ const BINDINGS: &[(&str, &[Binding])] = &[
         &[
             (Command::Tool(Tool::Pencil), &[key(Key::B)]),
             (Command::Tool(Tool::Eraser), &[key(Key::E)]),
+            (Command::Tool(Tool::Line), &[key(Key::L)]),
+            (Command::Tool(Tool::Rectangle), &[key(Key::U)]),
+            (Command::Tool(Tool::Ellipse), &[shift(Key::U)]),
             (Command::Tool(Tool::Fill), &[key(Key::G)]),
             (Command::Tool(Tool::Eyedropper), &[key(Key::I)]),
             (Command::Tool(Tool::Marquee), &[key(Key::M)]),
@@ -284,6 +287,7 @@ const MOUSE: &[(&str, &str)] = &[
     ("Paint with the left / right color", "Left / right drag"),
     ("Open a menu", "Right-click"),
     ("Pick a color while drawing", "Alt click"),
+    ("Draw a square, circle or even line", "Shift drag"),
     ("Add to / subtract from selection", "Shift / Alt drag"),
     ("Pan", "Space drag, middle drag"),
     ("Zoom", "Wheel, pinch"),

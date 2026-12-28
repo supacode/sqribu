@@ -17,7 +17,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{
-    Clip, Color, Combine, Document, Image, MAX_SIZE, Pixel, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
+    Clip, Color, Combine, Document, Image, MAX_SIZE, Pixel, Shape, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
     decode_aseprite, decode_png, encode_aseprite, encode_png, is_aseprite,
 };
 
@@ -60,6 +60,9 @@ const RIGHT_CLICK_KEY: &str = "right-click menus";
 pub enum Tool {
     Pencil,
     Eraser,
+    Line,
+    Rectangle,
+    Ellipse,
     Fill,
     Eyedropper,
     Marquee,
@@ -68,9 +71,12 @@ pub enum Tool {
 }
 
 impl Tool {
-    const ALL: [(Self, &str); 7] = [
+    const ALL: [(Self, &str); 10] = [
         (Self::Pencil, icon::PENCIL_SIMPLE),
         (Self::Eraser, icon::ERASER),
+        (Self::Line, icon::LINE_SEGMENT),
+        (Self::Rectangle, icon::RECTANGLE),
+        (Self::Ellipse, icon::CIRCLE),
         (Self::Fill, icon::PAINT_BUCKET),
         (Self::Eyedropper, icon::EYEDROPPER),
         (Self::Marquee, icon::SELECTION),
@@ -82,11 +88,24 @@ impl Tool {
         match self {
             Self::Pencil => "Pencil",
             Self::Eraser => "Eraser",
+            Self::Line => "Line",
+            Self::Rectangle => "Rectangle",
+            Self::Ellipse => "Ellipse",
             Self::Fill => "Fill",
             Self::Eyedropper => "Eyedropper",
             Self::Marquee => "Marquee",
             Self::Wand => "Magic Wand",
             Self::Slice => "Slice",
+        }
+    }
+
+    /// What it draws between two points, if it does.
+    fn shape(self) -> Option<Shape> {
+        match self {
+            Self::Line => Some(Shape::Line),
+            Self::Rectangle => Some(Shape::Rectangle),
+            Self::Ellipse => Some(Shape::Ellipse),
+            _ => None,
         }
     }
 
@@ -142,10 +161,22 @@ enum Drag {
     Undecided(Pos2),
     Pan,
     Draw { pixel: Pixel, last: (i32, i32) },
+    Shape(ShapeDrag),
     Pick { secondary: bool },
     Select(SelectDrag),
     Move(MoveDrag),
     Slice(SliceDrag),
+}
+
+/// A shape being drawn. It is drawn anew whenever the pointer moves.
+struct ShapeDrag {
+    shape: Shape,
+    pixel: Pixel,
+    from: (i32, i32),
+    /// The layer and frame it is on.
+    cel: (usize, usize),
+    /// The end and the brush size that it was drawn with.
+    drawn: Option<((i32, i32), i32)>,
 }
 
 /// What a mouse button draws with.
@@ -198,6 +229,8 @@ pub struct App {
     canvas_rect: Rect,
     tool: Tool,
     brush_size: i32,
+    /// Whether rectangles and ellipses are filled, instead of outlined.
+    filled: bool,
     /// What selecting does with the selection there is.
     combine: Combine,
     /// How different colors the magic wand takes for the same.
@@ -249,6 +282,7 @@ impl App {
             canvas_rect: Rect::ZERO,
             tool: Tool::Pencil,
             brush_size: 1,
+            filled: false,
             combine: Combine::Replace,
             tolerance: 0,
             connected: true,
@@ -629,12 +663,46 @@ impl App {
         }
         let hint = match (tool, self.project.doc.places_tiles()) {
             (Tool::Pencil | Tool::Eraser, _) => return self.brush_size_field(ui),
+            (Tool::Line | Tool::Rectangle | Tool::Ellipse, _) => return self.shape_options(ui),
             (Tool::Marquee | Tool::Wand, _) => return self.selection_options(ui),
             (Tool::Fill, false) => "Fills connected pixels of the same color",
             (Tool::Fill, true) => "Fills connected cells with the same tile",
             (Tool::Eyedropper, false) => "Picks a color. With other tools, hold Alt",
             (Tool::Eyedropper, true) => "Picks a tile. With other tools, hold Alt",
             (Tool::Slice, _) => "Drag to make a slice, or to move and resize one",
+        };
+        ui.colored_label(theme::colors().muted, hint);
+    }
+
+    /// Whether the current tool draws with the brush.
+    fn uses_brush(&self) -> bool {
+        match self.tool {
+            Tool::Pencil | Tool::Eraser | Tool::Line => true,
+            Tool::Rectangle | Tool::Ellipse => !self.filled,
+            _ => false,
+        }
+    }
+
+    fn shape_options(&mut self, ui: &mut egui::Ui) {
+        if self.tool != Tool::Line {
+            let layout = egui::Layout::left_to_right(Align::Center);
+            ui.allocate_ui_with_layout(vec2(156.0, 30.0), layout, |ui| {
+                ui.set_width(156.0);
+                let selected = usize::from(self.filled);
+                if let Some(choice) = choices(ui, &["Outline", "Filled"], Some(selected), 6.0) {
+                    self.filled = choice == 1;
+                }
+            });
+            ui.add_space(GAP);
+        }
+        if self.uses_brush() {
+            self.brush_size_field(ui);
+            ui.add_space(GAP);
+        }
+        let hint = match self.tool {
+            Tool::Line => "Hold Shift for even steps",
+            Tool::Rectangle => "Hold Shift for a square",
+            _ => "Hold Shift for a circle",
         };
         ui.colored_label(theme::colors().muted, hint);
     }
@@ -926,8 +994,7 @@ impl App {
                     ui.set_cursor_icon(cursor);
                 } else if picking || self.project.doc.can_draw() {
                     ui.set_cursor_icon(egui::CursorIcon::Crosshair);
-                    let brush = !picking && self.tool != Tool::Fill;
-                    let size = if brush { self.brush_size } else { 1 };
+                    let size = if !picking && self.uses_brush() { self.brush_size } else { 1 };
                     let unit = self.project.doc.cell_size();
                     let cell = (pixel.0.div_euclid(unit.0), pixel.1.div_euclid(unit.1));
                     self.project.canvas.paint_brush(&painter, rect, cell, size, unit);
@@ -1024,6 +1091,10 @@ impl App {
                 self.project.doc.line(*last, cell, self.brush_size, *pixel);
                 *last = cell;
             }
+            Some(Drag::Shape(shape)) => {
+                let shift = ui.input(|i| i.modifiers.shift);
+                self.drag_shape(shape, cell, shift);
+            }
             Some(Drag::Select(select)) => self.drag_selection(select, cell),
             Some(Drag::Move(moving)) => self.drag_selected(moving, cell),
             Some(Drag::Slice(slice)) => self.drag_slice(slice, position),
@@ -1033,6 +1104,21 @@ impl App {
         if !any_down {
             self.finish_selecting();
             self.end_drag();
+        }
+    }
+
+    fn drag_shape(&mut self, drag: &mut ShapeDrag, cell: (i32, i32), constrain: bool) {
+        let doc = &mut self.project.doc;
+        // A key may have gone to another frame meanwhile.
+        if drag.cel != (doc.active_layer(), doc.active_frame()) {
+            return;
+        }
+        let to = if constrain { drag.shape.constrain(drag.from, cell) } else { cell };
+        let new = Some((to, self.brush_size));
+        if drag.drawn != new {
+            drag.drawn = new;
+            doc.cancel_stroke();
+            doc.draw_shape(drag.shape, drag.from, to, self.brush_size, self.filled, drag.pixel);
         }
     }
 
@@ -1059,6 +1145,17 @@ impl App {
         } else if self.tool == Tool::Slice {
             self.project.playback = None;
             self.drag = Some(Drag::Slice(self.grab_slice(pos)));
+        } else if let Some(shape) = self.tool.shape() {
+            self.project.playback = None;
+            let doc = &mut self.project.doc;
+            doc.commit();
+            self.drag = Some(Drag::Shape(ShapeDrag {
+                shape,
+                pixel,
+                from: cell,
+                cel: (doc.active_layer(), doc.active_frame()),
+                drawn: None,
+            }));
         } else if self.tool == Tool::Fill {
             self.project.playback = None;
             self.project.doc.flood_fill(cell.0, cell.1, pixel);
