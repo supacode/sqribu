@@ -1,0 +1,26 @@
+[package]
+name = "sprite-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "sprite_app"
+
+[[bin]]
+name = "sprite"
+path = "src/main.rs"
+
+[dependencies]
+eframe = "0.38.1"
+egui-phosphor = "0.15"
+rfd = "0.18"
+sprite-core = { path = "../sprite-core" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Same version eframe uses; only needed to switch off winit's default menu.
+winit = { version = "0.30", default-features = false }
+
+[dev-dependencies]
+egui_kittest = { version = "0.38.1", features = ["wgpu"] }
