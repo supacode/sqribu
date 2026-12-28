@@ -224,7 +224,7 @@ impl Document {
     }
 
     /// The selection in cells.
-    fn selected_cells(&self) -> Option<Selection> {
+    pub(crate) fn selected_cells(&self) -> Option<Selection> {
         let selection = self.selection()?;
         let size = self.cell_size();
         if size == (1, 1) {

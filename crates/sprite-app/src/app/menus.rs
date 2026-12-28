@@ -5,7 +5,7 @@ use std::path::Path;
 
 use eframe::egui::{Event, Id, Key, Modifiers, Popup, Pos2, Response, ScrollArea, Ui};
 use egui_phosphor::regular as icon;
-use sprite_core::{Color, Tile, Transform};
+use sprite_core::{Color, Tile, Reshape, Transform};
 
 use super::{
     App, Command, Section, Tool,
@@ -91,8 +91,17 @@ impl App {
             self.item(menu, command);
         }
         menu.separator();
-        for command in [Command::SelectAll, Command::Deselect, Command::InvertSelection] {
+        for command in [
+            Command::SelectAll,
+            Command::Deselect,
+            Command::Reselect,
+            Command::InvertSelection,
+        ] {
             self.item(menu, command);
+        }
+        menu.separator();
+        for reshape in Reshape::ALL {
+            self.item(menu, Command::ReshapeSelection(reshape));
         }
         menu.separator();
         for transform in TRANSFORMS {

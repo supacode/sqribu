@@ -5,7 +5,7 @@ use eframe::egui::{
     self, Align, Event, Key, KeyboardShortcut, Layout, Modifiers, Popup, RichText, Ui, vec2,
 };
 use egui_phosphor::regular as icon;
-use sprite_core::{Color, PaletteOrder, Tile, Transform};
+use sprite_core::{Color, PaletteOrder, Tile, Reshape, Transform};
 
 use super::{
     App, Section, Tool,
@@ -37,7 +37,9 @@ pub(super) enum Command {
     Clear,
     SelectAll,
     Deselect,
+    Reselect,
     InvertSelection,
+    ReshapeSelection(Reshape),
     /// Moves what is selected, by pixels or tiles.
     Nudge {
         x: i32,
@@ -238,6 +240,7 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::Clear, &[key(DELETE[0]), key(DELETE[1])]),
             (Command::SelectAll, &[command(Key::A)]),
             (Command::Deselect, &[command(Key::D)]),
+            (Command::Reselect, &[command_shift(Key::D)]),
             (Command::InvertSelection, &[command_shift(Key::I)]),
             (Command::Transform(Transform::FlipX), &[shift(Key::H)]),
             (Command::Transform(Transform::FlipY), &[shift(Key::V)]),
@@ -255,6 +258,9 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::Tool(Tool::Gradient), &[shift(Key::G)]),
             (Command::Tool(Tool::Eyedropper), &[key(Key::I)]),
             (Command::Tool(Tool::Marquee), &[key(Key::M)]),
+            (Command::Tool(Tool::EllipseMarquee), &[shift(Key::M)]),
+            (Command::Tool(Tool::Lasso), &[key(Key::Q)]),
+            (Command::Tool(Tool::PolygonLasso), &[shift(Key::Q)]),
             (Command::Tool(Tool::Wand), &[key(Key::W)]),
             (Command::Tool(Tool::Slice), &[key(Key::S)]),
             (Command::SmallerBrush, &[key(Key::OpenBracket)]),
@@ -396,7 +402,13 @@ impl Command {
             Self::Clear => "Clear Artwork",
             Self::SelectAll => "Select All",
             Self::Deselect => "Deselect",
+            Self::Reselect => "Reselect",
             Self::InvertSelection => "Invert Selection",
+            Self::ReshapeSelection(reshape) => match reshape {
+                Reshape::Expand => "Expand Selection…",
+                Reshape::Contract => "Contract Selection…",
+                Reshape::Border => "Border of Selection…",
+            },
             Self::Nudge { .. } => "Move Selection",
             Self::Transform(transform) => match transform {
                 Transform::FlipX => "Flip Horizontally",
@@ -539,7 +551,13 @@ impl Command {
             Self::Clear => icon::ERASER,
             Self::SelectAll => icon::SELECTION_ALL,
             Self::Deselect => icon::SELECTION_SLASH,
+            Self::Reselect => icon::SELECTION,
             Self::InvertSelection => icon::SELECTION_INVERSE,
+            Self::ReshapeSelection(reshape) => match reshape {
+                Reshape::Expand => icon::ARROWS_OUT_SIMPLE,
+                Reshape::Contract => icon::ARROWS_IN_SIMPLE,
+                Reshape::Border => icon::SELECTION_BACKGROUND,
+            },
             Self::Nudge { .. } => icon::ARROWS_OUT_CARDINAL,
             Self::Transform(transform) | Self::TransformSprite(transform) => match transform {
                 Transform::FlipX => icon::FLIP_HORIZONTAL,
@@ -790,12 +808,13 @@ impl App {
         let doc = &self.project.doc;
         let sprite = doc.sprite();
         match command {
-            Command::Undo => doc.can_undo(),
+            Command::Undo => doc.can_undo() || self.project.polygon.is_some(),
             Command::Redo => doc.can_redo(),
             Command::Copy => doc.has_artwork(),
             Command::Cut | Command::Clear => doc.can_clear(),
             Command::Paste => doc.can_draw(),
-            Command::Deselect => doc.selection().is_some(),
+            Command::Deselect | Command::ReshapeSelection(_) => doc.selection().is_some(),
+            Command::Reselect => doc.can_reselect(),
             Command::Nudge { .. } => {
                 self.tool.selects() && doc.selection().is_some() && doc.can_draw()
             }

@@ -4,7 +4,7 @@ A modern pixel-art editor for Windows, macOS and Linux, written in Rust.
 
 Early days: several sprites in tabs, an interface you can rearrange, layers with groups and blend modes, tilemaps, animation frames with
 tags and playback, slices, RGB and indexed color, pencil, eraser, fill,
-lines, rectangles, ellipses, gradients, symmetry, tiled mode, eyedropper, marquee, magic wand and undo/redo.
+lines, rectangles, ellipses, gradients, symmetry, tiled mode, eyedropper, marquees, lassos, magic wand and undo/redo.
 
 ## Files
 
@@ -88,11 +88,16 @@ color, custom properties and so on) open as a copy, which protects the original.
 - **Shapes**: drag with the line, rectangle or ellipse tool. The bar above has
   the brush size, and whether rectangles and ellipses are filled. Hold Shift for
   squares, circles, and lines with even steps.
-- **Selecting**: drag with the marquee, or click a color with the magic wand.
+- **Selecting**: drag with the rectangular or oval marquee, draw around
+  something with the lasso, or click a color with the magic wand. With the polygon
+  lasso, click corners one after the other, then the first one again, or press Enter.
   Everything you draw then stays inside; Cmd D or a click next to it ends that.
   Shift adds, Alt subtracts, both together keep what overlaps. Drag inside the
   selection to move it. What it covers on the way comes back until you change
   something else. When placing tiles, all of this works with whole tiles.
+- **Changing a selection**: the Edit menu expands or contracts it, or selects only
+  its border, with round or square corners. It also selects again what was selected
+  last.
 - **Moving and turning**: with a selection tool, the arrow keys move what is
   selected. The Edit menu flips and rotates it, or everything on the layer if
   nothing is selected.
@@ -165,9 +170,15 @@ On Windows and Linux, use Ctrl for Cmd.
 | Line from the last point          | Shift-click, with Cmd for even steps      |
 | Line, Rectangle, Ellipse          | L, U, Shift U                             |
 | Square, circle or even line       | Shift with those tools                    |
-| Marquee, Magic Wand               | M, W                                      |
+| Marquee, oval marquee             | M, Shift M                                |
+| Lasso, polygon lasso              | Q, Shift Q                                |
+| Magic Wand                        | W                                         |
+| Finish / give up a polygon        | Enter or double-click / Esc               |
+| Take back a corner of it          | Delete or Cmd Z                           |
+| Select a square or circle         | Press Shift after starting to drag        |
 | Add to / subtract from selection  | Shift / Alt with those tools              |
 | Select all / deselect             | Cmd A / Cmd D                             |
+| Reselect                          | Cmd Shift D                               |
 | Invert the selection              | Cmd Shift I                               |
 | Move the selection by 1 / 8       | Arrow keys / Shift arrow keys             |
 | Scale the selection               | Drag a handle (Shift: proportions, Alt: middle) |
@@ -210,7 +221,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | All shortcuts                     | Cmd / or F1                               |
 
 With the slice tool, F2, Cmd J and Delete are for the selected slice. The arrow
-keys move the selection only with the marquee and the magic wand, and Shift H and
+keys move the selection only with the tools that select, and Shift H and
 Shift V flip the tile to place while placing tiles with another tool.
 
 ## Layout

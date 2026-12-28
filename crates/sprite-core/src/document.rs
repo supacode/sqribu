@@ -180,6 +180,8 @@ pub struct Document {
     redo: Vec<Edit>,
     /// The end of a pixel-perfect stroke, until the next commit.
     tip: Option<Tip>,
+    /// For selecting it again once nothing is selected.
+    pub(crate) last_selection: Option<Arc<Selection>>,
     /// Undo depth that matches the file on disk; `None` once unreachable.
     saved_at: Option<usize>,
     pub(crate) changes: Changes,
@@ -218,6 +220,7 @@ impl Document {
             undo: Vec::new(),
             redo: Vec::new(),
             tip: None,
+            last_selection: None,
             saved_at: Some(0),
             changes,
             enlarged: None,
@@ -400,6 +403,9 @@ impl Document {
             return;
         }
         if self.merge.is_none() {
+            if let Some(selection) = &self.state.selection {
+                self.last_selection = Some(selection.clone());
+            }
             self.push(Edit::Selection {
                 selection: self.state.selection.clone(),
                 floating: self.state.floating.clone(),
