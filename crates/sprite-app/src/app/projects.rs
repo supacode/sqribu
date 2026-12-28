@@ -10,7 +10,7 @@ use egui_phosphor::regular as icon;
 use sprite_core::{Document, Sprite, Tile};
 
 use super::{
-    App, Command, Dialog, Pending, Reorder, item, menu_style, theme,
+    App, Command, Dialog, Pending, Reorder, menu_style, menus, theme,
     tiles::Atlas,
     timeline::{Playback, Thumbnails},
 };
@@ -44,6 +44,8 @@ pub(super) struct Project {
     /// The selected slice, and its name while that is being typed.
     pub(super) slice: Option<usize>,
     pub(super) slice_name: Option<(usize, String)>,
+    /// Whether to start typing the name.
+    pub(super) focus_slice_name: bool,
     pub(super) playback: Option<Playback>,
     pub(super) scroll_to_frame: bool,
 }
@@ -63,6 +65,7 @@ impl Project {
             atlas: Atlas::default(),
             slice: None,
             slice_name: None,
+            focus_slice_name: false,
             playback: None,
             scroll_to_frame: false,
         }
@@ -95,6 +98,11 @@ impl Project {
 enum TabAction {
     Select(usize),
     Close(usize),
+    CloseOthers(usize),
+    CloseAfter(usize),
+    /// Selects the tab first.
+    Run(usize, Command),
+    Reveal(PathBuf),
 }
 
 impl App {
@@ -199,8 +207,28 @@ impl App {
         self.select_project((self.position + step) % count);
     }
 
+    /// Closes tabs, asking about each one that has unsaved changes. Cancelling
+    /// keeps that one and those that have not had their turn.
+    pub(super) fn close_tabs(&mut self, tabs: impl IntoIterator<Item = usize>) {
+        self.closing = tabs.into_iter().map(|tab| self.project_at(tab).id).collect();
+        self.closing.reverse();
+        self.close_next_tab();
+    }
+
+    /// Goes on with closing tabs, until there is something to ask.
+    pub(super) fn close_next_tab(&mut self) {
+        while self.dialog.is_none()
+            && let Some(id) = self.closing.pop()
+        {
+            let mut tabs = 0..self.project_count();
+            if let Some(index) = tabs.find(|tab| self.project_at(*tab).id == id) {
+                self.request_close(index);
+            }
+        }
+    }
+
     /// Closes a tab, or asks first if that would lose changes.
-    pub(super) fn request_close(&mut self, index: usize) {
+    fn request_close(&mut self, index: usize) {
         if self.project_at(index).doc.is_modified() {
             self.select_project(index);
             self.dialog = Some(Dialog::Unsaved(Pending::Close));
@@ -248,10 +276,10 @@ impl App {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     let mut rects = Vec::new();
                     for index in 0..self.project_count() {
-                        rects.push(self.tab(ui, index, &mut action, command));
+                        rects.push(self.tab(ui, index, &mut action));
                     }
                     self.drag_tab(ui, &rects);
-                    let hint = ui.ctx().format_shortcut(&super::NEW);
+                    let hint = self.hint(ui.ctx(), Command::New);
                     if icon_button(ui, icon::PLUS, "New sprite", &hint, true).clicked() {
                         *command = Some(Command::New);
                     }
@@ -259,23 +287,32 @@ impl App {
             });
         match action {
             Some(TabAction::Select(index)) => self.select_project(index),
-            Some(TabAction::Close(index)) => self.request_close(index),
+            Some(TabAction::Close(index)) => self.close_tabs([index]),
+            Some(TabAction::CloseOthers(index)) => {
+                self.close_tabs((0..self.project_count()).filter(|tab| *tab != index));
+            }
+            Some(TabAction::CloseAfter(index)) => {
+                self.close_tabs(index + 1..self.project_count());
+            }
+            Some(TabAction::Run(index, chosen)) => {
+                self.select_project(index);
+                *command = Some(chosen);
+            }
+            Some(TabAction::Reveal(path)) => {
+                if let Err(e) = menus::reveal(&path) {
+                    self.fail("show", &path, &e.to_string());
+                }
+            }
             None => {}
         }
     }
 
-    fn tab(
-        &mut self,
-        ui: &mut Ui,
-        index: usize,
-        action: &mut Option<TabAction>,
-        command: &mut Option<Command>,
-    ) -> Rect {
+    fn tab(&mut self, ui: &mut Ui, index: usize, action: &mut Option<TabAction>) -> Rect {
         let project = self.project_at(index);
         let selected = index == self.position;
         let name = project.file_name();
         let modified = project.doc.is_modified();
-        let hint = project.path.as_ref().map(|path| path.display().to_string());
+        let path = project.path.clone();
         let id = Id::unique(("project", project.id));
 
         let color = if selected { theme::colors().text } else { theme::colors().muted };
@@ -328,20 +365,58 @@ impl App {
         if selected && std::mem::take(&mut self.scroll_to_tab) {
             ui.scroll_to_rect(rect, None);
         }
-        response.context_menu(|ui| {
+        response.union(close).context_menu(|ui| {
             menu_style(ui);
-            item(ui, command, "New…", super::NEW, true, Command::New);
-            ui.separator();
-            let mut chosen = None;
-            item(ui, &mut chosen, "Close", super::CLOSE, true, Command::CloseTab);
-            if chosen.is_some() {
-                *action = Some(TabAction::Close(index));
+            if let Some(chosen) = self.tab_menu(ui, index, path.as_deref()) {
+                *action = Some(chosen);
             }
         });
-        if let Some(hint) = hint {
-            response.on_hover_text(hint);
+        if let Some(path) = path {
+            response.on_hover_text(path.display().to_string());
         }
         rect
+    }
+
+    fn tab_menu(&self, ui: &mut Ui, index: usize, path: Option<&Path>) -> Option<TabAction> {
+        let mut action = None;
+        let mut chosen = None;
+        self.item(ui, &mut chosen, Command::Save);
+        self.item(ui, &mut chosen, Command::SaveAs);
+        if let Some(command) = chosen {
+            action = Some(TabAction::Run(index, command));
+        }
+        ui.separator();
+        // Only for sprites that have a file.
+        ui.add_enabled_ui(path.is_some(), |ui| {
+            if ui.button("Copy Path").clicked()
+                && let Some(path) = path
+            {
+                ui.ctx().copy_text(path.display().to_string());
+            }
+            if ui.button(menus::REVEAL).clicked() {
+                action = path.map(|path| TabAction::Reveal(path.to_owned()));
+            }
+        });
+        ui.separator();
+        let mut chosen = None;
+        self.item(ui, &mut chosen, Command::CloseTab);
+        if chosen.is_some() {
+            action = Some(TabAction::Close(index));
+        }
+        let count = self.project_count();
+        if ui.add_enabled(count > 1, egui::Button::new("Close Others")).clicked() {
+            action = Some(TabAction::CloseOthers(index));
+        }
+        let after = egui::Button::new("Close Tabs to the Right");
+        if ui.add_enabled(index + 1 < count, after).clicked() {
+            action = Some(TabAction::CloseAfter(index));
+        }
+        let mut chosen = None;
+        self.item(ui, &mut chosen, Command::CloseAllTabs);
+        if let Some(command) = chosen {
+            action = Some(TabAction::Run(index, command));
+        }
+        action
     }
 
     /// While a tab is being dragged, keeps it under the pointer. That tab is

@@ -145,6 +145,13 @@ impl App {
         let name = egui::RichText::new(name).color(theme::colors().muted);
         ui.add(egui::Label::new(name).truncate());
         if trash_button(ui, "Delete tile", chosen) {
+            self.delete_tile();
+        }
+    }
+
+    pub(super) fn delete_tile(&mut self) {
+        let current = self.current_tile();
+        if let Some(tileset) = self.project.doc.active_tileset().filter(|_| current != Tile::EMPTY) {
             self.project.doc.remove_tile(tileset, current.index.into());
             self.project.tile.index = (current.index - 1).max(1);
         }
@@ -182,7 +189,7 @@ impl App {
             ] {
                 // Would leave holes in tiles that are not square.
                 *flag &= enabled;
-                if toggle_button(ui, icon, label, *flag, enabled).clicked() {
+                if toggle_button(ui, icon, label, "", *flag, enabled).clicked() {
                     *flag = !*flag;
                 }
             }
@@ -227,6 +234,10 @@ impl App {
             self.project.tile.index = index;
             self.project.doc.set_tile_mode(true);
         }
+        if response.secondary_clicked() {
+            self.project.tile.index = index;
+        }
+        self.context_menu(&response, Self::tile_menu);
         let label = format!("Tile {index}");
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &label));
         response.on_hover_text(label);

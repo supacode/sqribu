@@ -1,7 +1,7 @@
 //! Small building blocks shared across the interface.
 
 use eframe::egui::{
-    self, Align2, Color32, FontId, Id, Painter, Rect, Response, Sense, Stroke, StrokeKind, Ui,
+    self, Color32, Id, Painter, Rect, Response, Sense, Stroke, StrokeKind, Ui,
     Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
@@ -42,18 +42,6 @@ pub fn small_icon(
     response.on_hover_text(label)
 }
 
-/// A muted label with its value to the right, filling `width`.
-pub fn field(ui: &mut Ui, label: &str, value: &str, width: f32) {
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
-    let painter = ui.painter();
-    let font = FontId::proportional(13.0);
-    let left = rect.left_center();
-    painter.text(left, Align2::LEFT_CENTER, label, font.clone(), theme::colors().muted);
-    let left = left + vec2(24.0, 0.0);
-    painter.text(left, Align2::LEFT_CENTER, value, font, theme::colors().text);
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{label} {value}")));
-}
-
 /// A square icon button. `label` is the tooltip and the accessible name.
 pub fn icon_button(ui: &mut Ui, icon: &str, label: &str, hint: &str, enabled: bool) -> Response {
     let sense = if enabled {
@@ -84,9 +72,16 @@ pub fn trash_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
 }
 
 /// An icon button that stays pressed while `on`.
-pub fn toggle_button(ui: &mut Ui, icon: &str, label: &str, on: bool, enabled: bool) -> Response {
+pub fn toggle_button(
+    ui: &mut Ui,
+    icon: &str,
+    label: &str,
+    hint: &str,
+    on: bool,
+    enabled: bool,
+) -> Response {
     let background = ui.painter().add(egui::Shape::Noop);
-    let response = icon_button(ui, icon, label, "", enabled);
+    let response = icon_button(ui, icon, label, hint, enabled);
     if on {
         let fill = egui::Shape::rect_filled(response.rect, theme::RADIUS, theme::colors().hover);
         ui.painter().set(background, fill);
@@ -134,37 +129,19 @@ pub fn numbers(ui: &mut Ui, fields: &mut [(&str, &mut i32, std::ops::RangeInclus
     }
 }
 
-/// A tool in the dock; filled with the accent colour while selected.
+/// A tool; filled with the accent colour while selected.
 pub fn tool_button(ui: &mut Ui, icon: &str, label: &str, hint: &str, selected: bool) -> Response {
-    let colors = (theme::ACCENT, theme::ON_ACCENT);
-    dock_button(ui, icon, label, hint, selected, colors)
-}
-
-/// Shows or hides a panel. Quieter than a tool, as it is not one.
-pub fn panel_button(ui: &mut Ui, icon: &str, label: &str, hint: &str, open: bool) -> Response {
-    let colors = (theme::colors().hover, theme::colors().text);
-    dock_button(ui, icon, label, hint, open, colors)
-}
-
-fn dock_button(
-    ui: &mut Ui,
-    icon: &str,
-    label: &str,
-    hint: &str,
-    selected: bool,
-    (selected_fill, selected_icon): (Color32, Color32),
-) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(46.0, 38.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(38.0, 38.0), Sense::click());
     let fill = if selected {
-        selected_fill
+        theme::ACCENT
     } else if response.hovered() || response.has_focus() {
         theme::colors().raised
     } else {
         Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(rect, 10.0, fill);
+    ui.painter().rect_filled(rect, theme::RADIUS, fill);
     let color = if selected {
-        selected_icon
+        theme::ON_ACCENT
     } else {
         theme::colors().text
     };

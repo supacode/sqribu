@@ -21,12 +21,21 @@ original.
 - **Tabs**: every sprite opens in its own tab, with its own undo history. Drag
   tabs to reorder them; the middle mouse button closes them. A dot marks unsaved
   changes.
+- **Where things are**: what you draw with is on the left (the tools, then
+  colors or tiles, then the palette), and the settings of the current tool are in
+  the bar above. What the sprite consists of is on the right (layers or slices,
+  and the preview). Time runs below the canvas. The line at the bottom has the
+  size, the position of the pointer, the frame and the zoom.
 - **Sections**: drag a section by its title. The highlight shows where it will
   go: the middle of another section or its titles to stack them as tabs, near an
   edge to put it next to that one, or the edge of the window to span all of it.
   Escape cancels. Drag the gutters to resize. The ⋮ menu moves or hides a
   section too, and the View menu brings it back. The layout is remembered;
   View → Reset Layout brings back the original one.
+- **Menus**: right-click layers, frames, tags, slices, tiles, colors, tabs or the
+  canvas for what can be done with them. On the canvas, dragging with the right
+  button still paints with the right color. To do that with single clicks too,
+  turn off Edit → Right-Click Opens Menus.
 - **Light mode**: View → Light Mode switches between dark and light. The choice
   is remembered.
 - **Groups**: Cmd G puts the active layer into a new group. Drag layers in and
@@ -65,27 +74,38 @@ cargo test --workspace
 
 On Windows and Linux, use Ctrl for Cmd.
 
-| Action                     | Input                                  |
-| -------------------------- | -------------------------------------- |
-| Pencil, Eraser, Fill, Pick | B, E, G, I (hold Alt to pick anytime)  |
-| Slice                      | S                                      |
-| Primary / secondary color  | Left / right mouse button, X swaps     |
-| Brush size                 | `[` and `]`                            |
-| Zoom                       | Mouse wheel, pinch, Cmd + / −, Cmd 0 fits |
-| Pan                        | Trackpad scroll, middle-drag, Space-drag |
-| Close tab                  | Cmd W, middle-click                    |
-| Next / previous tab        | Ctrl Tab / Ctrl Shift Tab              |
-| Undo / Redo                | Cmd Z / Cmd Shift Z                    |
-| New layer                  | Shift N                                |
-| Group layer / ungroup      | Cmd G / Cmd Shift G                    |
-| Select layer               | Up / Down                              |
-| Rename, reorder layers     | Double-click, drag                     |
-| New frame, new empty frame | Alt N, Alt B                           |
-| Delete frame               | Alt C                                  |
-| Previous / next frame      | Left / Right                           |
-| Play / pause               | Enter                                  |
-| Show / hide timeline       | Cmd T                                  |
-| Export sprite sheet        | Cmd E                                  |
+| Action                            | Input                                     |
+| --------------------------------- | ----------------------------------------- |
+| Pencil, Eraser, Fill, Pick        | B, E, G, I (hold Alt to pick anytime)     |
+| Slice                             | S                                         |
+| Paint with the left / right color | Left / right drag, X swaps them           |
+| Open a menu                       | Right-click, also Ctrl-click on macOS     |
+| Brush size                        | `[` and `]`                               |
+| Zoom                              | Mouse wheel, pinch, Cmd + / −, Cmd 0 fits |
+| Pan                               | Trackpad scroll, middle-drag, Space-drag  |
+| Save / save as                    | Cmd S / Cmd Shift S                       |
+| Close tab / all tabs              | Cmd W or middle-click / Cmd Shift W       |
+| Next / previous tab               | Ctrl Tab / Ctrl Shift Tab                 |
+| Undo / Redo                       | Cmd Z / Cmd Shift Z                       |
+| Clear the layer on this frame     | Delete                                    |
+| New layer / tilemap layer         | Shift N / Shift T                         |
+| Rename / duplicate layer          | F2 or double-click / Cmd J                |
+| Show or hide / lock layer         | Shift X / Shift L                         |
+| Group layer / ungroup             | Cmd G / Cmd Shift G                       |
+| Delete layer                      | Cmd Delete                                |
+| Select layer                      | Up / Down                                 |
+| New frame, new empty frame        | Alt N, Alt B                              |
+| Delete frame                      | Alt C                                     |
+| New tag                           | Alt T                                     |
+| Previous / next frame             | Left / Right                              |
+| First / last frame                | Home / End                                |
+| Play / pause                      | Enter                                     |
+| Flip the tile to place            | Shift H / Shift V                         |
+| Show / hide timeline              | Cmd T                                     |
+| Export sprite sheet / frame       | Cmd E / Cmd Shift E                       |
+| All shortcuts                     | Cmd / or F1                               |
+
+With the slice tool, F2, Cmd J and Delete are for the selected slice.
 
 ## Layout
 

@@ -90,6 +90,11 @@ pub const ON_ACCENT: Color32 = Color32::WHITE;
 pub const INK: Color32 = Color32::from_rgb(13, 14, 17);
 
 pub const BAR_HEIGHT: f32 = 46.0;
+/// The settings of the current tool.
+pub const OPTIONS_HEIGHT: f32 = 40.0;
+/// The column of tools.
+pub const TOOLS_WIDTH: f32 = 46.0;
+pub const STATUS_HEIGHT: f32 = 34.0;
 /// Space between the sections, and around them.
 pub const GUTTER: f32 = 8.0;
 pub const CARD_RADIUS: u8 = 8;
@@ -119,7 +124,7 @@ pub fn icons(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(ICONS.into()))
 }
 
-/// The frame shared by the tool dock and dialogs.
+/// The frame of dialogs.
 pub fn floating(radius: u8, padding: i8) -> Frame {
     Frame::new()
         .fill(colors().panel)

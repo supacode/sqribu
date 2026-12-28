@@ -251,6 +251,15 @@ impl Sprite {
         (self.is_indexed() && pixel[3] != 0).then_some(pixel[0].into())
     }
 
+    /// The topmost visible layer that has something at a pixel.
+    pub fn layer_at(&self, frame: usize, x: i32, y: i32) -> Option<usize> {
+        let visible = self.visibility();
+        (0..self.layers.len()).rev().find(|layer| {
+            let drawn = visible[*layer] && !self.layers[*layer].is_group();
+            drawn && self.pixel_at(*layer, frame, x, y).is_some_and(|pixel| pixel[3] != 0)
+        })
+    }
+
     /// A tile's picture in plain colours.
     pub fn tile_image(&self, tileset: usize, tile: usize) -> Image {
         self.tilesets[tileset].tiles[tile].map(|pixel| self.resolve(pixel))

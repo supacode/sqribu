@@ -6,7 +6,7 @@ use eframe::egui::{
 };
 use sprite_core::{Direction, LABEL_COLORS, Tag};
 
-use super::{App, Dialog, dialog_buttons, enter_pressed, theme};
+use super::{App, Command, Dialog, dialog_buttons, enter_pressed, theme};
 use crate::widgets::color32;
 
 pub(super) const ROW: f32 = 18.0;
@@ -36,15 +36,14 @@ impl App {
 
     /// `tile` is the distance from one frame to the next.
     pub(super) fn tag_bars(&mut self, ui: &mut Ui, tile: f32, gap: f32) {
-        let tags = self.project.doc.sprite().tags();
+        let tags = self.project.doc.sprite().tags().to_vec();
         if tags.is_empty() {
             return;
         }
         let width = self.project.doc.sprite().frames().len() as f32 * tile - gap;
         let size = vec2(width, self.tags_height());
         let (area, _) = ui.allocate_exact_size(size, Sense::hover());
-        let mut open = None;
-        for (index, (tag, row)) in tags.iter().zip(rows(tags)).enumerate() {
+        for (index, (tag, row)) in tags.iter().zip(rows(&tags)).enumerate() {
             let left = area.left() + tag.from as f32 * tile;
             let right = area.left() + (tag.to + 1) as f32 * tile - gap;
             let top = area.top() + row as f32 * ROW;
@@ -71,17 +70,20 @@ impl App {
                 tag.to + 1,
                 tag.direction.name().to_lowercase()
             );
-            if response.on_hover_text(hint).clicked() {
-                open = Some(Dialog::Tag {
-                    index: Some(index),
-                    tag: tag.clone(),
-                });
+            if response.clicked() {
+                self.command = Some(Command::EditTag(index));
             }
+            self.context_menu(&response, |app, ui, chosen| app.tag_menu(ui, chosen, index));
+            response.on_hover_text(hint);
         }
-        if open.is_some() {
-            self.project.playback = None;
-            self.dialog = open;
-        }
+    }
+
+    pub(super) fn edit_tag(&mut self, index: usize) {
+        self.project.playback = None;
+        self.dialog = Some(Dialog::Tag {
+            index: Some(index),
+            tag: self.project.doc.sprite().tags()[index].clone(),
+        });
     }
 
     pub(super) fn new_tag(&mut self) {
