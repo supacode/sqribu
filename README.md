@@ -4,7 +4,7 @@ A modern pixel-art editor for Windows, macOS and Linux, written in Rust.
 
 Early days: several sprites in tabs, an interface you can rearrange, layers with groups and blend modes, tilemaps, animation frames with
 tags and playback, slices, RGB and indexed color, pencil, eraser, fill,
-eyedropper, marquee, magic wand and undo/redo.
+lines, rectangles, ellipses, eyedropper, marquee, magic wand and undo/redo.
 
 ## Files
 
@@ -43,6 +43,9 @@ original.
 - **Tilemaps**: a tilemap layer is drawn on in two ways. "Pixels" changes the
   tiles themselves, everywhere they are used, and makes new ones on empty cells.
   "Tiles" places tiles from the list; the right mouse button clears them.
+- **Shapes**: drag with the line, rectangle or ellipse tool. The bar above has
+  the brush size, and whether rectangles and ellipses are filled. Hold Shift for
+  squares, circles, and lines with even steps.
 - **Selecting**: drag with the marquee, or click a color with the magic wand.
   Everything you draw then stays inside; Cmd D or a click next to it ends that.
   Shift adds, Alt subtracts, both together keep what overlaps. Drag inside the
@@ -88,6 +91,8 @@ On Windows and Linux, use Ctrl for Cmd.
 | Action                            | Input                                     |
 | --------------------------------- | ----------------------------------------- |
 | Pencil, Eraser, Fill, Pick        | B, E, G, I (hold Alt to pick anytime)     |
+| Line, Rectangle, Ellipse          | L, U, Shift U                             |
+| Square, circle or even line       | Shift with those tools                    |
 | Marquee, Magic Wand               | M, W                                      |
 | Add to / subtract from selection  | Shift / Alt with those tools              |
 | Select all / deselect             | Cmd A / Cmd D                             |
