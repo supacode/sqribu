@@ -11,6 +11,7 @@ use sprite_core::{Document, Sprite, Tile};
 
 use super::{
     App, Command, Dialog, Pending, Reorder, menu_style, menus, theme,
+    onion::OnionKey,
     select::Outline,
     tiles::Atlas,
     timeline::{Playback, Thumbnails},
@@ -43,6 +44,10 @@ pub(super) struct Project {
     pub(super) tile: Tile,
     pub(super) atlas: Atlas,
     pub(super) outline: Outline,
+    /// What the onion skin that is showing was made for.
+    pub(super) onion: Option<OnionKey>,
+    /// Where the last stroke ended, and whether it was made of tiles.
+    pub(super) last_point: Option<((i32, i32), bool)>,
     /// The selected slice, and its name while that is being typed.
     pub(super) slice: Option<usize>,
     pub(super) slice_name: Option<(usize, String)>,
@@ -66,6 +71,8 @@ impl Project {
             tile: Tile::EMPTY,
             atlas: Atlas::default(),
             outline: Outline::default(),
+            onion: None,
+            last_point: None,
             slice: None,
             slice_name: None,
             focus_slice_name: false,

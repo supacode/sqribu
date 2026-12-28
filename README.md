@@ -43,6 +43,12 @@ original.
 - **Tilemaps**: a tilemap layer is drawn on in two ways. "Pixels" changes the
   tiles themselves, everywhere they are used, and makes new ones on empty cells.
   "Tiles" places tiles from the list; the right mouse button clears them.
+- **Drawing**: Shift-click with the pencil or eraser draws a line from where the
+  last stroke ended; with Cmd too it has even steps. Pixel-perfect, in the bar
+  above, leaves out the corners of steps.
+- **Onion skin** (F3) shows the frames around the current one, the earlier ones
+  in red and the later ones in blue. The arrow next to its button in the timeline
+  has the settings.
 - **Shapes**: drag with the line, rectangle or ellipse tool. The bar above has
   the brush size, and whether rectangles and ellipses are filled. Hold Shift for
   squares, circles, and lines with even steps.
@@ -91,6 +97,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Action                            | Input                                     |
 | --------------------------------- | ----------------------------------------- |
 | Pencil, Eraser, Fill, Pick        | B, E, G, I (hold Alt to pick anytime)     |
+| Line from the last point          | Shift-click, with Cmd for even steps      |
 | Line, Rectangle, Ellipse          | L, U, Shift U                             |
 | Square, circle or even line       | Shift with those tools                    |
 | Marquee, Magic Wand               | M, W                                      |
@@ -125,6 +132,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Play / pause                      | Enter                                     |
 | Flip the tile to place            | Shift H / Shift V                         |
 | Show / hide timeline              | Cmd T                                     |
+| Onion skin                        | F3                                        |
 | Export sprite sheet / frame       | Cmd E / Cmd Shift E                       |
 | All shortcuts                     | Cmd / or F1                               |
 

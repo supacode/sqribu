@@ -2,6 +2,7 @@ mod commands;
 mod layers;
 mod layout;
 mod menus;
+mod onion;
 mod projects;
 mod select;
 mod slices;
@@ -17,7 +18,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{
-    Clip, Color, Combine, Document, Image, MAX_SIZE, Pixel, Shape, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
+    Bounds, Clip, Color, Combine, Document, Image, MAX_SIZE, Pixel, Shape, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
     decode_aseprite, decode_png, encode_aseprite, encode_png, is_aseprite,
 };
 
@@ -31,6 +32,7 @@ use crate::{
 use commands::Command;
 use layers::Rename;
 use layout::{Layout, Moving, Resizing, Section};
+use onion::Onion;
 use projects::Project;
 use select::{MoveDrag, SelectDrag};
 use slices::SliceDrag;
@@ -55,6 +57,7 @@ const LAYOUT_KEY: &str = "sections";
 const LIGHT_KEY: &str = "light mode";
 /// Whether right-clicking the canvas and the palette opens menus.
 const RIGHT_CLICK_KEY: &str = "right-click menus";
+const ONION_KEY: &str = "onion skin";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -229,6 +232,9 @@ pub struct App {
     canvas_rect: Rect,
     tool: Tool,
     brush_size: i32,
+    /// Whether strokes leave out the corners of steps.
+    pixel_perfect: bool,
+    onion: Onion,
     /// Whether rectangles and ellipses are filled, instead of outlined.
     filled: bool,
     /// What selecting does with the selection there is.
@@ -282,6 +288,8 @@ impl App {
             canvas_rect: Rect::ZERO,
             tool: Tool::Pencil,
             brush_size: 1,
+            pixel_perfect: false,
+            onion: Onion::default(),
             filled: false,
             combine: Combine::Replace,
             tolerance: 0,
@@ -314,6 +322,9 @@ impl App {
         if let Some(menus) = eframe::get_value(storage, RIGHT_CLICK_KEY) {
             self.right_click_menus = menus;
         }
+        if let Some(onion) = eframe::get_value(storage, ONION_KEY) {
+            self.onion = onion;
+        }
     }
 
     pub fn document(&self) -> &Document {
@@ -326,6 +337,10 @@ impl App {
 
     pub fn is_playing(&self) -> bool {
         self.project.playback.is_some()
+    }
+
+    pub fn onion_skin(&self) -> bool {
+        self.onion.on
     }
 
     pub fn primary(&self) -> Color {
@@ -427,7 +442,7 @@ impl App {
         if changes.region.is_some() || tileset != self.project.atlas.tileset {
             self.project.atlas.update(ctx, sprite, tileset);
         }
-        changes.region.is_some()
+        self.redraw_onion(ctx, changes.all_frames) || changes.region.is_some()
     }
 
     fn top_bar(&self, ui: &mut egui::Ui, command: &mut Option<Command>) {
@@ -551,6 +566,8 @@ impl App {
                 ui.separator();
                 self.check_item(ui, command, None, Command::ResetLayout);
                 ui.separator();
+                let onion = Some(self.onion.on);
+                self.check_item(ui, command, onion, Command::ToggleOnionSkin);
                 let light = Some(theme::is_light());
                 self.check_item(ui, command, light, Command::ToggleLightMode);
             });
@@ -662,7 +679,14 @@ impl App {
             ui.add_space(GAP);
         }
         let hint = match (tool, self.project.doc.places_tiles()) {
-            (Tool::Pencil | Tool::Eraser, _) => return self.brush_size_field(ui),
+            (Tool::Pencil | Tool::Eraser, _) => {
+                self.brush_size_field(ui);
+                ui.add_space(GAP);
+                ui.checkbox(&mut self.pixel_perfect, "Pixel-perfect")
+                    .on_hover_text("Leaves out the corners of steps, so lines stay thin");
+                ui.add_space(GAP);
+                "Shift-click for a line from the last point"
+            }
             (Tool::Line | Tool::Rectangle | Tool::Ellipse, _) => return self.shape_options(ui),
             (Tool::Marquee | Tool::Wand, _) => return self.selection_options(ui),
             (Tool::Fill, false) => "Fills connected pixels of the same color",
@@ -671,7 +695,7 @@ impl App {
             (Tool::Eyedropper, true) => "Picks a tile. With other tools, hold Alt",
             (Tool::Slice, _) => "Drag to make a slice, or to move and resize one",
         };
-        ui.colored_label(theme::colors().muted, hint);
+        tool_hint(ui, hint);
     }
 
     /// Whether the current tool draws with the brush.
@@ -704,7 +728,7 @@ impl App {
             Tool::Rectangle => "Hold Shift for a square",
             _ => "Hold Shift for a circle",
         };
-        ui.colored_label(theme::colors().muted, hint);
+        tool_hint(ui, hint);
     }
 
     fn brush_size_field(&mut self, ui: &mut egui::Ui) {
@@ -997,6 +1021,10 @@ impl App {
                     let size = if !picking && self.uses_brush() { self.brush_size } else { 1 };
                     let unit = self.project.doc.cell_size();
                     let cell = (pixel.0.div_euclid(unit.0), pixel.1.div_euclid(unit.1));
+                    let line = self.line_to(cell, modifiers);
+                    if let Some(line) = line.filter(|_| !picking && self.drag.is_none()) {
+                        self.paint_line_preview(&painter, line);
+                    }
                     self.project.canvas.paint_brush(&painter, rect, cell, size, unit);
                 } else {
                     // The layer is hidden or locked.
@@ -1088,8 +1116,14 @@ impl App {
                 self.pick(position, *secondary);
             }
             Some(Drag::Draw { pixel, last }) if started || *last != cell => {
-                self.project.doc.line(*last, cell, self.brush_size, *pixel);
+                let doc = &mut self.project.doc;
+                if self.pixel_perfect {
+                    doc.pixel_perfect(*last, cell, self.brush_size, *pixel);
+                } else {
+                    doc.line(*last, cell, self.brush_size, *pixel);
+                }
                 *last = cell;
+                self.project.last_point = Some((cell, doc.places_tiles()));
             }
             Some(Drag::Shape(shape)) => {
                 let shift = ui.input(|i| i.modifiers.shift);
@@ -1104,6 +1138,38 @@ impl App {
         if !any_down {
             self.finish_selecting();
             self.end_drag();
+        }
+    }
+
+    /// The line that a click with Shift draws: from the end of the last stroke.
+    fn line_to(&self, cell: (i32, i32), modifiers: egui::Modifiers) -> Option<((i32, i32), (i32, i32))> {
+        let freehand = matches!(self.tool, Tool::Pencil | Tool::Eraser);
+        let (from, tiles) = self.project.last_point.filter(|_| freehand && modifiers.shift)?;
+        if tiles != self.project.doc.places_tiles() {
+            return None;
+        }
+        let even = modifiers.command;
+        Some((from, if even { Shape::Line.constrain(from, cell) } else { cell }))
+    }
+
+    /// Shows the line that a click would draw.
+    fn paint_line_preview(&self, painter: &egui::Painter, (from, to): ((i32, i32), (i32, i32))) {
+        let doc = &self.project.doc;
+        let color = if self.tool == Tool::Eraser || doc.places_tiles() {
+            egui::Color32::from_white_alpha(90)
+        } else {
+            color32(doc.sprite().resolve(self.pixel(false)))
+        };
+        let unit = doc.cell_size();
+        for part in doc.line_preview(from, to, self.brush_size) {
+            let bounds = Bounds {
+                x: part.x * unit.0,
+                y: part.y * unit.1,
+                width: part.width * unit.0,
+                height: part.height * unit.1,
+            };
+            let rect = self.project.canvas.screen_rect(bounds, self.canvas_rect);
+            painter.rect_filled(rect, 0.0, color);
         }
     }
 
@@ -1167,7 +1233,18 @@ impl App {
             } else {
                 pixel
             };
-            self.drag = Some(Drag::Draw { pixel, last: cell });
+            let line = self.line_to(cell, modifiers);
+            if let Some((from, to)) = line {
+                let doc = &mut self.project.doc;
+                doc.line(from, to, self.brush_size, pixel);
+                self.project.last_point = Some((to, doc.places_tiles()));
+            }
+            // If the line does not end at the pointer, there is no going on.
+            if line.is_none_or(|(_, to)| to == cell) {
+                self.drag = Some(Drag::Draw { pixel, last: cell });
+            } else {
+                self.project.doc.commit();
+            }
         }
     }
 
@@ -1324,6 +1401,7 @@ impl App {
             Command::ToggleTimeline => {
                 self.show_timeline(!self.layout.is_open(Section::Timeline));
             }
+            Command::ToggleOnionSkin => self.onion.on = !self.onion.on,
             Command::ToggleSection(section) => {
                 self.layout.set_open(section, !self.layout.is_open(section));
             }
@@ -1604,12 +1682,19 @@ impl eframe::App for App {
         eframe::set_value(storage, LAYOUT_KEY, &self.layout);
         eframe::set_value(storage, LIGHT_KEY, &theme::is_light());
         eframe::set_value(storage, RIGHT_CLICK_KEY, &self.right_click_menus);
+        eframe::set_value(storage, ONION_KEY, &self.onion);
     }
 
     /// Only the layout, the mode and the window are worth remembering.
     fn persist_egui_memory(&self) -> bool {
         false
     }
+}
+
+/// Explains a tool, as far as there is room.
+fn tool_hint(ui: &mut egui::Ui, hint: &str) {
+    let text = egui::RichText::new(hint).color(theme::colors().muted);
+    ui.add(egui::Label::new(text).truncate());
 }
 
 /// How long a row or column of tools is, with what is around it.

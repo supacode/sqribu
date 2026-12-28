@@ -1155,6 +1155,69 @@ fn selecting_and_moving() {
 }
 
 #[test]
+fn shift_clicking_draws_lines() {
+    let mut harness = harness();
+    let painted = |harness: &Harness<'_, Option<App>>| {
+        let cel = app(harness).document().active_cel();
+        cel.pixels().iter().filter(|p| p[3] != 0).count()
+    };
+    let shift_click = |harness: &mut Harness<'_, Option<App>>, modifiers, x, y| {
+        harness.event(Event::ModifiersChanged(modifiers));
+        stroke(harness, (x, y), (x, y));
+        harness.event(Event::ModifiersChanged(Modifiers::NONE));
+        harness.run();
+    };
+    // There is nothing to start from yet.
+    shift_click(&mut harness, Modifiers::SHIFT, 2, 2);
+    assert_eq!(painted(&harness), 1);
+    // Hovering only shows it.
+    harness.event(Event::ModifiersChanged(Modifiers::SHIFT));
+    harness.event(Event::PointerMoved(at(&harness, 12, 2)));
+    harness.run();
+    assert_eq!(painted(&harness), 1);
+    shift_click(&mut harness, Modifiers::SHIFT, 12, 2);
+    assert_eq!(painted(&harness), 11);
+    // From where the last one ended, snapped to going straight down.
+    shift_click(&mut harness, Modifiers::SHIFT | Modifiers::COMMAND, 13, 20);
+    let cel = app(&harness).document().active_cel();
+    assert!((2..=20).all(|y| cel.get(12, y).unwrap()[3] != 0));
+    assert_eq!(painted(&harness), 11 + 18);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(painted(&harness), 11);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+
+    click(&mut harness, "Pixel-perfect");
+    let points = [(4, 10), (5, 10), (5, 11), (6, 11), (6, 12)].map(|(x, y)| at(&harness, x, y));
+    button(&mut harness, points[0], true);
+    for point in points {
+        harness.event(Event::PointerMoved(point));
+        harness.run();
+    }
+    button(&mut harness, points[4], false);
+    assert_eq!(painted(&harness), 1 + 3);
+}
+
+#[test]
+fn onion_skin_settings() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 4), (12, 4));
+    press(&mut harness, Modifiers::ALT, Key::B);
+    let state = |harness: &Harness<'_, Option<App>>| app(harness).onion_skin();
+    assert!(!state(&harness));
+    press(&mut harness, Modifiers::NONE, Key::F3);
+    assert!(state(&harness));
+    click(&mut harness, "Onion skin");
+    assert!(!state(&harness));
+    // Changing something turns it on, and leaves the settings open.
+    click(&mut harness, "Onion skin settings");
+    click(&mut harness, "In front of the artwork");
+    click(&mut harness, "Only the current layer");
+    assert!(state(&harness));
+    // It never becomes part of the artwork.
+    assert!(app(&harness).document().active_cel().is_blank());
+}
+
+#[test]
 fn drawing_shapes() {
     let mut harness = harness();
     let painted = |harness: &Harness<'_, Option<App>>| {
@@ -1359,6 +1422,19 @@ fn screenshots() {
         stroke(&mut harness, (12 + 2 * i, 26), (14 + 2 * i, 22));
     }
     save(&mut harness, "timeline.png");
+    press(&mut harness, Modifiers::NONE, Key::ArrowLeft);
+    press(&mut harness, Modifiers::ALT, Key::B);
+    press(&mut harness, Modifiers::NONE, Key::F3);
+    harness.event(Event::ModifiersChanged(Modifiers::SHIFT));
+    harness.event(Event::PointerMoved(at(&harness, 4, 8)));
+    harness.run();
+    save(&mut harness, "onion.png");
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    click(&mut harness, "Onion skin settings");
+    save(&mut harness, "onion-settings.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press(&mut harness, Modifiers::NONE, Key::F3);
+    press(&mut harness, Modifiers::ALT, Key::C);
 
     harness.get_by_label("File").click();
     harness.run();

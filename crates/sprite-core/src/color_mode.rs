@@ -41,7 +41,7 @@ impl Sprite {
     }
 
     /// The colour a pixel of an image or tile stands for.
-    pub(crate) fn resolve(&self, pixel: Pixel) -> Color {
+    pub fn resolve(&self, pixel: Pixel) -> Color {
         match self.color_mode {
             ColorMode::Rgb => pixel,
             ColorMode::Indexed { .. } if pixel[3] == 0 => TRANSPARENT,
