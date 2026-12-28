@@ -7,7 +7,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use crate::{
     BlendMode, Bounds, Color, Document, Image, Pixel, Selection, Sprite, TRANSPARENT, Tile,
-    Transform, blend::blend, document::Merge, document::State,
+    Transform, blend::blend, document::Merge, document::State, placement::Placed,
 };
 
 /// Pixels that were lifted or pasted, and the picture without them. They lie
@@ -18,11 +18,26 @@ pub(crate) struct Floating {
     /// Whether it consists of tiles.
     tiles: bool,
     /// Transparent where nothing is selected.
-    content: Image,
+    pub(crate) content: Image,
+    /// Where it comes from, if it was scaled or turned.
+    pub(crate) placed: Option<Placed>,
     /// What is below.
     cel: Arc<Image>,
     /// The tiles of a tilemap whose pixels are being changed.
     tileset: Vec<Arc<Image>>,
+}
+
+impl Floating {
+    /// Other content above the same picture.
+    pub(crate) fn with(&self, content: Image, placed: Option<Placed>) -> Self {
+        Self {
+            content,
+            placed,
+            cel: Arc::clone(&self.cel),
+            tileset: self.tileset.clone(),
+            ..*self
+        }
+    }
 }
 
 /// Something that was copied.
@@ -331,7 +346,7 @@ impl Document {
     }
 
     /// The floating pixels, if nothing has happened to them since.
-    fn floating(&self) -> Option<Arc<Floating>> {
+    pub(crate) fn floating(&self) -> Option<Arc<Floating>> {
         let floating = self.state.floating.as_ref().filter(|floating| {
             (floating.layer, floating.frame) == (self.active_layer(), self.active_frame())
                 && floating.tiles == self.places_tiles()
@@ -347,13 +362,14 @@ impl Document {
             frame: state.frame,
             tiles: self.places_tiles(),
             content,
+            placed: None,
             cel: Arc::clone(&state.sprite.layers[state.layer].cels[state.frame]),
             tileset: tileset.map_or_else(Vec::new, |i| state.sprite.tilesets[i].tiles.clone()),
         })
     }
 
     /// Takes the given cells out of the picture.
-    fn lift(&self, cells: &Selection) -> Arc<Floating> {
+    pub(crate) fn lift(&self, cells: &Selection) -> Arc<Floating> {
         let content = Image::from_fn(cells.bounds(), |x, y| {
             let pixel = self.read(x, y).filter(|_| cells.contains(x, y));
             pixel.unwrap_or(TRANSPARENT)
@@ -451,12 +467,8 @@ impl Document {
             return;
         };
         let floating = self.floating().unwrap_or_else(|| self.lift(&cells));
-        let floating = Arc::new(Floating {
-            content: transform.image(&floating.content, floating.tiles),
-            cel: Arc::clone(&floating.cel),
-            tileset: floating.tileset.clone(),
-            ..*floating
-        });
+        let content = transform.image(&floating.content, floating.tiles);
+        let floating = Arc::new(floating.with(content, None));
         let bounds = turned.bounds();
         self.place(floating, &turned.at(self.reachable((bounds.x, bounds.y), bounds)));
         if !selected && bounds.intersection(self.grid()) == bounds {
@@ -467,7 +479,7 @@ impl Document {
         self.commit();
     }
 
-    fn place(&mut self, floating: Arc<Floating>, cells: &Selection) {
+    pub(crate) fn place(&mut self, floating: Arc<Floating>, cells: &Selection) {
         let selection = Arc::new(cells.scaled(self.cell_size()));
         let corner = (cells.bounds().x, cells.bounds().y);
         // Drawing on a tilemap may add tiles.

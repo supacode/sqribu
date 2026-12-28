@@ -2,6 +2,7 @@ mod cels;
 mod commands;
 mod export;
 mod gradient;
+mod handles;
 mod layers;
 mod layout;
 mod menu;
@@ -42,6 +43,7 @@ use crate::{
 use commands::Command;
 use export::{GifPreview, SheetPreview};
 use gradient::{GradientDrag, GradientOptions};
+use handles::{HandleDrag, Turning};
 use layers::Rename;
 use layout::{Layout, Moving, Resizing, Section};
 use menu::Menu;
@@ -213,6 +215,8 @@ enum Drag {
     Pick { secondary: bool },
     Select(SelectDrag),
     Move(MoveDrag),
+    /// Scaling or turning what is selected.
+    Handle(HandleDrag),
     Slice(SliceDrag),
     /// One of the lines that drawing is mirrored at.
     Axis(Axis),
@@ -296,6 +300,7 @@ pub struct App {
     combine: Combine,
     /// How different colors the magic wand takes for the same.
     tolerance: u8,
+    turning: Turning,
     /// Whether it only takes what is connected.
     connected: bool,
     /// What the paint bucket fills.
@@ -358,6 +363,7 @@ impl App {
             filled: false,
             combine: Combine::Replace,
             tolerance: 0,
+            turning: Turning::default(),
             connected: true,
             fill: FillOptions::default(),
             gradient: GradientOptions::default(),
@@ -1074,6 +1080,7 @@ impl App {
             self.paint_gradient(&painter, drag);
         }
         self.paint_selection(ui, &painter);
+        self.paint_handles(ui, &painter, hovered);
 
         self.hover = None;
         let pointer = ui.input(|i| i.pointer.hover_pos());
@@ -1227,6 +1234,10 @@ impl App {
             }
             Some(Drag::Select(select)) => self.drag_selection(select, cell),
             Some(Drag::Move(moving)) => self.drag_selected(moving, cell),
+            Some(Drag::Handle(handle)) => {
+                let modifiers = ui.input(|i| i.modifiers);
+                self.drag_handle(handle, pos, modifiers);
+            }
             Some(Drag::Slice(slice)) => self.drag_slice(slice, position),
             Some(Drag::Axis(axis)) => self.drag_axis(*axis, pos),
             None | Some(Drag::Draw { .. } | Drag::Undecided(_)) => {}
@@ -2068,6 +2079,9 @@ mod tests {
                         app.slim = true;
                         // Has a switch of its own in front of the settings.
                         app.project.doc.add_tilemap(None, 8, 8);
+                        // And something to change the size of.
+                        app.project.doc.set_tile_mode(false);
+                        app.project.doc.select_all();
                         app
                     };
                     app.get_or_insert_with(new).show(ui);

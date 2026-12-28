@@ -65,6 +65,9 @@ impl App {
     }
 
     pub(super) fn select_cursor(&self, pos: Pos2, modifiers: Modifiers) -> CursorIcon {
+        if let Some(cursor) = self.handle_cursor(pos) {
+            return cursor;
+        }
         let moving = match &self.drag {
             Some(drag) => matches!(drag, Drag::Move(_)),
             None => self.would_move(pos, modifiers),
@@ -74,6 +77,9 @@ impl App {
 
     /// Begins what a selection tool does at a screen position.
     pub(super) fn start_selecting(&mut self, pos: Pos2, modifiers: Modifiers) -> Option<Drag> {
+        if let Some(drag) = self.grab_handle(pos) {
+            return Some(drag);
+        }
         let from = self.cell_at(pos);
         let doc = &self.project.doc;
         if self.would_move(pos, modifiers)
@@ -171,6 +177,11 @@ impl App {
         }
         ui.add_space(12.0);
         ui.spacing_mut().item_spacing.x = 8.0;
+        if self.tool == Tool::Marquee
+            && let Some(placement) = self.project.doc.placement()
+        {
+            return self.placement_options(ui, &placement);
+        }
         if self.tool == Tool::Marquee {
             let hint = "Drag to select, or inside the selection to move it";
             super::tool_hint(ui, hint);

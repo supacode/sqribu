@@ -1402,6 +1402,71 @@ fn linking_cels_in_the_timeline() {
 }
 
 #[test]
+fn scaling_and_turning_what_is_selected() {
+    let mut harness = harness();
+    stroke(&mut harness, (8, 8), (11, 8));
+    press(&mut harness, Modifiers::NONE, Key::M);
+    stroke(&mut harness, (8, 8), (11, 11));
+    let bounds = |harness: &Harness<'_, Option<App>>| {
+        let bounds = app(harness).document().selection().unwrap().bounds();
+        (bounds.x, bounds.y, bounds.width, bounds.height)
+    };
+    assert_eq!(bounds(&harness), (8, 8, 4, 4));
+    let painted = |harness: &Harness<'_, Option<App>>| {
+        app(harness).document().active_cel().pixels().iter().filter(|pixel| pixel[3] != 0).count()
+    };
+    // Between pixels, and a little further out where the handles are.
+    let corner = |harness: &Harness<'_, Option<App>>, x, y, out: Vec2| {
+        at(harness, x, y).lerp(at(harness, x - 1, y - 1), 0.5) + out
+    };
+    let pixels = |harness: &Harness<'_, Option<App>>, x, y| at(harness, x, y) - at(harness, 0, 0);
+    let out = Vec2::new(7.0, 7.0);
+
+    let handle = corner(&harness, 12, 12, out);
+    let by = pixels(&harness, 4, 8);
+    drag_to(&mut harness, handle, handle + by);
+    assert_eq!((bounds(&harness), painted(&harness)), ((8, 8, 8, 12), 24));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!((bounds(&harness), painted(&harness)), ((8, 8, 4, 4), 4));
+    // Shift keeps the proportions, and Alt the middle.
+    harness.event(Event::ModifiersChanged(Modifiers::SHIFT));
+    let by = pixels(&harness, 4, 4);
+    drag_to(&mut harness, handle, handle + by);
+    assert_eq!(bounds(&harness), (8, 8, 8, 8));
+    harness.event(Event::ModifiersChanged(Modifiers::ALT));
+    let handle = corner(&harness, 16, 12, Vec2::new(7.0, 0.0));
+    let by = pixels(&harness, 2, 0);
+    drag_to(&mut harness, handle, handle - by);
+    assert_eq!(bounds(&harness), (10, 8, 4, 8));
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+
+    // Further out the corners turn it, with Shift by even angles.
+    let start = corner(&harness, 14, 16, out * 2.2);
+    let (x, y) = (start - corner(&harness, 12, 12, Vec2::ZERO)).into();
+    harness.event(Event::ModifiersChanged(Modifiers::SHIFT));
+    let end = corner(&harness, 12, 12, Vec2::new(-y - 3.0, x));
+    drag_to(&mut harness, start, end);
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    assert_eq!(bounds(&harness), (8, 10, 8, 4));
+    // Everything comes from what was there at first.
+    type_into(&mut harness, Role::SpinButton, "Selection angle", "0");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    type_into(&mut harness, Role::SpinButton, "Selection height", "4");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!((bounds(&harness).2, bounds(&harness).3, painted(&harness)), (4, 4, 4));
+
+    // The pivot can be anywhere.
+    click(&mut harness, "Pivot");
+    let (x, y, ..) = bounds(&harness);
+    let middle = corner(&harness, x + 2, y + 2, Vec2::ZERO);
+    let new = corner(&harness, x, y, Vec2::ZERO);
+    drag_to(&mut harness, middle, new);
+    type_into(&mut harness, Role::SpinButton, "Selection angle", "180");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(bounds(&harness), (x - 4, y - 4, 4, 4));
+}
+
+#[test]
 fn moving_cels_in_the_timeline() {
     let mut harness = harness();
     stroke(&mut harness, (4, 4), (4, 4));
@@ -2172,6 +2237,19 @@ fn screenshots() {
     stroke(&mut harness, (15, 10), (28, 20));
     click(&mut harness, "New selection");
     save(&mut harness, "marquee.png");
+    click(&mut harness, "RotSprite");
+    type_into(&mut harness, Role::SpinButton, "Selection angle", "30");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    let sprite = at(&harness, 0, 0);
+    let bounds = app(&harness).document().placement().unwrap();
+    let corner = bounds.point((0.5, -0.5));
+    let scale = at(&harness, 1, 0).x - sprite.x;
+    let corner = sprite + Vec2::new(corner.0 as f32 - 0.5, corner.1 as f32 - 0.5) * scale;
+    harness.event(Event::PointerMoved(corner + Vec2::new(22.0, -8.0)));
+    harness.run();
+    save(&mut harness, "turned.png");
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    click(&mut harness, "RotSprite");
     let pos = at(&harness, 10, 6);
     right_click(&mut harness, pos);
     save(&mut harness, "context-selection.png");
