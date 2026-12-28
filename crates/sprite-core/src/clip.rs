@@ -7,7 +7,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use crate::{
     BlendMode, Bounds, Color, Document, Image, Pixel, Selection, Sprite, TRANSPARENT, Tile,
-    blend::blend, document::Merge, document::State,
+    Transform, blend::blend, document::Merge, document::State,
 };
 
 /// Pixels that were lifted or pasted, and the picture without them. They lie
@@ -215,6 +215,16 @@ impl Document {
         self.commit();
     }
 
+    /// Selects what is not selected, and the other way around.
+    pub fn invert_selection(&mut self) {
+        let (grid, cells) = (self.grid(), self.selected_cells());
+        let rest = Selection::from_fn(grid, |x, y| {
+            !cells.as_ref().is_some_and(|cells| cells.contains(x, y))
+        });
+        self.select(rest.map(|rest| rest.scaled(self.cell_size())));
+        self.commit();
+    }
+
     /// The cells on the active layer that look like the one at a position, with
     /// up to `tolerance` difference in each channel. `connected` leaves out
     /// those that cannot be reached from there.
@@ -256,6 +266,12 @@ impl Document {
             Some(cells) => cells.pixels().any(|(x, y)| painted(x, y)),
             None => !self.active_cel().is_blank(),
         }
+    }
+
+    /// The smallest rectangle of cells around everything on the active layer.
+    fn painted_cells(&self) -> Option<Selection> {
+        let painted = |x, y| self.read(x, y).is_some_and(|pixel| pixel[3] != 0);
+        Selection::rect(Selection::from_fn(self.grid(), painted)?.bounds())
     }
 
     /// The floating pixels, if nothing has happened to them since.
@@ -316,11 +332,8 @@ impl Document {
         let Some(cells) = self.selected_cells() else {
             return;
         };
-        let (bounds, grid) = (cells.bounds(), self.grid());
-        let corner = (
-            corner.0.clamp(1 - bounds.width, grid.width - 1),
-            corner.1.clamp(1 - bounds.height, grid.height - 1),
-        );
+        let bounds = cells.bounds();
+        let corner = self.reachable(corner, bounds);
         if corner == (bounds.x, bounds.y) {
             return;
         }
@@ -329,6 +342,73 @@ impl Document {
         }
         let floating = self.floating().unwrap_or_else(|| self.lift(&cells));
         self.place(floating, &cells.at(corner));
+    }
+
+    /// The closest corner where some of `bounds` is inside the sprite.
+    fn reachable(&self, corner: (i32, i32), bounds: Bounds) -> (i32, i32) {
+        let grid = self.grid();
+        (
+            corner.0.clamp(1 - bounds.width, grid.width - 1),
+            corner.1.clamp(1 - bounds.height, grid.height - 1),
+        )
+    }
+
+    /// Moves what is selected by a number of cells, as one undo step.
+    pub fn nudge(&mut self, (x, y): (i32, i32)) {
+        self.commit();
+        if let Some(corner) = self.selected_corner() {
+            self.move_selected((corner.0 + x, corner.1 + y));
+            self.commit();
+        }
+    }
+
+    pub fn can_transform(&self, transform: Transform) -> bool {
+        // Turning tiles that are not square would leave holes. Pixels of a
+        // tilemap can be turned if they are selected.
+        let whole = self.places_tiles() || self.selection().is_none();
+        let square = self.active_tileset().filter(|_| whole).is_none_or(|i| {
+            let tileset = &self.sprite().tilesets()[i];
+            tileset.tile_width() == tileset.tile_height()
+        });
+        self.can_draw() && self.has_artwork() && (square || !transform.swaps_sides())
+    }
+
+    /// Flips or turns what is selected, or everything on the active layer,
+    /// around its middle. If all of it no longer fits into the sprite it ends up
+    /// selected, so that nothing is lost yet.
+    pub fn transform(&mut self, transform: Transform) {
+        self.commit();
+        if !self.can_transform(transform) {
+            return;
+        }
+        let (selected, tile_mode) = (self.selection().is_some(), self.tile_mode);
+        // All of a tilemap is made of tiles. Changing their pixels would change
+        // every place that they are used in.
+        self.tile_mode |= !selected;
+        let cells = match self.selected_cells() {
+            Some(cells) => Some(cells),
+            None => self.painted_cells(),
+        };
+        let turned = cells.as_ref().and_then(|cells| cells.transformed(transform));
+        let (Some(cells), Some(turned)) = (cells, turned) else {
+            self.tile_mode = tile_mode;
+            return;
+        };
+        let floating = self.floating().unwrap_or_else(|| self.lift(&cells));
+        let floating = Arc::new(Floating {
+            content: transform.image(&floating.content, floating.tiles),
+            cel: Arc::clone(&floating.cel),
+            tileset: floating.tileset.clone(),
+            ..*floating
+        });
+        let bounds = turned.bounds();
+        self.place(floating, &turned.at(self.reachable((bounds.x, bounds.y), bounds)));
+        if !selected && bounds.intersection(self.grid()) == bounds {
+            self.state.selection = None;
+            self.state.floating = None;
+            self.tile_mode = tile_mode;
+        }
+        self.commit();
     }
 
     fn place(&mut self, floating: Arc<Floating>, cells: &Selection) {
@@ -361,10 +441,7 @@ impl Document {
             Some(cells) => Selection::from_fn(cells.bounds().intersection(grid), |x, y| {
                 cells.contains(x, y)
             })?,
-            None => {
-                let painted = |x, y| self.read(x, y).is_some_and(|pixel| pixel[3] != 0);
-                Selection::rect(Selection::from_fn(grid, painted)?.bounds())?
-            }
+            None => self.painted_cells()?,
         };
         let selection = cells.scaled(self.cell_size());
         let selection = Selection::from_fn(selection.bounds(), |x, y| {
@@ -553,6 +630,108 @@ mod tests {
         select(&mut doc, (3, 0), (3, 0));
         doc.move_selected((6, 6));
         assert_eq!((at(&doc, 3, 0), at(&doc, 6, 6)), (TRANSPARENT, RED));
+    }
+
+    #[test]
+    fn inverting() {
+        let mut doc = Document::new(8, 8);
+        select(&mut doc, (0, 0), (7, 2));
+        doc.invert_selection();
+        assert_eq!(doc.selection().unwrap().bounds(), Bounds::around((0, 3), (7, 7)));
+        doc.invert_selection();
+        assert_eq!(doc.selection().unwrap().bounds(), Bounds::around((0, 0), (7, 2)));
+        doc.select_all();
+        doc.invert_selection();
+        assert!(doc.selection().is_none());
+        doc.invert_selection();
+        assert_eq!(doc.selection().unwrap().pixels().count(), 64);
+    }
+
+    #[test]
+    fn flipping_and_turning() {
+        // An L: down, then right.
+        let mut doc = Document::new(8, 8);
+        doc.line((2, 2), (2, 5), 1, RED);
+        doc.stamp(3, 5, 1, BLUE);
+        doc.commit();
+        let start = doc.active_cel().clone();
+        let blue = |doc: &Document| {
+            let i = doc.active_cel().pixels().iter().position(|p| *p == BLUE).unwrap() as i32;
+            (i % 8, i / 8)
+        };
+        for (transform, expected) in [
+            (Transform::FlipX, (2, 5)),
+            (Transform::FlipY, (3, 2)),
+            (Transform::HalfTurn, (2, 2)),
+            (Transform::Clockwise, (1, 4)),
+            (Transform::Counterclockwise, (4, 3)),
+        ] {
+            doc.transform(transform);
+            assert_eq!(blue(&doc), expected, "{transform:?}");
+            assert!(doc.selection().is_none());
+            doc.undo();
+            assert_eq!(doc.active_cel(), &start);
+        }
+        for _ in 0..4 {
+            doc.transform(Transform::Clockwise);
+        }
+        assert_eq!(doc.active_cel(), &start);
+
+        // Only what is selected, bringing back what it covered.
+        doc.stamp(0, 3, 1, BLUE);
+        select(&mut doc, (2, 2), (2, 5));
+        doc.transform(Transform::Clockwise);
+        assert_eq!([0, 1, 4, 5].map(|x| at(&doc, x, 3)), [BLUE, RED, RED, TRANSPARENT]);
+        doc.nudge((-1, 0));
+        assert_eq!(at(&doc, 0, 3), RED);
+        doc.transform(Transform::Counterclockwise);
+        assert_eq!((at(&doc, 0, 3), at(&doc, 1, 5)), (BLUE, RED));
+        assert_eq!(doc.selection().unwrap().bounds(), Bounds::around((1, 2), (1, 5)));
+    }
+
+    #[test]
+    fn turning_does_not_cut_off_what_sticks_out() {
+        let mut doc = Document::new(8, 3);
+        doc.line((0, 1), (7, 1), 1, RED);
+        doc.commit();
+        let start = doc.active_cel().clone();
+        doc.transform(Transform::Clockwise);
+        assert_eq!(doc.selection().unwrap().pixels().count(), 8);
+        doc.transform(Transform::Counterclockwise);
+        assert_eq!(doc.active_cel(), &start);
+    }
+
+    #[test]
+    fn turning_tilemaps() {
+        let mut doc = Document::new(8, 8);
+        doc.add_tilemap(None, 4, 4);
+        doc.stamp(0, 0, 1, RED);
+        doc.stamp(1, 0, 1, BLUE);
+        doc.stamp(5, 6, 1, BLUE);
+        doc.commit();
+        let turns = [
+            Transform::FlipX,
+            Transform::Clockwise,
+            Transform::FlipY,
+            Transform::Counterclockwise,
+            Transform::Counterclockwise,
+            Transform::HalfTurn,
+        ];
+        for transform in turns {
+            let expected = transform.image(&doc.sprite().flatten(0), false);
+            doc.transform(transform);
+            assert_eq!(doc.sprite().flatten(0), expected, "{transform:?}");
+            assert!(!doc.places_tiles() && doc.selection().is_none());
+        }
+        assert_eq!(doc.sprite().tilesets()[0].tiles().len(), 3);
+
+        doc.add_tilemap(None, 4, 2);
+        doc.stamp(0, 0, 1, RED);
+        doc.commit();
+        assert!(!doc.can_transform(Transform::Clockwise));
+        assert!(doc.can_transform(Transform::FlipX));
+        select(&mut doc, (0, 0), (2, 1));
+        assert!(doc.can_transform(Transform::Clockwise));
     }
 
     #[test]

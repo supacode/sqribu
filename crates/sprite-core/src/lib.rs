@@ -14,6 +14,7 @@ mod slice;
 mod sprite;
 mod tag;
 mod tile;
+mod transform;
 
 pub use aseprite::{AsepriteError, Loaded, decode_aseprite, encode_aseprite, is_aseprite};
 pub use blend::BlendMode;
@@ -27,3 +28,4 @@ pub use slice::{Bounds, Slice, SliceKey};
 pub use sprite::{Frame, Layer, LayerKind, MAX_FRAMES, MAX_LAYERS, Sprite};
 pub use tag::{Direction, Tag};
 pub use tile::{MAX_TILE_SIZE, MAX_TILES, Tile, Tileset};
+pub use transform::Transform;
