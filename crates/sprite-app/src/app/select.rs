@@ -1,0 +1,330 @@
+//! The selection tools, and the clipboard.
+
+use std::{sync::Arc, time::Duration};
+
+use eframe::egui::{
+    self, Color32, ColorImage, CursorIcon, Modifiers, Painter, Pos2, Stroke, Ui, ViewportCommand,
+    pos2,
+};
+use egui_phosphor::regular as icon;
+use sprite_core::{Bounds, Clip, Color, Combine, Image, MAX_SIZE, Selection};
+
+use super::{App, Command, Drag, Tool, theme};
+use crate::widgets::{color32, toggle_button};
+
+/// Length of the dashes around the selection, in points.
+const DASH: f32 = 4.0;
+/// Outlines with more lines than this are too busy to be of use.
+const MAX_LINES: usize = 20_000;
+
+/// A selection being made.
+pub(super) struct SelectDrag {
+    from: (i32, i32),
+    last: (i32, i32),
+    /// Until the pointer moves it is a click, which selects nothing.
+    moved: bool,
+    before: Option<Arc<Selection>>,
+    how: Combine,
+}
+
+/// What is selected being moved.
+pub(super) struct MoveDrag {
+    from: (i32, i32),
+    /// Where the selection was.
+    corner: (i32, i32),
+    /// The layer and frame it is about.
+    cel: (usize, usize),
+    moved: bool,
+}
+
+/// The lines around a selection, kept until there is another one.
+#[derive(Default)]
+pub(super) struct Outline {
+    selection: Option<Arc<Selection>>,
+    lines: Vec<[(i32, i32); 2]>,
+}
+
+impl App {
+    /// How a selection made now goes together with the one there is.
+    fn combine(&self, modifiers: Modifiers) -> Combine {
+        match (modifiers.shift, modifiers.alt) {
+            (false, false) => self.combine,
+            (true, false) => Combine::Add,
+            (false, true) => Combine::Subtract,
+            (true, true) => Combine::Intersect,
+        }
+    }
+
+    /// Whether dragging from a position would move what is selected.
+    fn would_move(&self, pos: Pos2, modifiers: Modifiers) -> bool {
+        let doc = &self.project.doc;
+        let (x, y) = self.project.canvas.pixel_at(pos, self.canvas_rect);
+        self.combine(modifiers) == Combine::Replace
+            && doc.can_draw()
+            && doc.selection().is_some_and(|selection| selection.contains(x, y))
+    }
+
+    pub(super) fn select_cursor(&self, pos: Pos2, modifiers: Modifiers) -> CursorIcon {
+        let moving = match &self.drag {
+            Some(drag) => matches!(drag, Drag::Move(_)),
+            None => self.would_move(pos, modifiers),
+        };
+        if moving { CursorIcon::Move } else { CursorIcon::Crosshair }
+    }
+
+    /// Begins what a selection tool does at a screen position.
+    pub(super) fn start_selecting(&mut self, pos: Pos2, modifiers: Modifiers) -> Option<Drag> {
+        let from = self.cell_at(pos);
+        let doc = &self.project.doc;
+        if self.would_move(pos, modifiers)
+            && let Some(corner) = doc.selected_corner()
+        {
+            return Some(Drag::Move(MoveDrag {
+                from,
+                corner,
+                cel: (doc.active_layer(), doc.active_frame()),
+                moved: false,
+            }));
+        }
+        let how = self.combine(modifiers);
+        if self.tool == Tool::Wand {
+            self.select_similar(from, how);
+            return None;
+        }
+        let mut drag = SelectDrag {
+            from,
+            last: from,
+            moved: false,
+            before: doc.selection().cloned(),
+            how,
+        };
+        if how != Combine::Replace {
+            self.update_selection(&mut drag, from);
+        }
+        Some(Drag::Select(drag))
+    }
+
+    fn select_similar(&mut self, cell: (i32, i32), how: Combine) {
+        let doc = &mut self.project.doc;
+        let new = doc.similar(cell, self.tolerance, self.connected);
+        doc.select(Selection::combine(doc.selection().map(Arc::as_ref), new, how));
+        doc.commit();
+    }
+
+    fn update_selection(&mut self, drag: &mut SelectDrag, cell: (i32, i32)) {
+        drag.moved = true;
+        drag.last = cell;
+        let doc = &mut self.project.doc;
+        let new = doc.rectangle(drag.from, cell);
+        doc.select(Selection::combine(drag.before.as_deref(), new, drag.how));
+    }
+
+    pub(super) fn drag_selection(&mut self, drag: &mut SelectDrag, cell: (i32, i32)) {
+        if cell != drag.last {
+            self.update_selection(drag, cell);
+        }
+    }
+
+    pub(super) fn drag_selected(&mut self, drag: &mut MoveDrag, cell: (i32, i32)) {
+        let doc = &mut self.project.doc;
+        // A key may have gone to another frame meanwhile.
+        if drag.cel != (doc.active_layer(), doc.active_frame()) {
+            return;
+        }
+        drag.moved |= cell != drag.from;
+        if drag.moved {
+            let (x, y) = drag.corner;
+            doc.move_selected((x + cell.0 - drag.from.0, y + cell.1 - drag.from.1));
+        }
+    }
+
+    /// Does what a click is for, if the button was let go without moving.
+    pub(super) fn finish_selecting(&mut self) {
+        match &self.drag {
+            Some(Drag::Move(drag)) if !drag.moved && self.tool == Tool::Wand => {
+                self.select_similar(drag.from, Combine::Replace);
+            }
+            Some(Drag::Move(MoveDrag { moved: false, .. }))
+            | Some(Drag::Select(SelectDrag { moved: false, .. })) => {
+                self.project.doc.select(None);
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn selection_options(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        for (how, icon, label, hint) in [
+            (Combine::Replace, icon::SELECTION, "New selection", ""),
+            (Combine::Add, icon::UNITE, "Add to selection", "hold Shift"),
+            (Combine::Subtract, icon::SUBTRACT, "Subtract from selection", "hold Alt"),
+            (
+                Combine::Intersect,
+                icon::INTERSECT,
+                "Intersect with selection",
+                "hold Shift and Alt",
+            ),
+        ] {
+            if toggle_button(ui, icon, label, hint, self.combine == how, true).clicked() {
+                self.combine = how;
+            }
+        }
+        ui.add_space(12.0);
+        ui.spacing_mut().item_spacing.x = 8.0;
+        if self.tool == Tool::Marquee {
+            let hint = "Drag to select, or inside the selection to move it";
+            ui.colored_label(theme::colors().muted, hint);
+            return;
+        }
+        // Tiles are either the same or not.
+        if !self.project.doc.places_tiles() {
+            let label = ui.colored_label(theme::colors().muted, "Tolerance").id;
+            ui.spacing_mut().slider_width = 100.0;
+            ui.add(egui::Slider::new(&mut self.tolerance, 0..=255).show_value(false))
+                .labelled_by(label)
+                .on_hover_text("How different colors may be");
+            let value = egui::DragValue::new(&mut self.tolerance).range(0..=255);
+            ui.add_sized([44.0, 28.0], value).labelled_by(label);
+            ui.add_space(4.0);
+        }
+        ui.checkbox(&mut self.connected, "Connected")
+            .on_hover_text("Only what touches, instead of everything that looks the same");
+    }
+
+    /// Dashes that move along the edges of what is selected.
+    pub(super) fn paint_selection(&mut self, ui: &Ui, painter: &Painter) {
+        let selection = self.project.doc.selection();
+        let outline = &mut self.project.outline;
+        let same = match (&outline.selection, selection) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            outline.selection = selection.cloned();
+            outline.lines = selection.map_or_else(Vec::new, |selection| selection.outline());
+        }
+        let Some(selection) = selection else {
+            return;
+        };
+
+        let corner = |(x, y): (i32, i32)| {
+            let bounds = Bounds {
+                x,
+                y,
+                ..Bounds::default()
+            };
+            self.project.canvas.screen_rect(bounds, self.canvas_rect).min
+        };
+        let area = self.canvas_rect.expand(1.0);
+        let lines = |lines: &[[(i32, i32); 2]]| -> Vec<[Pos2; 2]> {
+            let lines = lines.iter().map(|line| line.map(corner));
+            let visible = lines.filter(|[a, b]| egui::Rect::from_two_pos(*a, *b).intersects(area));
+            visible.map(|line| line.map(|pos| area.clamp(pos))).collect()
+        };
+        let mut visible = lines(&outline.lines);
+        if visible.len() > MAX_LINES {
+            visible = Selection::rect(selection.bounds())
+                .map_or_else(Vec::new, |rect| lines(&rect.outline()));
+        }
+
+        let focused = ui.input(|i| i.focused);
+        let phase = if focused {
+            ui.ctx().request_repaint_after(Duration::from_millis(100));
+            (ui.input(|i| i.time) * 10.0) % f64::from(2.0 * DASH)
+        } else {
+            0.0
+        };
+        for [a, b] in visible {
+            painter.line_segment([a, b], Stroke::new(1.0, Color32::BLACK));
+            // Counted from the corner of the window, so lines continue each
+            // other around corners.
+            let flat = a.y == b.y;
+            let (start, end, other) = if flat { (a.x, b.x, a.y) } else { (a.y, b.y, a.x) };
+            let shift = other - phase as f32;
+            let mut dash = ((start + shift) / (2.0 * DASH)).floor() * 2.0 * DASH - shift;
+            while dash < end {
+                let (from, to) = (dash.max(start), (dash + DASH).min(end));
+                if from < to {
+                    let ends = [from, to].map(|at| if flat { pos2(at, other) } else { pos2(other, at) });
+                    painter.line_segment(ends, Stroke::new(1.0, Color32::WHITE));
+                }
+                dash += 2.0 * DASH;
+            }
+        }
+    }
+
+    // The clipboard.
+
+    pub(super) fn copy(&mut self) {
+        if let Some(clip) = self.project.doc.copy() {
+            let image = clip.image();
+            let size = [image.width() as usize, image.height() as usize];
+            let pixels = image.pixels().as_flattened();
+            self.ctx.copy_image(ColorImage::from_rgba_unmultiplied(size, pixels));
+            self.clip = Some(clip);
+        }
+    }
+
+    pub(super) fn cut(&mut self) {
+        self.copy();
+        self.project.doc.clear();
+    }
+
+    /// Asks the system for what is on the clipboard. [`Self::paste`] comes
+    /// once it has answered.
+    pub(super) fn request_paste(&self) {
+        self.ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
+    }
+
+    /// Pastes the image on the clipboard, or what was copied here last if that
+    /// has something else.
+    pub(super) fn paste(&mut self, image: Option<&ColorImage>) {
+        self.end_drag();
+        self.rename = None;
+        if !self.can_run(Command::Paste) {
+            return;
+        }
+        if let Some(image) = image {
+            let known = self.clip.as_ref().is_some_and(|clip| is_same(clip.image(), image));
+            if !known {
+                let [width, height] = image.resolution();
+                if width == 0 || height == 0 {
+                    return;
+                }
+                if width.max(height) > MAX_SIZE as usize {
+                    return self.message(format!(
+                        "The copied image is {width} × {height} px. The limit is \
+                         {MAX_SIZE} × {MAX_SIZE} px."
+                    ));
+                }
+                let pixels = image.pixels().iter().map(|pixel| pixel.to_srgba_unmultiplied());
+                let image = Image::from_pixels(width as u32, height as u32, pixels.collect());
+                self.clip = Some(Clip::from_image(image));
+            }
+        }
+        let Some(clip) = &self.clip else {
+            return;
+        };
+        self.project.playback = None;
+        let pixel_at = |pos| self.project.canvas.pixel_at(pos, self.canvas_rect);
+        let view = Bounds::around(pixel_at(self.canvas_rect.min), pixel_at(self.canvas_rect.max));
+        self.project.doc.paste(clip, view);
+        // Ready for moving it into place.
+        if !self.tool.selects() {
+            self.tool = Tool::Marquee;
+        }
+        self.ctx.request_repaint();
+    }
+}
+
+/// Whether an image from the clipboard is the one we put there. Systems may
+/// round its colors.
+fn is_same(ours: &Image, theirs: &ColorImage) -> bool {
+    let size = [ours.width() as usize, ours.height() as usize];
+    let close = |ours: &Color, theirs: &Color32| {
+        let (ours, theirs) = (color32(*ours).to_array(), theirs.to_array());
+        ours.iter().zip(theirs).all(|(a, b)| a.abs_diff(b) <= 3)
+    };
+    theirs.resolution() == size && ours.pixels().iter().zip(theirs.pixels()).all(|(a, b)| close(a, b))
+}

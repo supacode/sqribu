@@ -25,7 +25,12 @@ pub(super) enum Command {
 
     Undo,
     Redo,
+    Cut,
+    Copy,
+    Paste,
     Clear,
+    SelectAll,
+    Deselect,
     ToggleRightClickMenus,
 
     Tool(Tool),
@@ -169,7 +174,12 @@ const BINDINGS: &[(&str, &[Binding])] = &[
         &[
             (Command::Undo, &[command(Key::Z)]),
             (Command::Redo, &[command_shift(Key::Z), command(Key::Y)]),
+            (Command::Cut, &[command(Key::X)]),
+            (Command::Copy, &[command(Key::C)]),
+            (Command::Paste, &[command(Key::V)]),
             (Command::Clear, &[key(DELETE[0]), key(DELETE[1])]),
+            (Command::SelectAll, &[command(Key::A)]),
+            (Command::Deselect, &[command(Key::D)]),
         ],
     ),
     (
@@ -179,6 +189,8 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::Tool(Tool::Eraser), &[key(Key::E)]),
             (Command::Tool(Tool::Fill), &[key(Key::G)]),
             (Command::Tool(Tool::Eyedropper), &[key(Key::I)]),
+            (Command::Tool(Tool::Marquee), &[key(Key::M)]),
+            (Command::Tool(Tool::Wand), &[key(Key::W)]),
             (Command::Tool(Tool::Slice), &[key(Key::S)]),
             (Command::SmallerBrush, &[key(Key::OpenBracket)]),
             (Command::LargerBrush, &[key(Key::CloseBracket)]),
@@ -237,7 +249,8 @@ const BINDINGS: &[(&str, &[Binding])] = &[
 const MOUSE: &[(&str, &str)] = &[
     ("Paint with the left / right color", "Left / right drag"),
     ("Open a menu", "Right-click"),
-    ("Pick a color with any tool", "Alt click"),
+    ("Pick a color while drawing", "Alt click"),
+    ("Add to / subtract from selection", "Shift / Alt drag"),
     ("Pan", "Space drag, middle drag"),
     ("Zoom", "Wheel, pinch"),
     ("Close a tab", "Middle-click"),
@@ -279,7 +292,12 @@ impl Command {
             Self::Quit => "Quit",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
+            Self::Cut => "Cut",
+            Self::Copy => "Copy",
+            Self::Paste => "Paste",
             Self::Clear => "Clear Artwork",
+            Self::SelectAll => "Select All",
+            Self::Deselect => "Deselect",
             Self::ToggleRightClickMenus => "Right-Click Opens Menus",
             Self::Tool(tool) => tool.name(),
             Self::SmallerBrush => "Smaller Brush",
@@ -374,7 +392,16 @@ impl Command {
     fn is_for_typing(self, shortcut: KeyboardShortcut) -> bool {
         let modifiers = shortcut.modifiers;
         !(modifiers.command || modifiers.ctrl)
-            || matches!(self, Self::Undo | Self::Redo | Self::DeleteLayer)
+            || matches!(
+                self,
+                Self::Undo
+                    | Self::Redo
+                    | Self::DeleteLayer
+                    | Self::Cut
+                    | Self::Copy
+                    | Self::Paste
+                    | Self::SelectAll
+            )
     }
 }
 
@@ -382,6 +409,11 @@ impl App {
     /// Runs what the pressed keys stand for. What has to wait until everything
     /// has been shown is returned instead.
     pub(super) fn shortcuts(&mut self, ctx: &egui::Context) -> Option<Command> {
+        if !ctx.text_edit_focused()
+            && let Some(command) = self.clipboard_events(ctx)
+        {
+            return Some(command);
+        }
         let pressed: Vec<_> = ctx.input(|i| {
             let keys = i.events.iter().filter_map(|event| match event {
                 Event::Key {
@@ -429,6 +461,32 @@ impl App {
         None
     }
 
+    /// The system reports these instead of the keys that were pressed for them.
+    fn clipboard_events(&mut self, ctx: &egui::Context) -> Option<Command> {
+        let events = ctx.input(|i| i.events.clone());
+        for event in events {
+            let command = match event {
+                Event::Cut => Command::Cut,
+                Event::Copy => Command::Copy,
+                Event::Paste(_) | Event::PasteImage(_) => {
+                    Popup::close_all(ctx);
+                    let image = match &event {
+                        Event::PasteImage(image) => Some(&**image),
+                        _ => None,
+                    };
+                    self.paste(image);
+                    continue;
+                }
+                _ => continue,
+            };
+            Popup::close_all(ctx);
+            if self.can_run(command) {
+                return Some(command);
+            }
+        }
+        None
+    }
+
     /// With the slice tool, some keys are for the slices instead of the layers.
     fn in_context(&self, command: Command) -> Command {
         if self.tool != Tool::Slice {
@@ -450,7 +508,10 @@ impl App {
         match command {
             Command::Undo => doc.can_undo(),
             Command::Redo => doc.can_redo(),
-            Command::Clear => doc.can_clear(),
+            Command::Copy => doc.has_artwork(),
+            Command::Cut | Command::Clear => doc.can_clear(),
+            Command::Paste => doc.can_draw(),
+            Command::Deselect => doc.selection().is_some(),
             Command::AddToPalette(_) => doc.can_add_palette_color(),
             Command::EditPaletteColor(index) => !sprite.is_transparent_index(index),
             Command::DeletePaletteColor(index) => doc.can_remove_palette_color(index),

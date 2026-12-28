@@ -1,6 +1,6 @@
 //! Drives the real interface headlessly.
 
-use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2, accesskit::Role};
+use eframe::egui::{ColorImage, Color32, Event, Key, Modifiers, PointerButton, Pos2, Vec2, accesskit::Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -1105,6 +1105,130 @@ fn shortcuts_work_everywhere_but_in_text() {
     assert!(harness.query_by_label("Keyboard shortcuts").is_none());
 }
 
+/// The first and last selected pixel, and how many there are.
+fn selected(harness: &Harness<'_, Option<App>>) -> Option<((i32, i32), (i32, i32), usize)> {
+    let selection = app(harness).document().selection()?;
+    let pixels: Vec<_> = selection.pixels().collect();
+    Some((pixels[0], *pixels.last()?, pixels.len()))
+}
+
+#[test]
+fn selecting_and_moving() {
+    let mut harness = harness();
+    let color = app(&harness).primary();
+    let pixel = |harness: &Harness<'_, Option<App>>, x, y| {
+        app(harness).document().active_cel().get(x, y).unwrap()
+    };
+    stroke(&mut harness, (4, 4), (6, 4));
+    stroke(&mut harness, (12, 4), (12, 4));
+
+    press(&mut harness, Modifiers::NONE, Key::M);
+    assert_eq!(app(&harness).tool(), Tool::Marquee);
+    stroke(&mut harness, (6, 6), (4, 4));
+    assert_eq!(selected(&harness), Some(((4, 4), (6, 6), 9)));
+
+    // Dragging it moves the pixels, twice without losing what they cover.
+    stroke(&mut harness, (5, 5), (13, 5));
+    assert_eq!((pixel(&harness, 4, 4), pixel(&harness, 14, 4)), (TRANSPARENT, color));
+    stroke(&mut harness, (13, 5), (13, 9));
+    assert_eq!(selected(&harness), Some(((12, 8), (14, 10), 9)));
+    assert_eq!([12, 13, 14].map(|x| pixel(&harness, x, 8)), [color; 3]);
+    assert_eq!([12, 13, 14].map(|x| pixel(&harness, x, 4)), [color, TRANSPARENT, TRANSPARENT]);
+
+    // Other tools stay inside.
+    press(&mut harness, Modifiers::NONE, Key::B);
+    stroke(&mut harness, (10, 10), (20, 10));
+    assert_eq!([11, 12, 14, 15].map(|x| pixel(&harness, x, 10)[3] != 0), [false, true, true, false]);
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert_eq!((pixel(&harness, 12, 8), pixel(&harness, 12, 4)), (TRANSPARENT, color));
+
+    // A click selects nothing.
+    press(&mut harness, Modifiers::NONE, Key::M);
+    stroke(&mut harness, (1, 1), (1, 1));
+    assert_eq!(selected(&harness), None);
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    assert_eq!(selected(&harness), Some(((0, 0), (31, 31), 1024)));
+    press(&mut harness, Modifiers::COMMAND, Key::D);
+    assert_eq!(selected(&harness), None);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert!(selected(&harness).is_some());
+}
+
+#[test]
+fn magic_wand_and_combining() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 4), (6, 4));
+    stroke(&mut harness, (10, 4), (11, 4));
+    press(&mut harness, Modifiers::NONE, Key::W);
+    stroke(&mut harness, (5, 4), (5, 4));
+    assert_eq!(selected(&harness), Some(((4, 4), (6, 4), 3)));
+    click(&mut harness, "Add to selection");
+    stroke(&mut harness, (10, 4), (10, 4));
+    assert_eq!(selected(&harness), Some(((4, 4), (11, 4), 5)));
+    click(&mut harness, "New selection");
+    // Inside the selection, a click still is one.
+    stroke(&mut harness, (10, 4), (10, 4));
+    assert_eq!(selected(&harness), Some(((10, 4), (11, 4), 2)));
+    click(&mut harness, "Connected");
+    stroke(&mut harness, (5, 4), (5, 4));
+    assert_eq!(selected(&harness), Some(((4, 4), (11, 4), 5)));
+
+    // Alt takes away instead of picking a color.
+    let color = app(&harness).primary();
+    press(&mut harness, Modifiers::NONE, Key::M);
+    harness.event(Event::ModifiersChanged(Modifiers::ALT));
+    stroke(&mut harness, (5, 0), (20, 20));
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    assert_eq!(selected(&harness), Some(((4, 4), (4, 4), 1)));
+    assert_eq!(app(&harness).primary(), color);
+}
+
+#[test]
+fn copying_between_sprites_and_apps() {
+    let mut harness = harness();
+    let color = app(&harness).primary();
+    let pixel = |harness: &Harness<'_, Option<App>>, x, y| {
+        app(harness).document().active_cel().get(x, y).unwrap()
+    };
+    let send = |harness: &mut Harness<'_, Option<App>>, event: Event| {
+        harness.event(event);
+        harness.run();
+    };
+    let image = |width: usize, height: usize, color: Color32| {
+        let image = ColorImage::filled([width, height], color);
+        Event::PasteImage(std::sync::Arc::new(image))
+    };
+    stroke(&mut harness, (4, 4), (6, 4));
+    send(&mut harness, Event::Cut);
+    assert!(app(&harness).document().active_cel().is_blank());
+
+    // Pastes in place, ready to be moved.
+    let [r, g, b, _] = color;
+    let same = image(3, 1, Color32::from_rgb(r, g, b));
+    new_sprite(&mut harness, "16");
+    send(&mut harness, same.clone());
+    assert_eq!(app(&harness).tool(), Tool::Marquee);
+    assert_eq!(selected(&harness), Some(((4, 4), (6, 4), 3)));
+    assert_eq!(pixel(&harness, 5, 4), color);
+    stroke(&mut harness, (5, 4), (5, 9));
+    assert_eq!((pixel(&harness, 5, 4), pixel(&harness, 5, 9)), (TRANSPARENT, color));
+
+    // Something from another app goes to the middle.
+    send(&mut harness, image(4, 2, Color32::RED));
+    assert_eq!(selected(&harness), Some(((6, 7), (9, 8), 8)));
+    assert_eq!(pixel(&harness, 6, 7), [255, 0, 0, 255]);
+
+    // Not while typing, and not on locked layers.
+    let before = app(&harness).document().active_cel().clone();
+    press(&mut harness, Modifiers::NONE, Key::F2);
+    send(&mut harness, Event::Cut);
+    send(&mut harness, same.clone());
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press(&mut harness, Modifiers::SHIFT, Key::L);
+    send(&mut harness, same);
+    assert_eq!(app(&harness).document().active_cel(), &before);
+}
+
 /// Saves pictures of the interface into a folder, for looking at by eye:
 /// `SPRITE_SCREENSHOTS=shots cargo test --test ui screenshots`
 #[test]
@@ -1123,6 +1247,17 @@ fn screenshots() {
     stroke(&mut harness, (6, 6), (25, 12));
     stroke(&mut harness, (25, 12), (10, 26));
     save(&mut harness, "main.png");
+    press(&mut harness, Modifiers::NONE, Key::M);
+    stroke(&mut harness, (8, 4), (20, 14));
+    click(&mut harness, "Subtract from selection");
+    stroke(&mut harness, (15, 10), (28, 20));
+    click(&mut harness, "New selection");
+    save(&mut harness, "marquee.png");
+    press(&mut harness, Modifiers::NONE, Key::W);
+    stroke(&mut harness, (0, 0), (0, 0));
+    save(&mut harness, "wand.png");
+    press(&mut harness, Modifiers::COMMAND, Key::D);
+    press(&mut harness, Modifiers::NONE, Key::B);
     click(&mut harness, "New layer");
     stroke(&mut harness, (8, 14), (14, 18));
     click(&mut harness, "New layer");

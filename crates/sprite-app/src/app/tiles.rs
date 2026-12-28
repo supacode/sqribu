@@ -112,17 +112,6 @@ impl App {
         }
     }
 
-    /// Size of what one brush step covers, in pixels.
-    pub(super) fn brush_unit(&self) -> (i32, i32) {
-        match self.project.doc.active_tileset().filter(|_| self.project.doc.places_tiles()) {
-            Some(index) => {
-                let tileset = &self.project.doc.sprite().tilesets()[index];
-                (tileset.tile_width() as i32, tileset.tile_height() as i32)
-            }
-            None => (1, 1),
-        }
-    }
-
     /// Chooses between drawing pixels and placing tiles.
     pub(super) fn tile_mode_switch(&mut self, ui: &mut Ui) {
         let selected = usize::from(self.project.doc.places_tiles());

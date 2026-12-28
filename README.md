@@ -4,7 +4,7 @@ A modern pixel-art editor for Windows, macOS and Linux, written in Rust.
 
 Early days: several sprites in tabs, an interface you can rearrange, layers with groups and blend modes, tilemaps, animation frames with
 tags and playback, slices, RGB and indexed color, pencil, eraser, fill,
-eyedropper and undo/redo.
+eyedropper, marquee, magic wand and undo/redo.
 
 ## Files
 
@@ -21,9 +21,9 @@ original.
 - **Tabs**: every sprite opens in its own tab, with its own undo history. Drag
   tabs to reorder them; the middle mouse button closes them. A dot marks unsaved
   changes.
-- **Where things are**: what you draw with is on the left (the tools, then
-  colors or tiles, then the palette), and the settings of the current tool are in
-  the bar above. What the sprite consists of is on the right (layers or slices,
+- **Where things are**: the tools are at the bottom of the canvas, and the
+  settings of the current one in the bar above. Colors or tiles and the palette
+  are on the left. What the sprite consists of is on the right (layers or slices,
   and the preview). Time runs below the canvas. The line at the bottom has the
   size, the position of the pointer, the frame and the zoom.
 - **Sections**: drag a section by its title. The highlight shows where it will
@@ -43,6 +43,14 @@ original.
 - **Tilemaps**: a tilemap layer is drawn on in two ways. "Pixels" changes the
   tiles themselves, everywhere they are used, and makes new ones on empty cells.
   "Tiles" places tiles from the list; the right mouse button clears them.
+- **Selecting**: drag with the marquee, or click a color with the magic wand.
+  Everything you draw then stays inside; Cmd D or a click next to it ends that.
+  Shift adds, Alt subtracts, both together keep what overlaps. Drag inside the
+  selection to move it. What it covers on the way comes back until you change
+  something else. When placing tiles, all of this works with whole tiles.
+- **Copy and paste** work between sprites and with other apps. Without a
+  selection, everything on the layer is copied. What you paste can be dragged
+  into place right away.
 - **Tags** name a run of frames. Playing starts with the shortest tag around the
   current frame and loops it. Click a tag above the frames to change it.
 - **Slices** are drawn, moved and resized with the slice tool. They can have a
@@ -77,6 +85,10 @@ On Windows and Linux, use Ctrl for Cmd.
 | Action                            | Input                                     |
 | --------------------------------- | ----------------------------------------- |
 | Pencil, Eraser, Fill, Pick        | B, E, G, I (hold Alt to pick anytime)     |
+| Marquee, Magic Wand               | M, W                                      |
+| Add to / subtract from selection  | Shift / Alt with those tools              |
+| Select all / deselect             | Cmd A / Cmd D                             |
+| Cut, copy, paste                  | Cmd X, Cmd C, Cmd V                       |
 | Slice                             | S                                         |
 | Paint with the left / right color | Left / right drag, X swaps them           |
 | Open a menu                       | Right-click, also Ctrl-click on macOS     |
@@ -87,7 +99,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Close tab / all tabs              | Cmd W or middle-click / Cmd Shift W       |
 | Next / previous tab               | Ctrl Tab / Ctrl Shift Tab                 |
 | Undo / Redo                       | Cmd Z / Cmd Shift Z                       |
-| Clear the layer on this frame     | Delete                                    |
+| Clear the selection, or the layer | Delete                                    |
 | New layer / tilemap layer         | Shift N / Shift T                         |
 | Rename / duplicate layer          | F2 or double-click / Cmd J                |
 | Show or hide / lock layer         | Shift X / Shift L                         |

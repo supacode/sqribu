@@ -23,6 +23,17 @@ impl Bounds {
         }
     }
 
+    /// The part that both cover, which may be empty.
+    pub fn intersection(self, other: Self) -> Self {
+        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
+        Self {
+            x,
+            y,
+            width: (self.x + self.width).min(other.x + other.width) - x,
+            height: (self.y + self.height).min(other.y + other.height) - y,
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.width <= 0 || self.height <= 0
     }
