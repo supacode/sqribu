@@ -469,8 +469,13 @@ impl App {
                     self.check_item(ui, command, None, value);
                 }
                 ui.separator();
-                self.check_item(ui, command, None, Command::SelectAll);
-                self.check_item(ui, command, None, Command::Deselect);
+                for value in [Command::SelectAll, Command::Deselect, Command::InvertSelection] {
+                    self.check_item(ui, command, None, value);
+                }
+                ui.separator();
+                for transform in commands::TRANSFORMS {
+                    self.check_item(ui, command, None, Command::Transform(transform));
+                }
                 ui.separator();
                 let menus = Some(self.right_click_menus);
                 self.check_item(ui, command, menus, Command::ToggleRightClickMenus);
@@ -1134,6 +1139,15 @@ impl App {
             Command::Paste => self.request_paste(),
             Command::Clear => self.project.doc.clear(),
             Command::SelectAll => self.project.doc.select_all(),
+            Command::InvertSelection => self.project.doc.invert_selection(),
+            Command::Nudge { x, y } => {
+                self.project.playback = None;
+                self.project.doc.nudge((x, y));
+            }
+            Command::Transform(transform) => {
+                self.project.playback = None;
+                self.project.doc.transform(transform);
+            }
             Command::Deselect => {
                 self.project.doc.select(None);
                 self.project.doc.commit();

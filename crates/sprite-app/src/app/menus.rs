@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use eframe::egui::{Popup, Pos2, Response, Ui};
-use sprite_core::{Color, Tile};
+use sprite_core::{Color, Tile, Transform};
 
 use super::{App, Command, Tool, menu_style};
 
@@ -108,6 +108,10 @@ impl App {
         }
         if doc.selection().is_some() {
             self.item(ui, chosen, Command::Deselect);
+            ui.separator();
+            for transform in [Transform::FlipX, Transform::FlipY, Transform::Clockwise] {
+                self.item(ui, chosen, Command::Transform(transform));
+            }
         }
         ui.separator();
         self.zoom_items(ui, chosen);

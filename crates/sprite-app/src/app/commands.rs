@@ -5,7 +5,7 @@ use eframe::egui::{
     self, Align, Event, Key, KeyboardShortcut, Layout, Modifiers, Popup, RichText, Ui, vec2,
 };
 use egui_phosphor::regular as icon;
-use sprite_core::{Color, Tile};
+use sprite_core::{Color, Tile, Transform};
 
 use super::{App, Section, Tool, theme};
 
@@ -31,6 +31,14 @@ pub(super) enum Command {
     Clear,
     SelectAll,
     Deselect,
+    InvertSelection,
+    /// Moves what is selected, by pixels or tiles.
+    Nudge {
+        x: i32,
+        y: i32,
+    },
+    /// Of what is selected, or the active layer.
+    Transform(Transform),
     ToggleRightClickMenus,
 
     Tool(Tool),
@@ -110,6 +118,18 @@ pub(super) enum Command {
     Shortcuts,
 }
 
+/// In the order that menus have them.
+pub(super) const TRANSFORMS: [Transform; 5] = [
+    Transform::FlipX,
+    Transform::FlipY,
+    Transform::Clockwise,
+    Transform::Counterclockwise,
+    Transform::HalfTurn,
+];
+
+/// How far the arrow keys move the selection with Shift.
+const FAR: i32 = 8;
+
 const fn key(key: Key) -> KeyboardShortcut {
     KeyboardShortcut::new(Modifiers::NONE, key)
 }
@@ -180,6 +200,9 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::Clear, &[key(DELETE[0]), key(DELETE[1])]),
             (Command::SelectAll, &[command(Key::A)]),
             (Command::Deselect, &[command(Key::D)]),
+            (Command::InvertSelection, &[command_shift(Key::I)]),
+            (Command::Transform(Transform::FlipX), &[shift(Key::H)]),
+            (Command::Transform(Transform::FlipY), &[shift(Key::V)]),
         ],
     ),
     (
@@ -195,8 +218,6 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::SmallerBrush, &[key(Key::OpenBracket)]),
             (Command::LargerBrush, &[key(Key::CloseBracket)]),
             (Command::SwapColors, &[key(Key::X)]),
-            (Command::FlipTileX, &[shift(Key::H)]),
-            (Command::FlipTileY, &[shift(Key::V)]),
         ],
     ),
     (
@@ -245,6 +266,19 @@ const BINDINGS: &[(&str, &[Binding])] = &[
     ),
 ];
 
+/// Moving the selection, which the list of shortcuts sums up. Without Shift,
+/// see [`App::in_context`].
+const NUDGES: &[Binding] = &[
+    (Command::Nudge { x: -FAR, y: 0 }, &[shift(Key::ArrowLeft)]),
+    (Command::Nudge { x: FAR, y: 0 }, &[shift(Key::ArrowRight)]),
+    (Command::Nudge { x: 0, y: -FAR }, &[shift(Key::ArrowUp)]),
+    (Command::Nudge { x: 0, y: FAR }, &[shift(Key::ArrowDown)]),
+];
+const SELECTION_TOOLS: &[(&str, &str)] = &[
+    ("Move selection by 1", "Arrow keys"),
+    ("Move selection by 8", "Shift arrow keys"),
+];
+
 /// What the mouse does, for the list of shortcuts.
 const MOUSE: &[(&str, &str)] = &[
     ("Paint with the left / right color", "Left / right drag"),
@@ -258,7 +292,7 @@ const MOUSE: &[(&str, &str)] = &[
 ];
 
 fn bindings() -> impl Iterator<Item = &'static Binding> {
-    BINDINGS.iter().flat_map(|(_, bindings)| *bindings)
+    BINDINGS.iter().flat_map(|(_, bindings)| *bindings).chain(NUDGES)
 }
 
 /// The command for a key press.
@@ -298,6 +332,15 @@ impl Command {
             Self::Clear => "Clear Artwork",
             Self::SelectAll => "Select All",
             Self::Deselect => "Deselect",
+            Self::InvertSelection => "Invert Selection",
+            Self::Nudge { .. } => "Move Selection",
+            Self::Transform(transform) => match transform {
+                Transform::FlipX => "Flip Horizontally",
+                Transform::FlipY => "Flip Vertically",
+                Transform::Clockwise => "Rotate 90° Clockwise",
+                Transform::Counterclockwise => "Rotate 90° Counterclockwise",
+                Transform::HalfTurn => "Rotate 180°",
+            },
             Self::ToggleRightClickMenus => "Right-Click Opens Menus",
             Self::Tool(tool) => tool.name(),
             Self::SmallerBrush => "Smaller Brush",
@@ -487,8 +530,27 @@ impl App {
         None
     }
 
-    /// With the slice tool, some keys are for the slices instead of the layers.
+    /// Some keys depend on the tool. With the slice tool they are for the slices
+    /// instead of the layers.
     fn in_context(&self, command: Command) -> Command {
+        let selecting = self.tool.selects() && self.project.doc.selection().is_some();
+        if selecting {
+            return match command {
+                Command::PreviousFrame => Command::Nudge { x: -1, y: 0 },
+                Command::NextFrame => Command::Nudge { x: 1, y: 0 },
+                Command::LayerAbove => Command::Nudge { x: 0, y: -1 },
+                Command::LayerBelow => Command::Nudge { x: 0, y: 1 },
+                _ => command,
+            };
+        }
+        // Before a tile is placed, that is what can be flipped.
+        if self.project.doc.places_tiles() && !self.tool.selects() {
+            match command {
+                Command::Transform(Transform::FlipX) => return Command::FlipTileX,
+                Command::Transform(Transform::FlipY) => return Command::FlipTileY,
+                _ => {}
+            }
+        }
         if self.tool != Tool::Slice {
             return command;
         }
@@ -512,6 +574,10 @@ impl App {
             Command::Cut | Command::Clear => doc.can_clear(),
             Command::Paste => doc.can_draw(),
             Command::Deselect => doc.selection().is_some(),
+            Command::Nudge { .. } => {
+                self.tool.selects() && doc.selection().is_some() && doc.can_draw()
+            }
+            Command::Transform(transform) => doc.can_transform(transform),
             Command::AddToPalette(_) => doc.can_add_palette_color(),
             Command::EditPaletteColor(index) => !sprite.is_transparent_index(index),
             Command::DeletePaletteColor(index) => doc.can_remove_palette_color(index),
@@ -614,8 +680,12 @@ impl App {
             });
             (*title, rows.collect::<Vec<_>>())
         });
-        let mouse = MOUSE.iter().map(|(label, input)| (*label, (*input).to_owned()));
-        let groups: Vec<_> = keyboard.chain([("Mouse", mouse.collect())]).collect();
+        let others = [("Selection tools", SELECTION_TOOLS), ("Mouse", MOUSE)];
+        let others = others.map(|(title, rows)| {
+            let rows = rows.iter().map(|(label, input)| (*label, (*input).to_owned()));
+            (title, rows.collect())
+        });
+        let groups: Vec<_> = keyboard.chain(others).collect();
         let height = ui.ctx().content_rect().height() - 220.0;
         egui::ScrollArea::vertical()
             .max_height(height)

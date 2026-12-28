@@ -1,4 +1,4 @@
-use crate::Bounds;
+use crate::{Bounds, Transform};
 
 /// How a new selection goes together with the one that is there.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -81,6 +81,17 @@ impl Selection {
             bounds: Bounds { x, y, ..self.bounds },
             mask: self.mask.clone(),
         }
+    }
+
+    /// Flipped or turned around its middle.
+    pub(crate) fn transformed(&self, transform: Transform) -> Option<Self> {
+        let old = self.bounds;
+        let new = transform.bounds(old);
+        Self::from_fn(new, |x, y| {
+            let at = (x - new.x, y - new.y);
+            let (x, y) = transform.source(at, (old.width, old.height));
+            self.contains(old.x + x, old.y + y)
+        })
     }
 
     /// With `width`×`height` pixels for each of its own.

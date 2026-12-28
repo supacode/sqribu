@@ -48,6 +48,9 @@ original.
   Shift adds, Alt subtracts, both together keep what overlaps. Drag inside the
   selection to move it. What it covers on the way comes back until you change
   something else. When placing tiles, all of this works with whole tiles.
+- **Moving and turning**: with a selection tool, the arrow keys move what is
+  selected. The Edit menu flips and rotates it, or everything on the layer if
+  nothing is selected.
 - **Copy and paste** work between sprites and with other apps. Without a
   selection, everything on the layer is copied. What you paste can be dragged
   into place right away.
@@ -88,6 +91,9 @@ On Windows and Linux, use Ctrl for Cmd.
 | Marquee, Magic Wand               | M, W                                      |
 | Add to / subtract from selection  | Shift / Alt with those tools              |
 | Select all / deselect             | Cmd A / Cmd D                             |
+| Invert the selection              | Cmd Shift I                               |
+| Move the selection by 1 / 8       | Arrow keys / Shift arrow keys             |
+| Flip the selection, or the layer  | Shift H / Shift V                         |
 | Cut, copy, paste                  | Cmd X, Cmd C, Cmd V                       |
 | Slice                             | S                                         |
 | Paint with the left / right color | Left / right drag, X swaps them           |
@@ -117,7 +123,9 @@ On Windows and Linux, use Ctrl for Cmd.
 | Export sprite sheet / frame       | Cmd E / Cmd Shift E                       |
 | All shortcuts                     | Cmd / or F1                               |
 
-With the slice tool, F2, Cmd J and Delete are for the selected slice.
+With the slice tool, F2, Cmd J and Delete are for the selected slice. The arrow
+keys move the selection only with the marquee and the magic wand, and Shift H and
+Shift V flip the tile to place while placing tiles with another tool.
 
 ## Layout
 

@@ -1155,6 +1155,41 @@ fn selecting_and_moving() {
 }
 
 #[test]
+fn nudging_inverting_and_flipping() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 4), (6, 4));
+    press(&mut harness, Modifiers::NONE, Key::M);
+    stroke(&mut harness, (4, 4), (7, 5));
+    press(&mut harness, Modifiers::NONE, Key::ArrowRight);
+    press(&mut harness, Modifiers::NONE, Key::ArrowRight);
+    press(&mut harness, Modifiers::SHIFT, Key::ArrowDown);
+    assert_eq!(selected(&harness), Some(((6, 12), (9, 13), 8)));
+    let row = |harness: &Harness<'_, Option<App>>, y| -> Vec<i32> {
+        let cel = app(harness).document().active_cel();
+        (0..32).filter(|x| cel.get(*x, y).unwrap()[3] != 0).collect()
+    };
+    assert_eq!(row(&harness, 12), [6, 7, 8]);
+    press(&mut harness, Modifiers::SHIFT, Key::H);
+    assert_eq!(row(&harness, 12), [7, 8, 9]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(row(&harness, 4), [6, 7, 8]);
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::I);
+    assert_eq!(selected(&harness).unwrap().2, 1024 - 8);
+
+    // From the menu, for the whole layer.
+    press(&mut harness, Modifiers::COMMAND, Key::D);
+    menu(&mut harness, "Edit", "Rotate 90° Clockwise");
+    assert_eq!([3, 4, 5].map(|y| row(&harness, y)), [[7], [7], [7]]);
+    assert_eq!(selected(&harness), None);
+
+    // The arrow keys are for the frames again.
+    press(&mut harness, Modifiers::ALT, Key::N);
+    press(&mut harness, Modifiers::NONE, Key::ArrowLeft);
+    assert_eq!(app(&harness).document().active_frame(), 0);
+}
+
+#[test]
 fn magic_wand_and_combining() {
     let mut harness = harness();
     stroke(&mut harness, (4, 4), (6, 4));
@@ -1253,6 +1288,10 @@ fn screenshots() {
     stroke(&mut harness, (15, 10), (28, 20));
     click(&mut harness, "New selection");
     save(&mut harness, "marquee.png");
+    let pos = at(&harness, 10, 6);
+    right_click(&mut harness, pos);
+    save(&mut harness, "context-selection.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
     press(&mut harness, Modifiers::NONE, Key::W);
     stroke(&mut harness, (0, 0), (0, 0));
     save(&mut harness, "wand.png");

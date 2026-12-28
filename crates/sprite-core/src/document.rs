@@ -1167,6 +1167,7 @@ fn new_layer(sprite: &Sprite, kind: LayerKind, name: &str, level: u16) -> Layer 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Transform;
     const RED: Color = [255, 0, 0, 255];
     const BLUE: Color = [0, 0, 255, 255];
 
@@ -1595,7 +1596,7 @@ mod tests {
             let depth = doc.undo.len();
             let layer = random(doc.sprite().layers.len());
             let frame = random(doc.sprite().frames.len());
-            match random(40) {
+            match random(43) {
                 0 => doc.add_layer(),
                 1 => doc.remove_layer(),
                 2 => doc.move_layer(layer, random(4) as u16),
@@ -1653,6 +1654,17 @@ mod tests {
                 35 => doc.select(doc.similar((random(6) as i32, random(5) as i32), 9, false)),
                 36 | 37 => doc.move_selected((random(8) as i32 - 2, random(7) as i32 - 2)),
                 38 => doc.clear(),
+                40 => doc.invert_selection(),
+                41 | 42 => {
+                    let all = [
+                        Transform::FlipX,
+                        Transform::FlipY,
+                        Transform::HalfTurn,
+                        Transform::Clockwise,
+                        Transform::Counterclockwise,
+                    ];
+                    doc.transform(all[random(5)]);
+                }
                 39 => {
                     if let Some(clip) = doc.copy() {
                         doc.select_layer(layer);
