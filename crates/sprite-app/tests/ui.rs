@@ -1,6 +1,9 @@
 //! Drives the real interface headlessly.
 
-use eframe::egui::{ColorImage, Color32, Event, Key, Modifiers, PointerButton, Pos2, Vec2, accesskit::Role};
+use eframe::egui::{
+    ColorImage, Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, TouchPhase, Vec2,
+    accesskit::Role,
+};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -1328,6 +1331,118 @@ fn drawing_symmetrically() {
     assert!(symmetry.left_right && symmetry.falling && !symmetry.rising);
 }
 
+/// The middle of a cel in the timeline.
+fn cel(harness: &Harness<'_, Option<App>>, layer: &str, frame: usize) -> Pos2 {
+    let label = format!("{layer}, frame {frame}");
+    harness.get_by_role_and_label(Role::Cell, &label).rect().center()
+}
+
+#[test]
+fn linking_cels_in_the_timeline() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 4), (4, 4));
+    for _ in 0..3 {
+        press(&mut harness, Modifiers::ALT, Key::B);
+    }
+    let color = app(&harness).primary();
+    let painted = |harness: &Harness<'_, Option<App>>, x| -> Vec<bool> {
+        let sprite = app(harness).document().sprite();
+        (0..sprite.frames().len()).map(|frame| sprite.color_at(frame, x, 4) == Some(color)).collect()
+    };
+    // Dragging selects several.
+    let (from, to) = (cel(&harness, "Layer 1", 1), cel(&harness, "Layer 1", 3));
+    drag_to(&mut harness, from, to);
+    let frames = |harness: &Harness<'_, Option<App>>| app(harness).selected_cels().frames();
+    assert_eq!(frames(&harness), 0..=2);
+    assert_eq!(app(&harness).document().active_frame(), 2);
+    right_click(&mut harness, to);
+    entry(&mut harness, "Link Cels");
+    assert_eq!(painted(&harness, 4), [true, true, true, false]);
+    stroke(&mut harness, (8, 4), (8, 4));
+    assert_eq!(painted(&harness, 8), [true, true, true, false]);
+
+    // A click selects a single one again, and Shift extends that.
+    let second = cel(&harness, "Layer 1", 2);
+    drag_to(&mut harness, second, second);
+    assert_eq!(frames(&harness), 1..=1);
+    right_click(&mut harness, second);
+    entry(&mut harness, "Unlink Cel");
+    stroke(&mut harness, (12, 4), (12, 4));
+    assert_eq!(painted(&harness, 12), [false, true, false, false]);
+    harness.event(Event::ModifiersChanged(Modifiers::SHIFT));
+    let last = cel(&harness, "Layer 1", 4);
+    drag_to(&mut harness, last, last);
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    assert_eq!(frames(&harness), 1..=3);
+
+    // The opacity is for all of them, and for those linked to them.
+    type_into(&mut harness, Role::SpinButton, "Cel", "40");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    let layer = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().layers()[0].clone();
+    assert_eq!([0, 1, 2, 3].map(|frame| layer(&harness).cel_opacity(frame)), [102; 4]);
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert_eq!([0, 1, 2, 3].map(|frame| layer(&harness).cel(frame).is_blank()), [false, true, true, true]);
+
+    // Going to another frame ends the selection.
+    press(&mut harness, Modifiers::NONE, Key::Home);
+    assert_eq!(frames(&harness), 0..=0);
+    press(&mut harness, Modifiers::ALT, Key::M);
+    assert_eq!(app(&harness).document().active_frame(), 1);
+    assert!(layer(&harness).are_linked(0, 1));
+    press(&mut harness, Modifiers::ALT, Key::D);
+    assert!(!layer(&harness).is_linked(2) && !layer(&harness).cel(2).is_blank());
+
+    // Layers can have new frames linked.
+    let name = harness.get_by_label("Cels of Layer 1").rect().center();
+    harness.event(Event::PointerMoved(name));
+    harness.run();
+    click(&mut harness, "Link new frames on Layer 1");
+    press(&mut harness, Modifiers::ALT, Key::N);
+    assert!(layer(&harness).continuous && layer(&harness).are_linked(2, 3));
+}
+
+#[test]
+fn cels_can_be_reached_in_a_low_timeline() {
+    let mut harness = harness();
+    for _ in 0..4 {
+        press(&mut harness, Modifiers::SHIFT, Key::N);
+    }
+    for _ in 0..3 {
+        press(&mut harness, Modifiers::ALT, Key::B);
+    }
+    harness.set_size(Vec2::new(860.0, 640.0));
+    harness.run();
+    let shown = |harness: &Harness<'_, Option<App>>, label: &str| {
+        harness.query_by_role_and_label(Role::Cell, label).is_some()
+    };
+    // Going to a layer shows it.
+    for _ in 0..4 {
+        press(&mut harness, Modifiers::NONE, Key::ArrowDown);
+    }
+    assert_eq!(app(&harness).document().active_layer(), 0);
+    let first = cel(&harness, "Layer 1", 4);
+    drag_to(&mut harness, first, first);
+    assert_eq!(app(&harness).document().active_frame(), 3);
+    // Going to another frame does not scroll away from it.
+    press(&mut harness, Modifiers::NONE, Key::Home);
+    assert!(shown(&harness, "Layer 1, frame 1"));
+
+    let wheel = |harness: &mut Harness<'_, Option<App>>, y| {
+        harness.event(Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            delta: Vec2::new(0.0, y),
+            phase: TouchPhase::Move,
+            source: MouseWheelSource::Wheel,
+            modifiers: Modifiers::NONE,
+        });
+        harness.run();
+    };
+    wheel(&mut harness, 500.0);
+    assert!(!shown(&harness, "Layer 1, frame 1"));
+    wheel(&mut harness, -500.0);
+    assert!(shown(&harness, "Layer 1, frame 1"));
+}
+
 #[test]
 fn drawing_gradients() {
     let mut harness = harness();
@@ -2013,6 +2128,19 @@ fn screenshots() {
     press(&mut harness, Modifiers::NONE, Key::Escape);
     press(&mut harness, Modifiers::NONE, Key::F3);
     press(&mut harness, Modifiers::ALT, Key::C);
+
+    let cels = [("Layer 2", 2), ("Layer 2", 4)].map(|(layer, frame)| cel(&harness, layer, frame));
+    drag_to(&mut harness, cels[0], cels[1]);
+    menu(&mut harness, "Frame", "Link Cels");
+    save(&mut harness, "cels.png");
+    let single = cel(&harness, "Layer 2", 3);
+    drag_to(&mut harness, single, single);
+    type_into(&mut harness, Role::SpinButton, "Cel", "30");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    let pos = cel(&harness, "Layer 1", 5);
+    right_click(&mut harness, pos);
+    save(&mut harness, "cels-menu.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
 
     harness.get_by_label("File").click();
     harness.run();

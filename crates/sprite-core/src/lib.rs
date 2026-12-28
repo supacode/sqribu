@@ -5,6 +5,7 @@ mod blend;
 pub mod brand;
 mod brush;
 mod canvas;
+mod cels;
 mod clip;
 mod color_mode;
 mod document;
@@ -32,6 +33,7 @@ pub use aseprite::{AsepriteError, Loaded, decode_aseprite, encode_aseprite, is_a
 pub use blend::BlendMode;
 pub use canvas::CanvasError;
 pub use brush::{Brush, MAX_BRUSH};
+pub use cels::CelRange;
 pub use clip::{Clip, FillOptions};
 pub use color_mode::{ColorMode, MAX_INDEXED};
 pub use document::{Changes, Document, LABEL_COLORS, Tiled};

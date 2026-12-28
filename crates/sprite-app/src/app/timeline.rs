@@ -9,11 +9,13 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 use sprite_core::Sprite;
 
-use super::{App, Command, Reorder, theme};
+use super::{App, Command, Reorder, cels::{self, Grid}, theme};
 use crate::widgets::{checker, icon_button};
 
 const TILE: f32 = 48.0;
 const TILE_GAP: f32 = 6.0;
+/// How many layers there is always room for below the frames.
+const MIN_ROWS: f32 = 2.0;
 /// Longest side of a thumbnail texture, in pixels.
 const THUMBNAIL: u32 = 64;
 
@@ -209,23 +211,61 @@ impl App {
         egui::ScrollArea::both()
             .id_salt("frames")
             .auto_shrink(false)
-            .show(ui, |ui| {
-                // Behind the frames, so this is for the space around them.
-                let id = ui.scope_id().with("around frames");
-                let rest = ui.interact(ui.clip_rect(), id, Sense::CLICK);
-                self.context_menu(&rest, Self::new_frame_items);
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(TILE_GAP, 0.0);
-                    self.tag_bars(ui, TILE + TILE_GAP, TILE_GAP);
-                    ui.horizontal(|ui| {
-                        let left = ui.cursor().left();
-                        for frame in 0..self.project.doc.sprite().frames().len() {
-                            self.frame_tile(ui, frame);
-                        }
-                        self.drag_frame(ui, left);
-                    });
-                });
-            });
+            .show_viewport(ui, |ui, viewport| self.frames(ui, viewport));
+    }
+
+    /// The frames with the cels below them. The frames only scroll sideways and
+    /// the names of the layers only up and down, so that both stay in view. In a
+    /// low timeline the frames make way for a few layers.
+    fn frames(&mut self, ui: &mut Ui, viewport: Rect) {
+        // Behind everything, so this is for the space around the frames.
+        let id = ui.scope_id().with("around frames");
+        let rest = ui.interact(ui.clip_rect(), id, Sense::CLICK);
+        self.context_menu(&rest, Self::new_frame_items);
+
+        let names = (viewport.width() * 0.25).clamp(80.0, 150.0);
+        let header = self.tags_height() + TILE + 16.0 + 6.0;
+        let rows = self.layer_rows();
+        let count = self.project.doc.sprite().frames().len();
+        let pitch = TILE + TILE_GAP;
+        let size = vec2(
+            names + count as f32 * pitch,
+            header + rows.len() as f32 * cels::ROW,
+        );
+        let origin = ui.cursor().min;
+        ui.allocate_exact_size(size, Sense::hover());
+        let shown = Rect::from_min_size(origin + viewport.min.to_vec2(), viewport.size());
+        let slide = (header + MIN_ROWS * cels::ROW - viewport.height()).clamp(0.0, header);
+        let top = shown.top() - viewport.min.y.clamp(0.0, slide);
+        let split = pos2(shown.left() + names, top + header);
+
+        let strip = Rect::from_min_max(pos2(split.x, top), pos2(shown.right(), split.y));
+        let content = Rect::from_min_size(
+            pos2(origin.x + names, top),
+            vec2(count as f32 * pitch, header),
+        );
+        let builder = egui::UiBuilder::new().max_rect(content).id_salt("frame strip");
+        let mut ui_strip = ui.new_child(builder.layout(Layout::top_down(Align::Min)));
+        ui_strip.set_clip_rect(strip.intersect(ui.clip_rect()));
+        ui_strip.spacing_mut().item_spacing = vec2(TILE_GAP, 0.0);
+        self.tag_bars(&mut ui_strip, pitch, TILE_GAP);
+        ui_strip.horizontal(|ui| {
+            let left = ui.cursor().left();
+            for frame in 0..self.project.doc.sprite().frames().len() {
+                self.frame_tile(ui, frame, shown, names);
+            }
+            self.drag_frame(ui, left);
+        });
+
+        let grid = Grid {
+            corner: origin + vec2(names - TILE_GAP / 2.0, header),
+            cells: Rect::from_min_max(split - vec2(TILE_GAP / 2.0, 0.0), shown.max),
+            names: Rect::from_min_max(pos2(shown.left(), split.y), pos2(split.x, shown.bottom())),
+            pitch,
+            rows,
+        };
+        self.cel_grid(ui, &grid);
+        self.follow_layer(ui, &grid, header - slide);
     }
 
     /// Added right to left.
@@ -265,7 +305,7 @@ impl App {
         }
     }
 
-    fn frame_tile(&mut self, ui: &mut Ui, frame: usize) {
+    fn frame_tile(&mut self, ui: &mut Ui, frame: usize, shown: Rect, covered: f32) {
         let (rect, response) =
             ui.allocate_exact_size(vec2(TILE, TILE + 16.0), Sense::click_and_drag());
         let selected = frame == self.project.doc.active_frame();
@@ -285,7 +325,11 @@ impl App {
         }
         self.context_menu(&response, Self::frame_menu);
         if selected && std::mem::take(&mut self.project.scroll_to_frame) {
-            response.scroll_to_me(None);
+            // The names of the layers cover this much on the left. Up and down
+            // it stays where it is, also if the frames made way for layers.
+            let x = egui::Rangef::new(rect.left() - covered, rect.right());
+            let y = egui::Rangef::point(shown.center().y);
+            ui.scroll_to_rect(Rect::from_x_y_ranges(x, y), None);
         }
         if !ui.is_rect_visible(rect) {
             return;

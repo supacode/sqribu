@@ -76,7 +76,7 @@ impl Sprite {
     pub(crate) fn pictures(&self) -> impl Iterator<Item = &Arc<Image>> {
         let layers = self.layers.iter().filter(|l| l.kind == LayerKind::Image);
         let tiles = self.tilesets.iter().flat_map(|t| &t.tiles);
-        layers.flat_map(|l| &l.cels).chain(tiles)
+        layers.flat_map(|l| l.cels.iter()).chain(tiles)
     }
 
     /// Rewrites every coloured pixel. Images that were shared stay shared.
@@ -86,7 +86,7 @@ impl Sprite {
         let layers = self.layers.iter_mut();
         let layers = layers.filter(|l| l.kind == LayerKind::Image);
         let tiles = self.tilesets.iter_mut().flat_map(|t| &mut t.tiles);
-        for image in layers.flat_map(|l| &mut l.cels).chain(tiles) {
+        for image in layers.flat_map(|l| l.cels.iter_mut()).chain(tiles) {
             if image.is_blank() {
                 continue;
             }

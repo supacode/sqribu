@@ -12,7 +12,7 @@ Sprites are saved as `.aseprite`, so they open in Aseprite too. PNG files can be
 opened, and saved as long as they have one layer and one frame. Any frame, or all
 of them as a sprite sheet, can be exported as PNG.
 
-Files using features Sprite does not have yet (background layers, linked cels,
+Files using features Sprite does not have yet (background layers, cel order,
 grayscale color, custom properties and so on) open as a copy, which protects the
 original.
 
@@ -67,6 +67,15 @@ original.
 - **Tiled mode**: the dots at the bottom right, or the View menu, repeat the sprite
   left and right, up and down, or both, for seamless patterns. Draw on any
   repetition; what goes over an edge comes in at the opposite one.
+- **Cels**: below the frames, the timeline shows what each layer has on them. A
+  dot is artwork, a small ring is empty. Click one to go there; drag or Shift-click
+  to select several, and right-click for what can be done with them.
+- **Linked cels** are the same artwork on several frames, so drawing on one changes
+  all of them. A bar in the timeline connects them. Link the selected ones, or
+  duplicate a cel as a linked one with Alt M. The link button next to the name of a
+  layer links its new frames right away.
+- **Cel opacity** is below the opacity of the layer, and both apply together. It
+  changes all selected cels, and those linked to them.
 - **Onion skin** (F3) shows the frames around the current one, the earlier ones
   in red and the later ones in blue. The arrow next to its button in the timeline
   has the settings.
@@ -161,7 +170,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Close tab / all tabs              | Cmd W or middle-click / Cmd Shift W       |
 | Next / previous tab               | Ctrl Tab / Ctrl Shift Tab                 |
 | Undo / Redo                       | Cmd Z / Cmd Shift Z                       |
-| Clear the selection, or the layer | Delete                                    |
+| Clear the selection, or the cels  | Delete                                    |
 | New layer / tilemap layer         | Shift N / Shift T                         |
 | Rename / duplicate layer          | F2 or double-click / Cmd J                |
 | Show or hide / lock layer         | Shift X / Shift L                         |
@@ -170,6 +179,8 @@ On Windows and Linux, use Ctrl for Cmd.
 | Select layer                      | Up / Down                                 |
 | New frame, new empty frame        | Alt N, Alt B                              |
 | Delete frame                      | Alt C                                     |
+| Duplicate cel, as a linked one    | Alt D, Alt M                              |
+| Select several cels               | Drag or Shift-click in the timeline       |
 | New tag                           | Alt T                                     |
 | Previous / next frame             | Left / Right                              |
 | First / last frame                | Home / End                                |
