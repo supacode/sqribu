@@ -4,6 +4,7 @@ mod layout;
 mod menu;
 mod menus;
 mod onion;
+mod palettes;
 mod projects;
 mod resize;
 mod select;
@@ -22,7 +23,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{
-    Bounds, Clip, Color, Combine, Document, Image, MAX_SIZE, Pixel, Shape, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
+    Bounds, Clip, Color, Combine, Document, Image, MAX_INDEXED, MAX_SIZE, Pixel, Shape, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
     decode_aseprite, decode_png, encode_aseprite, encode_png, is_aseprite,
 };
 
@@ -39,6 +40,7 @@ use layout::{Layout, Moving, Resizing, Section};
 use menu::Menu;
 use menus::Opening;
 use onion::Onion;
+use palettes::{OwnPreset, PaletteChoice};
 use projects::Project;
 use resize::{CanvasSize, SpriteSize};
 use select::{MoveDrag, SelectDrag};
@@ -66,6 +68,8 @@ const LIGHT_KEY: &str = "light mode";
 /// Whether right-clicking the canvas and the palette opens menus.
 const RIGHT_CLICK_KEY: &str = "right-click menus";
 const ONION_KEY: &str = "onion skin";
+/// The palettes that the user has kept.
+const PRESETS_KEY: &str = "palette presets";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -156,6 +160,11 @@ enum Dialog {
     New { width: u32, height: u32 },
     SpriteSize(SpriteSize),
     CanvasSize(CanvasSize),
+    Palette(PaletteChoice),
+    /// The name for the palette.
+    SavePreset(String),
+    /// How many colors to use at most.
+    PaletteFromSprite(usize),
     /// Settings for a tilemap layer. The size is for a new tileset.
     Tilemap {
         tileset: Option<usize>,
@@ -279,6 +288,8 @@ pub struct App {
     drag: Option<Drag>,
     reorder: Option<Reorder>,
     rename: Option<Rename>,
+    /// Palettes that the user has kept.
+    presets: Vec<OwnPreset>,
     dialog: Option<Dialog>,
     quitting: bool,
     title: String,
@@ -330,6 +341,7 @@ impl App {
             drag: None,
             reorder: None,
             rename: None,
+            presets: Vec::new(),
             dialog: None,
             quitting: false,
             title: String::new(),
@@ -350,6 +362,9 @@ impl App {
         }
         if let Some(onion) = eframe::get_value(storage, ONION_KEY) {
             self.onion = onion;
+        }
+        if let Some(presets) = eframe::get_value(storage, PRESETS_KEY) {
+            self.presets = presets;
         }
     }
 
@@ -839,6 +854,8 @@ impl App {
         if toggle_button(ui, icon::PENCIL_SIMPLE, label, "", on, true).clicked() {
             self.editing_palette = !on;
         }
+        let menu = icon_button(ui, icon::SWATCHES, "Presets, files and sorting", "", true);
+        self.button_menu(&menu, Self::palette_menu);
         let removable = ink
             .index
             .filter(|i| self.project.doc.can_remove_palette_color(*i));
@@ -852,9 +869,7 @@ impl App {
 
     fn remove_palette_color(&mut self, index: usize) {
         self.project.doc.remove_palette_color(index);
-        // The entries after it have moved.
-        self.primary.index = None;
-        self.secondary.index = None;
+        self.palette_moved();
     }
 
     /// Draws with a palette entry from now on.
@@ -1352,6 +1367,22 @@ impl App {
             Command::Group => self.project.doc.group_layer(),
             Command::Ungroup => self.project.doc.ungroup(),
             Command::DeleteLayer => self.project.doc.remove_layer(),
+            Command::PalettePresets => self.choose_palette(),
+            Command::SavePreset => self.save_preset(),
+            Command::LoadPalette => self.ask_for_palette(),
+            Command::SavePalette => self.ask_where_to_save_palette(),
+            Command::PaletteFromSprite => {
+                let most = MAX_INDEXED - usize::from(self.project.doc.sprite().is_indexed());
+                self.dialog = Some(Dialog::PaletteFromSprite(most));
+            }
+            Command::SortPalette(order) => {
+                self.project.doc.sort_palette(order);
+                self.palette_moved();
+            }
+            Command::ReversePalette => {
+                self.project.doc.reverse_palette();
+                self.palette_moved();
+            }
             Command::ResizeSprite => self.resize_sprite(),
             Command::ResizeCanvas => self.resize_canvas(),
             Command::CropToSelection => {
@@ -1554,11 +1585,15 @@ impl App {
             .frame(theme::floating(16, 20))
             .show(ctx, |ui| {
                 let wide = matches!(dialog, Dialog::Shortcuts);
-                ui.set_width(if wide { 640.0 } else { 300.0 });
+                let list = matches!(dialog, Dialog::Palette(_));
+                ui.set_width(if wide { 640.0 } else if list { 440.0 } else { 300.0 });
                 match &mut dialog {
                     Dialog::New { width, height } => self.new_dialog(ui, width, height),
                     Dialog::SpriteSize(size) => self.sprite_size_dialog(ui, size),
                     Dialog::CanvasSize(size) => self.canvas_size_dialog(ui, size),
+                    Dialog::Palette(choice) => self.palette_dialog(ui, choice),
+                    Dialog::SavePreset(name) => self.save_preset_dialog(ui, name),
+                    Dialog::PaletteFromSprite(limit) => self.palette_from_sprite_dialog(ui, limit),
                     Dialog::Tilemap {
                         tileset,
                         width,
@@ -1679,9 +1714,10 @@ impl eframe::App for App {
         eframe::set_value(storage, LIGHT_KEY, &theme::is_light());
         eframe::set_value(storage, RIGHT_CLICK_KEY, &self.right_click_menus);
         eframe::set_value(storage, ONION_KEY, &self.onion);
+        eframe::set_value(storage, PRESETS_KEY, &self.presets);
     }
 
-    /// Only the layout, the mode and the window are worth remembering.
+    /// Only what is saved above and the window are worth remembering.
     fn persist_egui_memory(&self) -> bool {
         false
     }

@@ -352,7 +352,8 @@ fn sections_move_and_hide() {
     menu_check(&mut harness, "Palette");
 
     // Right-clicking a title has the same menu.
-    right_click_on(&mut harness, "Palette");
+    let title = section(&harness, "Palette").unwrap();
+    right_click(&mut harness, title);
     entry(&mut harness, "New column on the left");
     assert!(x(&harness, "Palette") < 100.0);
 
@@ -1323,6 +1324,126 @@ fn nudging_inverting_and_flipping() {
     assert_eq!(app(&harness).document().active_frame(), 0);
 }
 
+fn palette(harness: &Harness<'_, Option<App>>) -> Vec<[u8; 4]> {
+    app(harness).document().sprite().palette().to_vec()
+}
+
+fn preset(name: &str) -> Vec<[u8; 4]> {
+    let found = sprite_core::palette::PRESETS.iter().find(|preset| preset.name == name);
+    found.unwrap().colors.to_vec()
+}
+
+#[test]
+fn palette_presets_and_sorting() {
+    let mut harness = harness();
+    let color = app(&harness).primary();
+    let shown = |harness: &Harness<'_, Option<App>>| {
+        app(harness).document().sprite().color_at(0, 3, 3).unwrap()
+    };
+    stroke(&mut harness, (3, 3), (3, 3));
+    menu(&mut harness, "Palette", "Palette Presets");
+    click(&mut harness, "PICO-8 palette");
+    click(&mut harness, "Use Palette");
+    assert_eq!(palette(&harness), preset("PICO-8"));
+    assert_eq!(shown(&harness), color);
+
+    // From the button in the panel, too.
+    click(&mut harness, "Presets, files and sorting");
+    entry(&mut harness, "Reverse Colors");
+    let mut reversed = preset("PICO-8");
+    reversed.reverse();
+    assert_eq!(palette(&harness), reversed);
+
+    menu(&mut harness, "Palette", "Palette from Sprite");
+    click(&mut harness, "Create");
+    assert_eq!(palette(&harness), [color]);
+
+    // Indexed artwork can change along with the palette.
+    menu(&mut harness, "Sprite", "Convert to Indexed Color");
+    menu(&mut harness, "Palette", "Palette Presets");
+    click(&mut harness, "DB16 palette");
+    click(&mut harness, "Colors at the same positions");
+    click(&mut harness, "Use Palette");
+    assert_eq!(palette(&harness).len(), 17);
+    assert_eq!(shown(&harness), preset("DB16")[0]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(shown(&harness), color);
+}
+
+#[test]
+fn own_presets_are_kept_between_runs() {
+    let mut first = harness();
+    let before = palette(&first);
+    let names = |harness: &mut Harness<'_, Option<App>>, name: &str| {
+        menu(harness, "Palette", "Save as Preset");
+        type_into(harness, Role::TextInput, "Name", name);
+        press(harness, Modifiers::NONE, Key::Enter);
+    };
+    names(&mut first, "Mine");
+    menu(&mut first, "Palette", "Sort by Red");
+    // The same name replaces it.
+    names(&mut first, "Mine");
+    names(&mut first, "Other");
+    let sorted = palette(&first);
+    assert_ne!(sorted, before);
+    let mut storage = Memory::default();
+    eframe::App::save(first.state_mut().as_mut().unwrap(), &mut storage);
+
+    let mut second = harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    menu(&mut second, "Palette", "Palette Presets");
+    click(&mut second, "Delete preset Other");
+    assert!(second.query_by_label("Other palette").is_none());
+    click(&mut second, "Mine palette");
+    press(&mut second, Modifiers::NONE, Key::Escape);
+    menu(&mut second, "Palette", "Palette Presets");
+    click(&mut second, "Mine palette");
+    click(&mut second, "Use Palette");
+    assert_eq!(palette(&second), sorted);
+}
+
+#[test]
+fn palettes_in_files() {
+    let folder = std::env::temp_dir().join(format!("sprite-palettes-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut harness = harness();
+    let before = palette(&harness);
+    let app_mut = |harness: &mut Harness<'static, Option<App>>, run: &dyn Fn(&mut App)| {
+        run(harness.state_mut().as_mut().unwrap());
+        harness.run();
+    };
+    for extension in ["gpl", "hex", "pal", "act", "COL"] {
+        let path = folder.join(format!("colors.{extension}"));
+        app_mut(&mut harness, &|app| app.save_palette(path.clone()));
+        menu(&mut harness, "Palette", "Sort by Red");
+        assert_ne!(palette(&harness), before);
+        app_mut(&mut harness, &|app| app.load_palette(&path));
+        assert_eq!(palette(&harness), before, "{extension}");
+    }
+    // The colors of a picture.
+    stroke(&mut harness, (3, 3), (5, 3));
+    let png = folder.join("picture.png");
+    app_mut(&mut harness, &|app| {
+        assert!(app.save(Some(png.clone())));
+        app.load_palette(&png);
+    });
+    assert_eq!(palette(&harness), [app(&harness).primary()]);
+
+    // Indexed sprites have a question first.
+    menu(&mut harness, "Sprite", "Convert to Indexed Color");
+    app_mut(&mut harness, &|app| app.load_palette(&folder.join("colors.hex")));
+    assert_eq!(palette(&harness).len(), 2);
+    click(&mut harness, "Use Palette");
+    assert_eq!(palette(&harness).len(), before.len() + 1);
+
+    let wrong = folder.join("colors.txt");
+    app_mut(&mut harness, &|app| app.save_palette(wrong.clone()));
+    assert!(!wrong.exists());
+    harness.get_by_label_contains("has to end in");
+    click(&mut harness, "OK");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 fn size(harness: &Harness<'_, Option<App>>) -> (u32, u32) {
     let sprite = app(harness).document().sprite();
     (sprite.width(), sprite.height())
@@ -1605,6 +1726,12 @@ fn screenshots() {
     click(&mut harness, "Pivot");
     save(&mut harness, "slices.png");
 
+    menu(&mut harness, "Palette", "Palette Presets");
+    save(&mut harness, "palette-presets.png");
+    click(&mut harness, "Cancel");
+    menu(&mut harness, "Palette", "Palette from Sprite");
+    save(&mut harness, "palette-from-sprite.png");
+    click(&mut harness, "Cancel");
     press(&mut harness, Modifiers::COMMAND | Modifiers::ALT, Key::I);
     save(&mut harness, "resize-sprite.png");
     click(&mut harness, "Cancel");
@@ -1644,7 +1771,7 @@ fn screenshots() {
     harness.run();
     save(&mut harness, "view.png");
     press(&mut harness, Modifiers::NONE, Key::Escape);
-    for menu in ["File", "Edit", "Sprite", "Layer", "Frame", "400%", "Help", "Layers options"] {
+    for menu in ["File", "Edit", "Sprite", "Palette", "Layer", "Frame", "400%", "Help", "Layers options"] {
         let button = harness.get_all_by_role(Role::Button).find(|node| {
             let label = node.accesskit_node().label().unwrap_or_default();
             label == menu || (menu.ends_with('%') && label.starts_with(menu))

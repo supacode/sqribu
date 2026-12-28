@@ -68,6 +68,12 @@ original.
   along. Artwork outside of the new canvas is gone, except by undoing. Tilemaps
   stay tilemaps, but if they no longer line up with their tiles, new tiles are
   added to the tileset.
+- **Palettes**: the Palette menu, also behind a button above the colors, has
+  presets to choose from, and keeps your own ones. It loads and saves GPL, HEX,
+  PAL, ACT and COL files, and takes the colors out of images and other sprites.
+  Sorting never changes the artwork. In an indexed sprite, another palette can
+  give the artwork the closest colors, or those at the same positions. HEX, ACT and
+  COL have no transparency, so transparent colors are left out there.
 - **Copy and paste** work between sprites and with other apps. Without a
   selection, everything on the layer is copied. What you paste can be dragged
   into place right away.
@@ -158,6 +164,8 @@ Shift V flip the tile to place while placing tiles with another tool.
 - `xtask`: build tasks.
 
 Third-party assets: the [Inter](https://rsms.me/inter/) font (OFL, license next to
-the file) and [Phosphor](https://phosphoricons.com) icons (MIT).
+the file) and [Phosphor](https://phosphoricons.com) icons (MIT). Palette presets
+by Joseph White (PICO-8), Richard "DawnBringer" Fhager, ENDESGA Studios, Adigun
+Polack, Arne Niklas Jansson and Zughy.
 
 The app name lives in `crates/sprite-core/src/brand.rs`.

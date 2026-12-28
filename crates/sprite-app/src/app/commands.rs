@@ -5,7 +5,7 @@ use eframe::egui::{
     self, Align, Event, Key, KeyboardShortcut, Layout, Modifiers, Popup, RichText, Ui, vec2,
 };
 use egui_phosphor::regular as icon;
-use sprite_core::{Color, Tile, Transform};
+use sprite_core::{Color, PaletteOrder, Tile, Transform};
 
 use super::{
     App, Section, Tool,
@@ -66,6 +66,13 @@ pub(super) enum Command {
     DeletePaletteColor(usize),
     ConvertToIndexed,
     ConvertToRgb,
+    PalettePresets,
+    SavePreset,
+    LoadPalette,
+    SavePalette,
+    PaletteFromSprite,
+    SortPalette(PaletteOrder),
+    ReversePalette,
 
     ResizeSprite,
     ResizeCanvas,
@@ -402,6 +409,22 @@ impl Command {
             Self::DeletePaletteColor(_) => "Delete Color",
             Self::ConvertToIndexed => "Convert to Indexed Color",
             Self::ConvertToRgb => "Convert to RGB Color",
+            Self::PalettePresets => "Palette Presets…",
+            Self::SavePreset => "Save as Preset…",
+            Self::LoadPalette => "Load Palette…",
+            Self::SavePalette => "Save Palette…",
+            Self::PaletteFromSprite => "Palette from Sprite…",
+            Self::SortPalette(order) => match order {
+                PaletteOrder::Hue => "Sort by Hue",
+                PaletteOrder::Saturation => "Sort by Saturation",
+                PaletteOrder::Brightness => "Sort by Brightness",
+                PaletteOrder::Luminance => "Sort by Luminance",
+                PaletteOrder::Red => "Sort by Red",
+                PaletteOrder::Green => "Sort by Green",
+                PaletteOrder::Blue => "Sort by Blue",
+                PaletteOrder::Alpha => "Sort by Alpha",
+            },
+            Self::ReversePalette => "Reverse Colors",
             Self::ResizeSprite => "Resize Sprite…",
             Self::ResizeCanvas => "Resize Canvas…",
             Self::CropToSelection => "Crop to Selection",
@@ -507,6 +530,13 @@ impl Command {
             Self::AddToPalette(_) => icon::PLUS,
             Self::EditPaletteColor(_) | Self::EditTag(_) => icon::PENCIL_SIMPLE,
             Self::ConvertToIndexed => icon::PALETTE,
+            Self::PalettePresets => icon::SWATCHES,
+            Self::SavePreset => icon::BOOKMARK_SIMPLE,
+            Self::LoadPalette => icon::FOLDER_OPEN,
+            Self::SavePalette => icon::FLOPPY_DISK,
+            Self::PaletteFromSprite => icon::IMAGE_SQUARE,
+            Self::SortPalette(_) => icon::SORT_ASCENDING,
+            Self::ReversePalette => icon::ARROWS_DOWN_UP,
             Self::ResizeSprite => icon::RESIZE,
             Self::ResizeCanvas => icon::FRAME_CORNERS,
             Self::CropToSelection => icon::CROP,
@@ -722,7 +752,8 @@ impl App {
             }
             Command::Transform(transform) => doc.can_transform(transform),
             Command::CropToSelection => doc.can_crop(),
-            Command::Trim => doc.can_trim(),
+            // Both need any artwork at all.
+            Command::Trim | Command::PaletteFromSprite => doc.can_trim(),
             Command::AddToPalette(_) => doc.can_add_palette_color(),
             Command::EditPaletteColor(index) => !sprite.is_transparent_index(index),
             Command::DeletePaletteColor(index) => doc.can_remove_palette_color(index),
