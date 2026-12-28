@@ -1,0 +1,284 @@
+//! Working with tilemap layers: the tile list and the new tilemap dialog.
+
+use eframe::egui::{
+    self, Color32, ColorImage, Context, Mesh, Painter, Pos2, Rect, Sense, Shape, Stroke,
+    StrokeKind, TextureHandle, TextureOptions, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
+};
+use egui_phosphor::regular as icon;
+use sprite_core::{MAX_TILE_SIZE, Sprite, Tile};
+
+use super::{App, dialog_buttons, enter_pressed, size_fields, theme};
+use crate::widgets::{checker, choices, heading_with_buttons, icon_button, toggle_button};
+
+const COLUMNS: usize = 5;
+const GAP: f32 = 4.0;
+const SIZE_PRESETS: [u32; 4] = [8, 16, 24, 32];
+
+/// The active tileset as one texture.
+#[derive(Default)]
+pub(super) struct Atlas {
+    pub(super) tileset: Option<usize>,
+    texture: Option<TextureHandle>,
+    count: usize,
+}
+
+impl Atlas {
+    const COLUMNS: usize = 64;
+    /// Bigger tiles are shrunk to this many pixels.
+    const MAX_SIDE: u32 = 32;
+    /// More than this would not fit into a texture.
+    const MAX_TILES: usize = 1 << 14;
+
+    pub(super) fn update(&mut self, ctx: &Context, sprite: &Sprite, tileset: Option<usize>) {
+        self.tileset = tileset;
+        let Some(tileset) = tileset else {
+            self.texture = None;
+            return;
+        };
+        let set = &sprite.tilesets()[tileset];
+        self.count = set.tiles().len().min(Self::MAX_TILES);
+        let (width, height) = (set.tile_width(), set.tile_height());
+        let cell = (width.min(Self::MAX_SIDE), height.min(Self::MAX_SIDE));
+        let (columns, rows) = (Self::COLUMNS, self.count.div_ceil(Self::COLUMNS));
+        let size = [columns * cell.0 as usize, rows * cell.1 as usize];
+        let mut image = ColorImage::filled(size, Color32::TRANSPARENT);
+        for index in 0..self.count {
+            let tile = sprite.tile_image(tileset, index);
+            let left = index % columns * cell.0 as usize;
+            let top = index / columns * cell.1 as usize;
+            for y in 0..cell.1 {
+                for x in 0..cell.0 {
+                    let from_x = (2 * x + 1) * width / (2 * cell.0);
+                    let from_y = (2 * y + 1) * height / (2 * cell.1);
+                    let [r, g, b, a] = tile.get(from_x as i32, from_y as i32).unwrap_or_default();
+                    image[(left + x as usize, top + y as usize)] =
+                        Color32::from_rgba_unmultiplied(r, g, b, a);
+                }
+            }
+        }
+        match &mut self.texture {
+            Some(texture) => texture.set(image, TextureOptions::NEAREST),
+            None => {
+                self.texture = Some(ctx.load_texture("tiles", image, TextureOptions::NEAREST));
+            }
+        }
+    }
+
+    fn paint(&self, painter: &Painter, rect: Rect, tile: Tile) {
+        let index = usize::from(tile.index);
+        let Some(texture) = self.texture.as_ref().filter(|_| index < self.count) else {
+            return;
+        };
+        let rows = self.count.div_ceil(Self::COLUMNS);
+        let cell = vec2(1.0 / Self::COLUMNS as f32, 1.0 / rows as f32);
+        let corner = vec2((index % Self::COLUMNS) as f32, (index / Self::COLUMNS) as f32);
+        let mut mesh = Mesh::with_texture(texture.id());
+        for (x, y) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
+            let mut from: Pos2 = pos2(x, y);
+            if tile.flip_x {
+                from.x = 1.0 - from.x;
+            }
+            if tile.flip_y {
+                from.y = 1.0 - from.y;
+            }
+            if tile.swap_axes {
+                from = pos2(from.y, from.x);
+            }
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos: rect.min + rect.size() * vec2(x, y),
+                uv: ((corner + from.to_vec2()) * cell).to_pos2(),
+                color: Color32::WHITE,
+            });
+        }
+        mesh.add_triangle(0, 1, 2);
+        mesh.add_triangle(0, 2, 3);
+        painter.add(Shape::mesh(mesh));
+    }
+}
+
+impl App {
+    /// The tile that drawing places, if the active tileset has it.
+    pub(super) fn current_tile(&self) -> Tile {
+        let count = self
+            .doc
+            .active_tileset()
+            .map_or(0, |i| self.doc.sprite().tilesets()[i].tiles().len());
+        if usize::from(self.tile.index) < count {
+            self.tile
+        } else {
+            Tile::EMPTY
+        }
+    }
+
+    /// Size of what one brush step covers, in pixels.
+    pub(super) fn brush_unit(&self) -> (i32, i32) {
+        match self.doc.active_tileset().filter(|_| self.doc.places_tiles()) {
+            Some(index) => {
+                let tileset = &self.doc.sprite().tilesets()[index];
+                (tileset.tile_width() as i32, tileset.tile_height() as i32)
+            }
+            None => (1, 1),
+        }
+    }
+
+    /// Chooses between drawing pixels and placing tiles.
+    pub(super) fn tile_mode_switch(&mut self, ui: &mut Ui) {
+        let selected = usize::from(self.doc.places_tiles());
+        if let Some(choice) = choices(ui, &["Pixels", "Tiles"], Some(selected), 6.0) {
+            self.doc.set_tile_mode(choice == 1);
+            if self.current_tile() == Tile::EMPTY {
+                self.tile.index = 1;
+            }
+        }
+        ui.add_space(4.0);
+    }
+
+    pub(super) fn tiles_panel(&mut self, ui: &mut Ui, tileset: usize) {
+        let set = &self.doc.sprite().tilesets()[tileset];
+        let (count, name) = (set.tiles().len(), set.name.clone());
+        let size = vec2(set.tile_width() as f32, set.tile_height() as f32);
+        let current = self.current_tile();
+        let chosen = current != Tile::EMPTY;
+
+        let mut remove = false;
+        heading_with_buttons(ui, &name, |ui| {
+            remove = icon_button(ui, icon::TRASH, "Delete tile", "", chosen).clicked();
+        });
+        if count < 2 {
+            let hint = "No tiles yet. Switch to Pixels and draw on the canvas to make some.";
+            ui.colored_label(theme::MUTED, hint);
+            return;
+        }
+
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(52.0), Sense::hover());
+            checker(ui.painter(), rect, 6.5);
+            self.atlas.paint(ui.painter(), fit(rect, size), current);
+            ui.add_space(4.0);
+            let tile = &mut self.tile;
+            let square = size.x == size.y;
+            for (icon, label, flag, enabled) in [
+                (icon::FLIP_HORIZONTAL, "Flip tile horizontally", &mut tile.flip_x, true),
+                (icon::FLIP_VERTICAL, "Flip tile vertically", &mut tile.flip_y, true),
+                (icon::SWAP, "Swap tile rows and columns", &mut tile.swap_axes, square),
+            ] {
+                // Would leave holes in tiles that are not square.
+                *flag &= enabled;
+                if toggle_button(ui, icon, label, *flag, enabled).clicked() {
+                    *flag = !*flag;
+                }
+            }
+        });
+
+        let side = (ui.available_width() - (COLUMNS - 1) as f32 * GAP) / COLUMNS as f32;
+        ui.spacing_mut().item_spacing = Vec2::splat(GAP);
+        // Tile 0 is the empty one; the eraser does its job.
+        let rows = (count - 1).div_ceil(COLUMNS);
+        egui::ScrollArea::vertical()
+            .id_salt("tiles")
+            .max_height(6.0 * (side + GAP) - GAP)
+            .show_rows(ui, side, rows, |ui, rows| {
+                ui.spacing_mut().interact_size.y = side;
+                for row in rows {
+                    ui.horizontal(|ui| {
+                        for index in (row * COLUMNS + 1..count).take(COLUMNS) {
+                            self.tile_button(ui, index as u16, side, size);
+                        }
+                    });
+                }
+            });
+        if remove {
+            self.doc.remove_tile(tileset, current.index.into());
+            self.tile.index = (current.index - 1).max(1);
+        }
+    }
+
+    fn tile_button(&mut self, ui: &mut Ui, index: u16, side: f32, size: Vec2) {
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
+        let selected = self.tile.index == index;
+        checker(ui.painter(), rect, side / 6.0);
+        let tile = Tile {
+            index,
+            ..Tile::EMPTY
+        };
+        self.atlas.paint(ui.painter(), fit(rect, size), tile);
+        if selected || response.hovered() {
+            let color = if selected { theme::ACCENT } else { theme::MUTED };
+            let ring = Stroke::new(2.0, color);
+            ui.painter().rect_stroke(rect, 2.0, ring, StrokeKind::Inside);
+        }
+        if response.clicked() {
+            self.tile.index = index;
+        }
+        let label = format!("Tile {index}");
+        response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &label));
+        response.on_hover_text(label);
+    }
+
+    pub(super) fn tilemap_dialog(
+        &mut self,
+        ui: &mut Ui,
+        tileset: &mut Option<usize>,
+        width: &mut u32,
+        height: &mut u32,
+    ) -> bool {
+        let enter = enter_pressed(ui.ctx());
+        ui.heading("New tilemap layer");
+        ui.add_space(8.0);
+
+        let tilesets = self.doc.sprite().tilesets();
+        if !tilesets.is_empty() {
+            let label = |choice: Option<usize>| match choice {
+                None => "New tileset".to_owned(),
+                Some(index) => {
+                    let set = &tilesets[index];
+                    let (width, height) = (set.tile_width(), set.tile_height());
+                    format!("{} ({width} × {height})", set.name)
+                }
+            };
+            let heading = ui.colored_label(theme::MUTED, "Tileset").id;
+            egui::ComboBox::from_id_salt("tileset")
+                .width(ui.available_width())
+                .selected_text(label(*tileset))
+                .show_ui(ui, |ui| {
+                    for choice in std::iter::once(None).chain((0..tilesets.len()).map(Some)) {
+                        ui.selectable_value(tileset, choice, label(choice));
+                    }
+                })
+                .response
+                .labelled_by(heading);
+            ui.add_space(4.0);
+        }
+        if tileset.is_none() {
+            let labels = SIZE_PRESETS.map(|size| size.to_string());
+            let selected = SIZE_PRESETS
+                .iter()
+                .position(|size| (*width, *height) == (*size, *size));
+            let labels = labels.each_ref().map(String::as_str);
+            if let Some(choice) = choices(ui, &labels, selected, 6.0) {
+                (*width, *height) = (SIZE_PRESETS[choice], SIZE_PRESETS[choice]);
+            }
+            ui.add_space(4.0);
+            let fields = [("Tile width", &mut *width), ("Tile height", &mut *height)];
+            size_fields(ui, fields, MAX_TILE_SIZE);
+        }
+        ui.add_space(12.0);
+        let (create, cancel) = dialog_buttons(ui, "Create", enter);
+        if create {
+            self.doc.add_tilemap(*tileset, *width, *height);
+            // A new tileset has nothing to place yet.
+            self.doc.set_tile_mode(tileset.is_some());
+            self.tile = Tile {
+                index: 1,
+                ..Tile::EMPTY
+            };
+        }
+        create || cancel
+    }
+}
+
+/// The largest rectangle of the given proportions inside `rect`.
+fn fit(rect: Rect, size: Vec2) -> Rect {
+    Rect::from_center_size(rect.center(), size * (rect.size() / size).min_elem())
+}

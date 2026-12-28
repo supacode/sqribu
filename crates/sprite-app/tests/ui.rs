@@ -3,7 +3,7 @@
 use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2, accesskit::Role};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use sprite_app::{App, Tool};
-use sprite_core::TRANSPARENT;
+use sprite_core::{BlendMode, Bounds, Direction, TRANSPARENT};
 
 fn harness() -> Harness<'static, Option<App>> {
     let mut harness = Harness::builder()
@@ -340,6 +340,228 @@ fn files_keep_layers_and_frames() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+fn menu(harness: &mut Harness<'_, Option<App>>, menu: &str, entry: &str) {
+    harness.get_by_role_and_label(Role::Button, menu).click();
+    harness.run();
+    harness.get_by_label_contains(entry).click();
+    harness.run();
+}
+
+/// Opens a drop-down list.
+fn choose(harness: &mut Harness<'_, Option<App>>, label: &str) {
+    harness
+        .get_by_role_and_label(Role::ComboBox, label)
+        .click();
+    harness.run();
+}
+
+fn type_into(harness: &mut Harness<'_, Option<App>>, role: Role, label: &str, text: &str) {
+    harness.get_by_role_and_label(role, label).click();
+    harness.run();
+    press(harness, Modifiers::COMMAND, Key::A);
+    harness.event(Event::Text(text.into()));
+    harness.run();
+}
+
+#[test]
+fn groups_in_the_layer_list() {
+    let mut harness = harness();
+    stroke(&mut harness, (3, 3), (3, 3));
+    click(&mut harness, "New layer");
+    press(&mut harness, Modifiers::COMMAND, Key::G);
+    assert_eq!(layer_names(&harness), ["Layer 1", "Layer 2", "Group 1"]);
+    let levels = |harness: &Harness<'_, Option<App>>| -> Vec<u16> {
+        let layers = app(harness).document().sprite().layers();
+        layers.iter().map(|l| l.level).collect()
+    };
+    assert_eq!(levels(&harness), [0, 1, 0]);
+
+    // Groups cannot be drawn on.
+    stroke(&mut harness, (5, 5), (5, 5));
+    let shown = |harness: &Harness<'_, Option<App>>, x, y| {
+        app(harness).document().sprite().color_at(0, x, y)
+    };
+    assert_eq!(shown(&harness, 5, 5), Some(TRANSPARENT));
+
+    // Into the group, above what is in there.
+    drag(&mut harness, "Layer 1", "Layer 2");
+    assert_eq!(layer_names(&harness), ["Layer 2", "Layer 1", "Group 1"]);
+    assert_eq!(levels(&harness), [1, 1, 0]);
+    click(&mut harness, "Hide Group 1");
+    assert_eq!(shown(&harness, 3, 3), Some(TRANSPARENT));
+    click(&mut harness, "Show Group 1");
+
+    click(&mut harness, "Collapse Group 1");
+    assert!(harness.query_by_label("Layer 1").is_none());
+    press(&mut harness, Modifiers::NONE, Key::ArrowUp);
+    assert_eq!(app(&harness).document().active_layer(), 2);
+    click(&mut harness, "Expand Group 1");
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::G);
+    assert_eq!(layer_names(&harness), ["Layer 2", "Layer 1"]);
+    assert_eq!(levels(&harness), [0, 0]);
+}
+
+#[test]
+fn blend_modes_from_the_list() {
+    let mut harness = harness();
+    choose(&mut harness, "Blend");
+    click(&mut harness, "Multiply");
+    let layer = &app(&harness).document().sprite().layers()[0];
+    assert_eq!(layer.blend, BlendMode::Multiply);
+    assert!(app(&harness).document().active_cel().is_blank());
+}
+
+#[test]
+fn tilemaps_from_pixels_and_tiles() {
+    let mut harness = harness();
+    let color = app(&harness).primary();
+    click(&mut harness, "New tilemap layer");
+    click(&mut harness, "8");
+    click(&mut harness, "Create");
+    let tiles = |harness: &Harness<'_, Option<App>>| {
+        app(harness).document().sprite().tilesets()[0].tiles().len()
+    };
+    let shown = |harness: &Harness<'_, Option<App>>, x, y| {
+        app(harness).document().sprite().color_at(0, x, y)
+    };
+    stroke(&mut harness, (1, 2), (3, 2));
+    assert_eq!(tiles(&harness), 2);
+
+    click(&mut harness, "Tiles");
+    click(&mut harness, "Tile 1");
+    stroke(&mut harness, (12, 12), (20, 12));
+    assert_eq!(shown(&harness, 9, 10), Some(color));
+    assert_eq!(shown(&harness, 17, 10), Some(color));
+    click(&mut harness, "Flip tile horizontally");
+    stroke(&mut harness, (31, 31), (31, 31));
+    assert_eq!(shown(&harness, 30, 26), Some(color));
+    assert_eq!(shown(&harness, 25, 26), Some(TRANSPARENT));
+
+    // Changing one changes them all.
+    click(&mut harness, "Pixels");
+    stroke(&mut harness, (7, 7), (7, 7));
+    for (x, y) in [(15, 15), (23, 15), (24, 31)] {
+        assert_eq!(shown(&harness, x, y), Some(color));
+    }
+    assert_eq!(tiles(&harness), 2);
+
+    click(&mut harness, "Tiles");
+    click(&mut harness, "Delete tile");
+    assert!(app(&harness).document().active_cel().is_blank());
+}
+
+#[test]
+fn slices_with_the_slice_tool() {
+    let mut harness = harness();
+    press(&mut harness, Modifiers::NONE, Key::S);
+    assert_eq!(app(&harness).tool(), Tool::Slice);
+    let bounds = |harness: &Harness<'_, Option<App>>| {
+        let slices = app(harness).document().sprite().slices();
+        slices.first().map(|slice| slice.key(0).unwrap().bounds)
+    };
+    stroke(&mut harness, (4, 4), (4, 4));
+    assert_eq!(bounds(&harness), None);
+    stroke(&mut harness, (4, 4), (12, 10));
+    let drawn = Bounds::around((4, 4), (12, 10));
+    assert_eq!(bounds(&harness), Some(drawn));
+    assert!(app(&harness).document().active_cel().is_blank());
+
+    // From its middle it moves, from its corner it grows.
+    stroke(&mut harness, (8, 7), (10, 8));
+    let moved = Bounds::around((6, 5), (14, 11));
+    assert_eq!(bounds(&harness), Some(moved));
+    let corner = at(&harness, 14, 11).lerp(at(&harness, 15, 12), 0.45);
+    let target = corner + (at(&harness, 17, 13) - at(&harness, 14, 11));
+    button(&mut harness, corner, true);
+    harness.event(Event::PointerMoved(target));
+    harness.run();
+    button(&mut harness, target, false);
+    let grown = Bounds::around((6, 5), (17, 13));
+    assert_eq!(bounds(&harness), Some(grown));
+    for expected in [Some(moved), Some(drawn), None] {
+        press(&mut harness, Modifiers::COMMAND, Key::Z);
+        assert_eq!(bounds(&harness), expected);
+    }
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    click(&mut harness, "Slice 1");
+    click(&mut harness, "9-slice");
+    click(&mut harness, "Pivot");
+    let key = app(&harness).document().sprite().slices()[0].keys()[0];
+    assert!(key.center.is_some() && key.pivot.is_some());
+    click(&mut harness, "Delete slice");
+    assert_eq!(bounds(&harness), None);
+}
+
+#[test]
+fn tags_and_their_playback() {
+    let mut harness = harness();
+    for _ in 0..3 {
+        press(&mut harness, Modifiers::ALT, Key::N);
+    }
+    press(&mut harness, Modifiers::NONE, Key::ArrowLeft);
+    let frame = |harness: &Harness<'_, Option<App>>| app(harness).document().active_frame();
+    assert_eq!(frame(&harness), 2);
+    click(&mut harness, "New tag");
+    type_into(&mut harness, Role::TextInput, "Name", "Walk");
+    type_into(&mut harness, Role::SpinButton, "From frame", "2");
+    choose(&mut harness, "Direction");
+    click(&mut harness, "Reverse");
+    click(&mut harness, "Create");
+    let tags = app(&harness).document().sprite().tags().to_vec();
+    assert_eq!(tags.len(), 1);
+    assert_eq!((tags[0].name.as_str(), tags[0].from, tags[0].to), ("Walk", 1, 2));
+    assert_eq!(tags[0].direction, Direction::Reverse);
+
+    // Only the tag's frames play.
+    harness.key_press(Key::Enter);
+    harness.step();
+    let mut seen = vec![frame(&harness)];
+    for _ in 0..120 {
+        harness.step();
+        if seen.last() != Some(&frame(&harness)) {
+            seen.push(frame(&harness));
+        }
+    }
+    assert!(seen.starts_with(&[2, 1, 2, 1]), "{seen:?}");
+    harness.key_press(Key::Enter);
+    harness.run();
+
+    click(&mut harness, "Tag Walk");
+    click(&mut harness, "Delete tag");
+    assert!(app(&harness).document().sprite().tags().is_empty());
+}
+
+#[test]
+fn indexed_color_and_palette_editing() {
+    let mut harness = harness();
+    let color = app(&harness).primary();
+    stroke(&mut harness, (3, 3), (3, 3));
+    menu(&mut harness, "Sprite", "Convert to Indexed Color");
+    let shown = |harness: &Harness<'_, Option<App>>| {
+        app(harness).document().sprite().color_at(0, 3, 3).unwrap()
+    };
+    assert!(app(&harness).document().sprite().is_indexed());
+    assert_eq!(shown(&harness), color);
+
+    // Editing the palette recolors what is drawn already.
+    let [r, g, b, _] = color;
+    click(&mut harness, &format!("#{r:02X}{g:02X}{b:02X}"));
+    click(
+        &mut harness,
+        "Edit palette colors: the picker changes the selected one",
+    );
+    click(&mut harness, "Hue");
+    let edited = app(&harness).primary();
+    assert_ne!(edited, color);
+    assert_eq!(shown(&harness), edited);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(shown(&harness), color);
+
+    menu(&mut harness, "Sprite", "Convert to RGB Color");
+    assert!(!app(&harness).document().sprite().is_indexed());
+    assert_eq!(shown(&harness), color);
+}
+
 /// Saves pictures of the interface into a folder, for looking at by eye:
 /// `SPRITE_SCREENSHOTS=shots cargo test --test ui screenshots`
 #[test]
@@ -385,7 +607,45 @@ fn screenshots() {
     harness.event(Event::Text("48".into()));
     harness.run();
     save(&mut harness, "new-wide.png");
-    harness.get_by_label("Cancel").click();
+    click(&mut harness, "Create");
+
+    // Everything else a sprite can have.
+    stroke(&mut harness, (20, 10), (60, 30));
+    click(&mut harness, "New layer");
+    stroke(&mut harness, (20, 30), (60, 10));
+    press(&mut harness, Modifiers::COMMAND, Key::G);
+    click(&mut harness, "New tilemap layer");
+    save(&mut harness, "new-tilemap.png");
+    click(&mut harness, "8");
+    click(&mut harness, "Create");
+    for i in 0..4 {
+        stroke(&mut harness, (3 + 16 * i, 41), (3 + 16 * i + i, 46));
+    }
+    for _ in 0..3 {
+        press(&mut harness, Modifiers::ALT, Key::N);
+    }
+    click(&mut harness, "New tag");
+    type_into(&mut harness, Role::SpinButton, "From frame", "2");
+    save(&mut harness, "tag.png");
+    click(&mut harness, "Create");
+    click(&mut harness, "New tag");
+    click(&mut harness, "Create");
+    save(&mut harness, "tilemap-pixels.png");
+    click(&mut harness, "Tiles");
+    click(&mut harness, "Flip tile vertically");
+    save(&mut harness, "tilemap-tiles.png");
+    choose(&mut harness, "Blend");
+    save(&mut harness, "blend.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    menu(&mut harness, "Sprite", "Convert to Indexed Color");
+    click(&mut harness, "Pixels");
+    save(&mut harness, "indexed.png");
+    press(&mut harness, Modifiers::NONE, Key::S);
+    stroke(&mut harness, (70, 5), (100, 25));
+    stroke(&mut harness, (10, 5), (62, 35));
+    click(&mut harness, "9-slice");
+    click(&mut harness, "Pivot");
+    save(&mut harness, "slices.png");
 
     // The smallest window the app allows.
     harness.set_size(Vec2::new(860.0, 640.0));

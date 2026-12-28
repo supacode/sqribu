@@ -2,7 +2,8 @@
 
 A modern pixel-art editor for Windows, macOS and Linux, written in Rust.
 
-Early days: layers, animation frames with playback, pencil, eraser, fill,
+Early days: layers with groups and blend modes, tilemaps, animation frames with
+tags and playback, slices, RGB and indexed color, pencil, eraser, fill,
 eyedropper and undo/redo.
 
 ## Files
@@ -11,8 +12,25 @@ Sprites are saved as `.aseprite`, so they open in Aseprite too. PNG files can be
 opened, and saved as long as they have one layer and one frame. Any frame, or all
 of them as a sprite sheet, can be exported as PNG.
 
-Files using features Sprite does not have yet (groups, tags, slices, tilemaps,
-blend modes, indexed color and so on) open as a copy, which protects the original.
+Files using features Sprite does not have yet (background layers, linked cels,
+grayscale color, custom properties and so on) open as a copy, which protects the
+original.
+
+## Working with it
+
+- **Groups**: Cmd G puts the active layer into a new group. Drag layers in and
+  out; moving sideways while dragging chooses the group where there is a choice.
+- **Tilemaps**: a tilemap layer is drawn on in two ways. "Pixels" changes the
+  tiles themselves, everywhere they are used, and makes new ones on empty cells.
+  "Tiles" places tiles from the list; the right mouse button clears them.
+- **Tags** name a run of frames. Playing starts with the shortest tag around the
+  current frame and loops it. Click a tag above the frames to change it.
+- **Slices** are drawn, moved and resized with the slice tool. They can have a
+  9-slice center and a pivot, and can change during the animation.
+- **Indexed color** (Sprite menu) makes pixels refer to palette entries, so with
+  the palette's pencil button on, changing a color changes the artwork. Converting
+  adds missing colors to the palette, up to 256 in total. Beyond that, pixels
+  take the closest color.
 
 ## Build and run
 
@@ -39,12 +57,14 @@ On Windows and Linux, use Ctrl for Cmd.
 | Action                     | Input                                  |
 | -------------------------- | -------------------------------------- |
 | Pencil, Eraser, Fill, Pick | B, E, G, I (hold Alt to pick anytime)  |
+| Slice                      | S                                      |
 | Primary / secondary color  | Left / right mouse button, X swaps     |
 | Brush size                 | `[` and `]`                            |
 | Zoom                       | Mouse wheel, pinch, Cmd + / −, Cmd 0 fits |
 | Pan                        | Trackpad scroll, middle-drag, Space-drag |
 | Undo / Redo                | Cmd Z / Cmd Shift Z                    |
 | New layer                  | Shift N                                |
+| Group layer / ungroup      | Cmd G / Cmd Shift G                    |
 | Select layer               | Up / Down                              |
 | Rename, reorder layers     | Double-click, drag                     |
 | New frame, new empty frame | Alt N, Alt B                           |

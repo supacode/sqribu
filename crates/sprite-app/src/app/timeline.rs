@@ -17,6 +17,16 @@ const TILE_GAP: f32 = 6.0;
 /// Longest side of a thumbnail texture, in pixels.
 const THUMBNAIL: u32 = 64;
 
+#[derive(Clone, Copy)]
+pub(super) struct Playback {
+    /// When the current frame came up.
+    since: f64,
+    /// The tag being looped, instead of the whole sprite.
+    tag: Option<usize>,
+    /// Which way it is going, within a tag.
+    forward: bool,
+}
+
 /// One small texture per frame.
 #[derive(Default)]
 pub(super) struct Thumbnails(Vec<TextureHandle>);
@@ -51,34 +61,50 @@ fn thumbnail(sprite: &Sprite, frame: usize) -> ColorImage {
         }
     };
     let (width, height) = (shrink(sprite.width()), shrink(sprite.height()));
-    let mut bytes = Vec::with_capacity((width * height * 4) as usize);
-    for y in 0..height {
-        for x in 0..width {
-            let source_x = (2 * x + 1) * sprite.width() / (2 * width);
-            let source_y = (2 * y + 1) * sprite.height() / (2 * height);
-            let color = sprite.color_at(frame, source_x as i32, source_y as i32);
-            bytes.extend(color.unwrap_or_default());
-        }
-    }
-    ColorImage::from_rgba_unmultiplied([width as usize, height as usize], &bytes)
+    let spread = |count: u32, side: u32| -> Vec<u32> {
+        let middle = |i| (2 * i + 1) * side / (2 * count);
+        (0..count).map(middle).collect()
+    };
+    let columns = spread(width, sprite.width());
+    let rows = spread(height, sprite.height());
+    let image = sprite.sample(frame, &columns, &rows);
+    let size = [width as usize, height as usize];
+    ColorImage::from_rgba_unmultiplied(size, image.pixels().as_flattened())
 }
 
 impl App {
     pub(super) fn toggle_playback(&mut self, ctx: &Context) {
-        self.playing_since = match self.playing_since {
-            None if self.doc.sprite().frames().len() > 1 => Some(ctx.input(|i| i.time)),
-            _ => None,
-        };
+        let sprite = self.doc.sprite();
+        if self.playback.is_some() || sprite.frames().len() < 2 {
+            self.playback = None;
+            return;
+        }
+        // Loops the shortest tag the frame is in.
+        let frame = self.doc.active_frame();
+        let tags = sprite.tags().iter().enumerate();
+        let tag = tags
+            .filter(|(_, tag)| tag.contains(frame) && tag.from < tag.to)
+            .min_by_key(|(_, tag)| tag.to - tag.from);
+        self.playback = Some(Playback {
+            since: ctx.input(|i| i.time),
+            tag: tag.map(|(index, _)| index),
+            forward: tag.is_none_or(|(_, tag)| tag.direction.starts_forward()),
+        });
     }
 
     /// Steps to the frame that should be showing by now.
     pub(super) fn advance_playback(&mut self, ctx: &Context) {
-        let Some(mut since) = self.playing_since else {
+        let Some(Playback {
+            mut since,
+            tag,
+            mut forward,
+        }) = self.playback
+        else {
             return;
         };
         let count = self.doc.sprite().frames().len();
         if count < 2 {
-            self.playing_since = None;
+            self.playback = None;
             return;
         }
         let now = ctx.input(|i| i.time);
@@ -90,14 +116,22 @@ impl App {
         let mut duration = self.seconds(frame);
         while now - since >= duration {
             since += duration;
-            frame = (frame + 1) % count;
+            // The tag may have been removed meanwhile.
+            frame = match tag.and_then(|index| self.doc.sprite().tags().get(index)) {
+                Some(tag) => tag.next_frame(frame, &mut forward),
+                None => (frame + 1) % count,
+            };
             duration = self.seconds(frame);
         }
         if frame != self.doc.active_frame() {
             self.doc.select_frame(frame);
             self.scroll_to_frame = true;
         }
-        self.playing_since = Some(since);
+        self.playback = Some(Playback {
+            since,
+            tag,
+            forward,
+        });
         let wait = (since + duration - now).max(0.0);
         ctx.request_repaint_after(Duration::from_secs_f64(wait));
     }
@@ -108,7 +142,7 @@ impl App {
 
     /// Selects the next or previous frame, wrapping around.
     pub(super) fn step_frame(&mut self, forward: bool) {
-        self.playing_since = None;
+        self.playback = None;
         let count = self.doc.sprite().frames().len();
         let step = if forward { 1 } else { count - 1 };
         self.doc
@@ -117,7 +151,7 @@ impl App {
     }
 
     pub(super) fn add_frame(&mut self, copy: bool) {
-        self.playing_since = None;
+        self.playback = None;
         self.doc.add_frame(copy);
         self.show_timeline(true);
         self.scroll_to_frame = true;
@@ -132,7 +166,7 @@ impl App {
             if icon_button(ui, icon::CARET_LEFT, "Previous frame", "←", several).clicked() {
                 self.step_frame(false);
             }
-            let (icon, label) = if self.playing_since.is_some() {
+            let (icon, label) = if self.playback.is_some() {
                 (icon::PAUSE, "Pause")
             } else {
                 (icon::PLAY, "Play")
@@ -143,10 +177,14 @@ impl App {
             if icon_button(ui, icon::CARET_RIGHT, "Next frame", "→", several).clicked() {
                 self.step_frame(true);
             }
-            ui.add_space(6.0);
-            ui.colored_label(theme::MUTED, format!("{} / {count}", frame + 1));
+            // The buttons on the right need this much; the tiles have numbers too.
+            if ui.available_width() > 280.0 {
+                ui.add_space(6.0);
+                ui.colored_label(theme::MUTED, format!("{} / {count}", frame + 1));
+            }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
                 let copy = icon_button(ui, icon::COPY, "New frame", "copies this one, Alt+N", true);
                 if copy.clicked() {
                     self.add_frame(true);
@@ -156,6 +194,9 @@ impl App {
                 }
                 if icon_button(ui, icon::TRASH, "Delete frame", "Alt+C", several).clicked() {
                     self.doc.remove_frame();
+                }
+                if icon_button(ui, icon::TAG, "New tag", "names a run of frames", true).clicked() {
+                    self.new_tag();
                 }
                 ui.add_space(6.0);
                 // The buttons above may have changed the selection.
@@ -178,13 +219,16 @@ impl App {
             .id_salt("frames")
             .auto_shrink([false, true])
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = TILE_GAP;
-                    let left = ui.cursor().left();
-                    for frame in 0..self.doc.sprite().frames().len() {
-                        self.frame_tile(ui, frame);
-                    }
-                    self.drag_frame(ui, left);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(TILE_GAP, 0.0);
+                    self.tag_bars(ui, TILE + TILE_GAP, TILE_GAP);
+                    ui.horizontal(|ui| {
+                        let left = ui.cursor().left();
+                        for frame in 0..self.doc.sprite().frames().len() {
+                            self.frame_tile(ui, frame);
+                        }
+                        self.drag_frame(ui, left);
+                    });
                 });
             });
     }
@@ -196,11 +240,11 @@ impl App {
         let label = format!("Frame {}", frame + 1);
         response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, selected, &label));
         if response.is_pointer_button_down_on() && !selected && self.reorder.is_none() {
-            self.playing_since = None;
+            self.playback = None;
             self.doc.select_frame(frame);
         }
         if response.drag_started() {
-            self.playing_since = None;
+            self.playback = None;
             self.reorder = Some(Reorder::Frame);
         }
         if selected && std::mem::take(&mut self.scroll_to_frame) {

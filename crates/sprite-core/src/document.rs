@@ -1,11 +1,15 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
-use crate::{Color, Frame, Image, Layer, MAX_FRAMES, MAX_LAYERS, Region, Sprite};
+use crate::{
+    BlendMode, Bounds, Color, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
+    MAX_TILE_SIZE, MAX_TILES, Pixel, Region, Slice, SliceKey, Sprite, TRANSPARENT, Tag, Tile,
+    Tileset,
+};
 
 struct PixelChange {
     index: usize,
-    before: Color,
-    after: Color,
+    before: Pixel,
+    after: Pixel,
 }
 
 /// The sprite together with what is selected in it.
@@ -18,13 +22,13 @@ struct State {
 
 /// One undo step.
 enum Edit {
-    /// Pixel writes on one cel, in the order they happened.
+    /// Pixel or tile writes on one cel, in the order they happened.
     Pixels {
         layer: usize,
         frame: usize,
         changes: Vec<PixelChange>,
     },
-    /// The state on the other side of a layer or frame change. Undoing and
+    /// The state on the other side of any other change. Undoing and
     /// redoing swap it with the current one. Cheap, because images are shared.
     Structure(Box<State>),
 }
@@ -37,6 +41,10 @@ enum Merge {
     Duration(usize),
     LayerOrder,
     FrameOrder,
+    PaletteColor(usize),
+    Slice(usize),
+    /// Drawing on the tiles of the active tilemap.
+    Tiles,
 }
 
 /// What needs redrawing since [`Document::take_changes`] was last called.
@@ -56,6 +64,10 @@ pub struct Document {
     state: State,
     current: Vec<PixelChange>,
     merge: Option<Merge>,
+    /// Whether drawing on a tilemap places tiles rather than changing them.
+    tile_mode: bool,
+    /// Size of the tileset before the current stroke started adding to it.
+    old_tiles: usize,
     undo: Vec<Edit>,
     redo: Vec<Edit>,
     /// Undo depth that matches the file on disk; `None` once unreachable.
@@ -73,7 +85,9 @@ impl Document {
             region: Some(sprite.full_region()),
             all_frames: true,
         };
-        let layer = sprite.layers.len() - 1;
+        // The topmost layer that can be drawn on.
+        let layer = sprite.layers.iter().rposition(|l| !l.is_group());
+        let layer = layer.unwrap_or(sprite.layers.len() - 1);
         Self {
             state: State {
                 sprite,
@@ -82,6 +96,8 @@ impl Document {
             },
             current: Vec::new(),
             merge: None,
+            tile_mode: false,
+            old_tiles: 0,
             undo: Vec::new(),
             redo: Vec::new(),
             saved_at: Some(0),
@@ -101,14 +117,30 @@ impl Document {
         self.state.frame
     }
 
-    /// The image that drawing goes to.
+    /// The active layer's image: pixels, or tiles if it is a tilemap.
     pub fn active_cel(&self) -> &Image {
         self.state.sprite.layers[self.state.layer].cel(self.state.frame)
     }
 
     pub fn can_draw(&self) -> bool {
-        let layer = &self.state.sprite.layers[self.state.layer];
-        layer.visible && !layer.locked
+        let State { sprite, layer, .. } = &self.state;
+        !sprite.layers[*layer].is_group() && sprite.is_visible(*layer) && !sprite.is_locked(*layer)
+    }
+
+    /// The tileset of the active layer, if that is a tilemap.
+    pub fn active_tileset(&self) -> Option<usize> {
+        self.state.sprite.layers[self.state.layer].tileset()
+    }
+
+    /// Whether drawing places whole tiles, with coordinates counting tiles and
+    /// pixels made by [`Tile::to_pixel`]. Only ever true on tilemap layers.
+    pub fn places_tiles(&self) -> bool {
+        self.tile_mode && self.active_tileset().is_some()
+    }
+
+    pub fn set_tile_mode(&mut self, tile_mode: bool) {
+        self.commit();
+        self.tile_mode = tile_mode;
     }
 
     pub fn take_changes(&mut self) -> Changes {
@@ -131,27 +163,30 @@ impl Document {
         }
     }
 
-    // Drawing.
+    // Drawing. Pixels come from [`Sprite::pixel_for`] or [`Tile::to_pixel`].
+    //
+    // Drawing pixels on a tilemap changes its tiles, wherever they are used.
+    // Empty cells get a new tile.
 
     /// Writes a `size`×`size` square centred on (`x`, `y`), clipped to the
     /// sprite. Replaces pixels; does not alpha-blend.
-    pub fn stamp(&mut self, x: i32, y: i32, size: i32, color: Color) {
+    pub fn stamp(&mut self, x: i32, y: i32, size: i32, pixel: Pixel) {
         let (left, top) = (x - size / 2, y - size / 2);
         for y in top..top + size {
             for x in left..left + size {
-                self.write(x, y, color);
+                self.write(x, y, pixel);
             }
         }
     }
 
     /// Stamps along the line between two points, both ends included.
-    pub fn line(&mut self, from: (i32, i32), to: (i32, i32), size: i32, color: Color) {
+    pub fn line(&mut self, from: (i32, i32), to: (i32, i32), size: i32, pixel: Pixel) {
         let (mut x, mut y) = from;
         let (dx, dy) = ((to.0 - x).abs(), -(to.1 - y).abs());
         let (step_x, step_y) = ((to.0 - x).signum(), (to.1 - y).signum());
         let mut error = dx + dy;
         loop {
-            self.stamp(x, y, size, color);
+            self.stamp(x, y, size, pixel);
             if (x, y) == to {
                 break;
             }
@@ -167,28 +202,46 @@ impl Document {
         }
     }
 
-    /// Replaces the 4-connected area of identical colour around (`x`, `y`) on
+    /// Replaces the 4-connected area of identical pixels around (`x`, `y`) on
     /// the active layer.
-    pub fn flood_fill(&mut self, x: i32, y: i32, color: Color) {
-        let Some(target) = self.active_cel().get(x, y) else {
+    pub fn flood_fill(&mut self, x: i32, y: i32, pixel: Pixel) {
+        let Some(target) = self.read(x, y) else {
             return;
         };
-        if target == color || !self.can_draw() {
+        if target == pixel || !self.can_draw() {
             return;
         }
         let mut stack = vec![(x, y)];
         while let Some((x, y)) = stack.pop() {
-            if self.active_cel().get(x, y) != Some(target) {
-                continue;
+            // Going on after a failed write would never end.
+            if self.read(x, y) == Some(target) && self.write(x, y, pixel) {
+                stack.extend([(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
             }
-            self.write(x, y, color);
-            stack.extend([(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
         }
     }
 
-    fn write(&mut self, x: i32, y: i32, after: Color) {
+    /// What drawing at a position would replace.
+    fn read(&self, x: i32, y: i32) -> Option<Pixel> {
+        let State {
+            sprite,
+            layer,
+            frame,
+        } = &self.state;
+        if self.places_tiles() {
+            self.active_cel().get(x, y)
+        } else {
+            sprite.pixel_at(*layer, *frame, x, y)
+        }
+    }
+
+    /// Returns whether anything changed.
+    fn write(&mut self, x: i32, y: i32, after: Pixel) -> bool {
         if !self.can_draw() {
-            return;
+            return false;
+        }
+        let tileset = self.active_tileset();
+        if let Some(tileset) = tileset.filter(|_| !self.tile_mode) {
+            return self.write_into_tile(tileset, x, y, after);
         }
         let State {
             sprite,
@@ -197,7 +250,7 @@ impl Document {
         } = &mut self.state;
         let cel = &mut sprite.layers[*layer].cels[*frame];
         let Some(index) = cel.index(x, y).filter(|i| cel.pixels()[*i] != after) else {
-            return;
+            return false;
         };
         let before = Arc::make_mut(cel).replace(index, after);
         self.current.push(PixelChange {
@@ -205,63 +258,259 @@ impl Document {
             before,
             after,
         });
-        let pixel = Region {
-            x: x as u32,
-            y: y as u32,
-            width: 1,
-            height: 1,
+        let (width, height) = tileset.map_or((1, 1), |i| {
+            let tileset = &sprite.tilesets[i];
+            (tileset.tile_width, tileset.tile_height)
+        });
+        // Tiles at the edge may reach past the sprite.
+        let (x, y) = (x as u32 * width, y as u32 * height);
+        let changed = Region {
+            x,
+            y,
+            width: width.min(sprite.width - x),
+            height: height.min(sprite.height - y),
         };
         let region = &mut self.changes.region;
-        *region = Some(region.map_or(pixel, |r| r.union(pixel)));
+        *region = Some(region.map_or(changed, |r| r.union(changed)));
+        true
+    }
+
+    fn write_into_tile(&mut self, tileset: usize, x: i32, y: i32, after: Pixel) -> bool {
+        let State {
+            sprite,
+            layer,
+            frame,
+        } = &self.state;
+        let Some(before) = sprite.pixel_at(*layer, *frame, x, y) else {
+            return false;
+        };
+        let Some(tile) = sprite.tile_at(*layer, *frame, x, y) else {
+            return false;
+        };
+        let set = &sprite.tilesets[tileset];
+        let count = set.tiles.len();
+        if before == after || (tile == Tile::EMPTY && count >= MAX_TILES) {
+            return false;
+        }
+        let (width, height) = (set.tile_width, set.tile_height);
+        let (x, y) = (x as u32, y as u32);
+        let cell = (y / height * set.grid_size(sprite.width, 0).0 + x / width) as usize;
+        // Diagonally flipped tiles that are not square have dead corners.
+        let Some(index) = set.locate(tile, x % width, y % height) else {
+            return false;
+        };
+
+        if self.merge != Some(Merge::Tiles) {
+            self.commit();
+            self.old_tiles = count;
+        }
+        self.edit(Some(Merge::Tiles), |state| {
+            let tiles = &mut state.sprite.tilesets[tileset].tiles;
+            let mut target = usize::from(tile.index);
+            if tile == Tile::EMPTY {
+                target = tiles.len();
+                tiles.push(Arc::new(Image::new(width, height)));
+                let new = Tile {
+                    index: target as u16,
+                    ..Tile::EMPTY
+                };
+                let cel = &mut state.sprite.layers[state.layer].cels[state.frame];
+                Arc::make_mut(cel).replace(cell, new.to_pixel());
+            }
+            Arc::make_mut(&mut tiles[target]).replace(index, after);
+        });
+        true
+    }
+
+    /// After a stroke, replaces the tiles it added by equal ones if possible.
+    fn merge_new_tiles(&mut self) {
+        let State {
+            sprite,
+            layer,
+            frame,
+        } = &mut self.state;
+        let Some(tileset) = sprite.layers[*layer].tileset() else {
+            return;
+        };
+        let tiles = &mut sprite.tilesets[tileset].tiles;
+        if tiles.len() <= self.old_tiles {
+            return;
+        }
+        let added = tiles.split_off(self.old_tiles);
+        let mut known: HashMap<Arc<Image>, usize> = HashMap::new();
+        for (index, tile) in tiles.iter().enumerate() {
+            known.entry(Arc::clone(tile)).or_insert(index);
+        }
+        let mut moved = Vec::with_capacity(added.len());
+        for tile in added {
+            let index = *known.entry(tile).or_insert_with_key(|tile| {
+                tiles.push(Arc::clone(tile));
+                tiles.len() - 1
+            });
+            moved.push(index as u16);
+        }
+        // Only the cel being drawn on can have them.
+        let cel = &mut sprite.layers[*layer].cels[*frame];
+        *cel = Arc::new(cel.map(|pixel| {
+            let mut tile = Tile::from_pixel(pixel);
+            if let Some(new) = usize::from(tile.index).checked_sub(self.old_tiles) {
+                tile.index = moved[new];
+            }
+            tile.to_pixel()
+        }));
     }
 
     // Layers.
 
-    /// Adds an empty layer above the active one and selects it.
+    /// Adds an empty layer above the active one, or inside it if that is a
+    /// group, and selects it.
     pub fn add_layer(&mut self) {
+        self.add(LayerKind::Image, "Layer");
+    }
+
+    /// Adds a tilemap layer. It uses an existing tileset, or a new one with the
+    /// given tile size.
+    pub fn add_tilemap(&mut self, tileset: Option<usize>, tile_width: u32, tile_height: u32) {
+        if self.state.sprite.layers.len() >= MAX_LAYERS {
+            return;
+        }
+        let tilesets = &self.state.sprite.tilesets;
+        let existing = tileset.filter(|i| *i < tilesets.len());
+        let kind = LayerKind::Tilemap {
+            tileset: existing.unwrap_or(tilesets.len()),
+        };
+        if existing.is_none() {
+            let name = unused_name("Tileset", tilesets.len() + 1, |name| {
+                tilesets.iter().any(|t| t.name == name)
+            });
+            let size = |side: u32| side.clamp(1, MAX_TILE_SIZE);
+            let new = Tileset::new(name, size(tile_width), size(tile_height));
+            self.edit(None, |state| state.sprite.tilesets.push(new));
+            // Adding the layer belongs to the same undo step.
+            Self::insert(&mut self.state, kind, "Tilemap");
+        } else {
+            self.add(kind, "Tilemap");
+        }
+    }
+
+    fn add(&mut self, kind: LayerKind, name: &str) {
+        if self.state.sprite.layers.len() < MAX_LAYERS {
+            self.edit(None, |state| Self::insert(state, kind, name));
+        }
+    }
+
+    fn insert(state: &mut State, kind: LayerKind, name: &str) {
+        let sprite = &mut state.sprite;
+        let active = &mut sprite.layers[state.layer];
+        let mut level = active.level;
+        if active.is_group() {
+            active.collapsed = false;
+            level += 1;
+        } else {
+            state.layer += 1;
+        }
+        let layer = new_layer(sprite, kind, name, level);
+        sprite.layers.insert(state.layer, layer);
+    }
+
+    /// Puts the active layer into a new group, which gets selected.
+    pub fn group_layer(&mut self) {
         if self.state.sprite.layers.len() >= MAX_LAYERS {
             return;
         }
         self.edit(None, |state| {
             let sprite = &mut state.sprite;
-            let taken = |name: &String| sprite.layers.iter().any(|l| l.name == *name);
-            let name = (sprite.layers.len() + 1..)
-                .map(|n| format!("Layer {n}"))
-                .find(|name| !taken(name))
-                .unwrap_or_default();
-            let blank = Arc::new(Image::new(sprite.width, sprite.height));
+            let level = sprite.layers[state.layer].level;
+            let group = new_layer(sprite, LayerKind::Group, "Group", level);
+            for i in sprite.contents(state.layer).start..=state.layer {
+                sprite.layers[i].level += 1;
+            }
             state.layer += 1;
-            let layer = Layer {
-                name,
-                visible: true,
-                locked: false,
-                opacity: 255,
-                cels: vec![blank; sprite.frames.len()],
-            };
-            sprite.layers.insert(state.layer, layer);
+            sprite.layers.insert(state.layer, group);
         });
     }
 
-    /// Removes the active layer, unless it is the only one.
-    pub fn remove_layer(&mut self) {
-        if self.state.sprite.layers.len() > 1 {
-            self.edit(None, |state| {
-                state.sprite.layers.remove(state.layer);
-                state.layer = state.layer.saturating_sub(1);
-            });
-        }
+    pub fn can_ungroup(&self) -> bool {
+        let layers = &self.state.sprite.layers;
+        layers[self.state.layer].is_group() && layers.len() > 1
     }
 
-    /// Moves the active layer to another position, counted from the bottom.
-    pub fn move_layer(&mut self, to: usize) {
-        let to = to.min(self.state.sprite.layers.len() - 1);
-        if to != self.state.layer {
-            self.edit(Some(Merge::LayerOrder), |state| {
-                let layer = state.sprite.layers.remove(state.layer);
-                state.sprite.layers.insert(to, layer);
-                state.layer = to;
-            });
+    /// Removes the active group but keeps what is in it.
+    pub fn ungroup(&mut self) {
+        if !self.can_ungroup() {
+            return;
         }
+        self.edit(None, |state| {
+            let sprite = &mut state.sprite;
+            for i in sprite.contents(state.layer) {
+                sprite.layers[i].level -= 1;
+            }
+            sprite.layers.remove(state.layer);
+            state.layer = state.layer.saturating_sub(1);
+        });
+    }
+
+    pub fn can_remove_layer(&self) -> bool {
+        let State { sprite, layer, .. } = &self.state;
+        sprite.contents(*layer).len() + 1 < sprite.layers.len()
+    }
+
+    /// Removes the active layer with everything in it, unless nothing would be
+    /// left.
+    pub fn remove_layer(&mut self) {
+        if !self.can_remove_layer() {
+            return;
+        }
+        self.edit(None, |state| {
+            let sprite = &mut state.sprite;
+            let start = sprite.contents(state.layer).start;
+            let removed: Vec<Layer> = sprite.layers.drain(start..=state.layer).collect();
+            state.layer = start.saturating_sub(1);
+
+            // Tilesets go with the last layer using them.
+            let mut unused: Vec<usize> = removed.iter().filter_map(Layer::tileset).collect();
+            unused.sort_unstable();
+            unused.dedup();
+            unused.retain(|i| sprite.layers.iter().all(|l| l.tileset() != Some(*i)));
+            for index in unused.into_iter().rev() {
+                sprite.tilesets.remove(index);
+                for layer in &mut sprite.layers {
+                    if let LayerKind::Tilemap { tileset } = &mut layer.kind {
+                        *tileset -= usize::from(*tileset > index);
+                    }
+                }
+            }
+        });
+    }
+
+    /// Moves the active layer with everything in it, so that `to` other layers
+    /// are below it. `level` says how many groups it should be in, as far as
+    /// there is a choice at that position.
+    pub fn move_layer(&mut self, to: usize, level: u16) {
+        let State { sprite, layer, .. } = &self.state;
+        let layers = &sprite.layers;
+        let moving = sprite.contents(*layer).start..*layer + 1;
+        let count = moving.len();
+        let to = to.min(layers.len() - count);
+        // The other layers, numbered as if these were gone.
+        let other = |i: usize| layers.get(if i < moving.start { i } else { i + count });
+        let highest = other(to).map_or(0, |above| above.level + u16::from(above.is_group()));
+        let lowest = to.checked_sub(1).and_then(other).map_or(0, |l| l.level);
+        let level = level.max(lowest).min(highest);
+
+        let old_level = layers[*layer].level;
+        if (to, level) == (moving.start, old_level) {
+            return;
+        }
+        self.edit(Some(Merge::LayerOrder), |state| {
+            let layers = &mut state.sprite.layers;
+            let mut moved: Vec<Layer> = layers.drain(moving).collect();
+            for layer in &mut moved {
+                layer.level = layer.level - old_level + level;
+            }
+            layers.splice(to..to, moved);
+            state.layer = to + count - 1;
+        });
     }
 
     pub fn rename_layer(&mut self, layer: usize, name: &str) {
@@ -286,12 +535,213 @@ impl Document {
         });
     }
 
+    /// Folds or unfolds a group in the layer list. Not worth an undo step.
+    pub fn toggle_group_collapsed(&mut self, layer: usize) {
+        let layer = &mut self.state.sprite.layers[layer];
+        layer.collapsed = layer.is_group() && !layer.collapsed;
+    }
+
     pub fn set_layer_opacity(&mut self, layer: usize, opacity: u8) {
         if self.state.sprite.layers[layer].opacity != opacity {
             self.edit(Some(Merge::Opacity(layer)), |state| {
                 state.sprite.layers[layer].opacity = opacity;
+                state.sprite.blend_groups |= state.sprite.layers[layer].is_group();
             });
         }
+    }
+
+    pub fn set_layer_blend(&mut self, layer: usize, blend: BlendMode) {
+        if self.state.sprite.layers[layer].blend != blend {
+            self.edit(None, |state| {
+                state.sprite.layers[layer].blend = blend;
+                state.sprite.blend_groups |= state.sprite.layers[layer].is_group();
+            });
+        }
+    }
+
+    /// Removes a tile. Cells that used it become empty.
+    pub fn remove_tile(&mut self, tileset: usize, tile: usize) {
+        let count = self.state.sprite.tilesets[tileset].tiles.len();
+        if !(1..count).contains(&tile) {
+            return;
+        }
+        self.edit(None, |state| {
+            state.sprite.tilesets[tileset].tiles.remove(tile);
+            let layers = state.sprite.layers.iter_mut();
+            for layer in layers.filter(|l| l.tileset() == Some(tileset)) {
+                for cel in layer.cels.iter_mut().filter(|cel| !cel.is_blank()) {
+                    *cel = Arc::new(cel.map(|pixel| {
+                        let mut placed = Tile::from_pixel(pixel);
+                        match usize::from(placed.index) {
+                            i if i == tile => return TRANSPARENT,
+                            i if i > tile => placed.index -= 1,
+                            _ => {}
+                        }
+                        placed.to_pixel()
+                    }));
+                }
+            }
+        });
+    }
+
+    // Colours.
+
+    /// Makes pixels refer to palette entries. The palette gains the colours it
+    /// lacks if they fit; otherwise pixels take the closest entry.
+    pub fn convert_to_indexed(&mut self) {
+        if !self.state.sprite.is_indexed() {
+            self.edit(None, |state| state.sprite.make_indexed());
+        }
+    }
+
+    pub fn convert_to_rgb(&mut self) {
+        if self.state.sprite.is_indexed() {
+            self.edit(None, |state| state.sprite.make_rgb());
+        }
+    }
+
+    pub fn set_palette_color(&mut self, index: usize, color: Color) {
+        let current = self.state.sprite.palette.get(index);
+        if current.is_some_and(|current| *current != color) {
+            self.edit(Some(Merge::PaletteColor(index)), |state| {
+                Arc::make_mut(&mut state.sprite.palette)[index] = color;
+            });
+        }
+    }
+
+    pub fn can_add_palette_color(&self) -> bool {
+        self.state.sprite.palette.len() < MAX_INDEXED
+    }
+
+    /// Adds a colour at the end of the palette and returns where that is.
+    pub fn add_palette_color(&mut self, color: Color) -> Option<usize> {
+        if !self.can_add_palette_color() {
+            return None;
+        }
+        self.edit(None, |state| {
+            let old = &state.sprite.palette;
+            state.sprite.palette = old.iter().copied().chain([color]).collect();
+        });
+        Some(self.state.sprite.palette.len() - 1)
+    }
+
+    pub fn can_remove_palette_color(&self, index: usize) -> bool {
+        let sprite = &self.state.sprite;
+        let needed = 1 + usize::from(sprite.is_indexed());
+        index < sprite.palette.len()
+            && sprite.palette.len() > needed
+            && !sprite.is_transparent_index(index)
+    }
+
+    /// Removes a palette entry. In an indexed sprite, pixels using it take the
+    /// closest other one.
+    pub fn remove_palette_color(&mut self, index: usize) {
+        if self.can_remove_palette_color(index) {
+            self.edit(None, |state| state.sprite.remove_palette_entry(index));
+        }
+    }
+
+    // Tags.
+
+    /// A tag for the active frame, ready to be changed and then added.
+    pub fn suggest_tag(&self) -> Tag {
+        let tags = &self.state.sprite.tags;
+        Tag {
+            name: unused_name("Tag", tags.len() + 1, |name| {
+                tags.iter().any(|t| t.name == name)
+            }),
+            from: self.state.frame,
+            to: self.state.frame,
+            direction: Default::default(),
+            repeat: 0,
+            color: LABEL_COLORS[tags.len() % LABEL_COLORS.len()],
+        }
+    }
+
+    pub fn add_tag(&mut self, tag: Tag) {
+        let tag = self.checked_tag(tag);
+        self.edit(None, |state| state.sprite.tags.push(tag));
+    }
+
+    pub fn set_tag(&mut self, index: usize, tag: Tag) {
+        let tag = self.checked_tag(tag);
+        if self.state.sprite.tags[index] != tag {
+            self.edit(None, |state| state.sprite.tags[index] = tag);
+        }
+    }
+
+    fn checked_tag(&self, mut tag: Tag) -> Tag {
+        tag.to = tag.to.min(self.state.sprite.frames.len() - 1);
+        tag.from = tag.from.min(tag.to);
+        tag
+    }
+
+    pub fn remove_tag(&mut self, index: usize) {
+        self.edit(None, |state| {
+            state.sprite.tags.remove(index);
+        });
+    }
+
+    // Slices.
+
+    /// Adds a slice that is the same on every frame and returns its position.
+    /// Further changes until the next commit belong to the same undo step.
+    pub fn add_slice(&mut self, bounds: Bounds) -> usize {
+        let slices = &self.state.sprite.slices;
+        let index = slices.len();
+        let slice = Slice {
+            name: unused_name("Slice", index + 1, |name| {
+                slices.iter().any(|s| s.name == name)
+            }),
+            color: LABEL_COLORS[index % LABEL_COLORS.len()],
+            keys: vec![SliceKey {
+                frame: 0,
+                bounds,
+                center: None,
+                pivot: None,
+            }],
+        };
+        self.commit();
+        self.edit(Some(Merge::Slice(index)), |state| {
+            state.sprite.slices.push(slice);
+        });
+        index
+    }
+
+    pub fn rename_slice(&mut self, index: usize, name: &str) {
+        if self.state.sprite.slices[index].name != name {
+            self.edit(None, |state| {
+                state.sprite.slices[index].name = name.into();
+            });
+        }
+    }
+
+    /// Changes where a slice is, from its last key up to the active frame on.
+    pub fn set_slice_key(&mut self, index: usize, key: SliceKey) {
+        let frame = self.state.frame;
+        let current = self.state.sprite.slices[index].key(frame);
+        if current.is_some_and(|current| *current != key) {
+            self.edit(Some(Merge::Slice(index)), |state| {
+                state.sprite.slices[index].set_key(frame, key);
+            });
+        }
+    }
+
+    /// Lets a slice be somewhere else from the active frame on.
+    pub fn add_slice_key(&mut self, index: usize) {
+        let frame = self.state.frame;
+        let current = self.state.sprite.slices[index].key(frame);
+        if current.is_some_and(|key| key.frame != frame) {
+            self.edit(None, |state| {
+                state.sprite.slices[index].add_key(frame);
+            });
+        }
+    }
+
+    pub fn remove_slice(&mut self, index: usize) {
+        self.edit(None, |state| {
+            state.sprite.slices.remove(index);
+        });
     }
 
     // Frames.
@@ -310,10 +760,19 @@ impl Document {
             sprite.frames.insert(state.frame, frame);
             let blank = Arc::new(Image::new(sprite.width, sprite.height));
             for layer in &mut sprite.layers {
-                let source = if copy { &layer.cels[from] } else { &blank };
-                let cel = Arc::clone(source);
+                let source = &layer.cels[from];
+                let size = (source.width(), source.height());
+                let cel = if copy {
+                    Arc::clone(source)
+                } else if size == (sprite.width, sprite.height) {
+                    Arc::clone(&blank)
+                } else {
+                    Arc::new(Image::new(size.0, size.1))
+                };
                 layer.cels.insert(state.frame, cel);
             }
+            sprite.tags.iter_mut().for_each(|t| t.frame_added(from));
+            sprite.slices.iter_mut().for_each(|s| s.frame_added(from));
         });
     }
 
@@ -321,16 +780,21 @@ impl Document {
     pub fn remove_frame(&mut self) {
         if self.state.sprite.frames.len() > 1 {
             self.edit(None, |state| {
-                state.sprite.frames.remove(state.frame);
-                for layer in &mut state.sprite.layers {
-                    layer.cels.remove(state.frame);
+                let (sprite, frame) = (&mut state.sprite, state.frame);
+                sprite.frames.remove(frame);
+                for layer in &mut sprite.layers {
+                    layer.cels.remove(frame);
                 }
-                state.frame = state.frame.min(state.sprite.frames.len() - 1);
+                let last = frame == sprite.frames.len();
+                sprite.tags.retain_mut(|t| t.frame_removed(frame));
+                sprite.slices.retain_mut(|s| s.frame_removed(frame, last));
+                state.frame = frame.min(sprite.frames.len() - 1);
             });
         }
     }
 
-    /// Moves the active frame to another position.
+    /// Moves the active frame to another position. Tags and slice keys stay with
+    /// the positions they are at.
     pub fn move_frame(&mut self, to: usize) {
         let to = to.min(self.state.sprite.frames.len() - 1);
         if to != self.state.frame {
@@ -369,7 +833,10 @@ impl Document {
 
     /// Closes the current edit, making it one undo step.
     pub fn commit(&mut self) {
-        self.merge = None;
+        if self.merge.take() == Some(Merge::Tiles) {
+            self.merge_new_tiles();
+            self.everything_changed();
+        }
         if !self.current.is_empty() {
             let edit = Edit::Pixels {
                 layer: self.state.layer,
@@ -458,11 +925,53 @@ impl Document {
     }
 }
 
+/// Colours for telling tags and slices apart.
+pub const LABEL_COLORS: [Color; 6] = [
+    [74, 148, 221, 255],
+    [232, 87, 74, 255],
+    [98, 166, 71, 255],
+    [240, 183, 101, 255],
+    [196, 108, 196, 255],
+    [88, 196, 181, 255],
+];
+
+/// "`kind` n" for the first n from `first` up that is not taken.
+fn unused_name(kind: &str, first: usize, taken: impl Fn(&str) -> bool) -> String {
+    (first..)
+        .map(|n| format!("{kind} {n}"))
+        .find(|name| !taken(name))
+        .unwrap_or_default()
+}
+
+fn new_layer(sprite: &Sprite, kind: LayerKind, name: &str, level: u16) -> Layer {
+    let (width, height) = match kind {
+        LayerKind::Image => (sprite.width, sprite.height),
+        LayerKind::Group => (1, 1),
+        LayerKind::Tilemap { tileset } => {
+            sprite.tilesets[tileset].grid_size(sprite.width, sprite.height)
+        }
+    };
+    let layers = &sprite.layers;
+    let first = match kind {
+        LayerKind::Image => layers.len() + 1,
+        _ => 1,
+    };
+    Layer {
+        name: unused_name(name, first, |name| layers.iter().any(|l| l.name == name)),
+        kind,
+        level,
+        visible: true,
+        locked: false,
+        opacity: 255,
+        blend: BlendMode::Normal,
+        collapsed: false,
+        cels: vec![Arc::new(Image::new(width, height)); sprite.frames.len()],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::TRANSPARENT;
-
     const RED: Color = [255, 0, 0, 255];
     const BLUE: Color = [0, 0, 255, 255];
 
@@ -544,7 +1053,7 @@ mod tests {
             [image.get(0, 0).unwrap(), image.get(1, 0).unwrap()]
         };
         assert_eq!(shown(&doc), [BLUE, RED]);
-        doc.move_layer(0);
+        doc.move_layer(0, 0);
         assert_eq!(shown(&doc), [RED, RED]);
         doc.toggle_layer_visible(1);
         assert_eq!(shown(&doc), [BLUE, TRANSPARENT]);
@@ -599,6 +1108,214 @@ mod tests {
         assert!(!doc.can_undo());
     }
 
+    #[test]
+    fn groups_apply_to_their_contents() {
+        let mut doc = Document::new(1, 1);
+        doc.stamp(0, 0, 1, RED);
+        doc.add_layer();
+        doc.stamp(0, 0, 1, BLUE);
+        doc.group_layer();
+        let names = |doc: &Document| -> Vec<(String, u16)> {
+            let layers = doc.sprite().layers().iter();
+            layers.map(|l| (l.name.clone(), l.level)).collect()
+        };
+        let list = |items: &[(&str, u16)]| -> Vec<(String, u16)> {
+            items.iter().map(|(n, l)| ((*n).into(), *l)).collect()
+        };
+        assert_eq!(names(&doc), list(&[("Layer 1", 0), ("Layer 2", 1), ("Group 1", 0)]));
+        assert!(!doc.can_draw());
+
+        doc.set_layer_opacity(2, 128);
+        assert_eq!(doc.sprite().color_at(0, 0, 0), Some([127, 0, 128, 255]));
+        doc.toggle_layer_visible(2);
+        assert_eq!(doc.sprite().color_at(0, 0, 0), Some(RED));
+        doc.select_layer(1);
+        assert!(!doc.can_draw());
+        doc.select_layer(2);
+        doc.toggle_layer_visible(2);
+
+        // Into the group, below what is there, and out again.
+        doc.select_layer(0);
+        doc.move_layer(1, 0);
+        assert_eq!(names(&doc), list(&[("Layer 2", 1), ("Layer 1", 1), ("Group 1", 0)]));
+        doc.move_layer(0, 1);
+        assert_eq!(names(&doc), list(&[("Layer 1", 1), ("Layer 2", 1), ("Group 1", 0)]));
+        doc.move_layer(0, 0);
+        assert_eq!(names(&doc), list(&[("Layer 1", 0), ("Layer 2", 1), ("Group 1", 0)]));
+
+        // A group takes its contents along.
+        doc.select_layer(2);
+        doc.move_layer(0, 0);
+        assert_eq!(names(&doc), list(&[("Layer 2", 1), ("Group 1", 0), ("Layer 1", 0)]));
+        doc.ungroup();
+        assert_eq!(names(&doc), list(&[("Layer 2", 0), ("Layer 1", 0)]));
+        doc.undo();
+        doc.remove_layer();
+        assert_eq!(names(&doc), list(&[("Layer 1", 0)]));
+    }
+
+    #[test]
+    fn grouped_blend_modes_stay_in_the_group() {
+        let mut doc = Document::new(1, 1);
+        doc.stamp(0, 0, 1, RED);
+        doc.add_layer();
+        doc.stamp(0, 0, 1, BLUE);
+        doc.set_layer_blend(1, BlendMode::Addition);
+        let both = Some([255, 0, 255, 255]);
+        assert_eq!(doc.sprite().color_at(0, 0, 0), both);
+        // A plain group changes nothing until it blends as a whole.
+        doc.group_layer();
+        assert_eq!(doc.sprite().color_at(0, 0, 0), both);
+        doc.set_layer_blend(2, BlendMode::Multiply);
+        assert_eq!(doc.sprite().color_at(0, 0, 0), Some([0, 0, 0, 255]));
+    }
+
+    #[test]
+    fn drawing_on_a_tilemap_makes_and_changes_tiles() {
+        let mut doc = Document::new(8, 6);
+        doc.add_tilemap(None, 4, 4);
+        doc.stamp(1, 1, 1, RED);
+        doc.commit();
+        let tiles = |doc: &Document| doc.sprite().tilesets()[0].tiles().len();
+        assert_eq!(tiles(&doc), 2);
+        assert_eq!((doc.active_cel().width(), doc.active_cel().height()), (2, 2));
+
+        // Placed again, flipped, it follows changes to the tile.
+        doc.set_tile_mode(true);
+        let flipped = Tile {
+            index: 1,
+            flip_x: true,
+            ..Tile::EMPTY
+        };
+        doc.stamp(1, 0, 1, flipped.to_pixel());
+        doc.set_tile_mode(false);
+        assert_eq!(doc.sprite().color_at(0, 6, 1), Some(RED));
+        doc.stamp(7, 3, 1, BLUE);
+        assert_eq!(doc.sprite().color_at(0, 0, 3), Some(BLUE));
+        assert_eq!(tiles(&doc), 2);
+        doc.undo();
+        assert_eq!(doc.sprite().color_at(0, 0, 3), Some(TRANSPARENT));
+
+        // Equal new tiles become one. The bottom cells are cut off by the edge.
+        doc.add_tilemap(None, 4, 4);
+        doc.flood_fill(0, 0, BLUE);
+        doc.commit();
+        let new = &doc.sprite().tilesets()[1];
+        assert_eq!(new.tiles().len(), 3);
+        assert_eq!(doc.sprite().color_at(0, 7, 5), Some(BLUE));
+        doc.undo();
+        assert_eq!(doc.sprite().tilesets()[1].tiles().len(), 1);
+        doc.redo();
+        doc.remove_tile(1, 1);
+        assert_eq!(doc.sprite().color_at(0, 0, 5), Some(BLUE));
+        assert!(doc.sprite().color_at(0, 0, 0) != Some(BLUE));
+        doc.remove_layer();
+        assert_eq!(doc.sprite().tilesets().len(), 1);
+    }
+
+    #[test]
+    fn indexed_colors_follow_the_palette() {
+        let mut doc = Document::new(4, 1);
+        let odd = [1, 2, 3, 99];
+        doc.stamp(0, 0, 1, RED);
+        doc.stamp(1, 0, 1, odd);
+        let before = doc.sprite().flatten(0);
+        doc.convert_to_indexed();
+        assert_eq!(doc.sprite().flatten(0), before);
+        let index = doc.sprite().index_at(0, 0, 0, 0).unwrap();
+        assert_eq!(doc.sprite().palette()[index], RED);
+
+        doc.set_palette_color(index, BLUE);
+        assert_eq!(doc.sprite().color_at(0, 0, 0), Some(BLUE));
+        let near = doc.sprite().pixel_for([0, 0, 250, 255], None);
+        doc.stamp(2, 0, 1, near);
+        assert_eq!(doc.sprite().color_at(0, 2, 0), Some(BLUE));
+
+        doc.remove_palette_color(1);
+        assert_eq!(doc.sprite().color_at(0, 0, 0), Some(BLUE));
+        assert_eq!(doc.sprite().color_at(0, 1, 0), Some(odd));
+        doc.remove_palette_color(index - 1);
+        assert!(doc.sprite().color_at(0, 0, 0) != Some(BLUE));
+        assert!(!doc.can_remove_palette_color(0));
+        let shown = doc.sprite().flatten(0);
+        doc.convert_to_rgb();
+        assert_eq!(doc.sprite().flatten(0), shown);
+    }
+
+    #[test]
+    fn converting_many_colors_stays_within_256() {
+        for count in [200, 255, 256, 400] {
+            let mut doc = Document::new(count, 1);
+            for x in 0..count as i32 {
+                doc.stamp(x, 0, 1, [x as u8, (x / 256) as u8, 7, 255]);
+            }
+            let before = doc.sprite().flatten(0);
+            doc.convert_to_indexed();
+            assert!(doc.sprite().palette().len() <= MAX_INDEXED);
+            assert_eq!(doc.sprite().flatten(0) == before, count <= 255, "{count}");
+            assert!(doc.sprite().flatten(0).pixels().iter().all(|p| p[3] == 255));
+        }
+    }
+
+    #[test]
+    fn tags_and_slices_follow_their_frames() {
+        let mut doc = Document::new(8, 8);
+        doc.add_frame(true);
+        doc.add_tag(doc.suggest_tag());
+        doc.add_frame(true);
+        let range = |doc: &Document| doc.sprite().tags().first().map(|t| (t.from, t.to));
+        assert_eq!(range(&doc), Some((1, 2)));
+
+        let slice = doc.add_slice(Bounds::around((1, 1), (3, 3)));
+        doc.add_slice_key(slice);
+        let mut key = *doc.sprite().slices()[slice].key(2).unwrap();
+        key.bounds.x = 5;
+        doc.set_slice_key(slice, key);
+        let x = |doc: &Document, frame| doc.sprite().slices()[0].key(frame).unwrap().bounds.x;
+        assert_eq!([x(&doc, 0), x(&doc, 1), x(&doc, 2)], [1, 1, 5]);
+
+        doc.select_frame(1);
+        doc.remove_frame();
+        assert_eq!(range(&doc), Some((1, 1)));
+        assert_eq!([x(&doc, 0), x(&doc, 1)], [1, 5]);
+        doc.remove_frame();
+        assert_eq!(range(&doc), None);
+        assert_eq!(x(&doc, 0), 1);
+    }
+
+    /// What has to be true of any sprite, whatever was done to it.
+    fn check(sprite: &Sprite) {
+        assert_eq!(sprite.layers.last().unwrap().level, 0);
+        for pair in sprite.layers.windows(2) {
+            let highest = pair[1].level + u16::from(pair[1].is_group());
+            assert!(pair[0].level <= highest);
+        }
+        for layer in &sprite.layers {
+            assert_eq!(layer.cels.len(), sprite.frames.len());
+            for cel in &layer.cels {
+                let painted = cel.pixels().iter().any(|p| p[3] != 0);
+                assert_eq!(cel.is_blank(), !painted);
+                if let Some(tileset) = layer.tileset() {
+                    let tiles = sprite.tilesets[tileset].tiles.len();
+                    let used = cel.pixels().iter().map(|p| Tile::from_pixel(*p).index);
+                    assert!(used.map(usize::from).max().unwrap() < tiles);
+                }
+            }
+        }
+        for tag in &sprite.tags {
+            assert!(tag.from <= tag.to && tag.to < sprite.frames.len());
+        }
+        for slice in &sprite.slices {
+            assert!(slice.keys.is_sorted_by(|a, b| a.frame < b.frame));
+            assert!(slice.keys.last().unwrap().frame < sprite.frames.len());
+        }
+        assert!((0..sprite.tilesets.len()).all(|i| sprite.tilesets[i].tiles[0].is_blank()));
+
+        let loaded = crate::decode_aseprite(&crate::encode_aseprite(sprite)).unwrap();
+        assert!(loaded.unsupported.is_empty(), "{:?}", loaded.unsupported);
+        assert_eq!(&loaded.sprite, sprite);
+    }
+
     /// Random edits, then all the way back and forth again.
     #[test]
     fn history_replays_exactly() {
@@ -609,14 +1326,14 @@ mod tests {
         };
         let mut doc = Document::new(6, 5);
         let mut states = vec![doc.sprite().clone()];
-        for _ in 0..600 {
+        for _ in 0..1500 {
             let depth = doc.undo.len();
             let layer = random(doc.sprite().layers.len());
             let frame = random(doc.sprite().frames.len());
-            match random(14) {
+            match random(34) {
                 0 => doc.add_layer(),
                 1 => doc.remove_layer(),
-                2 => doc.move_layer(layer),
+                2 => doc.move_layer(layer, random(4) as u16),
                 3 => doc.toggle_layer_visible(layer),
                 4 => doc.toggle_layer_locked(layer),
                 5 => doc.set_layer_opacity(layer, random(256) as u8),
@@ -626,12 +1343,63 @@ mod tests {
                 9 => doc.move_frame(frame),
                 10 => doc.set_frame_duration(frame, random(500) as u16),
                 11 => doc.rename_layer(layer, &random(99).to_string()),
-                12 => doc.flood_fill(random(6) as i32, random(5) as i32, BLUE),
+                12 | 13 => {
+                    let pixel = doc.sprite().pixel_for(BLUE, None);
+                    if !doc.places_tiles() {
+                        doc.flood_fill(random(6) as i32, random(5) as i32, pixel);
+                    }
+                }
+                14 | 15 => doc.group_layer(),
+                16 => doc.ungroup(),
+                17 => doc.add_tilemap(None, 1 + random(4) as u32, 1 + random(4) as u32),
+                18 => doc.add_tilemap(Some(0), 2, 2),
+                19 => doc.set_layer_blend(layer, BlendMode::ALL[random(19)]),
+                20 => {
+                    if let Some(tileset) = doc.active_tileset() {
+                        doc.remove_tile(tileset, random(5));
+                    }
+                }
+                21 if random(3) == 0 => doc.convert_to_indexed(),
+                21 if random(2) == 0 => doc.convert_to_rgb(),
+                22 => doc.set_palette_color(random(40), [random(256) as u8, 9, 9, 255]),
+                23 => _ = doc.add_palette_color([random(256) as u8, 1, 1, 200]),
+                24 => doc.remove_palette_color(random(40)),
+                25 => {
+                    let tag = doc.suggest_tag();
+                    let to = tag.to + random(3);
+                    doc.add_tag(Tag { to, ..tag });
+                }
+                26 if !doc.sprite().tags.is_empty() => doc.remove_tag(0),
+                27 => _ = doc.add_slice(Bounds::around((frame as i32, 0), (3, 4))),
+                28 if !doc.sprite().slices.is_empty() => doc.add_slice_key(0),
+                29 if !doc.sprite().slices.is_empty() => {
+                    if let Some(key) = doc.sprite().slices[0].key(doc.state.frame).copied() {
+                        let pivot = (random(2) == 0).then_some((1, 2));
+                        doc.set_slice_key(0, SliceKey { pivot, ..key });
+                    }
+                }
+                30 if !doc.sprite().slices.is_empty() => doc.remove_slice(0),
                 _ => {
                     doc.select_layer(layer);
                     doc.select_frame(frame);
                     let to = (random(6) as i32, random(5) as i32);
-                    doc.line((random(6) as i32, 0), to, 1, [random(256) as u8, 0, 0, 255]);
+                    doc.set_tile_mode(random(2) == 0);
+                    let tileset = doc.active_tileset().filter(|_| doc.tile_mode);
+                    let pixel = if let Some(tileset) = tileset {
+                        let index = random(doc.sprite().tilesets[tileset].tiles.len()) as u16;
+                        let flip_x = random(2) == 0;
+                        let swap_axes = random(2) == 0;
+                        let tile = Tile {
+                            index,
+                            flip_x,
+                            swap_axes,
+                            ..Tile::EMPTY
+                        };
+                        tile.to_pixel()
+                    } else {
+                        doc.sprite().pixel_for([random(256) as u8, 0, 0, 255], None)
+                    };
+                    doc.line((random(6) as i32, 0), to, 1, pixel);
                 }
             }
             doc.commit();
@@ -639,13 +1407,7 @@ mod tests {
             if doc.undo.len() > depth {
                 states.push(doc.sprite().clone());
             }
-            for layer in doc.sprite().layers() {
-                assert_eq!(layer.cels.len(), doc.sprite().frames.len());
-                for cel in &layer.cels {
-                    let painted = cel.pixels().iter().any(|p| p[3] != 0);
-                    assert_eq!(cel.is_blank(), !painted);
-                }
-            }
+            check(doc.sprite());
         }
         assert!(states.len() > 300);
         for state in states.iter().rev().skip(1) {

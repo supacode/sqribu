@@ -1,4 +1,7 @@
 mod layers;
+mod slices;
+mod tags;
+mod tiles;
 mod timeline;
 
 use std::path::{Path, PathBuf};
@@ -9,8 +12,8 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{
-    Color, Document, Image, MAX_SIZE, Sprite, TRANSPARENT, brand::APP_NAME, decode_aseprite,
-    decode_png, encode_aseprite, encode_png, is_aseprite,
+    Color, Document, Image, MAX_SIZE, Pixel, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
+    decode_aseprite, decode_png, encode_aseprite, encode_png, is_aseprite,
 };
 
 use crate::{
@@ -18,12 +21,14 @@ use crate::{
     color_picker::ColorPicker,
     theme,
     widgets::{
-        checker, color32, field, icon_button, panel_button, primary_button, primary_button_sized,
-        section, swatch, tool_button,
+        checker, choices, color32, divider, field, heading_with_buttons, icon_button, panel_button,
+        primary_button, primary_button_sized, section, swatch, toggle_button, tool_button,
     },
 };
 use layers::Rename;
-use timeline::Thumbnails;
+use slices::SliceDrag;
+use tiles::Atlas;
+use timeline::{Playback, Thumbnails};
 
 const MAX_BRUSH: i32 = 32;
 const GAP: f32 = theme::GAP;
@@ -49,6 +54,9 @@ const ZOOM_OUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key
 const FIT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Num0);
 const EXPORT_SHEET: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::E);
 const NEW_LAYER: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::N);
+const GROUP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::G);
+const UNGROUP: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::G);
 const NEW_FRAME: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::N);
 const NEW_EMPTY_FRAME: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::B);
 const DELETE_FRAME: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::C);
@@ -65,14 +73,16 @@ pub enum Tool {
     Eraser,
     Fill,
     Eyedropper,
+    Slice,
 }
 
 impl Tool {
-    const ALL: [(Self, &str, &str, Key); 4] = [
+    const ALL: [(Self, &str, &str, Key); 5] = [
         (Self::Pencil, "Pencil", icon::PENCIL_SIMPLE, Key::B),
         (Self::Eraser, "Eraser", icon::ERASER, Key::E),
         (Self::Fill, "Fill", icon::PAINT_BUCKET, Key::G),
         (Self::Eyedropper, "Eyedropper", icon::EYEDROPPER, Key::I),
+        (Self::Slice, "Slice", icon::BOUNDING_BOX, Key::S),
     ];
 }
 
@@ -91,18 +101,29 @@ enum Command {
     ZoomOut,
     Fit,
     NewLayer,
+    NewTilemap,
+    Group,
+    Ungroup,
     DeleteLayer,
+    ConvertToIndexed,
+    ConvertToRgb,
     NewFrame,
     NewEmptyFrame,
     DeleteFrame,
+    NewTag,
     Play,
     ToggleTimeline,
 }
 
 /// Which list has a row being dragged to a new position.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 enum Reorder {
-    Layer,
+    /// Where the pointer was and how deep the layer was at the start. Moving
+    /// sideways changes how deep it goes.
+    Layer {
+        start_x: f32,
+        level: u16,
+    },
     Frame,
 }
 
@@ -116,6 +137,17 @@ enum Pending {
 
 enum Dialog {
     New { width: u32, height: u32 },
+    /// Settings for a tilemap layer. The size is for a new tileset.
+    Tilemap {
+        tileset: Option<usize>,
+        width: u32,
+        height: u32,
+    },
+    /// A tag and its position, or `None` for a new one.
+    Tag {
+        index: Option<usize>,
+        tag: Tag,
+    },
     Unsaved(Pending),
     Message(String),
 }
@@ -123,8 +155,26 @@ enum Dialog {
 /// What the held mouse button is doing on the canvas.
 enum Drag {
     Pan,
-    Draw { color: Color, last: (i32, i32) },
+    Draw { pixel: Pixel, last: (i32, i32) },
     Pick { secondary: bool },
+    Slice(SliceDrag),
+}
+
+/// What a mouse button draws with.
+#[derive(Clone, Copy)]
+struct Ink {
+    color: Color,
+    /// The palette entry it was taken from, if any.
+    index: Option<usize>,
+}
+
+impl Ink {
+    fn from_palette(index: usize) -> Self {
+        Self {
+            color: sprite_core::palette::DEFAULT[index],
+            index: Some(index),
+        }
+    }
 }
 
 pub struct App {
@@ -137,18 +187,25 @@ pub struct App {
     canvas_rect: Rect,
     tool: Tool,
     brush_size: i32,
-    primary: Color,
-    secondary: Color,
+    primary: Ink,
+    secondary: Ink,
     /// Whether the picker edits the right mouse button's colour.
     editing_secondary: bool,
     picker: ColorPicker,
+    /// Whether the picker changes the selected palette entry too.
+    editing_palette: bool,
+    /// The tile that gets placed on tilemaps.
+    tile: Tile,
+    atlas: Atlas,
+    /// The selected slice, and its name while that is being typed.
+    slice: Option<usize>,
+    slice_name: Option<(usize, String)>,
     /// The sprite pixel under the pointer, if any.
     hover: Option<(i32, i32)>,
     drag: Option<Drag>,
     reorder: Option<Reorder>,
     rename: Option<Rename>,
-    /// While playing, when the current frame came up.
-    playing_since: Option<f64>,
+    playback: Option<Playback>,
     scroll_to_frame: bool,
     timeline_open: bool,
     dialog: Option<Dialog>,
@@ -171,15 +228,20 @@ impl App {
             name: UNTITLED.into(),
             tool: Tool::Pencil,
             brush_size: 1,
-            primary: sprite_core::palette::DEFAULT[10],
-            secondary: sprite_core::palette::DEFAULT[6],
+            primary: Ink::from_palette(10),
+            secondary: Ink::from_palette(6),
             editing_secondary: false,
             picker: ColorPicker::default(),
+            editing_palette: false,
+            tile: Tile::EMPTY,
+            atlas: Atlas::default(),
+            slice: None,
+            slice_name: None,
             hover: None,
             drag: None,
             reorder: None,
             rename: None,
-            playing_since: None,
+            playback: None,
             scroll_to_frame: false,
             timeline_open: false,
             dialog: None,
@@ -197,11 +259,34 @@ impl App {
     }
 
     pub fn is_playing(&self) -> bool {
-        self.playing_since.is_some()
+        self.playback.is_some()
     }
 
     pub fn primary(&self) -> Color {
-        self.primary
+        self.primary.color
+    }
+
+    /// The colour the picker is showing.
+    fn edited_ink(&mut self) -> &mut Ink {
+        if self.editing_secondary {
+            &mut self.secondary
+        } else {
+            &mut self.primary
+        }
+    }
+
+    /// What a mouse button puts on the canvas.
+    fn pixel(&self, secondary: bool) -> Pixel {
+        if self.doc.places_tiles() {
+            // There is only one tile, so the other button takes away.
+            return if secondary {
+                TRANSPARENT
+            } else {
+                self.current_tile().to_pixel()
+            };
+        }
+        let ink = if secondary { self.secondary } else { self.primary };
+        self.doc.sprite().pixel_for(ink.color, ink.index)
     }
 
     /// Where the sprite is on screen, in points.
@@ -267,6 +352,10 @@ impl App {
         } else if changes.region.is_some() {
             self.thumbnails.update(ctx, sprite, frame);
         }
+        let tileset = self.doc.active_tileset();
+        if changes.region.is_some() || tileset != self.atlas.tileset {
+            self.atlas.update(ctx, sprite, tileset);
+        }
         changes.region.is_some()
     }
 
@@ -278,6 +367,8 @@ impl App {
             (REDO, Command::Redo),
             (REDO_ALT, Command::Redo),
             (UNDO, Command::Undo),
+            (UNGROUP, Command::Ungroup),
+            (GROUP, Command::Group),
             (NEW, Command::New),
             (OPEN, Command::Open),
             (QUIT, Command::Quit),
@@ -320,12 +411,11 @@ impl App {
                 if input.key_pressed(Key::ArrowRight) {
                     self.step_frame(true);
                 }
-                let layer = self.doc.active_layer();
                 if input.key_pressed(Key::ArrowUp) {
-                    self.doc.select_layer(layer + 1);
+                    self.step_layer(true);
                 }
                 if input.key_pressed(Key::ArrowDown) {
-                    self.doc.select_layer(layer.saturating_sub(1));
+                    self.step_layer(false);
                 }
             }
             if !typing && input.modifiers.is_none() {
@@ -473,32 +563,48 @@ impl App {
                 item(ui, command, "Undo", UNDO, undo, Command::Undo);
                 item(ui, command, "Redo", REDO, redo, Command::Redo);
             });
+            ui.menu_button("Sprite", |ui| {
+                menu_style(ui);
+                let (label, value) = if self.doc.sprite().is_indexed() {
+                    ("Convert to RGB Color", Command::ConvertToRgb)
+                } else {
+                    ("Convert to Indexed Color", Command::ConvertToIndexed)
+                };
+                item(ui, command, label, None, true, value);
+            });
             ui.menu_button("Layer", |ui| {
                 menu_style(ui);
-                let several = self.doc.sprite().layers().len() > 1;
-                item(ui, command, "New Layer", NEW_LAYER, true, Command::NewLayer);
-                item(
-                    ui,
-                    command,
-                    "Delete Layer",
-                    None,
-                    several,
-                    Command::DeleteLayer,
-                );
+                let ungroup = self.doc.can_ungroup();
+                let delete = self.doc.can_remove_layer();
+                for (label, shortcut, enabled, value) in [
+                    ("New Layer", Some(NEW_LAYER), true, Command::NewLayer),
+                    ("New Tilemap Layer…", None, true, Command::NewTilemap),
+                    ("Group Layer", Some(GROUP), true, Command::Group),
+                    ("Ungroup", Some(UNGROUP), ungroup, Command::Ungroup),
+                    ("Delete Layer", None, delete, Command::DeleteLayer),
+                ] {
+                    item(ui, command, label, shortcut, enabled, value);
+                }
             });
             ui.menu_button("Frame", |ui| {
                 menu_style(ui);
                 let several = self.doc.sprite().frames().len() > 1;
                 for (label, shortcut, enabled, value) in [
-                    ("New Frame", NEW_FRAME, true, Command::NewFrame),
+                    ("New Frame", Some(NEW_FRAME), true, Command::NewFrame),
                     (
                         "New Empty Frame",
-                        NEW_EMPTY_FRAME,
+                        Some(NEW_EMPTY_FRAME),
                         true,
                         Command::NewEmptyFrame,
                     ),
-                    ("Delete Frame", DELETE_FRAME, several, Command::DeleteFrame),
-                    ("Play / Pause", PLAY, several, Command::Play),
+                    (
+                        "Delete Frame",
+                        Some(DELETE_FRAME),
+                        several,
+                        Command::DeleteFrame,
+                    ),
+                    ("New Tag…", None, true, Command::NewTag),
+                    ("Play / Pause", Some(PLAY), several, Command::Play),
                 ] {
                     item(ui, command, label, shortcut, enabled, value);
                 }
@@ -542,7 +648,7 @@ impl App {
             theme::floating(14, theme::PANEL_PADDING).show(ui, |ui| {
                 ui.set_width(inner);
                 // Everything in this panel except the list itself.
-                const OTHER_CONTENT: f32 = 430.0;
+                const OTHER_CONTENT: f32 = 466.0;
                 let list = (area.height() - 2.0 * GAP - OTHER_CONTENT).max(66.0);
                 self.layers_section(ui, list);
                 self.sprite_sections(ui);
@@ -552,7 +658,18 @@ impl App {
         panel("color panel", right).show(ctx, |ui| {
             theme::floating(14, theme::PANEL_PADDING).show(ui, |ui| {
                 ui.set_width(inner);
-                self.color_panel(ui);
+                if self.tool == Tool::Slice {
+                    self.slices_panel(ui);
+                    return;
+                }
+                let tileset = self.doc.active_tileset();
+                if tileset.is_some() {
+                    self.tile_mode_switch(ui);
+                }
+                match tileset.filter(|_| self.doc.places_tiles()) {
+                    Some(tileset) => self.tiles_panel(ui, tileset),
+                    None => self.color_panel(ui),
+                }
                 self.brush_section(ui);
             });
         });
@@ -560,13 +677,14 @@ impl App {
         if self.timeline_open {
             let side = 2.0 * GAP + theme::PANEL_WIDTH;
             let width = (area.width() - 2.0 * side).min(760.0);
+            let height = theme::TIMELINE_HEIGHT + self.tags_height();
             Area::new(Id::unique("timeline"))
                 .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -GAP))
                 .fade_in(false)
                 .show(ctx, |ui| {
                     theme::floating(14, 10).show(ui, |ui| {
                         ui.set_width(width - 20.0);
-                        ui.set_height(theme::TIMELINE_HEIGHT - 20.0);
+                        ui.set_height(height - 20.0);
                         self.timeline(ui);
                     });
                 });
@@ -606,7 +724,7 @@ impl App {
     /// Height the open timeline takes from the canvas.
     fn timeline_room(&self) -> f32 {
         if self.timeline_open {
-            theme::TIMELINE_HEIGHT + GAP
+            theme::TIMELINE_HEIGHT + self.tags_height() + GAP
         } else {
             0.0
         }
@@ -626,8 +744,8 @@ impl App {
             ui.spacing_mut().item_spacing.x = 4.0;
             let width = (ui.available_width() - 30.0 - 2.0 * 4.0) / 2.0;
             for (secondary, label, color) in [
-                (false, "Left", self.primary),
-                (true, "Right", self.secondary),
+                (false, "Left", self.primary.color),
+                (true, "Right", self.secondary.color),
             ] {
                 let selected = self.editing_secondary == secondary;
                 let hint = format!("{label} mouse button");
@@ -642,14 +760,24 @@ impl App {
                 std::mem::swap(&mut self.primary, &mut self.secondary);
             }
         });
-        let color = if self.editing_secondary {
-            &mut self.secondary
-        } else {
-            &mut self.primary
-        };
-        self.picker.ui(ui, color);
+        let mut ink = *self.edited_ink();
+        let before = ink.color;
+        self.picker.ui(ui, &mut ink.color);
+        if ink.color != before {
+            let fixed = |i: &usize| self.doc.sprite().is_transparent_index(*i);
+            ink.index = ink
+                .index
+                .filter(|i| self.editing_palette && !fixed(i));
+            if let Some(index) = ink.index {
+                self.doc.set_palette_color(index, ink.color);
+            }
+            *self.edited_ink() = ink;
+        }
 
-        section(ui, "Palette", false);
+        divider(ui);
+        let indexed = self.doc.sprite().is_indexed();
+        let title = if indexed { "Palette (indexed)" } else { "Palette" };
+        heading_with_buttons(ui, title, |ui| self.palette_buttons(ui, ink));
         let palette = self.doc.sprite().palette().to_vec();
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing = Vec2::splat(4.0);
@@ -661,24 +789,57 @@ impl App {
                 .max_height(4.0 * size + 3.0 * 4.0)
                 .show(ui, |ui| self.palette_grid(ui, &palette, size));
         });
+        if indexed && ink.color[3] != 0 && !palette.contains(&ink.color) {
+            ui.colored_label(theme::MUTED, "Draws in the closest palette color.");
+        }
+    }
+
+    fn palette_buttons(&mut self, ui: &mut egui::Ui, ink: Ink) {
+        let removable = ink
+            .index
+            .filter(|i| self.doc.can_remove_palette_color(*i));
+        let label = "Delete palette color";
+        if icon_button(ui, icon::TRASH, label, "", removable.is_some()).clicked()
+            && let Some(index) = removable
+        {
+            self.doc.remove_palette_color(index);
+            // The entries after it have moved.
+            self.primary.index = None;
+            self.secondary.index = None;
+        }
+        let free = self.doc.can_add_palette_color();
+        if icon_button(ui, icon::PLUS, "Add color to palette", "", free).clicked() {
+            self.edited_ink().index = self.doc.add_palette_color(ink.color);
+        }
+        let label = "Edit palette colors: the picker changes the selected one";
+        let on = self.editing_palette;
+        if toggle_button(ui, icon::PENCIL_SIMPLE, label, on, true).clicked() {
+            self.editing_palette = !on;
+        }
     }
 
     fn palette_grid(&mut self, ui: &mut egui::Ui, palette: &[Color], size: f32) {
-        for row in palette.chunks(8) {
+        let current = *self.edited_ink();
+        // One of several equal colours can be meant, but does not have to be.
+        let index = current.index.filter(|i| palette.get(*i) == Some(&current.color));
+        for (row, colors) in palette.chunks(8).enumerate() {
             ui.horizontal(|ui| {
-                for color in row {
-                    let current = if self.editing_secondary {
-                        self.secondary
-                    } else {
-                        self.primary
+                for (column, color) in colors.iter().enumerate() {
+                    let position = row * 8 + column;
+                    let selected = index.map_or(*color == current.color, |i| i == position);
+                    let transparent = self.doc.sprite().is_transparent_index(position);
+                    let color = if transparent { TRANSPARENT } else { *color };
+                    let response = swatch(ui, color, size, selected);
+                    let ink = Ink {
+                        color,
+                        index: Some(position),
                     };
-                    let response = swatch(ui, *color, size, *color == current);
                     if response.clicked() {
-                        self.primary = *color;
+                        self.primary = ink;
                         self.editing_secondary = false;
                     }
                     if response.secondary_clicked() {
-                        self.secondary = *color;
+                        self.secondary = ink;
                         self.editing_secondary = true;
                     }
                 }
@@ -719,9 +880,14 @@ impl App {
             let range = 1..=MAX_BRUSH;
             ui.add(egui::Slider::new(&mut self.brush_size, range.clone()).show_value(false))
                 .on_hover_text("Brush size  [  ]");
+            let unit = match (self.doc.places_tiles(), self.brush_size) {
+                (false, _) => " px",
+                (true, 1) => " tile",
+                (true, _) => " tiles",
+            };
             let value = egui::DragValue::new(&mut self.brush_size)
                 .range(range)
-                .suffix(" px");
+                .suffix(unit);
             ui.add_sized(vec2(value_width, 28.0), value);
         });
     }
@@ -745,7 +911,14 @@ impl App {
 
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, 0.0, theme::CANVAS);
-        self.canvas.paint(&painter, rect);
+        let tile = self.doc.active_tileset().map(|index| {
+            let tileset = &self.doc.sprite().tilesets()[index];
+            (tileset.tile_width(), tileset.tile_height())
+        });
+        self.canvas.paint(&painter, rect, tile);
+        if self.tool == Tool::Slice {
+            self.paint_slices(&painter);
+        }
 
         self.hover = None;
         let pointer = ui.input(|i| i.pointer.hover_pos());
@@ -755,11 +928,19 @@ impl App {
             } else {
                 let pixel = self.canvas.pixel_at(pos, rect);
                 let picking = self.tool == Tool::Eyedropper || ui.input(|i| i.modifiers.alt);
-                if picking || self.doc.can_draw() {
+                if self.tool == Tool::Slice && !picking {
+                    let cursor = match &self.drag {
+                        Some(_) => egui::CursorIcon::Crosshair,
+                        None => self.slice_cursor(pos),
+                    };
+                    ui.set_cursor_icon(cursor);
+                } else if picking || self.doc.can_draw() {
                     ui.set_cursor_icon(egui::CursorIcon::Crosshair);
                     let brush = !picking && self.tool != Tool::Fill;
                     let size = if brush { self.brush_size } else { 1 };
-                    self.canvas.paint_brush(&painter, rect, pixel, size);
+                    let unit = self.brush_unit();
+                    let cell = (pixel.0.div_euclid(unit.0), pixel.1.div_euclid(unit.1));
+                    self.canvas.paint_brush(&painter, rect, cell, size, unit);
                 } else {
                     // The layer is hidden or locked.
                     ui.set_cursor_icon(egui::CursorIcon::NotAllowed);
@@ -813,62 +994,81 @@ impl App {
             self.end_drag();
             return;
         };
-        let pixel = self.canvas.pixel_at(pos, self.canvas_rect);
+        let position = self.canvas.pixel_at(pos, self.canvas_rect);
+        let unit = self.brush_unit();
+        let cell = (
+            position.0.div_euclid(unit.0),
+            position.1.div_euclid(unit.1),
+        );
 
         let mut started = false;
         if let Some(button) = pressed.filter(|_| may_start && self.drag.is_none()) {
             started = true;
             let secondary = button == PointerButton::Secondary;
-            let color = if secondary {
-                self.secondary
-            } else {
-                self.primary
-            };
+            let pixel = self.pixel(secondary);
             if button == PointerButton::Middle || space {
                 self.drag = Some(Drag::Pan);
             } else if alt || self.tool == Tool::Eyedropper {
                 self.drag = Some(Drag::Pick { secondary });
+            } else if self.tool == Tool::Slice {
+                self.playback = None;
+                self.drag = Some(Drag::Slice(self.grab_slice(pos)));
             } else if self.tool == Tool::Fill {
-                self.playing_since = None;
-                self.doc.flood_fill(pixel.0, pixel.1, color);
+                self.playback = None;
+                self.doc.flood_fill(cell.0, cell.1, pixel);
                 self.doc.commit();
             } else {
-                self.playing_since = None;
-                let color = if self.tool == Tool::Eraser {
+                self.playback = None;
+                let pixel = if self.tool == Tool::Eraser {
                     TRANSPARENT
                 } else {
-                    color
+                    pixel
                 };
-                self.drag = Some(Drag::Draw { color, last: pixel });
+                self.drag = Some(Drag::Draw { pixel, last: cell });
             }
         }
 
-        match &mut self.drag {
+        // Taken out so that the arms can use the rest of the app.
+        let mut drag = self.drag.take();
+        match &mut drag {
             Some(Drag::Pan) => {
                 if !started {
                     self.canvas.pan_by(delta);
                 }
             }
             Some(Drag::Pick { secondary }) => {
-                // Picks what is visible, not just the active layer.
-                let frame = self.doc.active_frame();
-                if let Some(color) = self.doc.sprite().color_at(frame, pixel.0, pixel.1) {
-                    self.editing_secondary = *secondary;
-                    if *secondary {
-                        self.secondary = color;
-                    } else {
-                        self.primary = color;
-                    }
-                }
+                self.pick(position, *secondary);
             }
-            Some(Drag::Draw { color, last }) if started || *last != pixel => {
-                self.doc.line(*last, pixel, self.brush_size, *color);
-                *last = pixel;
+            Some(Drag::Draw { pixel, last }) if started || *last != cell => {
+                self.doc.line(*last, cell, self.brush_size, *pixel);
+                *last = cell;
             }
+            Some(Drag::Slice(slice)) => self.drag_slice(slice, position),
             None | Some(Drag::Draw { .. }) => {}
         }
+        self.drag = drag;
         if !any_down {
             self.end_drag();
+        }
+    }
+
+    /// Takes the colour, or tile, at a position.
+    fn pick(&mut self, (x, y): (i32, i32), secondary: bool) {
+        let (layer, frame) = (self.doc.active_layer(), self.doc.active_frame());
+        let sprite = self.doc.sprite();
+        if self.doc.places_tiles() {
+            let tile = sprite.tile_at(layer, frame, x, y);
+            if let Some(tile) = tile.filter(|tile| *tile != Tile::EMPTY) {
+                self.tile = tile;
+            }
+            return;
+        }
+        // Picks what is visible, not just the active layer.
+        if let Some(color) = sprite.color_at(frame, x, y) {
+            let index = sprite.index_at(layer, frame, x, y);
+            let index = index.filter(|i| sprite.palette().get(*i) == Some(&color));
+            self.editing_secondary = secondary;
+            *self.edited_ink() = Ink { color, index };
         }
     }
 
@@ -908,10 +1108,16 @@ impl App {
                 }
             },
             Command::NewLayer => self.doc.add_layer(),
+            Command::NewTilemap => self.new_tilemap(),
+            Command::Group => self.doc.group_layer(),
+            Command::Ungroup => self.doc.ungroup(),
             Command::DeleteLayer => self.doc.remove_layer(),
+            Command::ConvertToIndexed => self.doc.convert_to_indexed(),
+            Command::ConvertToRgb => self.doc.convert_to_rgb(),
             Command::NewFrame => self.add_frame(true),
             Command::NewEmptyFrame => self.add_frame(false),
             Command::DeleteFrame => self.doc.remove_frame(),
+            Command::NewTag => self.new_tag(),
             Command::Play => self.toggle_playback(ctx),
             Command::ToggleTimeline => self.show_timeline(!self.timeline_open),
         }
@@ -1008,7 +1214,7 @@ impl App {
         } else if flat {
             encode_png(&self.doc.sprite().flatten(0)).map_err(|e| e.to_string())
         } else {
-            Err("PNG can't hold layers or frames. Save as .aseprite, or use Export.".into())
+            Err("PNG can't hold everything in this sprite. Save as .aseprite, or use Export.".into())
         };
         match bytes.and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string())) {
             Ok(()) => {
@@ -1053,7 +1259,11 @@ impl App {
         self.name = UNTITLED.into();
         self.drag = None;
         self.rename = None;
-        self.playing_since = None;
+        self.playback = None;
+        self.slice = None;
+        self.slice_name = None;
+        self.primary.index = None;
+        self.secondary.index = None;
         if self.doc.sprite().frames().len() > 1 {
             self.timeline_open = true;
         }
@@ -1070,6 +1280,12 @@ impl App {
                 ui.set_width(300.0);
                 match &mut dialog {
                     Dialog::New { width, height } => self.new_dialog(ui, width, height),
+                    Dialog::Tilemap {
+                        tileset,
+                        width,
+                        height,
+                    } => self.tilemap_dialog(ui, tileset, width, height),
+                    Dialog::Tag { index, tag } => self.tag_dialog(ui, *index, tag),
                     Dialog::Unsaved(pending) => self.unsaved_dialog(ui, *pending),
                     Dialog::Message(message) => {
                         ui.label(message.as_str());
@@ -1086,66 +1302,30 @@ impl App {
 
     /// Dialog bodies return whether the dialog is finished.
     fn new_dialog(&mut self, ui: &mut egui::Ui, width: &mut u32, height: &mut u32) -> bool {
-        // Enter creates, unless it is pressing a button that has the focus.
-        let ctx = ui.ctx().clone();
-        let free = ctx.text_edit_focused() || ctx.memory(|m| m.focused().is_none());
-        let enter = free && ctx.input(|i| i.key_pressed(Key::Enter));
-
+        let enter = enter_pressed(ui.ctx());
         ui.heading("New sprite");
         ui.add_space(4.0);
         size_preview(ui, *width, *height);
         ui.add_space(4.0);
 
-        ui.horizontal(|ui| {
-            let gap = 6.0;
-            ui.spacing_mut().item_spacing.x = gap;
-            ui.visuals_mut().selection.bg_fill = theme::HOVER;
-            let count = SIZE_PRESETS.len() as f32;
-            let button = vec2((ui.available_width() - gap * (count - 1.0)) / count, 30.0);
-            for size in SIZE_PRESETS {
-                let selected = (*width, *height) == (size, size);
-                let mut preset = egui::Button::new(size.to_string()).selected(selected);
-                if selected {
-                    preset = preset.stroke(Stroke::new(1.5, theme::ACCENT));
-                }
-                let hint = format!("{size} × {size} px");
-                if ui.add_sized(button, preset).on_hover_text(hint).clicked() {
-                    (*width, *height) = (size, size);
-                }
-            }
-        });
+        let labels = SIZE_PRESETS.map(|size| size.to_string());
+        let labels = labels.each_ref().map(String::as_str);
+        let selected = SIZE_PRESETS
+            .iter()
+            .position(|size| (*width, *height) == (*size, *size));
+        if let Some(choice) = choices(ui, &labels, selected, 6.0) {
+            (*width, *height) = (SIZE_PRESETS[choice], SIZE_PRESETS[choice]);
+        }
         ui.add_space(4.0);
-
-        // The fields and the buttons below share two columns.
-        let gap = 12.0;
-        let column = (ui.available_width() - gap) / 2.0;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            for (label, value) in [("Width", &mut *width), ("Height", &mut *height)] {
-                ui.vertical(|ui| {
-                    ui.set_width(column);
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    let label = ui.colored_label(theme::MUTED, label).id;
-                    let field = egui::DragValue::new(value)
-                        .range(1..=MAX_SIZE)
-                        .suffix(" px");
-                    ui.add_sized(vec2(column, 32.0), field).labelled_by(label);
-                });
-            }
-        });
+        let fields = [("Width", &mut *width), ("Height", &mut *height)];
+        size_fields(ui, fields, MAX_SIZE);
         ui.add_space(12.0);
 
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            let size = vec2(column, 34.0);
-            let cancel = ui.add_sized(size, egui::Button::new("Cancel")).clicked();
-            let create = primary_button_sized(ui, "Create", size).clicked() || enter;
-            if create && !cancel {
-                self.set_sprite(Sprite::new(*width, *height), None);
-            }
-            create || cancel
-        })
-        .inner
+        let (create, cancel) = dialog_buttons(ui, "Create", enter);
+        if create {
+            self.set_sprite(Sprite::new(*width, *height), None);
+        }
+        create || cancel
     }
 
     fn unsaved_dialog(&mut self, ui: &mut egui::Ui, pending: Pending) -> bool {
@@ -1200,6 +1380,43 @@ fn has_extension(path: &Path, extensions: &[&str]) -> bool {
 fn stem(path: &Path) -> String {
     let stem = path.file_stem().unwrap_or(path.as_os_str());
     stem.to_string_lossy().into_owned()
+}
+
+/// Whether Enter confirms a dialog, rather than pressing a focused button.
+fn enter_pressed(ctx: &egui::Context) -> bool {
+    let free = ctx.text_edit_focused() || ctx.memory(|m| m.focused().is_none());
+    free && ctx.input(|i| i.key_pressed(Key::Enter))
+}
+
+/// Gap between the two columns that a dialog's fields and buttons share.
+const DIALOG_GAP: f32 = 12.0;
+
+fn size_fields(ui: &mut egui::Ui, fields: [(&str, &mut u32); 2], max: u32) {
+    let column = (ui.available_width() - DIALOG_GAP) / 2.0;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = DIALOG_GAP;
+        for (label, value) in fields {
+            ui.vertical(|ui| {
+                ui.set_width(column);
+                ui.spacing_mut().item_spacing.y = 4.0;
+                let label = ui.colored_label(theme::MUTED, label).id;
+                let field = egui::DragValue::new(value).range(1..=max).suffix(" px");
+                ui.add_sized(vec2(column, 32.0), field).labelled_by(label);
+            });
+        }
+    });
+}
+
+/// Returns whether to go ahead, and whether to cancel.
+fn dialog_buttons(ui: &mut egui::Ui, action: &str, enter: bool) -> (bool, bool) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = DIALOG_GAP;
+        let size = vec2((ui.available_width() - DIALOG_GAP) / 2.0, 34.0);
+        let cancel = ui.add_sized(size, egui::Button::new("Cancel")).clicked();
+        let confirm = primary_button_sized(ui, action, size).clicked() || enter;
+        (confirm && !cancel, cancel)
+    })
+    .inner
 }
 
 /// Menu entries stay flat until hovered.

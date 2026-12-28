@@ -1,15 +1,25 @@
 //! The sprite document model. Knows nothing about windows or UI.
 
 mod aseprite;
+mod blend;
 pub mod brand;
+mod color_mode;
 mod document;
 mod image;
 pub mod palette;
 mod png_io;
+mod slice;
 mod sprite;
+mod tag;
+mod tile;
 
 pub use aseprite::{AsepriteError, Loaded, decode_aseprite, encode_aseprite, is_aseprite};
-pub use document::{Changes, Document};
-pub use image::{Color, Image, MAX_SIZE, Region, TRANSPARENT};
+pub use blend::BlendMode;
+pub use color_mode::{ColorMode, MAX_INDEXED};
+pub use document::{Changes, Document, LABEL_COLORS};
+pub use image::{Color, Image, MAX_SIZE, Pixel, Region, TRANSPARENT};
 pub use png_io::{PngError, decode_png, encode_png};
-pub use sprite::{Frame, Layer, MAX_FRAMES, MAX_LAYERS, Sprite};
+pub use slice::{Bounds, Slice, SliceKey};
+pub use sprite::{Frame, Layer, LayerKind, MAX_FRAMES, MAX_LAYERS, Sprite};
+pub use tag::{Direction, Tag};
+pub use tile::{MAX_TILE_SIZE, MAX_TILES, Tile, Tileset};
