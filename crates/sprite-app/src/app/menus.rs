@@ -55,6 +55,7 @@ impl App {
             ("File", menu(&|menu| self.file_menu(menu))),
             ("Edit", menu(&|menu| self.edit_menu(menu))),
             ("Sprite", menu(&|menu| self.sprite_menu(menu))),
+            ("Palette", menu(&|menu| self.palette_menu(menu))),
             ("Layer", menu(&|menu| self.layer_menu(menu))),
             ("Frame", menu(&|menu| self.frame_menu(menu))),
             ("View", menu(&|menu| self.view_menu(menu))),
@@ -268,6 +269,15 @@ impl App {
         build: impl FnOnce(&Self, &mut Menu),
     ) {
         self.show_menu(Popup::context_menu(response), response.secondary_clicked(), build);
+    }
+
+    /// Shows a menu when a button is clicked.
+    pub(super) fn button_menu(
+        &mut self,
+        button: &Response,
+        build: impl FnOnce(&Self, &mut Menu),
+    ) {
+        self.show_menu(Popup::menu(button), button.clicked(), build);
     }
 
     /// `opens` is whether it was asked for just now.

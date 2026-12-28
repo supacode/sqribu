@@ -73,7 +73,7 @@ impl Sprite {
     }
 
     /// Images holding colours, which leaves out tilemaps.
-    fn pictures(&self) -> impl Iterator<Item = &Arc<Image>> {
+    pub(crate) fn pictures(&self) -> impl Iterator<Item = &Arc<Image>> {
         let layers = self.layers.iter().filter(|l| l.kind == LayerKind::Image);
         let tiles = self.tilesets.iter().flat_map(|t| &t.tiles);
         layers.flat_map(|l| &l.cels).chain(tiles)

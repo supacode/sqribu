@@ -1,0 +1,350 @@
+//! Loading and saving palettes, and choosing one from a list.
+
+use std::path::{Path, PathBuf};
+
+use eframe::egui::{
+    self, Align2, FontId, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
+    accesskit::Role, pos2, vec2,
+};
+use egui_phosphor::regular as icon;
+use sprite_core::{
+    Color, PaletteFormat, PaletteOrder, decode_aseprite, decode_png,
+    palette::PRESETS,
+    palette_from_image,
+};
+
+use super::{
+    ASEPRITE, App, Command, Dialog, PNG, dialog_buttons, enter_pressed, has_extension, menu::Menu,
+    stem, theme,
+};
+use crate::widgets::{checker, choices, color32, small_icon};
+
+const ROW: f32 = 46.0;
+/// Most colours a sprite's palette can have.
+const MOST: usize = sprite_core::MAX_INDEXED;
+
+/// A palette that the user keeps for other sprites.
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(super) struct OwnPreset {
+    name: String,
+    colors: Vec<Color>,
+}
+
+/// The dialog for using another palette.
+pub(super) struct PaletteChoice {
+    /// One from a file. Otherwise there is a list to choose from.
+    loaded: Option<OwnPreset>,
+    /// Position in the list, with the user's own ones first.
+    selected: usize,
+    /// Whether indexed artwork keeps its positions in the palette.
+    keep_positions: bool,
+}
+
+impl App {
+    pub(super) fn palette_menu(&self, menu: &mut Menu) {
+        self.item(menu, Command::PalettePresets);
+        self.item(menu, Command::SavePreset);
+        menu.separator();
+        self.item(menu, Command::LoadPalette);
+        self.item(menu, Command::SavePalette);
+        menu.separator();
+        self.item(menu, Command::PaletteFromSprite);
+        menu.separator();
+        for order in PaletteOrder::ALL {
+            self.item(menu, Command::SortPalette(order));
+        }
+        self.item(menu, Command::ReversePalette);
+    }
+
+    pub(super) fn choose_palette(&mut self) {
+        self.dialog = Some(Dialog::Palette(PaletteChoice {
+            loaded: None,
+            // The first one that comes with the app.
+            selected: self.presets.len(),
+            keep_positions: false,
+        }));
+    }
+
+    pub(super) fn ask_for_palette(&mut self) {
+        let extensions = PaletteFormat::ALL.map(PaletteFormat::extension);
+        let all: Vec<&str> = [&extensions[..], ASEPRITE, PNG].concat();
+        let picked = rfd::FileDialog::new()
+            .set_title("Load palette")
+            .add_filter("Palettes, sprites and images", &all)
+            .pick_file();
+        if let Some(path) = picked {
+            self.load_palette(&path);
+        }
+    }
+
+    /// Uses the palette in a file, or the colours of an image.
+    pub fn load_palette(&mut self, path: &Path) {
+        let mut colors = match read_palette(path) {
+            Ok(colors) => colors,
+            Err(e) => return self.fail("load", path, &e),
+        };
+        let count = colors.len();
+        colors.truncate(MOST);
+        if self.project.doc.sprite().is_indexed() {
+            // What happens to the artwork is up to the user.
+            self.dialog = Some(Dialog::Palette(PaletteChoice {
+                loaded: Some(OwnPreset {
+                    name: stem(path),
+                    colors,
+                }),
+                selected: 0,
+                keep_positions: false,
+            }));
+            return;
+        }
+        self.use_palette(&colors, false);
+        if count > MOST {
+            self.message(format!("The file has {count} colors. The first {MOST} were loaded."));
+        }
+    }
+
+    fn use_palette(&mut self, colors: &[Color], keep_positions: bool) {
+        self.project.doc.set_palette(colors, keep_positions);
+        self.palette_moved();
+    }
+
+    /// The drawing colors stay, but their entries may be elsewhere.
+    pub(super) fn palette_moved(&mut self) {
+        self.primary.index = None;
+        self.secondary.index = None;
+    }
+
+    pub(super) fn ask_where_to_save_palette(&mut self) {
+        let name = stem(Path::new(&self.project.file_name()));
+        let mut dialog = rfd::FileDialog::new()
+            .set_title("Save palette")
+            .set_file_name(format!("{name}.gpl"));
+        for format in PaletteFormat::ALL {
+            dialog = dialog.add_filter(format.name(), &[format.extension()]);
+        }
+        if let Some(path) = dialog.save_file() {
+            self.save_palette(path);
+        }
+    }
+
+    /// Writes the palette in the format that the name asks for.
+    pub fn save_palette(&mut self, path: PathBuf) {
+        let written = match palette_format(&path) {
+            Some(format) => {
+                let bytes = format.encode(self.project.doc.sprite().palette(), &stem(&path));
+                std::fs::write(&path, bytes).map_err(|e| e.to_string())
+            }
+            None => {
+                let known = PaletteFormat::ALL.map(|format| format!(".{}", format.extension()));
+                Err(format!("The name has to end in one of {}.", known.join(", ")))
+            }
+        };
+        if let Err(e) = written {
+            self.fail("save", &path, &e);
+        }
+    }
+
+    pub(super) fn palette_dialog(&mut self, ui: &mut Ui, choice: &mut PaletteChoice) -> bool {
+        let enter = enter_pressed(ui.ctx());
+        let mut accept = false;
+        if let Some(loaded) = &choice.loaded {
+            ui.heading("Load palette");
+            ui.add_space(8.0);
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
+            paint_preset(ui, rect, &loaded.name, "", &loaded.colors);
+        } else {
+            ui.heading("Palette presets");
+            ui.add_space(8.0);
+            accept = self.preset_list(ui, &mut choice.selected);
+        }
+        if self.project.doc.sprite().is_indexed() {
+            ui.add_space(12.0);
+            ui.colored_label(theme::colors().muted, "What the artwork gets");
+            ui.add_space(2.0);
+            let selected = usize::from(choice.keep_positions);
+            let labels = ["Closest colors", "Colors at the same positions"];
+            if let Some(picked) = choices(ui, &labels, Some(selected), 6.0) {
+                choice.keep_positions = picked == 1;
+            }
+        }
+        ui.add_space(12.0);
+        let (confirm, cancel) = dialog_buttons(ui, "Use Palette", enter);
+        if confirm || accept {
+            let own = choice.loaded.as_ref().or(self.presets.get(choice.selected));
+            let colors = match own {
+                Some(own) => own.colors.clone(),
+                None => PRESETS[choice.selected - self.presets.len()].colors.to_vec(),
+            };
+            self.use_palette(&colors, choice.keep_positions);
+        }
+        confirm || accept || cancel
+    }
+
+    /// Returns whether one was double-clicked.
+    fn preset_list(&mut self, ui: &mut Ui, selected: &mut usize) -> bool {
+        let mut accept = false;
+        let mut removed = None;
+        let height = (ui.ctx().content_rect().height() - 320.0).clamp(ROW, 8.5 * ROW);
+        let list = ScrollArea::vertical().max_height(height).min_scrolled_height(height);
+        list.show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            let own = self.presets.iter().map(|own| (own.name.as_str(), "", &own.colors[..]));
+            let ours = PRESETS.iter().map(|preset| (preset.name, preset.author, preset.colors));
+            for (index, (name, author, colors)) in own.chain(ours).enumerate() {
+                // Leaves room for the scroll bar.
+                let size = vec2(ui.available_width() - 14.0, ROW);
+                let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+                let on = *selected == index;
+                if on || response.hovered() || response.has_focus() {
+                    let fill = if on { theme::colors().hover } else { theme::colors().raised };
+                    ui.painter().rect_filled(rect, theme::RADIUS, fill);
+                }
+                if on {
+                    let line = Stroke::new(1.5, theme::ACCENT);
+                    ui.painter().rect_stroke(rect, theme::RADIUS, line, StrokeKind::Inside);
+                }
+                paint_preset(ui, rect, name, author, colors);
+                response.widget_info(|| {
+                    let label = format!("{name} palette");
+                    WidgetInfo::selected(Role::Button, true, on, label)
+                });
+                if response.clicked() {
+                    *selected = index;
+                }
+                accept |= response.double_clicked();
+                if index < self.presets.len() {
+                    let corner = pos2(rect.right() - 28.0, rect.top() + 2.0);
+                    let area = Rect::from_min_size(corner, vec2(24.0, 22.0));
+                    let id = ui.scope_id().with(("remove", index));
+                    let label = format!("Delete preset {name}");
+                    if small_icon(ui, area, id, icon::TRASH, &label, false).clicked() {
+                        removed = Some(index);
+                    }
+                }
+            }
+        });
+        if let Some(index) = removed {
+            self.presets.remove(index);
+            *selected -= usize::from(*selected > index);
+            return false;
+        }
+        accept
+    }
+
+    pub(super) fn save_preset_dialog(&mut self, ui: &mut Ui, name: &mut String) -> bool {
+        let enter = enter_pressed(ui.ctx());
+        ui.heading("Save as preset");
+        ui.add_space(8.0);
+        let label = ui.colored_label(theme::colors().muted, "Name").id;
+        let field = egui::TextEdit::singleline(name)
+            .char_limit(60)
+            .desired_width(f32::INFINITY);
+        ui.add(field).labelled_by(label);
+        let trimmed = name.trim();
+        let existing = self.presets.iter().position(|own| own.name == trimmed);
+        if existing.is_some() {
+            ui.add_space(4.0);
+            ui.colored_label(theme::colors().muted, "Replaces your preset with that name.");
+        }
+        ui.add_space(12.0);
+        let (save, cancel) = dialog_buttons(ui, "Save", enter);
+        // Without a name there would be nothing to choose it by.
+        let save = save && !trimmed.is_empty();
+        if save {
+            let preset = OwnPreset {
+                name: trimmed.to_owned(),
+                colors: self.project.doc.sprite().palette().to_vec(),
+            };
+            match existing {
+                Some(index) => self.presets[index] = preset,
+                None => self.presets.push(preset),
+            }
+        }
+        save || cancel
+    }
+
+    pub(super) fn save_preset(&mut self) {
+        let name = stem(Path::new(&self.project.file_name()));
+        self.dialog = Some(Dialog::SavePreset(name));
+    }
+
+    pub(super) fn palette_from_sprite_dialog(&mut self, ui: &mut Ui, limit: &mut usize) -> bool {
+        let enter = enter_pressed(ui.ctx());
+        ui.heading("Palette from sprite");
+        ui.add_space(8.0);
+        ui.label("Replaces the palette with the colors of all layers and frames.");
+        if self.project.doc.sprite().is_indexed() {
+            ui.label("If there are more than the limit, the artwork takes the closest ones.");
+        }
+        ui.add_space(8.0);
+        let label = ui.colored_label(theme::colors().muted, "Colors at most").id;
+        let most = MOST - usize::from(self.project.doc.sprite().is_indexed());
+        let field = egui::DragValue::new(limit).range(1..=most).speed(0.5);
+        ui.add_sized(vec2(ui.available_width(), 32.0), field).labelled_by(label);
+        ui.add_space(12.0);
+        let (create, cancel) = dialog_buttons(ui, "Create", enter);
+        if create {
+            self.project.doc.palette_from_artwork(*limit);
+            self.palette_moved();
+        }
+        create || cancel
+    }
+}
+
+/// The name of a palette, with all of its colours below.
+fn paint_preset(ui: &Ui, rect: Rect, name: &str, author: &str, colors: &[Color]) {
+    let inner = rect.shrink2(vec2(10.0, 6.0));
+    let painter = ui.painter();
+    let text = FontId::proportional(13.0);
+    let shown = painter.with_clip_rect(inner.with_max_x(inner.right() - 24.0));
+    let name = shown.text(inner.left_top(), Align2::LEFT_TOP, name, text, theme::colors().text);
+    let count = match colors.len() {
+        1 => "1 color".to_owned(),
+        count => format!("{count} colors"),
+    };
+    let details = if author.is_empty() { count } else { format!("{count}, by {author}") };
+    let pos = pos2(name.right() + 8.0, name.center().y);
+    let small = FontId::proportional(11.0);
+    shown.text(pos, Align2::LEFT_CENTER, details, small, theme::colors().muted);
+
+    let strip = inner.with_min_y(inner.bottom() - 13.0);
+    if colors.iter().any(|color| color[3] != 255) {
+        checker(painter, strip, 4.0);
+    }
+    let edge = |i: usize| strip.left() + strip.width() * i as f32 / colors.len() as f32;
+    for (i, color) in colors.iter().enumerate() {
+        let part = Rect::from_x_y_ranges(edge(i)..=edge(i + 1), strip.y_range());
+        painter.rect_filled(part, 0.0, color32(*color));
+    }
+}
+
+fn palette_format(path: &Path) -> Option<PaletteFormat> {
+    PaletteFormat::from_extension(path.extension()?.to_str()?)
+}
+
+fn read_palette(path: &Path) -> Result<Vec<Color>, String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    if let Some(format) = palette_format(path) {
+        return format.decode(&bytes).map_err(|e| e.to_string());
+    }
+    if has_extension(path, ASEPRITE) {
+        let loaded = decode_aseprite(&bytes).map_err(|e| e.to_string())?;
+        return Ok(loaded.sprite.palette().to_vec());
+    }
+    let image = decode_png(&bytes).map_err(|e| e.to_string())?;
+    palette_from_image(&image).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn presets_can_be_used() {
+        assert_eq!(PRESETS[0].colors, sprite_core::palette::DEFAULT);
+        for (index, preset) in PRESETS.iter().enumerate() {
+            assert!((2..=MOST).contains(&preset.colors.len()), "{}", preset.name);
+            assert!(PRESETS[..index].iter().all(|other| other.name != preset.name));
+        }
+    }
+}
