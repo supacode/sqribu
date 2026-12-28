@@ -37,23 +37,18 @@ pub fn decode_png(bytes: &[u8]) -> Result<Image, PngError> {
         return Err(PngError::TooLarge { width, height });
     }
 
-    let mut image = Image::new(width, height);
     // Transformed output is RGBA or, for greyscale sources, grey + alpha.
-    if reader.output_color_type().0 == png::ColorType::Rgba {
-        reader
-            .next_frame(image.as_bytes_mut())
-            .map_err(PngError::Decode)?;
+    let grey = reader.output_color_type().0 != png::ColorType::Rgba;
+    let channels = if grey { 2 } else { 4 };
+    let mut raw = vec![0; width as usize * height as usize * channels];
+    reader.next_frame(&mut raw).map_err(PngError::Decode)?;
+    let pixels = if grey {
+        let (pairs, _) = raw.as_chunks();
+        pairs.iter().map(|&[g, a]| [g, g, g, a]).collect()
     } else {
-        let mut grey_alpha = vec![0; width as usize * height as usize * 2];
-        reader
-            .next_frame(&mut grey_alpha)
-            .map_err(PngError::Decode)?;
-        let (rgba, _) = image.as_bytes_mut().as_chunks_mut::<4>();
-        for (pixel, ga) in rgba.iter_mut().zip(grey_alpha.as_chunks::<2>().0) {
-            *pixel = [ga[0], ga[0], ga[0], ga[1]];
-        }
-    }
-    Ok(image)
+        raw.as_chunks().0.to_vec()
+    };
+    Ok(Image::from_pixels(width, height, pixels))
 }
 
 pub fn encode_png(image: &Image) -> Result<Vec<u8>, PngError> {
@@ -63,7 +58,7 @@ pub fn encode_png(image: &Image) -> Result<Vec<u8>, PngError> {
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().map_err(PngError::Encode)?;
     writer
-        .write_image_data(image.as_bytes())
+        .write_image_data(image.pixels().as_flattened())
         .map_err(PngError::Encode)?;
     writer.finish().map_err(PngError::Encode)?;
     Ok(out)
@@ -79,8 +74,8 @@ mod tests {
         let mut doc = Document::new(3, 2);
         doc.stamp(0, 0, 1, [255, 0, 10, 255]);
         doc.stamp(2, 1, 1, [1, 2, 3, 77]);
-        let bytes = encode_png(doc.image()).unwrap();
-        assert_eq!(&decode_png(&bytes).unwrap(), doc.image());
+        let bytes = encode_png(doc.active_cel()).unwrap();
+        assert_eq!(&decode_png(&bytes).unwrap(), doc.active_cel());
     }
 
     #[test]

@@ -1,8 +1,8 @@
 //! Small building blocks shared across the interface.
 
 use eframe::egui::{
-    self, Align2, Color32, FontId, Painter, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2,
-    WidgetInfo, accesskit::Role, pos2, vec2,
+    self, Align2, Color32, FontId, Id, Painter, Rect, Response, Sense, Stroke, StrokeKind, Ui,
+    Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 use sprite_core::Color;
 
@@ -22,7 +22,31 @@ pub fn section(ui: &mut Ui, title: &str, first: bool) {
         ui.painter().hline(x, y, Stroke::new(1.0, theme::LINE));
         ui.add_space(12.0);
     }
+    heading(ui, title);
+}
+
+pub fn heading(ui: &mut Ui, title: &str) {
     ui.label(egui::RichText::new(title).font(theme::semibold(13.0)));
+}
+
+/// An icon toggle placed inside a list row.
+pub fn small_icon(
+    ui: &mut Ui,
+    rect: Rect,
+    id: Id,
+    icon: &str,
+    label: &str,
+    strong: bool,
+) -> Response {
+    let response = ui.interact(rect, id, Sense::click());
+    let color = if strong || response.hovered() {
+        theme::TEXT
+    } else {
+        theme::MUTED
+    };
+    paint_icon(ui.painter(), rect, icon, 15.0, color);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+    response.on_hover_text(label)
 }
 
 /// A muted label with its value to the right, filling `width`.
@@ -60,9 +84,25 @@ pub fn icon_button(ui: &mut Ui, icon: &str, label: &str, hint: &str, enabled: bo
 
 /// A tool in the dock; filled with the accent colour while selected.
 pub fn tool_button(ui: &mut Ui, icon: &str, label: &str, hint: &str, selected: bool) -> Response {
+    dock_button(ui, icon, label, hint, selected, theme::ACCENT)
+}
+
+/// Shows or hides a panel. Quieter than a tool, as it is not one.
+pub fn panel_button(ui: &mut Ui, icon: &str, label: &str, hint: &str, open: bool) -> Response {
+    dock_button(ui, icon, label, hint, open, theme::HOVER)
+}
+
+fn dock_button(
+    ui: &mut Ui,
+    icon: &str,
+    label: &str,
+    hint: &str,
+    selected: bool,
+    selected_fill: Color32,
+) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(46.0, 38.0), Sense::click());
     let fill = if selected {
-        theme::ACCENT
+        selected_fill
     } else if response.hovered() || response.has_focus() {
         theme::RAISED
     } else {

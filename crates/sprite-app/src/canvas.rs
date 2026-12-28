@@ -4,7 +4,7 @@ use eframe::egui::{
     self, Color32, ColorImage, Pos2, Rect, Stroke, StrokeKind, TextureHandle, TextureOptions, Vec2,
     pos2, vec2,
 };
-use sprite_core::Image;
+use sprite_core::{Image, Region, Sprite};
 
 const LEVELS: [f32; 15] = [
     0.125, 0.25, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0,
@@ -18,25 +18,44 @@ pub struct Canvas {
     /// Offset of the sprite's centre from the viewport's centre, in points.
     pan: Vec2,
     fit_next_frame: bool,
+    /// Whether the view is still as [`Self::fit`] left it.
+    fitted: bool,
+    /// Sprite size in pixels.
+    size: Vec2,
     sprite: TextureHandle,
     checker: TextureHandle,
 }
 
 impl Canvas {
-    pub fn new(ctx: &egui::Context, image: &Image) -> Self {
+    pub fn new(ctx: &egui::Context, sprite: &Sprite) -> Self {
         let (a, b) = (Color32::from_gray(52), Color32::from_gray(64));
         let checker = ColorImage::new([2, 2], vec![a, b, b, a]);
         Self {
             zoom: 1.0,
             pan: Vec2::ZERO,
             fit_next_frame: true,
-            sprite: ctx.load_texture("sprite", to_texture(image), TextureOptions::NEAREST),
+            fitted: true,
+            size: size_of(sprite),
+            sprite: ctx.load_texture(
+                "sprite",
+                to_texture(&sprite.flatten(0)),
+                TextureOptions::NEAREST,
+            ),
             checker: ctx.load_texture("checker", checker, TextureOptions::NEAREST_REPEAT),
         }
     }
 
-    pub fn upload(&mut self, image: &Image) {
-        self.sprite.set(to_texture(image), TextureOptions::NEAREST);
+    /// Redraws part of a frame, or all of it if the sprite changed size.
+    pub fn upload(&mut self, sprite: &Sprite, frame: usize, region: Region) {
+        if self.size != size_of(sprite) || region == sprite.full_region() {
+            self.size = size_of(sprite);
+            let image = to_texture(&sprite.flatten(frame));
+            self.sprite.set(image, TextureOptions::NEAREST);
+        } else {
+            let image = to_texture(&sprite.flatten_region(frame, region));
+            let pos = [region.x as usize, region.y as usize];
+            self.sprite.set_partial(pos, image, TextureOptions::NEAREST);
+        }
     }
 
     pub fn zoom(&self) -> f32 {
@@ -48,19 +67,26 @@ impl Canvas {
         self.fit_next_frame = true;
     }
 
+    /// Panels opened or closed: fit again, unless the user chose their own view.
+    pub fn space_changed(&mut self) {
+        self.fit_next_frame |= self.fitted;
+    }
+
     /// `clear` is the part of the viewport not covered by floating panels.
-    pub fn apply_pending_fit(&mut self, viewport: Rect, clear: Rect, image: &Image) {
+    pub fn apply_pending_fit(&mut self, viewport: Rect, clear: Rect) {
         if std::mem::take(&mut self.fit_next_frame) {
-            let room = clear.size() * 0.92 / size_of(image);
+            let room = clear.size() * 0.92 / self.size;
             let max = room.x.min(room.y);
             let fitting = LEVELS.iter().rev().find(|level| **level <= max);
             self.zoom = *fitting.unwrap_or(&LEVELS[0]);
             self.pan = clear.center() - viewport.center();
+            self.fitted = true;
         }
     }
 
     pub fn pan_by(&mut self, delta: Vec2) {
         self.pan += delta;
+        self.fitted = false;
     }
 
     /// Moves to the next zoom level in or out, keeping `anchor` still.
@@ -80,24 +106,25 @@ impl Canvas {
         let from_center = anchor - viewport.center();
         self.pan = from_center - (from_center - self.pan) * (zoom / self.zoom);
         self.zoom = zoom;
+        self.fitted = false;
     }
 
-    pub fn sprite_rect(&self, viewport: Rect, image: &Image) -> Rect {
-        let size = size_of(image) * self.zoom;
+    pub fn sprite_rect(&self, viewport: Rect) -> Rect {
+        let size = self.size * self.zoom;
         // Whole points keep the pixel edges crisp.
         let min = viewport.center() + self.pan - size / 2.0;
         Rect::from_min_size(min.round(), size)
     }
 
     /// The sprite pixel under a screen position; may lie outside the sprite.
-    pub fn pixel_at(&self, pos: Pos2, viewport: Rect, image: &Image) -> (i32, i32) {
-        let p = (pos - self.sprite_rect(viewport, image).min) / self.zoom;
+    pub fn pixel_at(&self, pos: Pos2, viewport: Rect) -> (i32, i32) {
+        let p = (pos - self.sprite_rect(viewport).min) / self.zoom;
         (p.x.floor() as i32, p.y.floor() as i32)
     }
 
     /// The sprite on its own, scaled to fit inside `rect`.
-    pub fn paint_preview(&self, painter: &egui::Painter, rect: Rect, image: &Image) {
-        let size = size_of(image);
+    pub fn paint_preview(&self, painter: &egui::Painter, rect: Rect) {
+        let size = self.size;
         let scale = (rect.width() / size.x).min(rect.height() / size.y);
         // Enlarge only by whole steps so every pixel stays the same size.
         let scale = if scale > 1.0 { scale.floor() } else { scale };
@@ -107,8 +134,8 @@ impl Canvas {
         painter.image(self.sprite.id(), target, unit, Color32::WHITE);
     }
 
-    pub fn paint(&self, painter: &egui::Painter, viewport: Rect, image: &Image) {
-        let rect = self.sprite_rect(viewport, image);
+    pub fn paint(&self, painter: &egui::Painter, viewport: Rect) {
+        let rect = self.sprite_rect(viewport);
         let unit = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         let checker_uv = Rect::from_min_size(Pos2::ZERO, rect.size() / (2.0 * CHECKER_CELL));
         painter.image(self.checker.id(), rect, checker_uv, Color32::WHITE);
@@ -135,13 +162,12 @@ impl Canvas {
         &self,
         painter: &egui::Painter,
         viewport: Rect,
-        image: &Image,
         pixel: (i32, i32),
         size: i32,
     ) {
         let left_top = vec2((pixel.0 - size / 2) as f32, (pixel.1 - size / 2) as f32);
         let rect = Rect::from_min_size(
-            self.sprite_rect(viewport, image).min + left_top * self.zoom,
+            self.sprite_rect(viewport).min + left_top * self.zoom,
             Vec2::splat(size as f32 * self.zoom),
         );
         painter.rect_stroke(
@@ -159,11 +185,11 @@ impl Canvas {
     }
 }
 
-fn size_of(image: &Image) -> Vec2 {
-    vec2(image.width() as f32, image.height() as f32)
+fn size_of(sprite: &Sprite) -> Vec2 {
+    vec2(sprite.width() as f32, sprite.height() as f32)
 }
 
 fn to_texture(image: &Image) -> ColorImage {
     let size = [image.width() as usize, image.height() as usize];
-    ColorImage::from_rgba_unmultiplied(size, image.as_bytes())
+    ColorImage::from_rgba_unmultiplied(size, image.pixels().as_flattened())
 }

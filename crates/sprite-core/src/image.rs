@@ -3,14 +3,38 @@ pub type Color = [u8; 4];
 
 pub const TRANSPARENT: Color = [0; 4];
 
-/// Largest supported width or height, in pixels.
+/// Largest supported sprite width or height, in pixels.
 pub const MAX_SIZE: u32 = 4096;
+
+/// A rectangle of pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Region {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Region {
+    pub fn union(self, other: Self) -> Self {
+        let x = self.x.min(other.x);
+        let y = self.y.min(other.y);
+        Self {
+            x,
+            y,
+            width: (self.x + self.width).max(other.x + other.width) - x,
+            height: (self.y + self.height).max(other.y + other.height) - y,
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Image {
     width: u32,
     height: u32,
     pixels: Vec<Color>,
+    /// How many pixels are not fully transparent.
+    painted: usize,
 }
 
 impl Image {
@@ -22,6 +46,19 @@ impl Image {
             width,
             height,
             pixels: vec![TRANSPARENT; width as usize * height as usize],
+            painted: 0,
+        }
+    }
+
+    /// `pixels` holds rows from top to bottom and must fill the image.
+    pub(crate) fn from_pixels(width: u32, height: u32, pixels: Vec<Color>) -> Self {
+        assert_eq!(pixels.len(), width as usize * height as usize);
+        let painted = pixels.iter().filter(|p| p[3] != 0).count();
+        Self {
+            width,
+            height,
+            pixels,
+            painted,
         }
     }
 
@@ -33,13 +70,35 @@ impl Image {
         self.height
     }
 
-    /// Tightly packed RGBA rows, top to bottom.
-    pub fn as_bytes(&self) -> &[u8] {
-        self.pixels.as_flattened()
+    /// Rows from top to bottom.
+    pub fn pixels(&self) -> &[Color] {
+        &self.pixels
     }
 
-    pub(crate) fn as_bytes_mut(&mut self) -> &mut [u8] {
-        self.pixels.as_flattened_mut()
+    pub fn is_blank(&self) -> bool {
+        self.painted == 0
+    }
+
+    /// The smallest region holding every painted pixel.
+    pub fn painted_region(&self) -> Option<Region> {
+        if self.is_blank() {
+            return None;
+        }
+        let mut region: Option<Region> = None;
+        for (y, row) in self.pixels.chunks(self.width as usize).enumerate() {
+            let Some(first) = row.iter().position(|p| p[3] != 0) else {
+                continue;
+            };
+            let last = row.iter().rposition(|p| p[3] != 0).unwrap_or(first);
+            let row = Region {
+                x: first as u32,
+                y: y as u32,
+                width: (last - first + 1) as u32,
+                height: 1,
+            };
+            region = Some(region.map_or(row, |r| r.union(row)));
+        }
+        region
     }
 
     pub fn get(&self, x: i32, y: i32) -> Option<Color> {
@@ -52,7 +111,11 @@ impl Image {
         Some(y as usize * self.width as usize + x as usize)
     }
 
-    pub(crate) fn pixel_mut(&mut self, index: usize) -> &mut Color {
-        &mut self.pixels[index]
+    /// Sets a pixel and returns the previous colour.
+    pub(crate) fn replace(&mut self, index: usize, color: Color) -> Color {
+        let before = std::mem::replace(&mut self.pixels[index], color);
+        self.painted += usize::from(color[3] != 0);
+        self.painted -= usize::from(before[3] != 0);
+        before
     }
 }

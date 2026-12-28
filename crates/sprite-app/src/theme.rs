@@ -23,6 +23,7 @@ pub const GAP: f32 = 12.0;
 pub const PANEL_WIDTH: f32 = 232.0;
 pub const PANEL_PADDING: i8 = 14;
 pub const DOCK_HEIGHT: f32 = 48.0;
+pub const TIMELINE_HEIGHT: f32 = 124.0;
 pub const RADIUS: u8 = 6;
 
 const SEMIBOLD: &str = "semibold";
