@@ -149,8 +149,8 @@ impl App {
             return;
         };
         let pixel = self.pixel(made.secondary);
+        self.dip_ink(made.secondary);
         let doc = &mut self.project.doc;
-        doc.commit();
         match made.tool {
             Tool::Curve => doc.draw_curve(&made.corners, self.brush_size, pixel),
             Tool::Polygon => {

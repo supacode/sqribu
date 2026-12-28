@@ -90,6 +90,13 @@ color, custom properties and so on) open as a copy, which protects the original.
   squares, circles, and lines with even steps.
 - **Tools** that are alike share a button in the bar below the canvas, marked with a
   small corner. Click it for the others, or press it and let go on one of them.
+- **Inks** decide what drawing does to the pixels that are there. The button is in the
+  bar above, and all tools but the eraser share its settings. The simple one blends
+  see-through colors with what is below. Alpha compositing also has an opacity. Copying
+  replaces the pixels, and lock alpha leaves what is transparent alone. Shading moves
+  colors one step along the palette, or a list of your own: to the left with the left
+  color, to the right with the right one. A stroke does all of that only once, even
+  where it crosses itself.
 - **Curves**: drag a line, then click twice to say what its start and its end bend
   towards. Enter finishes earlier.
 - **Free shapes**: draw around one with the contour tool, or click its corners with

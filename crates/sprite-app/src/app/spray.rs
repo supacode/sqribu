@@ -57,6 +57,7 @@ impl App {
     }
 
     pub(super) fn spray_options(&mut self, ui: &mut Ui) {
+        self.ink_button(ui);
         self.brush_size_field(ui);
         let radius = egui::DragValue::new(&mut self.spray.radius).range(1..=MAX_RADIUS).speed(0.2);
         let rate = egui::DragValue::new(&mut self.spray.rate).range(1..=100).speed(0.5);

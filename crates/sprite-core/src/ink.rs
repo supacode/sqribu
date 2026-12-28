@@ -1,0 +1,291 @@
+//! How what is drawn goes together with what is there.
+
+use std::{collections::HashMap, sync::Arc};
+
+use crate::{
+    BlendMode, Color, Document, Pixel, Sprite, TRANSPARENT,
+    blend::blend,
+    document::State,
+};
+
+/// What drawing does to a pixel. Tiles are always replaced.
+///
+/// All of them go by what was there before the stroke, so going over something
+/// twice without letting go does not change it further.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Ink {
+    /// Replaces it, along with its transparency.
+    #[default]
+    Copy,
+    /// Blends with it. A color that is fully transparent erases. In indexed
+    /// sprites, it replaces the index.
+    Simple,
+    /// Blends with it, after making the color fainter by the opacity.
+    Compose { opacity: u8 },
+    /// The same, but it stays as transparent as it was.
+    LockAlpha { opacity: u8 },
+    /// Goes to the next one in a list of colors instead of using the color that
+    /// is drawn with, or `back` to the one before. Other colors stay.
+    Shade { colors: Arc<[Color]>, back: bool },
+}
+
+/// What there was when a stroke began, and what became of it.
+#[derive(Default)]
+pub(crate) struct Inking {
+    ink: Ink,
+    before: Option<Box<State>>,
+    /// For pixels and what was drawn on them. Finding the closest color of a
+    /// palette takes long.
+    known: HashMap<(Pixel, Pixel), Pixel>,
+}
+
+impl Inking {
+    /// Has the next stroke start with what is there then.
+    pub(crate) fn finish(&mut self) {
+        self.before = None;
+        self.known.clear();
+    }
+}
+
+impl Document {
+    /// Changes what drawing does from now on. Without calling this, it replaces
+    /// pixels.
+    pub fn set_ink(&mut self, ink: Ink) {
+        self.commit();
+        self.inking.ink = ink;
+    }
+
+    /// Whether the ink has to know what was there before.
+    fn mixes(&self, pixel: Pixel) -> bool {
+        if self.places_tiles() {
+            return false;
+        }
+        match self.inking.ink {
+            Ink::Copy => false,
+            Ink::Simple => !self.sprite().is_indexed() && !matches!(pixel[3], 0 | 255),
+            Ink::Compose { opacity: 255 } => self.sprite().resolve(pixel)[3] != 255,
+            _ => true,
+        }
+    }
+
+    /// What drawing a pixel somewhere turns into. `None` outside of the sprite.
+    pub(crate) fn inked(&mut self, x: i32, y: i32, pixel: Pixel) -> Option<Pixel> {
+        if !self.mixes(pixel) {
+            return Some(pixel);
+        }
+        if self.inking.before.is_none() {
+            self.inking.before = Some(Box::new(self.state.clone()));
+        }
+        let state = self.inking.before.as_ref()?;
+        let before = state.read(false, x, y)?;
+        let ink = &self.inking.ink;
+        // Blending is faster than looking it up.
+        if !self.state.sprite.is_indexed() && !matches!(ink, Ink::Shade { .. }) {
+            return Some(ink.apply(&self.state.sprite, before, pixel));
+        }
+        let sprite = &self.state.sprite;
+        let known = self.inking.known.entry((before, pixel));
+        Some(*known.or_insert_with(|| ink.apply(sprite, before, pixel)))
+    }
+
+    /// Goes on with a stroke even though part of it has just been committed.
+    pub(crate) fn keep_inking<T>(&mut self, change: impl FnOnce(&mut Self) -> T) -> T {
+        let before = self.inking.before.take();
+        let result = change(self);
+        self.inking.before = before;
+        result
+    }
+}
+
+impl Ink {
+    fn apply(&self, sprite: &Sprite, before: Pixel, pixel: Pixel) -> Pixel {
+        let (under, color) = (sprite.resolve(before), sprite.resolve(pixel));
+        let after = match self {
+            Self::Copy => return pixel,
+            Self::Simple => blend(under, color, 255, BlendMode::Normal),
+            Self::Compose { opacity } => blend(under, color, *opacity, BlendMode::Normal),
+            Self::LockAlpha { .. } if under[3] == 0 => under,
+            Self::LockAlpha { opacity } => {
+                let [r, g, b, _] = blend(under, color, *opacity, BlendMode::Normal);
+                [r, g, b, under[3]]
+            }
+            Self::Shade { colors, back } => {
+                let Some(at) = colors.iter().position(|color| *color == under) else {
+                    return before;
+                };
+                let next = if *back { at.checked_sub(1) } else { Some(at + 1) };
+                next.and_then(|next| colors.get(next)).copied().unwrap_or(under)
+            }
+        };
+        // Several entries of the palette may look the same.
+        if after == under {
+            return before;
+        }
+        if after[3] == 0 { TRANSPARENT } else { sprite.pixel_for(after, None) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Bounds, Symmetry};
+
+    const RED: Color = [255, 0, 0, 255];
+    const BLUE: Color = [0, 0, 255, 255];
+    const FAINT_BLUE: Color = [0, 0, 255, 128];
+    /// Red with half of it covered by blue.
+    const MIXED: Color = [127, 0, 128, 255];
+
+    fn at(doc: &Document, x: u32) -> Color {
+        doc.sprite().color_at(0, x as i32, 0).unwrap_or(TRANSPARENT)
+    }
+
+    /// Red on the left, nothing on the right.
+    fn half_red() -> Document {
+        let mut doc = Document::new(4, 1);
+        doc.line((0, 0), (1, 0), 1, RED);
+        doc.commit();
+        doc
+    }
+
+    fn drawn(ink: Ink, color: Color) -> [Color; 2] {
+        let mut doc = half_red();
+        doc.set_ink(ink);
+        doc.line((0, 0), (3, 0), 1, color);
+        // Going back does not add to it.
+        doc.line((3, 0), (0, 0), 1, color);
+        doc.commit();
+        assert_eq!((at(&doc, 0), at(&doc, 3)), (at(&doc, 1), at(&doc, 2)));
+        let result = [at(&doc, 0), at(&doc, 3)];
+        // Nothing to undo if it did not change anything.
+        if result != [RED, TRANSPARENT] {
+            doc.undo();
+        }
+        assert_eq!([at(&doc, 0), at(&doc, 3)], [RED, TRANSPARENT]);
+        result
+    }
+
+    #[test]
+    fn inks_on_something_and_on_nothing() {
+        assert_eq!(drawn(Ink::Copy, FAINT_BLUE), [FAINT_BLUE; 2]);
+        assert_eq!(drawn(Ink::Simple, FAINT_BLUE), [MIXED, FAINT_BLUE]);
+        assert_eq!(drawn(Ink::Simple, BLUE), [BLUE; 2]);
+        assert_eq!(drawn(Ink::Simple, TRANSPARENT), [TRANSPARENT; 2]);
+        let compose = |opacity| Ink::Compose { opacity };
+        assert_eq!(drawn(compose(255), BLUE), [BLUE; 2]);
+        assert_eq!(drawn(compose(128), BLUE), [MIXED, FAINT_BLUE]);
+        assert_eq!(drawn(compose(255), TRANSPARENT), [RED, TRANSPARENT]);
+        assert_eq!(drawn(Ink::LockAlpha { opacity: 255 }, BLUE), [BLUE, TRANSPARENT]);
+        assert_eq!(drawn(Ink::LockAlpha { opacity: 128 }, BLUE), [MIXED, TRANSPARENT]);
+    }
+
+    #[test]
+    fn locked_alpha_stays() {
+        let mut doc = Document::new(1, 1);
+        doc.stamp(0, 0, 1, [255, 0, 0, 100]);
+        doc.set_ink(Ink::LockAlpha { opacity: 255 });
+        doc.stamp(0, 0, 1, BLUE);
+        assert_eq!(at(&doc, 0)[3], 100);
+        assert!(at(&doc, 0)[2] > 200);
+    }
+
+    #[test]
+    fn each_stroke_adds_to_the_last() {
+        let mut doc = half_red();
+        doc.set_ink(Ink::Compose { opacity: 128 });
+        for expected in [128, 192, 224] {
+            // The mirror image covers the same pixels.
+            doc.set_symmetry(Symmetry { top_bottom: true, ..Default::default() });
+            doc.stamp(0, 0, 1, BLUE);
+            doc.stamp(0, 0, 1, BLUE);
+            doc.commit();
+            assert!(at(&doc, 0)[2].abs_diff(expected) <= 2, "{:?}", at(&doc, 0));
+        }
+        // Shapes are drawn again and again while the pointer moves.
+        let before = at(&doc, 0);
+        for _ in 0..3 {
+            doc.cancel_stroke();
+            doc.stamp(0, 0, 1, RED);
+        }
+        doc.cancel_stroke();
+        assert_eq!(at(&doc, 0), before);
+    }
+
+    #[test]
+    fn shading() {
+        let shades = [[10, 0, 0, 255], [20, 0, 0, 255], [30, 0, 0, 255]];
+        let ink = |back| Ink::Shade { colors: Arc::from(shades), back };
+        let mut doc = Document::new(5, 1);
+        for (x, color) in shades.into_iter().chain([RED]).enumerate() {
+            doc.stamp(x as i32, 0, 1, color);
+        }
+        doc.commit();
+        let colors = |doc: &Document| [0, 1, 2, 3, 4].map(|x| at(doc, x)[0]);
+        doc.set_ink(ink(false));
+        // Only one step, however often it goes over them.
+        doc.line((0, 0), (4, 0), 1, BLUE);
+        doc.line((4, 0), (0, 0), 3, BLUE);
+        doc.commit();
+        assert_eq!(colors(&doc), [20, 30, 30, 255, 0]);
+        doc.set_ink(ink(true));
+        doc.line((0, 0), (4, 0), 1, BLUE);
+        assert_eq!(colors(&doc), [10, 20, 20, 255, 0]);
+        assert_eq!(at(&doc, 4), TRANSPARENT);
+    }
+
+    #[test]
+    fn indexed_sprites_use_the_closest_color() {
+        let mut doc = half_red();
+        doc.convert_to_indexed();
+        // Changed one by one, which does not merge those that look the same.
+        for (i, color) in [RED, BLUE, [130, 0, 130, 255], RED].into_iter().enumerate() {
+            doc.set_palette_color(i + 1, color);
+        }
+        doc.stamp(0, 0, 1, doc.sprite().pixel_for(RED, Some(1)));
+        doc.stamp(1, 0, 1, doc.sprite().pixel_for(RED, Some(1)));
+        doc.commit();
+        let index = |doc: &Document, x| doc.sprite().index_at(0, 0, x, 0);
+        let pixel = |doc: &Document, i: usize| doc.sprite().pixel_for(doc.sprite().palette()[i], Some(i));
+        assert_eq!(index(&doc, 0), Some(1));
+        doc.set_ink(Ink::Compose { opacity: 128 });
+        let blue = pixel(&doc, 2);
+        doc.stamp(0, 0, 1, blue);
+        doc.commit();
+        assert_eq!(index(&doc, 0), Some(3));
+
+        // This ink goes by the index.
+        doc.set_ink(Ink::Simple);
+        let red = pixel(&doc, 4);
+        doc.stamp(1, 0, 1, red);
+        assert_eq!(index(&doc, 1), Some(4));
+        // It stays the second one if it already looks like that.
+        doc.set_ink(Ink::LockAlpha { opacity: 255 });
+        let first = pixel(&doc, 1);
+        doc.stamp(1, 0, 1, first);
+        assert_eq!(index(&doc, 1), Some(4));
+    }
+
+    #[test]
+    fn pixels_of_tiles_are_blended_once() {
+        let mut doc = Document::new(4, 2);
+        doc.add_tilemap(None, 2, 2);
+        doc.set_tile_mode(false);
+        doc.draw_shape(crate::Shape::Rectangle, (0, 0), (1, 1), 1, true, RED);
+        doc.commit();
+        // The same tile twice.
+        doc.set_tile_mode(true);
+        let tile = doc.active_cel().get(0, 0).unwrap();
+        doc.stamp(1, 0, 1, tile);
+        doc.set_tile_mode(false);
+        doc.set_ink(Ink::Compose { opacity: 128 });
+        doc.line((0, 0), (3, 0), 1, BLUE);
+        doc.line((3, 0), (0, 0), 1, BLUE);
+        doc.commit();
+        assert_eq!([0, 1, 2, 3].map(|x| at(&doc, x)), [MIXED; 4]);
+        doc.undo();
+        assert_eq!([0, 1, 2, 3].map(|x| at(&doc, x)), [RED; 4]);
+        doc.select(Some(crate::Selection::rect(Bounds::around((0, 0), (0, 0))).unwrap()));
+        doc.line((0, 0), (3, 0), 1, BLUE);
+        assert_eq!([0, 1, 2, 3].map(|x| at(&doc, x)), [MIXED, RED, MIXED, RED]);
+    }
+}

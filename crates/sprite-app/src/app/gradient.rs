@@ -87,6 +87,7 @@ impl App {
         if self.project.doc.places_tiles() {
             return super::tool_hint(ui, "Gradients are made of pixels, not tiles");
         }
+        self.ink_button(ui);
         let options = &mut self.gradient;
         ui.spacing_mut().item_spacing.x = 2.0;
         for (kind, icon, label) in [

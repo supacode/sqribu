@@ -6,7 +6,7 @@ use std::{
 use crate::{
     BlendMode, Bounds, Brush, CelRange, Color, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
     MAX_TILE_SIZE, MAX_TILES, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Symmetry, Tile, Tileset, brush::filled_ellipse, cels::{self, Cels}, clip::Floating, placement::Enlarged, shape, symmetry::Mirror,
+    Symmetry, Tile, Tileset, brush::filled_ellipse, ink::Inking, cels::{self, Cels}, clip::Floating, placement::Enlarged, shape, symmetry::Mirror,
 };
 
 struct PixelChange {
@@ -172,6 +172,7 @@ pub struct Document {
     /// Whether drawing on a tilemap places tiles rather than changing them.
     pub(crate) tile_mode: bool,
     pub(crate) brush: Brush,
+    pub(crate) inking: Inking,
     symmetry: Symmetry,
     tiled: Tiled,
     /// Size of the tileset before the current stroke started adding to it.
@@ -214,6 +215,7 @@ impl Document {
             merge: None,
             tile_mode: false,
             brush: Brush::default(),
+            inking: Inking::default(),
             symmetry: Symmetry::default(),
             tiled: Tiled::default(),
             old_tiles: 0,
@@ -422,7 +424,7 @@ impl Document {
     // Empty cells get a new tile.
 
     /// Puts the brush at (`x`, `y`), clipped to the sprite and the selection.
-    /// Replaces pixels; does not alpha-blend.
+    /// The ink says what happens to the pixels.
     pub fn stamp(&mut self, x: i32, y: i32, size: i32, pixel: Pixel) {
         for part in self.brush.parts((x, y), size) {
             self.fill(part, pixel);
@@ -652,14 +654,17 @@ impl Document {
         self.state.read(self.places_tiles(), x, y)
     }
 
-    /// Returns whether anything changed.
-    pub(crate) fn write(&mut self, x: i32, y: i32, after: Pixel) -> bool {
+    /// Draws with the ink. Returns whether anything changed.
+    pub(crate) fn write(&mut self, x: i32, y: i32, pixel: Pixel) -> bool {
         if !self.can_draw() || !self.is_selected(x, y) {
             return false;
         }
+        let Some(after) = self.inked(x, y, pixel) else {
+            return false;
+        };
         let tileset = self.active_tileset();
         if let Some(tileset) = tileset.filter(|_| !self.tile_mode) {
-            return self.write_into_tile(tileset, x, y, after);
+            return self.keep_inking(|doc| doc.write_into_tile(tileset, x, y, after));
         }
         let State {
             sprite,
@@ -1301,6 +1306,7 @@ impl Document {
     /// Closes the current edit, making it one undo step.
     pub fn commit(&mut self) {
         self.tip = None;
+        self.inking.finish();
         self.enlarged = None;
         if matches!(self.merge.take(), Some(Merge::Tiles | Merge::Float)) {
             self.merge_new_tiles();
