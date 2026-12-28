@@ -343,23 +343,46 @@ fn sections_move_and_hide() {
     assert!(section(&harness, "Layers").unwrap().x < 200.0);
 }
 
+#[derive(Default)]
+struct Memory(std::collections::HashMap<String, String>);
+
+impl eframe::Storage for Memory {
+    fn get_string(&self, key: &str) -> Option<String> {
+        self.0.get(key).cloned()
+    }
+    fn set_string(&mut self, key: &str, value: String) {
+        self.0.insert(key.into(), value);
+    }
+    fn remove_string(&mut self, key: &str) {
+        self.0.remove(key);
+    }
+    fn flush(&mut self) {}
+}
+
+#[test]
+fn light_mode_is_toggled_and_kept_between_runs() {
+    let is_dark = |harness: &Harness<'_, Option<App>>| {
+        harness.ctx.global_style().visuals.dark_mode
+    };
+    let mut first = harness();
+    assert!(is_dark(&first));
+    menu(&mut first, "View", "Light Mode");
+    assert!(!is_dark(&first));
+    let mut storage = Memory::default();
+    eframe::App::save(first.state_mut().as_mut().unwrap(), &mut storage);
+
+    // A new app starts dark until it is told otherwise.
+    let mut second = harness();
+    assert!(is_dark(&second));
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    second.run();
+    assert!(!is_dark(&second));
+    menu(&mut second, "View", "Light Mode");
+    assert!(is_dark(&second));
+}
+
 #[test]
 fn the_layout_is_kept_between_runs() {
-    #[derive(Default)]
-    struct Memory(std::collections::HashMap<String, String>);
-    impl eframe::Storage for Memory {
-        fn get_string(&self, key: &str) -> Option<String> {
-            self.0.get(key).cloned()
-        }
-        fn set_string(&mut self, key: &str, value: String) {
-            self.0.insert(key.into(), value);
-        }
-        fn remove_string(&mut self, key: &str) {
-            self.0.remove(key);
-        }
-        fn flush(&mut self) {}
-    }
-
     let mut first = harness();
     let (layers, color) = (section(&first, "Layers"), section(&first, "Color"));
     drag_to(&mut first, layers.unwrap(), color.unwrap());

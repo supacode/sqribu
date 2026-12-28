@@ -182,7 +182,7 @@ impl App {
             // The buttons on the right need this much; the tiles have numbers too.
             if ui.available_width() > 280.0 {
                 ui.add_space(6.0);
-                ui.colored_label(theme::MUTED, format!("{} / {count}", frame + 1));
+                ui.colored_label(theme::colors().muted, format!("{} / {count}", frame + 1));
             }
 
             if wide {
@@ -283,9 +283,9 @@ impl App {
         let (color, width) = if selected {
             (theme::ACCENT, 2.0)
         } else if response.hovered() {
-            (theme::MUTED, 1.0)
+            (theme::colors().muted, 1.0)
         } else {
-            (theme::RAISED, 1.0)
+            (theme::colors().raised, 1.0)
         };
         painter.rect_stroke(picture, 4.0, Stroke::new(width, color), StrokeKind::Inside);
         painter.text(
@@ -293,7 +293,7 @@ impl App {
             Align2::CENTER_BOTTOM,
             frame + 1,
             FontId::proportional(11.0),
-            if selected { theme::TEXT } else { theme::MUTED },
+            if selected { theme::colors().text } else { theme::colors().muted },
         );
     }
 

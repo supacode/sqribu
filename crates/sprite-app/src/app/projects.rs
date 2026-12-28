@@ -278,7 +278,7 @@ impl App {
         let hint = project.path.as_ref().map(|path| path.display().to_string());
         let id = Id::unique(("project", project.id));
 
-        let color = if selected { theme::TEXT } else { theme::MUTED };
+        let color = if selected { theme::colors().text } else { theme::colors().muted };
         let mut job = LayoutJob::simple_singleline(name.clone(), FontId::proportional(13.0), color);
         job.wrap = egui::text::TextWrapping::truncate_at_width(NAME_WIDTH);
         let galley = ui.painter().layout_job(job);
@@ -291,9 +291,9 @@ impl App {
         let corners = theme::TAB_CORNERS;
         let hovered = response.contains_pointer();
         if selected {
-            ui.painter().rect_filled(rect, corners, theme::CANVAS);
+            ui.painter().rect_filled(rect, corners, theme::colors().canvas);
         } else if hovered {
-            let fill = theme::CANVAS.gamma_multiply(0.6);
+            let fill = theme::colors().canvas.gamma_multiply(0.6);
             ui.painter().rect_filled(rect, corners, fill);
         }
         let middle = rect.center().y;
@@ -306,11 +306,11 @@ impl App {
         let close = ui.interact(square, id.with("close"), Sense::click());
         close.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("Close {name}")));
         if close.hovered() {
-            ui.painter().rect_filled(square, 4.0, theme::HOVER);
+            ui.painter().rect_filled(square, 4.0, theme::colors().hover);
         }
         if hovered || close.hovered() || (selected && !modified) {
             let strong = close.hovered();
-            let color = if strong { theme::TEXT } else { theme::MUTED };
+            let color = if strong { theme::colors().text } else { theme::colors().muted };
             paint_icon(ui.painter(), square, icon::X, 13.0, color);
         } else if modified {
             ui.painter().circle_filled(center, 3.5, theme::ACCENT);

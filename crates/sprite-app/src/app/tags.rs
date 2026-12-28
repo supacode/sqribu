@@ -62,7 +62,7 @@ impl App {
                 Align2::LEFT_CENTER,
                 &tag.name,
                 FontId::proportional(11.0),
-                theme::WINDOW,
+                theme::INK,
             );
             let hint = format!(
                 "{}, frames {}–{}, {}",
@@ -97,7 +97,7 @@ impl App {
         let enter = enter_pressed(ui.ctx());
         ui.heading(if index.is_some() { "Edit tag" } else { "New tag" });
         ui.add_space(8.0);
-        let muted = |ui: &mut Ui, text: &str| ui.colored_label(theme::MUTED, text).id;
+        let muted = |ui: &mut Ui, text: &str| ui.colored_label(theme::colors().muted, text).id;
 
         let label = muted(ui, "Name");
         let name = egui::TextEdit::singleline(&mut tag.name)
@@ -169,7 +169,7 @@ impl App {
                 ui.painter().rect_filled(rect, 6.0, color32(color));
                 let selected = tag.color == color;
                 if selected {
-                    let ring = Stroke::new(2.0, theme::TEXT);
+                    let ring = Stroke::new(2.0, theme::colors().text);
                     ui.painter().rect_stroke(rect, 6.0, ring, StrokeKind::Outside);
                 }
                 let label = format!("Tag color {}", index + 1);

@@ -157,9 +157,9 @@ impl App {
         let (rect, row) = ui.allocate_exact_size(size, Sense::click_and_drag());
         row.widget_info(|| WidgetInfo::selected(Role::ListItem, true, selected, &name));
         if selected {
-            ui.painter().rect_filled(rect, theme::RADIUS, theme::RAISED);
+            ui.painter().rect_filled(rect, theme::RADIUS, theme::colors().raised);
         } else if row.hovered() {
-            ui.painter().rect_filled(rect, theme::RADIUS, theme::LINE);
+            ui.painter().rect_filled(rect, theme::RADIUS, theme::colors().line);
         }
         if row.is_pointer_button_down_on() && !selected && self.reorder.is_none() {
             self.project.doc.select_layer(index);
@@ -200,7 +200,7 @@ impl App {
         let mut text = rect;
         text.min.x += 34.0 + f32::from(level.min(MAX_INDENT)) * INDENT;
         text.max.x -= 34.0;
-        let color = if showing { theme::TEXT } else { theme::MUTED };
+        let color = if showing { theme::colors().text } else { theme::colors().muted };
         match kind {
             LayerKind::Image => {}
             LayerKind::Group => {
@@ -312,7 +312,7 @@ fn label_column(ui: &mut Ui, text: &str) -> Id {
     let layout = Layout::left_to_right(Align::Center);
     ui.allocate_ui_with_layout(vec2(48.0, 28.0), layout, |ui| {
         ui.set_min_width(48.0);
-        ui.colored_label(theme::MUTED, text).id
+        ui.colored_label(theme::colors().muted, text).id
     })
     .inner
 }

@@ -6,6 +6,8 @@ use eframe::egui::{
 };
 use sprite_core::{Bounds, Image, Region, Sprite};
 
+use crate::theme;
+
 const LEVELS: [f32; 15] = [
     0.125, 0.25, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0,
 ];
@@ -34,7 +36,8 @@ pub struct Canvas {
 
 impl Canvas {
     pub fn new(ctx: &egui::Context, sprite: &Sprite) -> Self {
-        let (a, b) = (Color32::from_gray(52), Color32::from_gray(64));
+        // Every other cell, to be tinted and laid over the colour of the rest.
+        let (a, b) = (Color32::TRANSPARENT, Color32::WHITE);
         let checker = ColorImage::new([2, 2], vec![a, b, b, a]);
         Self {
             zoom: 1.0,
@@ -170,7 +173,9 @@ impl Canvas {
         let rect = self.sprite_rect(viewport);
         let unit = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         let checker_uv = Rect::from_min_size(Pos2::ZERO, rect.size() / (2.0 * CHECKER_CELL));
-        painter.image(self.checker.id(), rect, checker_uv, Color32::WHITE);
+        let [even, odd] = theme::colors().canvas_checker;
+        painter.rect_filled(rect, 0.0, even);
+        painter.image(self.checker.id(), rect, checker_uv, odd);
         painter.image(self.sprite.id(), rect, unit, Color32::WHITE);
 
         if self.zoom >= GRID_FROM_ZOOM {
@@ -180,7 +185,7 @@ impl Canvas {
         if let Some((width, height)) = tile {
             let step = vec2(width as f32, height as f32) * self.zoom;
             if step.min_elem() >= TILE_GRID_FROM {
-                let line = Stroke::new(1.0, Color32::from_white_alpha(56));
+                let line = Stroke::new(1.0, theme::colors().tile_grid);
                 paint_grid(painter, rect, viewport, step, line);
             }
         }
