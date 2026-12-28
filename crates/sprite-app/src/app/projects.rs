@@ -15,10 +15,11 @@ use sprite_core::{Document, Selection, Sprite, Tile};
 use super::{
     App, Command, Dialog, Pending, Reorder, menus, theme,
     cels::CelSelection,
+    corners::Corners,
     export::{GifSettings, SheetSettings},
     menu::{Entry, Menu},
     onion::OnionKey,
-    select::{Outline, Polygon},
+    select::Outline,
     tiles::Atlas,
     timeline::{Playback, Thumbnails},
 };
@@ -54,8 +55,8 @@ pub(super) struct Project {
     /// selection that it was last shown for.
     pub(super) pivot: (f64, f64),
     pub(super) pivot_for: Option<Arc<Selection>>,
-    /// The polygon that corners are being clicked for.
-    pub(super) polygon: Option<Polygon>,
+    /// What is being made by clicking points for it.
+    pub(super) corners: Option<Corners>,
     /// What the onion skin that is showing was made for.
     pub(super) onion: Option<OnionKey>,
     /// Where the last stroke ended, and whether it was made of tiles.
@@ -90,7 +91,7 @@ impl Project {
             outline: Outline::default(),
             pivot: (0.0, 0.0),
             pivot_for: None,
-            polygon: None,
+            corners: None,
             onion: None,
             last_point: None,
             slice: None,

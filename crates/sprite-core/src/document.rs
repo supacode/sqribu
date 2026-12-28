@@ -171,7 +171,7 @@ pub struct Document {
     pub(crate) merge: Option<Merge>,
     /// Whether drawing on a tilemap places tiles rather than changing them.
     pub(crate) tile_mode: bool,
-    brush: Brush,
+    pub(crate) brush: Brush,
     symmetry: Symmetry,
     tiled: Tiled,
     /// Size of the tileset before the current stroke started adding to it.
@@ -430,7 +430,7 @@ impl Document {
     }
 
     /// Also fills the images of `bounds`.
-    fn fill(&mut self, bounds: Bounds, pixel: Pixel) {
+    pub(crate) fn fill(&mut self, bounds: Bounds, pixel: Pixel) {
         for mirror in self.mirrors() {
             let pixel = self.mirrored(mirror, pixel);
             for part in self.on_sprite(mirror.bounds(bounds)) {
@@ -586,13 +586,19 @@ impl Document {
             let selected = |x, y| self.is_selected(x, y);
             return rows.flat_map(|row| runs(row.intersection(grid), selected)).collect();
         }
+        self.covered(rows)
+    }
+
+    /// What filling all of the `parts` would change, each cell only once.
+    pub(crate) fn covered(&self, parts: impl IntoIterator<Item = Bounds>) -> Vec<Bounds> {
+        let grid = self.grid();
         // The images may overlap, and some of the rows turn into columns.
         let index = |x: i32, y: i32| (y * grid.width + x) as usize;
         let mut covered = vec![false; index(0, grid.height)];
         let mirrors = self.mirrors();
-        for row in rows {
+        for part in parts {
             for mirror in &mirrors {
-                for part in self.on_sprite(mirror.bounds(row)) {
+                for part in self.on_sprite(mirror.bounds(part)) {
                     for y in part.y..part.y + part.height {
                         let start = index(part.x, y);
                         covered[start..start + part.width as usize].fill(true);
@@ -1410,7 +1416,7 @@ impl Document {
 }
 
 /// Whether a stroke steps sideways in the middle of three points.
-fn is_corner(before: (i32, i32), at: (i32, i32), after: (i32, i32)) -> bool {
+pub(crate) fn is_corner(before: (i32, i32), at: (i32, i32), after: (i32, i32)) -> bool {
     let straight = |a: (i32, i32), b: (i32, i32)| a.0 == b.0 || a.1 == b.1;
     straight(before, at) && straight(at, after) && !straight(before, after)
 }

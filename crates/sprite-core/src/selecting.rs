@@ -71,7 +71,7 @@ impl Document {
 }
 
 /// The rows that a polygon covers within `area`. Some overlap.
-fn polygon(corners: &[(i32, i32)], area: Bounds) -> Vec<Bounds> {
+pub(crate) fn polygon(corners: &[(i32, i32)], area: Bounds) -> Vec<Bounds> {
     let row = |start: i32, end: i32, y: i32| Bounds {
         x: start,
         y,

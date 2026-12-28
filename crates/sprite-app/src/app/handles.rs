@@ -54,7 +54,7 @@ pub(super) struct Turning {
 impl App {
     /// The box to show handles around, if the current tool has any.
     fn handled_box(&self) -> Option<Placement> {
-        let selecting = matches!(self.drag, Some(Drag::Select(_))) || self.project.polygon.is_some();
+        let selecting = matches!(self.drag, Some(Drag::Select(_))) || self.project.corners.is_some();
         self.project.doc.placement().filter(|_| self.tool.selects() && !selecting)
     }
 
