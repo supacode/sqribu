@@ -164,6 +164,17 @@ impl Canvas {
         (p.x.floor() as i32, p.y.floor() as i32)
     }
 
+    /// The same, but with fractions of a pixel.
+    pub fn position_at(&self, pos: Pos2, viewport: Rect) -> (f64, f64) {
+        let p = (pos - self.sprite_rect(viewport).min) / self.zoom;
+        (p.x.into(), p.y.into())
+    }
+
+    /// The other way around.
+    pub fn screen_position(&self, (x, y): (f64, f64), viewport: Rect) -> Pos2 {
+        self.sprite_rect(viewport).min + vec2(x as f32, y as f32) * self.zoom
+    }
+
     /// Where part of the sprite is on screen.
     pub fn screen_rect(&self, bounds: Bounds, viewport: Rect) -> Rect {
         let min = vec2(bounds.x as f32, bounds.y as f32) * self.zoom;

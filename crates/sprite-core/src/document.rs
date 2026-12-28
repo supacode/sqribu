@@ -6,7 +6,7 @@ use std::{
 use crate::{
     BlendMode, Bounds, Brush, CelRange, Color, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
     MAX_TILE_SIZE, MAX_TILES, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Symmetry, Tile, Tileset, brush::filled_ellipse, cels::{self, Cels}, clip::Floating, shape, symmetry::Mirror,
+    Symmetry, Tile, Tileset, brush::filled_ellipse, cels::{self, Cels}, clip::Floating, placement::Enlarged, shape, symmetry::Mirror,
 };
 
 struct PixelChange {
@@ -183,6 +183,8 @@ pub struct Document {
     /// Undo depth that matches the file on disk; `None` once unreachable.
     saved_at: Option<usize>,
     pub(crate) changes: Changes,
+    /// For turning something repeatedly, until the next commit.
+    pub(crate) enlarged: Option<Enlarged>,
 }
 
 impl Document {
@@ -218,6 +220,7 @@ impl Document {
             tip: None,
             saved_at: Some(0),
             changes,
+            enlarged: None,
         }
     }
 
@@ -1286,6 +1289,7 @@ impl Document {
     /// Closes the current edit, making it one undo step.
     pub fn commit(&mut self) {
         self.tip = None;
+        self.enlarged = None;
         if matches!(self.merge.take(), Some(Merge::Tiles | Merge::Float)) {
             self.merge_new_tiles();
             self.everything_changed();
@@ -1528,7 +1532,7 @@ fn new_layer(sprite: &Sprite, kind: LayerKind, name: &str, level: u16) -> Layer 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Transform;
+    use crate::{Scaling, Transform};
     const RED: Color = [255, 0, 0, 255];
     const BLUE: Color = [0, 0, 255, 255];
 
@@ -2380,6 +2384,15 @@ mod tests {
                 }
                 34 => doc.select(None),
                 35 => doc.select(doc.similar((random(6) as i32, random(5) as i32), 9, false)),
+                36 if random(2) == 0 => {
+                    if let Some(now) = doc.placement() {
+                        let handle = (random(3) as i8 - 1, random(3) as i8 - 1);
+                        let by = (random(7) as f64 - 3.0, random(5) as f64 - 2.0);
+                        let to = now.pulled(handle, by, (0.0, 0.5), random(2) == 0);
+                        let to = to.turned(now.center, random(9) as f64 * 0.4);
+                        doc.set_placement(to, [Scaling::Nearest, Scaling::RotSprite][random(2)]);
+                    }
+                }
                 36 | 37 => doc.move_selected((random(8) as i32 - 2, random(7) as i32 - 2)),
                 38 => doc.clear(),
                 40 => doc.invert_selection(),

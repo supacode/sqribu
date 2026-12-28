@@ -1,13 +1,16 @@
 //! The open sprites, and the tabs for switching between them.
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use eframe::egui::{
     self, Context, CursorIcon, FontId, Id, Rect, Sense, Ui, Vec2, WidgetInfo,
     accesskit::Role, pos2, scroll_area::ScrollBarVisibility, text::LayoutJob, vec2,
 };
 use egui_phosphor::regular as icon;
-use sprite_core::{Document, Sprite, Tile};
+use sprite_core::{Document, Selection, Sprite, Tile};
 
 use super::{
     App, Command, Dialog, Pending, Reorder, menus, theme,
@@ -47,6 +50,10 @@ pub(super) struct Project {
     pub(super) tile: Tile,
     pub(super) atlas: Atlas,
     pub(super) outline: Outline,
+    /// The point to turn what is selected around, within its box, and the
+    /// selection that it was last shown for.
+    pub(super) pivot: (f64, f64),
+    pub(super) pivot_for: Option<Arc<Selection>>,
     /// What the onion skin that is showing was made for.
     pub(super) onion: Option<OnionKey>,
     /// Where the last stroke ended, and whether it was made of tiles.
@@ -79,6 +86,8 @@ impl Project {
             tile: Tile::EMPTY,
             atlas: Atlas::default(),
             outline: Outline::default(),
+            pivot: (0.0, 0.0),
+            pivot_for: None,
             onion: None,
             last_point: None,
             slice: None,

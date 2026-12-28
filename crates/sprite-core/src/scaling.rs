@@ -27,7 +27,7 @@ impl Scaling {
 }
 
 /// Most pixels an image is enlarged to on the way, for [`rotsprite`].
-const MAX_STEP: usize = 1 << 26;
+pub(crate) const MAX_STEP: usize = 1 << 26;
 
 /// Which of `old` pixels in a row is at the middle of the one at `position`
 /// once there are `new` of them.
@@ -52,14 +52,19 @@ pub(crate) fn nearest(image: &Image, width: u32, height: u32) -> Image {
 /// Enlarges the image in steps that keep edges sharp, and then takes the pixels
 /// that are needed from that.
 pub(crate) fn rotsprite(image: &Image, width: u32, height: u32) -> Image {
+    nearest(&enlarged(image, MAX_STEP), width, height)
+}
+
+/// Up to eight times as large, with at most `most` pixels.
+pub(crate) fn enlarged(image: &Image, most: usize) -> Image {
     let mut large = image.map(|pixel| if pixel[3] == 0 { TRANSPARENT } else { pixel });
     for _ in 0..3 {
-        if large.pixels().len() * 4 > MAX_STEP {
+        if large.pixels().len() * 4 > most {
             break;
         }
         large = doubled(&large);
     }
-    nearest(&large, width, height)
+    large
 }
 
 /// The Scale2x algorithm.
