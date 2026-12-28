@@ -5,6 +5,7 @@ mod dock;
 mod export;
 mod gradient;
 mod handles;
+mod inks;
 mod layers;
 mod layout;
 mod menu;
@@ -57,6 +58,7 @@ use projects::Project;
 use resize::{CanvasSize, SpriteSize};
 use corners::CORNERS_HINT;
 use dock::Dock;
+use inks::InkSettings;
 use select::{EdgeSettings, MoveDrag, SelectDrag};
 use slices::SliceDrag;
 use spray::SpraySettings;
@@ -82,6 +84,8 @@ const RIGHT_CLICK_KEY: &str = "right-click menus";
 const ONION_KEY: &str = "onion skin";
 /// The palettes that the user has kept.
 const PRESETS_KEY: &str = "palette presets";
+/// The lists of colors for shading that the user has kept.
+const SHADES_KEY: &str = "shades";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -343,6 +347,7 @@ pub struct App {
     /// The same for those with any number of corners.
     fill_polygons: bool,
     dock: Dock,
+    ink: InkSettings,
     spray: SpraySettings,
     /// What selecting does with the selection there is.
     combine: Combine,
@@ -412,6 +417,7 @@ impl App {
             filled: false,
             fill_polygons: true,
             dock: Dock::default(),
+            ink: InkSettings::default(),
             spray: SpraySettings::default(),
             combine: Combine::Replace,
             edge: EdgeSettings::default(),
@@ -454,6 +460,9 @@ impl App {
         }
         if let Some(presets) = eframe::get_value(storage, PRESETS_KEY) {
             self.presets = presets;
+        }
+        if let Some(shades) = eframe::get_value(storage, SHADES_KEY) {
+            self.ink.saved = shades;
         }
     }
 
@@ -731,6 +740,7 @@ impl App {
         }
         let hint = match (tool, self.project.doc.places_tiles()) {
             (Tool::Pencil | Tool::Eraser, _) => {
+                self.ink_button(ui);
                 self.brush_size_field(ui);
                 ui.add_space(GAP);
                 crate::widgets::check_box(ui, &mut self.pixel_perfect, "Pixel-perfect")
@@ -776,6 +786,7 @@ impl App {
     }
 
     fn shape_options(&mut self, ui: &mut egui::Ui) {
+        self.ink_button(ui);
         if !matches!(self.tool, Tool::Line | Tool::Curve) {
             let layout = egui::Layout::left_to_right(Align::Center);
             ui.allocate_ui_with_layout(vec2(156.0, 30.0), layout, |ui| {
@@ -808,6 +819,7 @@ impl App {
     }
 
     fn fill_options(&mut self, ui: &mut egui::Ui) {
+        self.ink_button(ui);
         ui.spacing_mut().item_spacing.x = 8.0;
         // Tiles are either the same or not.
         let tiles = self.project.doc.places_tiles();
@@ -852,9 +864,18 @@ impl App {
         let range = 1..=MAX_BRUSH;
         // Shorter if there is little room for it and what comes next.
         ui.spacing_mut().slider_width = (ui.available_width() - 240.0).clamp(60.0, 140.0);
-        ui.add(egui::Slider::new(&mut self.brush_size, range.clone()).show_value(false))
-            .labelled_by(label)
-            .on_hover_text(hint);
+        // In small windows there may only be room for the number, and for what
+        // comes next.
+        let next = match self.tool {
+            Tool::Spray => 270.0,
+            Tool::Pencil | Tool::Eraser => 190.0,
+            _ => 76.0,
+        };
+        if ui.available_width() > next + 60.0 {
+            ui.add(egui::Slider::new(&mut self.brush_size, range.clone()).show_value(false))
+                .labelled_by(label)
+                .on_hover_text(hint);
+        }
         let unit = match (self.project.doc.places_tiles(), self.brush_size) {
             (false, _) => " px",
             (true, 1) => " tile",
@@ -1338,7 +1359,8 @@ impl App {
         if self.tool == Tool::Eraser || doc.places_tiles() {
             egui::Color32::from_white_alpha(90)
         } else {
-            color32(doc.sprite().resolve(self.pixel(secondary)))
+            let color = doc.sprite().resolve(self.pixel(secondary));
+            self.inked_preview(color).unwrap_or(egui::Color32::from_white_alpha(90))
         }
     }
 
@@ -1423,6 +1445,7 @@ impl App {
         let secondary = button == PointerButton::Secondary;
         let pixel = self.pixel(secondary);
         let cell = self.cell_at(pos);
+        self.dip_ink(secondary);
         if button == PointerButton::Middle || space {
             self.drag = Some(Drag::Pan);
         } else if let Some(axis) = self.axis_at(pos).filter(|_| !secondary && !modifiers.alt) {
@@ -1994,6 +2017,7 @@ impl eframe::App for App {
         eframe::set_value(storage, RIGHT_CLICK_KEY, &self.right_click_menus);
         eframe::set_value(storage, ONION_KEY, &self.onion);
         eframe::set_value(storage, PRESETS_KEY, &self.presets);
+        eframe::set_value(storage, SHADES_KEY, &self.ink.saved);
     }
 
     /// Only what is saved above and the window are worth remembering.

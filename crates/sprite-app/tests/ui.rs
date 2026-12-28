@@ -1386,6 +1386,86 @@ fn spraying_goes_on_while_the_button_is_held() {
 }
 
 #[test]
+fn inks_change_what_drawing_does() {
+    let mut harness = harness();
+    let pixel = |harness: &Harness<'_, Option<App>>, x, y| {
+        app(harness).document().active_cel().get(x, y).unwrap()
+    };
+    let choose_ink = |harness: &mut Harness<'_, Option<App>>, name: &str| {
+        click(harness, "Ink");
+        click(harness, name);
+        press(harness, Modifiers::NONE, Key::Escape);
+        assert!(harness.query_by_label("Simple").is_none());
+    };
+    let color = app(&harness).primary();
+    stroke(&mut harness, (4, 4), (8, 4));
+
+    // Only where something is.
+    press(&mut harness, Modifiers::NONE, Key::X);
+    let other = app(&harness).primary();
+    choose_ink(&mut harness, "Lock Alpha");
+    stroke(&mut harness, (6, 4), (12, 4));
+    assert_eq!([5, 6, 8, 9].map(|x| pixel(&harness, x, 4)), [color, other, other, TRANSPARENT]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+
+    // Half of both, no matter how often a stroke goes over it.
+    click(&mut harness, "Ink");
+    click(&mut harness, "Alpha Compositing");
+    type_into(&mut harness, Role::SpinButton, "Ink opacity", "50");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    let (from, to) = (at(&harness, 5, 4), at(&harness, 7, 4));
+    button(&mut harness, from, true);
+    for pos in [to, from, to] {
+        harness.event(Event::PointerMoved(pos));
+        harness.run();
+    }
+    button(&mut harness, to, false);
+    let mixed = pixel(&harness, 6, 4);
+    for i in 0..3 {
+        let half = (u16::from(color[i]) + u16::from(other[i])) / 2;
+        assert!(u16::from(mixed[i]).abs_diff(half) <= 2, "{mixed:?}");
+    }
+    // The eraser has no use for it.
+    press(&mut harness, Modifiers::NONE, Key::E);
+    assert!(harness.query_by_label("Ink").is_none());
+    stroke(&mut harness, (4, 4), (8, 4));
+    assert!(app(&harness).document().active_cel().is_blank());
+
+    // Along the palette, back and forth.
+    press(&mut harness, Modifiers::NONE, Key::B);
+    let palette = app(&harness).document().sprite().palette().to_vec();
+    choose_ink(&mut harness, "Copy Alpha and Color");
+    press(&mut harness, Modifiers::NONE, Key::X);
+    stroke(&mut harness, (4, 4), (8, 4));
+    let place = palette.iter().position(|entry| *entry == color).unwrap();
+    choose_ink(&mut harness, "Shading");
+    stroke(&mut harness, (4, 4), (12, 4));
+    assert_eq!([4, 9].map(|x| pixel(&harness, x, 4)), [palette[place - 1], TRANSPARENT]);
+    stroke(&mut harness, (4, 4), (4, 4));
+    assert_eq!(pixel(&harness, 4, 4), palette[place - 2]);
+
+    // Shades of one's own can be kept.
+    click(&mut harness, "Ink");
+    let hex = |i: usize| format!("#{:02X}{:02X}{:02X}", palette[i][0], palette[i][1], palette[i][2]);
+    for i in [place - 2, 0, 4] {
+        // The other one is in the palette section.
+        let hex = hex(i);
+        let all = harness.query_all_by_label(&hex).map(|swatch| swatch.rect().center());
+        let highest = all.min_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+        button(&mut harness, highest, true);
+        button(&mut harness, highest, false);
+    }
+    click(&mut harness, "Reverse shades");
+    click(&mut harness, "Save shades");
+    click(&mut harness, "Clear shades");
+    click(&mut harness, "Shades 1");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    stroke(&mut harness, (4, 4), (4, 4));
+    assert_eq!(pixel(&harness, 4, 4), palette[0]);
+}
+
+#[test]
 fn similar_tools_share_a_button() {
     let mut harness = harness();
     let shows = |harness: &Harness<'_, Option<App>>, tool: &str| {
@@ -2544,6 +2624,21 @@ fn screenshots() {
     harness.event(Event::PointerMoved(at(&harness, 29, 10)));
     harness.run();
     save(&mut harness, "curve.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    click(&mut harness, "Ink");
+    click(&mut harness, "Alpha Compositing");
+    save(&mut harness, "ink-opacity.png");
+    click(&mut harness, "Shading");
+    for x in [0.0, 26.0, 52.0, 78.0] {
+        let below = harness.get_by_label_contains("Click colors in order").rect().left_bottom();
+        let swatch = below + Vec2::new(11.0 + x, 16.0);
+        button(&mut harness, swatch, true);
+        button(&mut harness, swatch, false);
+    }
+    click(&mut harness, "Save shades");
+    save(&mut harness, "ink-shades.png");
+    click(&mut harness, "Simple");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
     press(&mut harness, Modifiers::SHIFT, Key::B);
     harness.event(Event::PointerMoved(at(&harness, 16, 12)));
     harness.run();
