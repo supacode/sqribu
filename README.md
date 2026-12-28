@@ -74,6 +74,15 @@ original.
   Sorting never changes the artwork. In an indexed sprite, another palette can
   give the artwork the closest colors, or those at the same positions. HEX, ACT and
   COL have no transparency, so transparent colors are left out there.
+- **Animated GIFs** (File menu): export all frames or a tag, everything visible or
+  a single layer, in any direction and enlarged up to 20 times. Up to 255 colors
+  are kept exactly; with more, each frame gets its own. Pixels of a GIF are either
+  opaque or fully transparent, so choose a background for artwork with faint colors.
+- **Sprite sheets** (File menu): as a strip, in rows or columns, or packed tightly,
+  with borders, spacing, trimming, extruded edges and merged duplicates. JSON data
+  in the format of Aseprite can go next to the image, with tags, layers and slices.
+  It replaces an existing file only if that is sheet data too. Both dialogs show
+  what you get, and keep their settings while the sprite is open.
 - **Copy and paste** work between sprites and with other apps. Without a
   selection, everything on the layer is copied. What you paste can be dragged
   into place right away.
@@ -149,6 +158,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Show / hide timeline              | Cmd T                                     |
 | Onion skin                        | F3                                        |
 | Export sprite sheet / frame       | Cmd E / Cmd Shift E                       |
+| Export animated GIF               | Cmd Alt E                                 |
 | All shortcuts                     | Cmd / or F1                               |
 
 With the slice tool, F2, Cmd J and Delete are for the selected slice. The arrow

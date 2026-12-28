@@ -1602,6 +1602,135 @@ fn copying_between_sprites_and_apps() {
     assert_eq!(app(&harness).document().active_cel(), &before);
 }
 
+/// A folder for the files of a test, which goes away afterwards.
+struct Folder(std::path::PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let folder = std::env::temp_dir().join(format!("sprite-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        Self(folder)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Three frames, with a tag for the last two.
+fn animated() -> Harness<'static, Option<App>> {
+    let mut harness = harness();
+    for x in 0..3 {
+        if x > 0 {
+            press(&mut harness, Modifiers::ALT, Key::B);
+        }
+        stroke(&mut harness, (4 + x, 4), (4 + x, 8));
+    }
+    press(&mut harness, Modifiers::ALT, Key::T);
+    type_into(&mut harness, Role::TextInput, "Name", "Walk");
+    type_into(&mut harness, Role::SpinButton, "From frame", "2");
+    type_into(&mut harness, Role::SpinButton, "To frame", "3");
+    click(&mut harness, "Create");
+    assert_eq!(app(&harness).document().sprite().tags()[0].from, 1);
+    harness
+}
+
+#[test]
+fn exporting_a_gif() {
+    let folder = Folder::new("gif");
+    let mut harness = animated();
+    menu(&mut harness, "File", "Export Animated GIF");
+    harness.get_by_label("Preview, 32 × 32 px, 3 frames, 0.3 s");
+    let export = |harness: &mut Harness<'static, Option<App>>, name: &str| {
+        let path = folder.0.join(name);
+        harness.state_mut().as_mut().unwrap().write_gif(&path);
+        harness.run();
+        let bytes = std::fs::read(path).unwrap();
+        let size = (u16::from_le_bytes([bytes[6], bytes[7]]), u16::from_le_bytes([bytes[8], bytes[9]]));
+        let loops = bytes.windows(11).any(|part| part == b"NETSCAPE2.0");
+        (size, loops)
+    };
+    assert_eq!(export(&mut harness, "all.gif"), ((32, 32), true));
+
+    choose(&mut harness, "Frames");
+    // The tag above the frames has the name as well.
+    let pick = |harness: &mut Harness<'static, Option<App>>, label: &str| {
+        harness.get_by_role_and_label(Role::CheckBox, label).click();
+        harness.run();
+    };
+    pick(&mut harness, "Walk");
+    choose(&mut harness, "Direction");
+    pick(&mut harness, "Ping-pong");
+    type_into(&mut harness, Role::SpinButton, "Enlarge", "4");
+    click(&mut harness, "Loop forever");
+    // Ends where it started, as it does not go on from there.
+    harness.get_by_label("Preview, 128 × 128 px, 3 frames, 0.3 s");
+    assert_eq!(export(&mut harness, "tag.gif"), ((128, 128), false));
+    click(&mut harness, "Cancel");
+
+    // The settings are still there next time.
+    press(&mut harness, Modifiers::COMMAND | Modifiers::ALT, Key::E);
+    harness.get_by_label("Preview, 128 × 128 px, 3 frames, 0.3 s");
+}
+
+#[test]
+fn exporting_a_sprite_sheet() {
+    let folder = Folder::new("sheet");
+    let mut harness = animated();
+    press(&mut harness, Modifiers::COMMAND, Key::E);
+    harness.get_by_label("Preview, 96 × 32 px, 3 frames");
+    choose(&mut harness, "Arrange as");
+    entry(&mut harness, "Rows");
+    harness.get_by_label("Preview, 64 × 64 px, 3 frames");
+    type_into(&mut harness, Role::SpinButton, "Border", "1");
+    type_into(&mut harness, Role::SpinButton, "Spacing", "2");
+    harness.get_by_label("Preview, 68 × 68 px, 3 frames");
+    choose(&mut harness, "Trim");
+    entry(&mut harness, "Each frame on its own");
+    click(&mut harness, "Merge duplicates");
+    // The same line everywhere.
+    harness.get_by_label("Preview, 3 × 7 px, 3 frames in 1 place");
+    choose(&mut harness, "Limit");
+    entry(&mut harness, "Sheet width");
+    harness.get_by_label("Preview, 3 × 7 px, 3 frames in 1 place");
+    type_into(&mut harness, Role::SpinButton, "Width", "2");
+    harness.get_by_label("The frames do not fit in a sheet of that size.");
+    type_into(&mut harness, Role::SpinButton, "Width", "20");
+    harness.get_by_label("Preview, 20 × 7 px, 3 frames in 1 place");
+
+    let write = |harness: &mut Harness<'static, Option<App>>| {
+        harness.state_mut().as_mut().unwrap().write_sheet(&folder.0.join("hero.png"));
+        harness.run();
+    };
+    let data = folder.0.join("hero.json");
+    write(&mut harness);
+    assert!(!data.exists());
+    let image = std::fs::read(folder.0.join("hero.png")).unwrap();
+    let image = sprite_core::decode_png(&image).unwrap();
+    assert_eq!((image.width(), image.height()), (20, 7));
+    assert_eq!(image.get(1, 1), Some(app(&harness).primary()));
+
+    click(&mut harness, "Array");
+    type_into(&mut harness, Role::TextInput, "Names of frames", "{tag}-{frame1}");
+    write(&mut harness);
+    let text = std::fs::read_to_string(&data).unwrap();
+    assert!(text.contains("\"filename\": \"Walk-2\"") && text.contains("\"image\": \"hero.png\""));
+    // Its own data can be replaced.
+    click(&mut harness, "Hash");
+    write(&mut harness);
+    let text = std::fs::read_to_string(&data).unwrap();
+    assert!(text.contains("\"Walk-2\": {"));
+    assert!(harness.query_by_label_contains("Could not export").is_none());
+
+    // But nothing else.
+    std::fs::write(&data, "{ \"frames\": 3 }").unwrap();
+    write(&mut harness);
+    harness.get_by_label_contains("is not data of a sprite sheet");
+    assert_eq!(std::fs::read_to_string(&data).unwrap(), "{ \"frames\": 3 }");
+}
+
 /// Saves pictures of the interface into a folder, for looking at by eye:
 /// `SPRITE_SCREENSHOTS=shots cargo test --test ui screenshots`
 #[test]
@@ -1807,6 +1936,22 @@ fn screenshots() {
         let pos = harness.get_by_label(label).rect().center();
         context(&mut harness, pos, name);
     }
+    press(&mut harness, Modifiers::COMMAND | Modifiers::ALT, Key::E);
+    save(&mut harness, "export-gif.png");
+    click(&mut harness, "Cancel");
+    press(&mut harness, Modifiers::COMMAND, Key::E);
+    save(&mut harness, "export-strip.png");
+    choose(&mut harness, "Arrange as");
+    entry(&mut harness, "Packed");
+    choose(&mut harness, "Limit");
+    entry(&mut harness, "Width and height");
+    click(&mut harness, "Split layers");
+    choose(&mut harness, "Trim");
+    entry(&mut harness, "Each frame on its own");
+    type_into(&mut harness, Role::SpinButton, "Spacing", "2");
+    click(&mut harness, "Hash");
+    save(&mut harness, "export-sheet.png");
+    click(&mut harness, "Cancel");
     press(&mut harness, Modifiers::COMMAND, Key::Slash);
     save(&mut harness, "shortcuts.png");
     click(&mut harness, "Done");
@@ -1838,4 +1983,6 @@ fn screenshots() {
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Num0);
     harness.run();
     save(&mut harness, "small.png");
+    press(&mut harness, Modifiers::COMMAND, Key::E);
+    save(&mut harness, "export-small.png");
 }

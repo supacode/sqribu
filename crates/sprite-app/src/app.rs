@@ -1,4 +1,5 @@
 mod commands;
+mod export;
 mod layers;
 mod layout;
 mod menu;
@@ -35,6 +36,7 @@ use crate::{
     },
 };
 use commands::Command;
+use export::{GifPreview, SheetPreview};
 use layers::Rename;
 use layout::{Layout, Moving, Resizing, Section};
 use menu::Menu;
@@ -161,6 +163,8 @@ enum Dialog {
     SpriteSize(SpriteSize),
     CanvasSize(CanvasSize),
     Palette(PaletteChoice),
+    Gif(GifPreview),
+    Sheet(SheetPreview),
     /// The name for the palette.
     SavePreset(String),
     /// How many colors to use at most.
@@ -1347,13 +1351,8 @@ impl App {
                 let image = self.project.doc.sprite().flatten(self.project.doc.active_frame());
                 self.export(&image, "");
             }
-            Command::ExportSheet => match self.project.doc.sprite().sheet() {
-                Some(image) => self.export(&image, "-sheet"),
-                None => {
-                    let message = "This animation is too large for a single sprite sheet.";
-                    self.message(message.into());
-                }
-            },
+            Command::ExportGif => self.ask_about_gif(),
+            Command::ExportSheet => self.ask_about_sheet(),
             Command::NewLayer => self.project.doc.add_layer(),
             Command::NewTilemap => self.new_tilemap(),
             Command::RenameLayer => self.rename_layer(),
@@ -1584,7 +1583,7 @@ impl App {
         let modal = egui::Modal::new(egui::Id::unique("dialog"))
             .frame(theme::floating(16, 20))
             .show(ctx, |ui| {
-                let wide = matches!(dialog, Dialog::Shortcuts);
+                let wide = matches!(dialog, Dialog::Shortcuts | Dialog::Sheet(_));
                 let list = matches!(dialog, Dialog::Palette(_));
                 ui.set_width(if wide { 640.0 } else if list { 440.0 } else { 300.0 });
                 match &mut dialog {
@@ -1592,6 +1591,8 @@ impl App {
                     Dialog::SpriteSize(size) => self.sprite_size_dialog(ui, size),
                     Dialog::CanvasSize(size) => self.canvas_size_dialog(ui, size),
                     Dialog::Palette(choice) => self.palette_dialog(ui, choice),
+                    Dialog::Gif(preview) => self.gif_dialog(ui, preview),
+                    Dialog::Sheet(preview) => self.sheet_dialog(ui, preview),
                     Dialog::SavePreset(name) => self.save_preset_dialog(ui, name),
                     Dialog::PaletteFromSprite(limit) => self.palette_from_sprite_dialog(ui, limit),
                     Dialog::Tilemap {

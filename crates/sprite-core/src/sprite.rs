@@ -347,31 +347,4 @@ impl Sprite {
         let pixels = pictures.swap_remove(0).unwrap_or_else(empty);
         Image::from_pixels(xs.len() as u32, ys.len() as u32, pixels)
     }
-
-    /// Every frame side by side, wrapping into rows when that gets too wide.
-    /// `None` if the result would be unreasonably large.
-    pub fn sheet(&self) -> Option<Image> {
-        const MAX_SIDE: u32 = 16_384;
-        const MAX_PIXELS: usize = 1 << 28;
-        let count = self.frames.len() as u32;
-        let columns = (MAX_SIDE / 2 / self.width).clamp(1, count);
-        let rows = count.div_ceil(columns);
-        let (width, height) = (columns * self.width, rows.checked_mul(self.height)?);
-        let pixels = width as usize * height as usize;
-        if height > MAX_SIDE || pixels > MAX_PIXELS {
-            return None;
-        }
-
-        let mut out = vec![TRANSPARENT; pixels];
-        for frame in 0..count {
-            let image = self.flatten(frame as usize);
-            let left = (frame % columns * self.width) as usize;
-            let top = (frame / columns * self.height) as usize;
-            for (y, row) in image.pixels().chunks_exact(self.width as usize).enumerate() {
-                let start = (top + y) * width as usize + left;
-                out[start..start + row.len()].copy_from_slice(row);
-            }
-        }
-        Some(Image::from_pixels(width, height, out))
-    }
 }

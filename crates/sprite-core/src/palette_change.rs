@@ -145,7 +145,7 @@ impl Sprite {
 
 /// Up to `limit` colours that stand for all of the given ones: the median cut
 /// algorithm.
-fn reduced(colors: Vec<(Color, u64)>, limit: usize) -> Vec<Color> {
+pub(crate) fn reduced(colors: Vec<(Color, u64)>, limit: usize) -> Vec<Color> {
     if colors.len() <= limit {
         return colors.into_iter().map(|(color, _)| color).collect();
     }

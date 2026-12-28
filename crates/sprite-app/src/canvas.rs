@@ -266,7 +266,7 @@ fn size_of(sprite: &Sprite) -> Vec2 {
     vec2(sprite.width() as f32, sprite.height() as f32)
 }
 
-fn to_texture(image: &Image) -> ColorImage {
+pub fn to_texture(image: &Image) -> ColorImage {
     let size = [image.width() as usize, image.height() as usize];
     ColorImage::from_rgba_unmultiplied(size, image.pixels().as_flattened())
 }
