@@ -1,5 +1,6 @@
 mod cels;
 mod commands;
+mod corners;
 mod export;
 mod gradient;
 mod handles;
@@ -13,6 +14,7 @@ mod projects;
 mod resize;
 mod select;
 mod slices;
+mod spray;
 mod symmetry;
 #[cfg_attr(not(target_os = "macos"), path = "app/system_menu_none.rs")]
 mod system_menu;
@@ -52,8 +54,10 @@ use onion::Onion;
 use palettes::{OwnPreset, PaletteChoice};
 use projects::Project;
 use resize::{CanvasSize, SpriteSize};
+use corners::CORNERS_HINT;
 use select::{EdgeSettings, MoveDrag, SelectDrag};
 use slices::SliceDrag;
+use spray::SpraySettings;
 use symmetry::Axis;
 use system_menu::SystemMenu;
 
@@ -83,10 +87,14 @@ const PRESETS_KEY: &str = "palette presets";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
     Pencil,
+    Spray,
     Eraser,
     Line,
+    Curve,
     Rectangle,
     Ellipse,
+    Contour,
+    Polygon,
     Fill,
     Gradient,
     Eyedropper,
@@ -99,12 +107,16 @@ pub enum Tool {
 }
 
 impl Tool {
-    const ALL: [(Self, &str); 14] = [
+    const ALL: [(Self, &str); 18] = [
         (Self::Pencil, icon::PENCIL_SIMPLE),
+        (Self::Spray, icon::SPRAY_BOTTLE),
         (Self::Eraser, icon::ERASER),
         (Self::Line, icon::LINE_SEGMENT),
+        (Self::Curve, icon::BEZIER_CURVE),
         (Self::Rectangle, icon::RECTANGLE),
         (Self::Ellipse, icon::CIRCLE),
+        (Self::Contour, icon::SCRIBBLE_LOOP),
+        (Self::Polygon, icon::PENTAGON),
         (Self::Fill, icon::PAINT_BUCKET),
         (Self::Gradient, icon::GRADIENT),
         (Self::Eyedropper, icon::EYEDROPPER),
@@ -124,10 +136,14 @@ impl Tool {
     fn name(self) -> &'static str {
         match self {
             Self::Pencil => "Pencil",
+            Self::Spray => "Spray",
             Self::Eraser => "Eraser",
             Self::Line => "Line",
+            Self::Curve => "Curve",
             Self::Rectangle => "Rectangle",
             Self::Ellipse => "Ellipse",
+            Self::Contour => "Contour",
+            Self::Polygon => "Polygon",
             Self::Fill => "Fill",
             Self::Gradient => "Gradient",
             Self::Eyedropper => "Eyedropper",
@@ -227,8 +243,13 @@ enum Drag {
     Gradient(GradientDrag),
     Pick { secondary: bool },
     Select(SelectDrag),
-    /// The last corner of the polygon being put into place.
+    /// The last of the clicked points being put into place.
     Corner,
+    Contour(ContourDrag),
+    Spray {
+        pixel: Pixel,
+        last: (i32, i32),
+    },
     Move(MoveDrag),
     /// Scaling or turning what is selected.
     Handle(HandleDrag),
@@ -246,6 +267,15 @@ struct ShapeDrag {
     cel: (usize, usize),
     /// The end and the brush size that it was drawn with.
     drawn: Option<((i32, i32), i32)>,
+}
+
+/// A shape being drawn by going around it. It is always closed, and drawn anew
+/// whenever the pointer moves.
+struct ContourDrag {
+    path: Vec<(i32, i32)>,
+    pixel: Pixel,
+    /// The layer and frame it is on.
+    cel: (usize, usize),
 }
 
 /// What a mouse button draws with.
@@ -311,6 +341,9 @@ pub struct App {
     onion: Onion,
     /// Whether rectangles and ellipses are filled, instead of outlined.
     filled: bool,
+    /// The same for those with any number of corners.
+    fill_polygons: bool,
+    spray: SpraySettings,
     /// What selecting does with the selection there is.
     combine: Combine,
     edge: EdgeSettings,
@@ -377,6 +410,8 @@ impl App {
             pixel_perfect: false,
             onion: Onion::default(),
             filled: false,
+            fill_polygons: true,
+            spray: SpraySettings::default(),
             combine: Combine::Replace,
             edge: EdgeSettings::default(),
             tolerance: 0,
@@ -483,7 +518,7 @@ impl App {
 
         let mut command = self.system_choice();
         if self.dialog.is_none() && command.is_none() {
-            self.polygon_keys(&ctx);
+            self.corner_keys(&ctx);
             command = self.shortcuts(&ctx);
         }
         egui::Panel::top("bar")
@@ -739,7 +774,16 @@ impl App {
                 ui.add_space(GAP);
                 "Shift-click for a line from the last point"
             }
-            (Tool::Line | Tool::Rectangle | Tool::Ellipse, _) => return self.shape_options(ui),
+            (
+                Tool::Line
+                | Tool::Curve
+                | Tool::Rectangle
+                | Tool::Ellipse
+                | Tool::Contour
+                | Tool::Polygon,
+                _,
+            ) => return self.shape_options(ui),
+            (Tool::Spray, _) => return self.spray_options(ui),
             (
                 Tool::Marquee
                 | Tool::EllipseMarquee
@@ -760,20 +804,25 @@ impl App {
     /// Whether the current tool draws with the brush.
     fn uses_brush(&self) -> bool {
         match self.tool {
-            Tool::Pencil | Tool::Eraser | Tool::Line => true,
+            Tool::Pencil | Tool::Spray | Tool::Eraser | Tool::Line | Tool::Curve => true,
             Tool::Rectangle | Tool::Ellipse => !self.filled,
+            Tool::Contour | Tool::Polygon => !self.fill_polygons,
             _ => false,
         }
     }
 
     fn shape_options(&mut self, ui: &mut egui::Ui) {
-        if self.tool != Tool::Line {
+        if !matches!(self.tool, Tool::Line | Tool::Curve) {
             let layout = egui::Layout::left_to_right(Align::Center);
             ui.allocate_ui_with_layout(vec2(156.0, 30.0), layout, |ui| {
                 ui.set_width(156.0);
-                let selected = usize::from(self.filled);
+                let filled = match self.tool {
+                    Tool::Contour | Tool::Polygon => &mut self.fill_polygons,
+                    _ => &mut self.filled,
+                };
+                let selected = usize::from(*filled);
                 if let Some(choice) = choices(ui, &["Outline", "Filled"], Some(selected), 6.0) {
-                    self.filled = choice == 1;
+                    *filled = choice == 1;
                 }
             });
             ui.add_space(GAP);
@@ -785,6 +834,10 @@ impl App {
         let hint = match self.tool {
             Tool::Line => "Hold Shift for even steps",
             Tool::Rectangle => "Hold Shift for a square",
+            Tool::Contour => "Draw around a shape. Letting go closes it",
+            Tool::Polygon if self.project.corners.is_some() => CORNERS_HINT,
+            Tool::Polygon => "Click the corners",
+            Tool::Curve => self.curve_hint(),
             _ => "Hold Shift for a circle",
         };
         tool_hint(ui, hint);
@@ -1106,7 +1159,7 @@ impl App {
         }
         self.paint_selection(ui, &painter);
         self.paint_handles(ui, &painter, hovered);
-        self.paint_polygon(ui, &painter, hovered);
+        self.paint_corners(ui, &painter, hovered);
 
         self.hover = None;
         let pointer = ui.input(|i| i.pointer.hover_pos());
@@ -1150,6 +1203,9 @@ impl App {
                         self.project.doc.brush_outline(cell, size)
                     };
                     self.project.canvas.paint_brush(&painter, rect, &outline);
+                    if self.tool == Tool::Spray && !picking {
+                        self.paint_spray(&painter, cell);
+                    }
                 } else {
                     // The layer is hidden or locked.
                     ui.set_cursor_icon(egui::CursorIcon::NotAllowed);
@@ -1254,6 +1310,13 @@ impl App {
                 let shift = ui.input(|i| i.modifiers.shift);
                 self.drag_shape(shape, cell, shift);
             }
+            Some(Drag::Contour(contour)) => self.drag_contour(contour, cell),
+            Some(Drag::Spray { pixel, last }) => {
+                let time = if started { 0.0 } else { ui.input(|i| i.unstable_dt) };
+                self.spray_along(*last, cell, *pixel, time);
+                *last = cell;
+                ui.ctx().request_repaint();
+            }
             Some(Drag::Gradient(gradient)) => {
                 let shift = ui.input(|i| i.modifiers.shift);
                 self.drag_gradient(gradient, cell, shift);
@@ -1301,11 +1364,29 @@ impl App {
         pointer: (i32, i32),
     ) {
         let doc = &self.project.doc;
-        let color = if self.tool == Tool::Eraser || doc.places_tiles() {
+        let color = self.preview_color(false);
+        self.paint_cells(painter, &doc.line_preview(from, to, self.brush_size), pointer, color);
+    }
+
+    /// For showing what would be drawn with a button.
+    fn preview_color(&self, secondary: bool) -> egui::Color32 {
+        let doc = &self.project.doc;
+        if self.tool == Tool::Eraser || doc.places_tiles() {
             egui::Color32::from_white_alpha(90)
         } else {
-            color32(doc.sprite().resolve(self.pixel(false)))
-        };
+            color32(doc.sprite().resolve(self.pixel(secondary)))
+        }
+    }
+
+    /// Shows cells in a color, around a position in pixels.
+    fn paint_cells(
+        &self,
+        painter: &egui::Painter,
+        parts: &[Bounds],
+        pointer: (i32, i32),
+        color: egui::Color32,
+    ) {
+        let doc = &self.project.doc;
         let unit = doc.cell_size();
         // On the repetition that the pointer is on, and on those around it.
         let (tiled, sprite) = (doc.tiled(), doc.sprite());
@@ -1324,7 +1405,7 @@ impl App {
             width: sprite.width() as i32,
             height: sprite.height() as i32,
         };
-        for part in doc.line_preview(from, to, self.brush_size) {
+        for part in parts {
             let bounds = Bounds {
                 x: part.x * unit.0,
                 y: part.y * unit.1,
@@ -1354,6 +1435,17 @@ impl App {
             doc.cancel_stroke();
             doc.draw_shape(drag.shape, drag.from, to, self.brush_size, self.filled, drag.pixel);
         }
+    }
+
+    fn drag_contour(&mut self, drag: &mut ContourDrag, cell: (i32, i32)) {
+        let doc = &mut self.project.doc;
+        // A key may have gone to another frame meanwhile.
+        if drag.path.last() == Some(&cell) || drag.cel != (doc.active_layer(), doc.active_frame()) {
+            return;
+        }
+        drag.path.push(cell);
+        doc.cancel_stroke();
+        doc.draw_polygon(&drag.path, self.brush_size, self.fill_polygons, drag.pixel);
     }
 
     /// What a brush step at a screen position covers: a pixel, or a tile.
@@ -1390,6 +1482,23 @@ impl App {
                 cel: (doc.active_layer(), doc.active_frame()),
                 drawn: None,
             }));
+        } else if self.tool == Tool::Contour {
+            self.project.playback = None;
+            let doc = &mut self.project.doc;
+            doc.commit();
+            self.drag = Some(Drag::Contour(ContourDrag {
+                path: Vec::new(),
+                pixel,
+                cel: (doc.active_layer(), doc.active_frame()),
+            }));
+        } else if matches!(self.tool, Tool::Curve | Tool::Polygon) {
+            self.project.playback = None;
+            self.drag = self.click_corner(pos, cell, Combine::Replace, modifiers.shift, secondary);
+        } else if self.tool == Tool::Spray {
+            self.project.playback = None;
+            self.project.doc.commit();
+            self.spray.start();
+            self.drag = Some(Drag::Spray { pixel, last: cell });
         } else if self.tool == Tool::Gradient {
             self.project.playback = None;
             self.project.doc.commit();
@@ -1479,7 +1588,7 @@ impl App {
             Command::SaveAs => {
                 self.save(None);
             }
-            Command::Undo if self.project.polygon.is_some() => self.remove_corner(),
+            Command::Undo if self.project.corners.is_some() => self.remove_corner(),
             Command::Undo => self.project.doc.undo(),
             Command::Redo => self.project.doc.redo(),
             Command::Cut => self.cut(),

@@ -250,10 +250,14 @@ const BINDINGS: &[(&str, &[Binding])] = &[
         "Tools",
         &[
             (Command::Tool(Tool::Pencil), &[key(Key::B)]),
+            (Command::Tool(Tool::Spray), &[shift(Key::B)]),
             (Command::Tool(Tool::Eraser), &[key(Key::E)]),
             (Command::Tool(Tool::Line), &[key(Key::L)]),
+            (Command::Tool(Tool::Curve), &[key(Key::K)]),
             (Command::Tool(Tool::Rectangle), &[key(Key::U)]),
             (Command::Tool(Tool::Ellipse), &[shift(Key::U)]),
+            (Command::Tool(Tool::Contour), &[key(Key::D)]),
+            (Command::Tool(Tool::Polygon), &[shift(Key::D)]),
             (Command::Tool(Tool::Fill), &[key(Key::G)]),
             (Command::Tool(Tool::Gradient), &[shift(Key::G)]),
             (Command::Tool(Tool::Eyedropper), &[key(Key::I)]),
@@ -808,7 +812,7 @@ impl App {
         let doc = &self.project.doc;
         let sprite = doc.sprite();
         match command {
-            Command::Undo => doc.can_undo() || self.project.polygon.is_some(),
+            Command::Undo => doc.can_undo() || self.project.corners.is_some(),
             Command::Redo => doc.can_redo(),
             Command::Copy => doc.has_artwork(),
             Command::Cut | Command::Clear => doc.can_clear(),
@@ -1025,7 +1029,7 @@ mod tests {
         let both = Modifiers::COMMAND | Modifiers::SHIFT;
         assert_eq!(command(Key::S, both), Some(Command::SaveAs));
         assert_eq!(command(Key::Plus, both), Some(Command::ZoomIn));
-        assert_eq!(command(Key::B, Modifiers::SHIFT), None);
+        assert_eq!(command(Key::E, Modifiers::SHIFT), None);
         assert_eq!(command(Key::B, Modifiers::COMMAND), None);
         assert_eq!(command(Key::B, Modifiers::ALT), Some(Command::NewEmptyFrame));
     }

@@ -1,0 +1,75 @@
+//! The spray tool.
+
+use eframe::egui::{self, Color32, Painter, Stroke, Ui, vec2};
+use sprite_core::{Pixel, Spray};
+
+use super::{App, GAP, theme, tool_hint};
+
+/// The longest radius, in pixels or tiles.
+const MAX_RADIUS: i32 = 64;
+/// How many drops land in a second at the highest rate, for a radius of one.
+/// Wider ones need more to look as dense.
+const DROPS: f32 = 8.0;
+/// Longer pauses, in seconds, do not lead to more drops at once.
+const MAX_TIME: f32 = 0.1;
+
+pub(super) struct SpraySettings {
+    radius: i32,
+    /// In percent.
+    rate: u32,
+    spray: Spray,
+}
+
+impl Default for SpraySettings {
+    fn default() -> Self {
+        Self {
+            radius: 8,
+            rate: 32,
+            spray: Spray::default(),
+        }
+    }
+}
+
+impl SpraySettings {
+    pub(super) fn start(&mut self) {
+        self.spray.start();
+    }
+}
+
+impl App {
+    /// Sprays while the pointer goes from one position to another, or stays.
+    pub(super) fn spray_along(&mut self, from: (i32, i32), to: (i32, i32), pixel: Pixel, time: f32) {
+        let SpraySettings { radius, rate, spray } = &mut self.spray;
+        let per_second = DROPS * (*radius * *radius) as f32 * *rate as f32 / 100.0;
+        for (x, y) in spray.drops(from, to, *radius, per_second * time.min(MAX_TIME)) {
+            self.project.doc.stamp(x, y, self.brush_size, pixel);
+        }
+    }
+
+    /// A circle around where drops land.
+    pub(super) fn paint_spray(&self, painter: &Painter, cell: (i32, i32)) {
+        let center = self.cell_center(cell);
+        let edge = self.cell_center((cell.0 + self.spray.radius, cell.1 + self.spray.radius));
+        let radius = edge - center;
+        for (width, color) in [(3.0, Color32::from_black_alpha(160)), (1.0, Color32::WHITE)] {
+            painter.add(egui::Shape::ellipse_stroke(center, radius, Stroke::new(width, color)));
+        }
+    }
+
+    pub(super) fn spray_options(&mut self, ui: &mut Ui) {
+        self.brush_size_field(ui);
+        let radius = egui::DragValue::new(&mut self.spray.radius).range(1..=MAX_RADIUS).speed(0.2);
+        let rate = egui::DragValue::new(&mut self.spray.rate).range(1..=100).speed(0.5);
+        for (name, hint, field) in [
+            ("Radius", "How far from the pointer drops land", radius),
+            ("Rate", "How many drops there are, in percent", rate),
+        ] {
+            ui.spacing_mut().item_spacing.x = 5.0;
+            let label = ui.colored_label(theme::colors().muted, name).id;
+            ui.add_sized(vec2(42.0, 28.0), field).on_hover_text(hint).labelled_by(label);
+            ui.add_space(3.0);
+        }
+        ui.add_space(GAP);
+        tool_hint(ui, "Hold the button for more");
+    }
+}

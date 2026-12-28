@@ -1287,6 +1287,105 @@ fn selecting_with_the_polygonal_lasso() {
 }
 
 #[test]
+fn curves_contours_and_polygons() {
+    let mut harness = harness();
+    let painted = |harness: &Harness<'_, Option<App>>| -> Vec<(i32, i32)> {
+        let cel = app(harness).document().active_cel();
+        let all = (0..32).flat_map(|y| (0..32).map(move |x| (x, y)));
+        all.filter(|(x, y)| cel.get(*x, *y).unwrap()[3] != 0).collect()
+    };
+    let click_at = |harness: &mut Harness<'_, Option<App>>, x, y| stroke(harness, (x, y), (x, y));
+
+    // A line first, then what it bends towards. Nothing is drawn before that.
+    press(&mut harness, Modifiers::NONE, Key::K);
+    assert_eq!(app(&harness).tool(), Tool::Curve);
+    stroke(&mut harness, (4, 20), (24, 20));
+    click_at(&mut harness, 4, 4);
+    assert!(painted(&harness).is_empty());
+    click_at(&mut harness, 24, 4);
+    let curve = painted(&harness);
+    assert!(curve.contains(&(4, 20)) && curve.contains(&(24, 20)) && curve.contains(&(14, 8)));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert!(painted(&harness).is_empty());
+
+    // Enter leaves it straight, Escape gives up.
+    stroke(&mut harness, (4, 20), (24, 20));
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(painted(&harness).len(), 21);
+    stroke(&mut harness, (4, 25), (24, 25));
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert!(painted(&harness).is_empty());
+
+    press(&mut harness, Modifiers::SHIFT, Key::D);
+    assert_eq!(app(&harness).tool(), Tool::Polygon);
+    let corners = [(4, 4), (12, 4), (12, 12), (4, 12)];
+    for (x, y) in corners {
+        click_at(&mut harness, x, y);
+    }
+    assert!(painted(&harness).is_empty());
+    click_at(&mut harness, 4, 4);
+    assert_eq!(painted(&harness).len(), 81);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+
+    // Both share the setting. Going around something shows it all the time.
+    click(&mut harness, "Outline");
+    press(&mut harness, Modifiers::NONE, Key::D);
+    assert_eq!(app(&harness).tool(), Tool::Contour);
+    let path = corners.map(|(x, y)| at(&harness, x, y));
+    button(&mut harness, path[0], true);
+    for pos in &path[1..] {
+        harness.event(Event::PointerMoved(*pos));
+        harness.run();
+    }
+    assert_eq!(painted(&harness).len(), 32);
+    button(&mut harness, path[3], false);
+    assert_eq!(painted(&harness).len(), 32);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert!(painted(&harness).is_empty() && !app(&harness).document().can_undo());
+}
+
+#[test]
+fn spraying_goes_on_while_the_button_is_held() {
+    let mut harness = harness();
+    let painted = |harness: &Harness<'_, Option<App>>| {
+        let cel = app(harness).document().active_cel();
+        cel.pixels().iter().filter(|p| p[3] != 0).count()
+    };
+    press(&mut harness, Modifiers::SHIFT, Key::B);
+    assert_eq!(app(&harness).tool(), Tool::Spray);
+    let pos = at(&harness, 16, 16);
+    harness.event(Event::PointerMoved(pos));
+    harness.event(Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    harness.step();
+    let first = painted(&harness);
+    assert!(first >= 1);
+    harness.run_steps(30);
+    let later = painted(&harness);
+    assert!(later > first + 20, "{first} {later}");
+    harness.event(Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run();
+    let all = painted(&harness);
+    harness.run_steps(10);
+    assert_eq!(painted(&harness), all);
+    let cel = app(&harness).document().active_cel();
+    // As far as the radius of 8 reaches.
+    assert!((0..32).all(|i| cel.get(i, 4).unwrap()[3] == 0 && cel.get(27, i).unwrap()[3] == 0));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(painted(&harness), 0);
+}
+
+#[test]
 fn expanding_and_selecting_again() {
     let mut harness = harness();
     press(&mut harness, Modifiers::NONE, Key::M);
@@ -2385,6 +2484,20 @@ fn screenshots() {
     harness.event(Event::PointerMoved(at(&harness, 12, 20)));
     harness.run();
     save(&mut harness, "polygon.png");
+    press(&mut harness, Modifiers::NONE, Key::K);
+    stroke(&mut harness, (3, 26), (28, 26));
+    stroke(&mut harness, (3, 8), (3, 8));
+    harness.event(Event::PointerMoved(at(&harness, 29, 10)));
+    harness.run();
+    save(&mut harness, "curve.png");
+    press(&mut harness, Modifiers::SHIFT, Key::B);
+    harness.event(Event::PointerMoved(at(&harness, 16, 12)));
+    harness.run();
+    save(&mut harness, "spray.png");
+    press(&mut harness, Modifiers::SHIFT, Key::Q);
+    for (x, y) in [(6, 5), (20, 3), (25, 16)] {
+        stroke(&mut harness, (x, y), (x, y));
+    }
     press(&mut harness, Modifiers::NONE, Key::Enter);
     menu(&mut harness, "Edit", "Expand Selection");
     save(&mut harness, "expand.png");

@@ -3,8 +3,8 @@
 A modern pixel-art editor for Windows, macOS and Linux, written in Rust.
 
 Early days: several sprites in tabs, an interface you can rearrange, layers with groups and blend modes, tilemaps, animation frames with
-tags and playback, slices, RGB and indexed color, pencil, eraser, fill,
-lines, rectangles, ellipses, gradients, symmetry, tiled mode, eyedropper, marquees, lassos, magic wand and undo/redo.
+tags and playback, slices, RGB and indexed color, pencil, spray, eraser, fill,
+lines, curves, rectangles, ellipses, contours, polygons, gradients, symmetry, tiled mode, eyedropper, marquees, lassos, magic wand and undo/redo.
 
 ## Files
 
@@ -88,6 +88,12 @@ color, custom properties and so on) open as a copy, which protects the original.
 - **Shapes**: drag with the line, rectangle or ellipse tool. The bar above has
   the brush size, and whether rectangles and ellipses are filled. Hold Shift for
   squares, circles, and lines with even steps.
+- **Curves**: drag a line, then click twice to say what its start and its end bend
+  towards. Enter finishes earlier.
+- **Free shapes**: draw around one with the contour tool, or click its corners with
+  the polygon tool, then the first one again.
+- **Spraying**: hold the button for more. The bar has the size of the drops, how far
+  they spread, and how many there are.
 - **Selecting**: drag with the rectangular or oval marquee, draw around
   something with the lasso, or click a color with the magic wand. With the polygon
   lasso, click corners one after the other, then the first one again, or press Enter.
@@ -169,11 +175,13 @@ On Windows and Linux, use Ctrl for Cmd.
 | Gradient                          | Shift G, with Shift for even angles       |
 | Line from the last point          | Shift-click, with Cmd for even steps      |
 | Line, Rectangle, Ellipse          | L, U, Shift U                             |
+| Curve, Contour, Polygon           | K, D, Shift D                             |
+| Spray                             | Shift B                                   |
 | Square, circle or even line       | Shift with those tools                    |
 | Marquee, oval marquee             | M, Shift M                                |
 | Lasso, polygon lasso              | Q, Shift Q                                |
 | Magic Wand                        | W                                         |
-| Finish / give up a polygon        | Enter or double-click / Esc               |
+| Finish / give up a polygon, curve | Enter or double-click / Esc               |
 | Take back a corner of it          | Delete or Cmd Z                           |
 | Select a square or circle         | Press Shift after starting to drag        |
 | Add to / subtract from selection  | Shift / Alt with those tools              |
