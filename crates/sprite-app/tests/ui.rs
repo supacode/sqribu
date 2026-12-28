@@ -256,7 +256,7 @@ fn sections_pushed_while_resizing_come_back() {
     let mut harness = harness();
     click(&mut harness, "Slices");
     click(&mut harness, "Slices options");
-    entry(&mut harness, "Move to the Right");
+    entry(&mut harness, "Move below Preview");
     let places = |harness: &Harness<'_, Option<App>>| {
         ["Layers", "Preview", "Slices"].map(|title| section(harness, title).unwrap())
     };
@@ -292,6 +292,15 @@ fn sections_pushed_while_resizing_come_back() {
     assert_eq!(places(&harness), start);
 }
 
+/// Hides or shows a section in the View menu.
+fn menu_check(harness: &mut Harness<'_, Option<App>>, title: &str) {
+    harness.get_by_role_and_label(Role::Button, "View").click();
+    harness.run();
+    harness.get_by_role_and_label(Role::CheckBox, title).click();
+    harness.run();
+    press(harness, Modifiers::NONE, Key::Escape);
+}
+
 #[test]
 fn sections_move_and_hide() {
     let mut harness = harness();
@@ -325,24 +334,35 @@ fn sections_move_and_hide() {
 
     // The same from the menu, without dragging.
     click(&mut harness, "Palette options");
-    harness.get_by_label_contains("Move to the Right").click();
-    harness.run();
-    assert!(section(&harness, "Palette").unwrap().x > 900.0);
+    entry(&mut harness, "Stack with Slices");
+    let (palette, slices) = (section(&harness, "Palette"), section(&harness, "Slices"));
+    let (palette, slices) = (palette.unwrap(), slices.unwrap());
+    assert!(palette.x > slices.x && palette.y == slices.y && slices.x > 900.0);
+    assert!(harness.query_by_label("Hide Palette").is_none());
+
+    // The arrows change the order, and the menu stays for more.
+    click(&mut harness, "Palette options");
+    click(&mut harness, "Move tab left");
+    let x = |harness: &Harness<'_, Option<App>>, title| section(harness, title).unwrap().x;
+    assert!(x(&harness, "Palette") < x(&harness, "Slices"));
+    click(&mut harness, "Move tab right");
+    assert!(x(&harness, "Palette") > x(&harness, "Slices"));
+    click(&mut harness, "Hide Palette");
+    assert_eq!(section(&harness, "Palette"), None);
+    menu_check(&mut harness, "Palette");
+
+    // Right-clicking a title has the same menu.
+    right_click_on(&mut harness, "Palette");
+    entry(&mut harness, "New column on the left");
+    assert!(x(&harness, "Palette") < 100.0);
 
     // Drawing still works after all that.
     stroke(&mut harness, (3, 3), (5, 3));
     assert!(!app(&harness).document().active_cel().is_blank());
 
-    let toggle = |harness: &mut Harness<'_, Option<App>>, title: &str| {
-        harness.get_by_role_and_label(Role::Button, "View").click();
-        harness.run();
-        harness.get_by_role_and_label(Role::CheckBox, title).click();
-        harness.run();
-        press(harness, Modifiers::NONE, Key::Escape);
-    };
-    toggle(&mut harness, "Preview");
+    menu_check(&mut harness, "Preview");
     assert_eq!(section(&harness, "Preview"), None);
-    toggle(&mut harness, "Preview");
+    menu_check(&mut harness, "Preview");
     assert!(section(&harness, "Preview").is_some());
 
     menu(&mut harness, "View", "Reset Layout");
@@ -1566,8 +1586,16 @@ fn screenshots() {
     save(&mut harness, "shortcuts.png");
     click(&mut harness, "Done");
 
+    click(&mut harness, "Color options");
+    harness.get_by_label("Stack with Layers and Slices").hover();
+    harness.run();
+    save(&mut harness, "picker.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
     menu(&mut harness, "View", "Light Mode");
     save(&mut harness, "light.png");
+    click(&mut harness, "Layers options");
+    save(&mut harness, "picker-light.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
     menu(&mut harness, "View", "Light Mode");
 
     // The smallest window the app allows.

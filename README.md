@@ -29,9 +29,10 @@ original.
 - **Sections**: drag a section by its title. The highlight shows where it will
   go: the middle of another section or its titles to stack them as tabs, near an
   edge to put it next to that one, or the edge of the window to span all of it.
-  Escape cancels. Drag the gutters to resize. The ⋮ menu moves or hides a
-  section too, and the View menu brings it back. The layout is remembered;
-  View → Reset Layout brings back the original one.
+  Escape cancels. Drag the gutters to resize. The ⋮ menu has a
+  small map of the window to choose a place on, arrows to reorder tabs, and a
+  button to hide the section; the View menu brings it back. The layout is
+  remembered; View → Reset Layout brings back the original one.
 - **Menus**: right-click layers, frames, tags, slices, tiles, colors, tabs or the
   canvas for what can be done with them. On the canvas, dragging with the right
   button still paints with the right color. To do that with single clicks too,
