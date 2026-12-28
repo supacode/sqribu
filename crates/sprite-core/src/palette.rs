@@ -1,4 +1,4 @@
-use sprite_core::Color;
+use crate::Color;
 
 const fn rgb(hex: u32) -> Color {
     let [_, r, g, b] = hex.to_be_bytes();
