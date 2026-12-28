@@ -6,7 +6,7 @@ use std::{
 use crate::{
     BlendMode, Bounds, Brush, CelRange, Color, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
     MAX_TILE_SIZE, MAX_TILES, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Symmetry, Tile, Tileset, brush::filled_ellipse, ink::Inking, picture::{ImageBrush, Painting}, cels::{self, Cels}, clip::Floating, placement::Enlarged, shape, symmetry::Mirror,
+    Symmetry, Tile, Tileset, brush::{Turned, filled_ellipse}, ink::Inking, picture::{ImageBrush, Painting}, cels::{self, Cels}, clip::Floating, placement::Enlarged, shape, symmetry::Mirror,
 };
 
 struct PixelChange {
@@ -171,7 +171,7 @@ pub struct Document {
     pub(crate) merge: Option<Merge>,
     /// Whether drawing on a tilemap places tiles rather than changing them.
     pub(crate) tile_mode: bool,
-    pub(crate) brush: Brush,
+    pub(crate) brush: Turned,
     /// Used instead of the brush.
     pub(crate) image_brush: Option<ImageBrush>,
     /// The current stroke with it.
@@ -218,7 +218,7 @@ impl Document {
             current: Vec::new(),
             merge: None,
             tile_mode: false,
-            brush: Brush::default(),
+            brush: Turned::default(),
             image_brush: None,
             painting: None,
             inking: Inking::default(),
@@ -274,7 +274,13 @@ impl Document {
     }
 
     pub fn set_brush(&mut self, brush: Brush) {
-        self.brush = brush;
+        self.brush.brush = brush;
+    }
+
+    /// Turns the brush counterclockwise, in degrees. That makes no difference to
+    /// round ones and pictures.
+    pub fn set_brush_angle(&mut self, angle: i32) {
+        self.brush.angle = angle;
     }
 
     pub fn symmetry(&self) -> Symmetry {
@@ -483,7 +489,7 @@ impl Document {
         match shape {
             Shape::Line => self.line(from, to, size, pixel),
             Shape::Rectangle if filled => self.fill(bounds, pixel),
-            Shape::Rectangle if self.brush != Brush::Square || self.picture().is_some() => {
+            Shape::Rectangle if !self.brush.is_upright_square() || self.picture().is_some() => {
                 let last = (bounds.x + bounds.width - 1, bounds.y + bounds.height - 1);
                 let corners =
                     [(bounds.x, bounds.y), (last.0, bounds.y), last, (bounds.x, last.1)];
@@ -504,7 +510,11 @@ impl Document {
                 }
             }
             Shape::Ellipse => {
-                for (x, y) in shape::ellipse(bounds) {
+                let mut path = shape::ellipse(bounds);
+                if self.picture().is_none() {
+                    path = self.brush.around(path, size);
+                }
+                for (x, y) in path {
                     self.stamp(x, y, size, pixel);
                 }
             }
@@ -542,9 +552,18 @@ impl Document {
         }
     }
 
+    /// All positions that the brush has to go to along a path.
+    pub(crate) fn path(&self, path: Vec<(i32, i32)>, size: i32) -> Vec<(i32, i32)> {
+        if self.picture().is_some() { path } else { self.brush.along(path, size) }
+    }
+
+    fn between(&self, from: (i32, i32), to: (i32, i32), size: i32) -> Option<(i32, i32)> {
+        if self.picture().is_some() { None } else { self.brush.between(from, to, size) }
+    }
+
     /// Stamps along the line between two points, both ends included.
     pub fn line(&mut self, from: (i32, i32), to: (i32, i32), size: i32, pixel: Pixel) {
-        for (x, y) in shape::line(from, to) {
+        for (x, y) in self.path(shape::line(from, to), size) {
             self.stamp(x, y, size, pixel);
         }
     }
@@ -576,6 +595,9 @@ impl Document {
             // Changes to tiles are not in the list.
             let in_tiles = self.active_tileset().is_some() && !self.places_tiles();
             let state = in_tiles.then(|| Box::new(self.state.clone()));
+            if let Some((x, y)) = before.and_then(|before| self.between(before, at, size)) {
+                self.stamp(x, y, size, pixel);
+            }
             self.stamp(at.0, at.1, size, pixel);
             self.tip = Some(Tip {
                 before,
@@ -588,8 +610,8 @@ impl Document {
 
     /// What [`Self::line`] would cover, in pixels or tiles.
     pub fn line_preview(&self, from: (i32, i32), to: (i32, i32), size: i32) -> Vec<Bounds> {
-        if self.picture().is_some() {
-            let at = shape::line(from, to).into_iter();
+        if self.picture().is_some() || self.brush.brush == Brush::Line {
+            let at = self.path(shape::line(from, to), size).into_iter();
             return self.covered(at.flat_map(|at| self.brush_parts(at, size)));
         }
         // Each row is covered from its first to its last pixel.
@@ -1726,14 +1748,16 @@ mod tests {
         let mut cases = Vec::new();
         for end in [((7, 3), 1), ((1, 9), 3), ((-4, 2), 2), ((-3, 1), 6), ((3, -5), 5)] {
             for symmetry in [Symmetry::default(), diagonal, straight] {
-                cases.extend([Brush::Square, Brush::Round].map(|brush| (end, brush, symmetry)));
+                cases.extend([(Brush::Square, 0), (Brush::Square, 30), (Brush::Round, 0), (Brush::Line, 45), (Brush::Line, -20)]
+                    .map(|brush| (end, brush, symmetry)));
             }
         }
         let tiled = [Tiled::default(), Tiled { x: true, y: false }, Tiled { x: true, y: true }];
         let cases = cases.iter().flat_map(|case| tiled.map(|tiled| (*case, tiled)));
         for (((to, size), brush, symmetry), tiled) in cases {
             let mut doc = Document::new(8, 8);
-            doc.set_brush(brush);
+            doc.set_brush(brush.0);
+            doc.set_brush_angle(brush.1);
             doc.set_symmetry(symmetry);
             doc.set_tiled(tiled);
             doc.select(doc.rectangle((1, 1), (5, 6)));
@@ -2356,7 +2380,8 @@ mod tests {
                 center: on(1).then_some((7, 4)),
             });
             doc.set_tiled(Tiled { x: on(1) && on(2), y: on(3) });
-            doc.set_brush(if on(2) { Brush::Round } else { Brush::Square });
+            doc.set_brush([Brush::Square, Brush::Round, Brush::Line][random(3)]);
+            doc.set_brush_angle(random(180) as i32 - 90);
             let depth = doc.undo.len();
             let layer = random(doc.sprite().layers.len());
             let frame = random(doc.sprite().frames.len());

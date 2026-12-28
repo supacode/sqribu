@@ -1564,6 +1564,51 @@ fn brushes_are_kept_with_what_belongs_to_them() {
 }
 
 #[test]
+fn line_brushes_and_angles() {
+    let mut harness = harness();
+    let painted = |harness: &Harness<'_, Option<App>>| {
+        let cel = app(harness).document().active_cel();
+        cel.pixels().iter().filter(|p| p[3] != 0).count()
+    };
+    let has_angle = |harness: &Harness<'_, Option<App>>| harness.query_by_label("Brush angle").is_some();
+    let undo = |harness: &mut Harness<'_, Option<App>>| press(harness, Modifiers::COMMAND, Key::Z);
+    click(&mut harness, "Line brush");
+    // A single pixel has no angle.
+    assert!(!has_angle(&harness));
+    for _ in 0..4 {
+        press(&mut harness, Modifiers::NONE, Key::CloseBracket);
+    }
+    type_into(&mut harness, Role::SpinButton, "Brush angle", "0");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    stroke(&mut harness, (10, 10), (10, 13));
+    assert_eq!(painted(&harness), 5 * 4);
+    undo(&mut harness);
+    for _ in 0..6 {
+        press(&mut harness, Modifiers::ALT, Key::OpenBracket);
+    }
+    stroke(&mut harness, (10, 10), (10, 13));
+    assert_eq!(painted(&harness), 5 + 3);
+    undo(&mut harness);
+    // It comes back with the saved brush.
+    click(&mut harness, "Brushes");
+    click(&mut harness, "Free place 1");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    for _ in 0..3 {
+        press(&mut harness, Modifiers::ALT, Key::CloseBracket);
+    }
+    click(&mut harness, "Round brush");
+    assert!(!has_angle(&harness));
+    press(&mut harness, Modifiers::ALT, Key::Num1);
+    stroke(&mut harness, (10, 10), (10, 13));
+    assert_eq!(painted(&harness), 5 + 3);
+    undo(&mut harness);
+    // Squares are still upright.
+    click(&mut harness, "Square brush");
+    stroke(&mut harness, (10, 10), (10, 10));
+    assert_eq!(painted(&harness), 25);
+}
+
+#[test]
 fn dragging_over_what_to_make_a_brush_of() {
     let mut harness = harness();
     let painted = |harness: &Harness<'_, Option<App>>| {
@@ -2800,11 +2845,29 @@ fn screenshots() {
     harness.event(Event::PointerMoved(at(&harness, 20, 8)));
     harness.run();
     save(&mut harness, "brush-custom.png");
-    click(&mut harness, "Round brush");
+    click(&mut harness, "Line brush");
+    for _ in 0..11 {
+        press(&mut harness, Modifiers::NONE, Key::CloseBracket);
+    }
+    let from = at(&harness, 6, 20);
+    button(&mut harness, from, true);
+    for (x, y) in [(12, 14), (18, 20), (25, 20)] {
+        harness.event(Event::PointerMoved(at(&harness, x, y)));
+        harness.run();
+    }
+    save(&mut harness, "brush-line.png");
+    let to = at(&harness, 25, 20);
+    button(&mut harness, to, false);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
     click(&mut harness, "Brushes");
     click(&mut harness, "Free place 2");
     click(&mut harness, "Saved brush 1");
     save(&mut harness, "brush-settings.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    click(&mut harness, "Line brush");
+    for _ in 0..11 {
+        press(&mut harness, Modifiers::NONE, Key::OpenBracket);
+    }
     press(&mut harness, Modifiers::NONE, Key::Escape);
     click(&mut harness, "Square brush");
     click(&mut harness, "Polygon Lasso");

@@ -46,8 +46,8 @@ color, custom properties and so on) open as a copy, which protects the original.
   "Tiles" places tiles from the list; the right mouse button clears them.
 - **Drawing**: Shift-click with the pencil or eraser draws a line from where the
   last stroke ended; with Cmd too it has even steps. Pixel-perfect, in the bar
-  above, leaves out the corners of steps. Brushes are square or round, up to 64
-  pixels wide.
+  above, leaves out the corners of steps. Brushes are square, round
+  or a thin line, up to 64 pixels wide. Lines and squares can be turned by an angle.
 - **Symmetry**: the butterfly at the bottom right, or the View menu, mirrors
   everything you draw, erase and fill: left and right, top and bottom, and at both
   diagonals. Drag the lines by their round handles, or type in where they meet. A
@@ -218,6 +218,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Paint with the left / right color | Left / right drag, X swaps them           |
 | Open a menu                       | Right-click, also Ctrl-click on macOS     |
 | Brush size                        | `[` and `]`                               |
+| Turn a square or line brush       | Alt `[` and Alt `]`                       |
 | New brush from the sprite         | Cmd B                                     |
 | Use a saved brush                 | Alt 1 to 9                                |
 | Flip / turn your own brush        | Shift H, Shift V / Shift R                |

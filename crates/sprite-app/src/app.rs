@@ -68,6 +68,8 @@ use symmetry::Axis;
 use system_menu::SystemMenu;
 
 const GAP: f32 = theme::GAP;
+/// How wide the field for the angle of the brush is.
+const ANGLE_WIDTH: f32 = 46.0;
 /// Square sizes offered for a new sprite.
 const SIZE_PRESETS: [u32; 5] = [16, 32, 64, 128, 256];
 
@@ -301,8 +303,8 @@ struct ShapeDrag {
     from: (i32, i32),
     /// The layer and frame it is on.
     cel: (usize, usize),
-    /// The end and the brush size that it was drawn with.
-    drawn: Option<((i32, i32), i32)>,
+    /// The end, and the size and angle of the brush that it was drawn with.
+    drawn: Option<((i32, i32), (i32, i32))>,
 }
 
 /// A shape being drawn by going around it. It is always closed, and drawn anew
@@ -371,6 +373,10 @@ pub struct App {
     canvas_rect: Rect,
     tool: Tool,
     brush: Brush,
+    /// In degrees, counterclockwise. Squares have one of their own, as they are
+    /// mostly upright.
+    square_angle: i32,
+    line_angle: i32,
     brush_size: i32,
     brushes: Brushes,
     /// Whether strokes leave out the corners of steps.
@@ -443,6 +449,8 @@ impl App {
             canvas_rect: Rect::ZERO,
             tool: Tool::Pencil,
             brush: Brush::Square,
+            square_angle: 0,
+            line_angle: 45,
             brush_size: 1,
             brushes: Brushes::default(),
             pixel_perfect: false,
@@ -888,6 +896,7 @@ impl App {
         for (brush, icon, label) in [
             (Brush::Square, icon::SQUARE, "Square brush"),
             (Brush::Round, icon::CIRCLE, "Round brush"),
+            (Brush::Line, icon::LINE_SEGMENT, "Line brush"),
         ] {
             ui.spacing_mut().item_spacing.x = 2.0;
             if toggle_button(ui, icon, label, "", self.brush == brush && self.custom_brush().is_none(), true).clicked() {
@@ -912,6 +921,8 @@ impl App {
             Tool::Pencil | Tool::Eraser => 190.0,
             _ => 76.0,
         };
+        let turns = self.brush_angle().is_some();
+        let next = if turns { next + ANGLE_WIDTH + 8.0 } else { next };
         // Shorter if there is little room for it and what comes next.
         let room = ui.available_width() - f32::max(next + 10.0, 240.0);
         ui.spacing_mut().slider_width = room.clamp(60.0, 140.0);
@@ -931,6 +942,16 @@ impl App {
         ui.add_sized(vec2(60.0, 28.0), value).labelled_by(label);
         if width != self.brush_width() {
             self.set_brush_width(width);
+        }
+        let hint = format!(
+            "Brush angle  {}  {}",
+            self.hint(ui.ctx(), Command::TurnBrush { clockwise: false }),
+            self.hint(ui.ctx(), Command::TurnBrush { clockwise: true }),
+        );
+        if let Some(angle) = self.brush_angle() {
+            let value = egui::DragValue::new(angle).range(-90..=90).speed(0.5).suffix("°");
+            let field = ui.add_sized(vec2(ANGLE_WIDTH, 28.0), value).on_hover_text(hint);
+            field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SpinButton, true, "Brush angle"));
         }
     }
 
@@ -1467,14 +1488,14 @@ impl App {
     }
 
     fn drag_shape(&mut self, drag: &mut ShapeDrag, cell: (i32, i32), constrain: bool) {
-        let width = self.brush_width();
+        let look = self.brush_look();
         let doc = &mut self.project.doc;
         // A key may have gone to another frame meanwhile.
         if drag.cel != (doc.active_layer(), doc.active_frame()) {
             return;
         }
         let to = if constrain { drag.shape.constrain(drag.from, cell) } else { cell };
-        let new = Some((to, width));
+        let new = Some((to, look));
         if drag.drawn != new {
             drag.drawn = new;
             doc.cancel_stroke();
@@ -1670,6 +1691,7 @@ impl App {
             }
             Command::SmallerBrush => self.step_brush_width(false),
             Command::LargerBrush => self.step_brush_width(true),
+            Command::TurnBrush { clockwise } => self.turn_brush(clockwise),
             Command::NewBrush => self.new_brush(),
             Command::UseBrush(place) => self.use_saved_brush(place),
             Command::TransformBrush(transform) => self.transform_brush(transform),
@@ -2293,6 +2315,9 @@ mod tests {
         assert!(harness.query_by_label("File").is_none());
         for (tool, _) in Tool::ALL {
             harness.state_mut().as_mut().unwrap().tool = tool;
+            // With as many settings as there can be.
+            harness.state_mut().as_mut().unwrap().brush = Brush::Line;
+            harness.state_mut().as_mut().unwrap().brush_size = 8;
             harness.run();
             let name = harness.get_all_by_label(tool.name()).next().unwrap().rect();
             let bar = theme::BAR_HEIGHT..theme::BAR_HEIGHT + theme::OPTIONS_HEIGHT;
