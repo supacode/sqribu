@@ -62,6 +62,12 @@ original.
 - **Moving and turning**: with a selection tool, the arrow keys move what is
   selected. The Edit menu flips and rotates it, or everything on the layer if
   nothing is selected.
+- **Size of the sprite**: the Sprite menu stretches the sprite, or cuts and extends
+  the canvas around it. It also crops to the selection, trims what is empty on
+  every layer and frame, and flips or rotates everything at once. Slices come
+  along. Artwork outside of the new canvas is gone, except by undoing. Tilemaps
+  stay tilemaps, but if they no longer line up with their tiles, new tiles are
+  added to the tileset.
 - **Copy and paste** work between sprites and with other apps. Without a
   selection, everything on the layer is copied. What you paste can be dragged
   into place right away.
@@ -108,6 +114,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Invert the selection              | Cmd Shift I                               |
 | Move the selection by 1 / 8       | Arrow keys / Shift arrow keys             |
 | Flip the selection, or the layer  | Shift H / Shift V                         |
+| Resize the sprite / the canvas    | Cmd Alt I / C                             |
 | Cut, copy, paste                  | Cmd X, Cmd C, Cmd V                       |
 | Slice                             | S                                         |
 | Paint with the left / right color | Left / right drag, X swaps them           |

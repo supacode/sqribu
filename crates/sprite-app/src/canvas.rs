@@ -62,6 +62,8 @@ impl Canvas {
     /// Redraws part of a frame, or all of it if the sprite changed size.
     pub fn upload(&mut self, sprite: &Sprite, frame: usize, region: Region) {
         if self.size != size_of(sprite) || region == sprite.full_region() {
+            // The view was about what is no longer there.
+            self.fit_next_frame |= self.size != size_of(sprite);
             self.size = size_of(sprite);
             let image = to_texture(&sprite.flatten(frame));
             self.sprite.set(image, TextureOptions::NEAREST);
@@ -174,9 +176,13 @@ impl Canvas {
         // Enlarge only by whole steps so every pixel stays the same size.
         let scale = if scale > 1.0 { scale.floor() } else { scale };
         let target = Rect::from_center_size(rect.center(), size * scale);
-        let target = Rect::from_min_size(target.min.round(), target.size());
+        self.paint_sprite(painter, Rect::from_min_size(target.min.round(), target.size()));
+    }
+
+    /// The sprite on its own, stretched to `rect`.
+    pub fn paint_sprite(&self, painter: &egui::Painter, rect: Rect) {
         let unit = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        painter.image(self.sprite.id(), target, unit, Color32::WHITE);
+        painter.image(self.sprite.id(), rect, unit, Color32::WHITE);
     }
 
     /// `tile` is the tile size to draw a second grid for, if any.

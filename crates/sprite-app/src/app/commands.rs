@@ -67,6 +67,13 @@ pub(super) enum Command {
     ConvertToIndexed,
     ConvertToRgb,
 
+    ResizeSprite,
+    ResizeCanvas,
+    CropToSelection,
+    Trim,
+    /// Of everything, along with the canvas.
+    TransformSprite(Transform),
+
     // These are about the active layer.
     NewLayer,
     NewTilemap,
@@ -159,6 +166,10 @@ const fn command_shift(key: Key) -> KeyboardShortcut {
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), key)
 }
 
+const fn command_alt(key: Key) -> KeyboardShortcut {
+    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), key)
+}
+
 /// The key that people expect to delete with, and the other one. What says
 /// "delete" on Apple's keyboards is Backspace.
 const DELETE: [Key; 2] = if cfg!(target_os = "macos") {
@@ -226,6 +237,13 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::SmallerBrush, &[key(Key::OpenBracket)]),
             (Command::LargerBrush, &[key(Key::CloseBracket)]),
             (Command::SwapColors, &[key(Key::X)]),
+        ],
+    ),
+    (
+        "Sprite",
+        &[
+            (Command::ResizeSprite, &[command_alt(Key::I)]),
+            (Command::ResizeCanvas, &[key(Key::C)]),
         ],
     ),
     (
@@ -384,6 +402,17 @@ impl Command {
             Self::DeletePaletteColor(_) => "Delete Color",
             Self::ConvertToIndexed => "Convert to Indexed Color",
             Self::ConvertToRgb => "Convert to RGB Color",
+            Self::ResizeSprite => "Resize Sprite…",
+            Self::ResizeCanvas => "Resize Canvas…",
+            Self::CropToSelection => "Crop to Selection",
+            Self::Trim => "Trim to Content",
+            Self::TransformSprite(transform) => match transform {
+                Transform::FlipX => "Flip Canvas Horizontally",
+                Transform::FlipY => "Flip Canvas Vertically",
+                Transform::Clockwise => "Rotate Canvas 90° Clockwise",
+                Transform::Counterclockwise => "Rotate Canvas 90° Counterclockwise",
+                Transform::HalfTurn => "Rotate Canvas 180°",
+            },
             Self::NewLayer => "New Layer",
             Self::NewTilemap => "New Tilemap Layer…",
             Self::RenameLayer => "Rename Layer",
@@ -455,7 +484,7 @@ impl Command {
             Self::Deselect => icon::SELECTION_SLASH,
             Self::InvertSelection => icon::SELECTION_INVERSE,
             Self::Nudge { .. } => icon::ARROWS_OUT_CARDINAL,
-            Self::Transform(transform) => match transform {
+            Self::Transform(transform) | Self::TransformSprite(transform) => match transform {
                 Transform::FlipX => icon::FLIP_HORIZONTAL,
                 Transform::FlipY => icon::FLIP_VERTICAL,
                 Transform::Clockwise => icon::ARROW_CLOCKWISE,
@@ -478,6 +507,10 @@ impl Command {
             Self::AddToPalette(_) => icon::PLUS,
             Self::EditPaletteColor(_) | Self::EditTag(_) => icon::PENCIL_SIMPLE,
             Self::ConvertToIndexed => icon::PALETTE,
+            Self::ResizeSprite => icon::RESIZE,
+            Self::ResizeCanvas => icon::FRAME_CORNERS,
+            Self::CropToSelection => icon::CROP,
+            Self::Trim => icon::ARROWS_IN,
             Self::ConvertToRgb => icon::DROP_HALF,
             Self::NewLayer | Self::NewEmptyFrame => icon::PLUS,
             Self::NewTilemap => icon::GRID_FOUR,
@@ -688,6 +721,8 @@ impl App {
                 self.tool.selects() && doc.selection().is_some() && doc.can_draw()
             }
             Command::Transform(transform) => doc.can_transform(transform),
+            Command::CropToSelection => doc.can_crop(),
+            Command::Trim => doc.can_trim(),
             Command::AddToPalette(_) => doc.can_add_palette_color(),
             Command::EditPaletteColor(index) => !sprite.is_transparent_index(index),
             Command::DeletePaletteColor(index) => doc.can_remove_palette_color(index),
