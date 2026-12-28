@@ -88,6 +88,8 @@ color, custom properties and so on) open as a copy, which protects the original.
 - **Shapes**: drag with the line, rectangle or ellipse tool. The bar above has
   the brush size, and whether rectangles and ellipses are filled. Hold Shift for
   squares, circles, and lines with even steps.
+- **Tools** that are alike share a button in the bar below the canvas, marked with a
+  small corner. Click it for the others, or press it and let go on one of them.
 - **Curves**: drag a line, then click twice to say what its start and its end bend
   towards. Enter finishes earlier.
 - **Free shapes**: draw around one with the contour tool, or click its corners with

@@ -1,6 +1,7 @@
 mod cels;
 mod commands;
 mod corners;
+mod dock;
 mod export;
 mod gradient;
 mod handles;
@@ -39,7 +40,7 @@ use crate::{
     color_picker::ColorPicker,
     theme,
     widgets::{
-        checker, choices, color32, icon_button, primary_button, primary_button_sized, swatch, switch_row, toggle_button, tolerance_field, tool_button, trash_button,
+        checker, choices, color32, icon_button, primary_button, primary_button_sized, swatch, switch_row, toggle_button, tolerance_field, trash_button,
     },
 };
 use commands::Command;
@@ -55,6 +56,7 @@ use palettes::{OwnPreset, PaletteChoice};
 use projects::Project;
 use resize::{CanvasSize, SpriteSize};
 use corners::CORNERS_HINT;
+use dock::Dock;
 use select::{EdgeSettings, MoveDrag, SelectDrag};
 use slices::SliceDrag;
 use spray::SpraySettings;
@@ -62,9 +64,6 @@ use symmetry::Axis;
 use system_menu::SystemMenu;
 
 const GAP: f32 = theme::GAP;
-/// Between the tools, and around them.
-const DOCK_GAP: f32 = 4.0;
-const DOCK_PADDING: f32 = 5.0;
 /// Square sizes offered for a new sprite.
 const SIZE_PRESETS: [u32; 5] = [16, 32, 64, 128, 256];
 
@@ -343,6 +342,7 @@ pub struct App {
     filled: bool,
     /// The same for those with any number of corners.
     fill_polygons: bool,
+    dock: Dock,
     spray: SpraySettings,
     /// What selecting does with the selection there is.
     combine: Combine,
@@ -411,6 +411,7 @@ impl App {
             onion: Onion::default(),
             filled: false,
             fill_polygons: true,
+            dock: Dock::default(),
             spray: SpraySettings::default(),
             combine: Combine::Replace,
             edge: EdgeSettings::default(),
@@ -709,43 +710,6 @@ impl App {
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| self.status(ui, command));
             });
-    }
-
-    /// The tools, floating above the lower edge of the canvas.
-    fn dock(&mut self, ui: &egui::Ui) {
-        let area = self.canvas_rect;
-        let in_row = Tool::ALL.len().div_ceil(self.dock_rows());
-        egui::Area::new(Id::unique("dock"))
-            .pivot(Align2::CENTER_BOTTOM)
-            .fixed_pos(pos2(area.center().x, area.bottom() - GAP))
-            .constrain(false)
-            .fade_in(false)
-            .show(ui.ctx(), |ui| {
-                ui.set_clip_rect(area);
-                theme::floating(12, DOCK_PADDING as i8).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing = Vec2::splat(DOCK_GAP);
-                    for row in Tool::ALL.chunks(in_row) {
-                        ui.horizontal(|ui| {
-                            for (tool, icon) in row {
-                                let hint = self.hint(ui.ctx(), Command::Tool(*tool));
-                                let selected = self.tool == *tool;
-                                if tool_button(ui, icon, tool.name(), &hint, selected).clicked() {
-                                    self.tool = *tool;
-                                }
-                            }
-                        });
-                    }
-                });
-            });
-    }
-
-    /// More than one if the canvas is too narrow for all tools side by side.
-    fn dock_rows(&self) -> usize {
-        let fits = |rows: &usize| {
-            let width = dock_length(Tool::ALL.len().div_ceil(*rows));
-            width <= self.canvas_rect.width() - 2.0 * GAP
-        };
-        (1..Tool::ALL.len()).find(fits).unwrap_or(Tool::ALL.len())
     }
 
     /// How the current tool works. Everything about it belongs here, so that
@@ -1121,7 +1085,7 @@ impl App {
         self.project.doc.set_brush(self.brush);
         // The tools cover the rest.
         let mut clear = rect.shrink(GAP);
-        clear.max.y -= dock_length(self.dock_rows()) + GAP;
+        clear.max.y -= self.dock_height() + GAP;
         // Changing the zoom while something is being resized would be jumpy.
         let settled = !ui.input(|i| i.pointer.any_down());
         let dt = ui.input(|i| i.stable_dt);
@@ -2058,11 +2022,6 @@ fn tool_hint(ui: &mut egui::Ui, hint: &str) {
     }
     let text = egui::RichText::new(hint).color(theme::colors().muted);
     ui.add(egui::Label::new(text).truncate());
-}
-
-/// How long a row or column of tools is, with what is around it.
-fn dock_length(tools: usize) -> f32 {
-    tools as f32 * (theme::TOOL_SIZE + DOCK_GAP) - DOCK_GAP + 2.0 * DOCK_PADDING
 }
 
 fn has_extension(path: &Path, extensions: &[&str]) -> bool {
