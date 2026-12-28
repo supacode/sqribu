@@ -11,6 +11,7 @@ use sprite_core::{Document, Sprite, Tile};
 
 use super::{
     App, Command, Dialog, Pending, Reorder, menus, theme,
+    cels::CelSelection,
     export::{GifSettings, SheetSettings},
     menu::{Entry, Menu},
     onion::OnionKey,
@@ -59,6 +60,9 @@ pub(super) struct Project {
     pub(super) gif: GifSettings,
     pub(super) sheet: SheetSettings,
     pub(super) scroll_to_frame: bool,
+    pub(super) cels: Option<CelSelection>,
+    /// The active layer when the grid of cels was last drawn.
+    pub(super) shown_layer: Option<usize>,
 }
 
 impl Project {
@@ -84,6 +88,8 @@ impl Project {
             gif: GifSettings::default(),
             sheet: SheetSettings::default(),
             scroll_to_frame: false,
+            cels: None,
+            shown_layer: None,
         }
     }
 

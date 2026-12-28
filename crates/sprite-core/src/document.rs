@@ -4,9 +4,9 @@ use std::{
 };
 
 use crate::{
-    BlendMode, Bounds, Brush, Color, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
+    BlendMode, Bounds, Brush, CelRange, Color, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
     MAX_TILE_SIZE, MAX_TILES, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Symmetry, Tile, Tileset, brush::filled_ellipse, clip::Floating, shape, symmetry::Mirror,
+    Symmetry, Tile, Tileset, brush::filled_ellipse, cels::{self, Cels}, clip::Floating, shape, symmetry::Mirror,
 };
 
 struct PixelChange {
@@ -128,6 +128,7 @@ enum Edit {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Merge {
     Opacity(usize),
+    CelOpacity(CelRange),
     Duration(usize),
     LayerOrder,
     FrameOrder,
@@ -838,7 +839,7 @@ impl Document {
     }
 
     /// Erases what is selected, or everything the active layer has on the
-    /// active frame.
+    /// active frame. The latter leaves linked cels alone.
     pub fn clear(&mut self) {
         // The current stroke may be all there is.
         self.commit();
@@ -846,8 +847,7 @@ impl Document {
             self.clear_selected();
         } else if self.can_clear() {
             self.edit(None, |state| {
-                let cel = &mut state.sprite.layers[state.layer].cels[state.frame];
-                *cel = Arc::new(Image::new(cel.width(), cel.height()));
+                cels::clear(&mut state.sprite.layers[state.layer].cels, state.frame);
             });
         }
     }
@@ -1193,7 +1193,7 @@ impl Document {
     // Frames.
 
     /// Adds a frame after the active one and selects it. It starts as a copy
-    /// of the active frame, or empty.
+    /// of the active frame, linked to it on layers that prefer that, or empty.
     pub fn add_frame(&mut self, copy: bool) {
         if self.state.sprite.frames.len() >= MAX_FRAMES {
             return;
@@ -1204,18 +1204,14 @@ impl Document {
             state.frame += 1;
             let frame = sprite.frames[from].clone();
             sprite.frames.insert(state.frame, frame);
-            let blank = Arc::new(Image::new(sprite.width, sprite.height));
-            for layer in &mut sprite.layers {
-                let source = &layer.cels[from];
-                let size = (source.width(), source.height());
-                let cel = if copy {
-                    Arc::clone(source)
-                } else if size == (sprite.width, sprite.height) {
-                    Arc::clone(&blank)
+            for Layer { cels, continuous, .. } in &mut sprite.layers {
+                if copy && *continuous {
+                    cels.insert_link(state.frame, from);
+                } else if copy {
+                    cels.insert(state.frame, Arc::clone(&cels[from]), cels.opacity(from));
                 } else {
-                    Arc::new(Image::new(size.0, size.1))
-                };
-                layer.cels.insert(state.frame, cel);
+                    cels.insert(state.frame, cels::blank_like(&cels[from]), 255);
+                }
             }
             sprite.tags.iter_mut().for_each(|t| t.frame_added(from));
             sprite.slices.iter_mut().for_each(|s| s.frame_added(from));
@@ -1248,8 +1244,7 @@ impl Document {
                 let frame = state.sprite.frames.remove(state.frame);
                 state.sprite.frames.insert(to, frame);
                 for layer in &mut state.sprite.layers {
-                    let cel = layer.cels.remove(state.frame);
-                    layer.cels.insert(to, cel);
+                    layer.cels.move_frame(state.frame, to);
                 }
                 state.frame = to;
             });
@@ -1409,7 +1404,6 @@ fn is_corner(before: (i32, i32), at: (i32, i32), after: (i32, i32)) -> bool {
     straight(before, at) && straight(at, after) && !straight(before, after)
 }
 
-/// What a brush covers.
 /// Which sides of the sprite count as next to each other. What is drawn beyond
 /// one comes in again on the other.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1525,7 +1519,8 @@ fn new_layer(sprite: &Sprite, kind: LayerKind, name: &str, level: u16) -> Layer 
         opacity: 255,
         blend: BlendMode::Normal,
         collapsed: false,
-        cels: vec![Arc::new(Image::new(width, height)); sprite.frames.len()],
+        cels: Cels::new(Arc::new(Image::new(width, height)), sprite.frames.len()),
+        continuous: false,
     }
 }
 
@@ -2237,8 +2232,8 @@ mod tests {
             assert!(pair[0].level <= highest);
         }
         for layer in &sprite.layers {
-            assert_eq!(layer.cels.len(), sprite.frames.len());
-            for cel in &layer.cels {
+            assert_eq!(layer.cels.frame_count(), sprite.frames.len());
+            for cel in layer.cels.iter() {
                 let painted = cel.pixels().iter().any(|p| p[3] != 0);
                 assert_eq!(cel.is_blank(), !painted);
                 if let Some(tileset) = layer.tileset() {
@@ -2287,8 +2282,23 @@ mod tests {
             let depth = doc.undo.len();
             let layer = random(doc.sprite().layers.len());
             let frame = random(doc.sprite().frames.len());
-            match random(48) {
+            match random(54) {
                 0 => doc.add_layer(),
+                48..=52 => {
+                    let mut cel = || {
+                        let sprite = doc.sprite();
+                        (random(sprite.layers.len()), random(sprite.frames.len()))
+                    };
+                    let range = CelRange::between(cel(), cel());
+                    match random(7) {
+                        0 => doc.unlink_cels(&range),
+                        1 => doc.set_cel_opacity(&range, random(256) as u8),
+                        2 => doc.toggle_layer_continuous(layer),
+                        3 => doc.clear_cels(&range),
+                        4 => _ = doc.duplicate_cels(&range, random(2) == 0),
+                        _ => doc.link_cels(&range),
+                    }
+                }
                 1 => doc.remove_layer(),
                 2 => doc.move_layer(layer, random(4) as u16),
                 3 => doc.toggle_layer_visible(layer),

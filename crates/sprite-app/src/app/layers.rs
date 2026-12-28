@@ -13,7 +13,9 @@ use crate::widgets::{icon_button, paint_icon, small_icon, trash_button};
 
 const ROW: f32 = 32.0;
 /// With less than this, everything scrolls instead of only the list.
-pub(super) const MIN_HEIGHT: f32 = 150.0;
+pub(super) const MIN_HEIGHT: f32 = 76.0 + BELOW;
+/// The height of what is below the list.
+const BELOW: f32 = 110.0;
 /// How much further in each group moves its contents.
 const INDENT: f32 = 12.0;
 /// Deeper layers stop moving further in.
@@ -76,7 +78,7 @@ impl App {
         // What is below the list needs this much.
         let scrolls = ui.available_height() > MIN_HEIGHT;
         let max_height = if scrolls {
-            ui.available_height() - 74.0
+            ui.available_height() - BELOW
         } else {
             f32::INFINITY
         };
@@ -116,29 +118,21 @@ impl App {
                 self.project.doc.set_layer_blend(layer, BlendMode::ALL[mode]);
             }
         });
-        let mut percent = (f32::from(self.project.doc.sprite().layers()[layer].opacity) / 2.55).round();
-        let before = percent;
-        ui.horizontal(|ui| {
-            let label = label_column(ui, "Opacity");
-            let value_width = 56.0;
-            ui.spacing_mut().slider_width = ui.available_width() - value_width - 8.0;
-            ui.add(egui::Slider::new(&mut percent, 0.0..=100.0).show_value(false))
-                .labelled_by(label);
-            let value = egui::DragValue::new(&mut percent)
-                .range(0.0..=100.0)
-                .max_decimals(0)
-                .suffix("%");
-            ui.add_sized(vec2(value_width, 28.0), value)
-                .labelled_by(label);
-        });
-        if percent != before {
-            let opacity = (percent * 2.55).round() as u8;
+        let opacity = self.project.doc.sprite().layers()[layer].opacity;
+        if let Some(opacity) = opacity_row(ui, "Opacity", opacity, true) {
             self.project.doc.set_layer_opacity(layer, opacity);
+        }
+        let cels = self.selected_cels();
+        let frame = self.project.doc.active_frame();
+        let opacity = self.project.doc.sprite().layers()[layer].cel_opacity(frame);
+        let enabled = self.project.doc.can_change_cels(&cels);
+        if let Some(opacity) = opacity_row(ui, "Cel", opacity, enabled) {
+            self.project.doc.set_cel_opacity(&cels, opacity);
         }
     }
 
     /// The layers in the list from top to bottom, without folded away ones.
-    fn layer_rows(&self) -> Vec<usize> {
+    pub(super) fn layer_rows(&self) -> Vec<usize> {
         let sprite = self.project.doc.sprite();
         let mut rows = Vec::new();
         let mut next = sprite.layers().len();
@@ -361,6 +355,31 @@ impl App {
         }
         self.project.doc.move_layer(to, (wanted.max(0.0) as u16).min(deepest));
     }
+}
+
+/// Returns the opacity if it has been changed.
+fn opacity_row(ui: &mut Ui, label: &str, opacity: u8, enabled: bool) -> Option<u8> {
+    let before = (f32::from(opacity) / 2.55).round();
+    let mut percent = before;
+    let row = ui.add_enabled_ui(enabled, |ui| {
+        ui.horizontal(|ui| {
+            let label = label_column(ui, label);
+            let value_width = 56.0;
+            ui.spacing_mut().slider_width = ui.available_width() - value_width - 8.0;
+            ui.add(egui::Slider::new(&mut percent, 0.0..=100.0).show_value(false))
+                .labelled_by(label);
+            let value = egui::DragValue::new(&mut percent)
+                .range(0.0..=100.0)
+                .max_decimals(0)
+                .suffix("%");
+            ui.add_sized(vec2(value_width, 28.0), value)
+                .labelled_by(label);
+        });
+    });
+    if label == "Cel" {
+        row.response.on_hover_text("Opacity on this frame, and on those linked to it");
+    }
+    (percent != before).then(|| (percent * 2.55).round() as u8)
 }
 
 /// A label as wide as the others in its column.

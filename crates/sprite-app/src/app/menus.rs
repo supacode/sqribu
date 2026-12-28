@@ -433,6 +433,9 @@ impl App {
             (icon::LOCK_SIMPLE, "Lock Layer")
         };
         self.item_with(menu, icon, label, Command::ToggleLayerLocked);
+        if !layer.is_group() {
+            self.check_item(menu, layer.continuous, Command::ToggleLayerContinuous);
+        }
         menu.separator();
         self.item(menu, Command::Group);
         if layer.is_group() {
@@ -469,7 +472,23 @@ impl App {
         self.item_as(menu, &label, Command::UseDurationForAll);
         self.item(menu, Command::ExportFrame);
         menu.separator();
+        self.cel_menu(menu);
+        menu.separator();
         self.item(menu, Command::DeleteFrame);
+    }
+
+    pub(super) fn cel_menu(&self, menu: &mut Menu) {
+        let several = !self.selected_cels().is_single();
+        let item = |menu: &mut Menu, command: Command, plural: &str| {
+            self.item_as(menu, if several { plural } else { command.label() }, command);
+        };
+        let copy = |linked| Command::DuplicateCels { linked };
+        item(menu, copy(false), "Duplicate Cels to Next Frames");
+        item(menu, copy(true), "Duplicate as Linked Cels");
+        menu.separator();
+        self.item(menu, Command::LinkCels);
+        item(menu, Command::UnlinkCels, "Unlink Cels");
+        item(menu, Command::ClearCels, "Clear Cels");
     }
 
     /// For the space next to the frames, too.

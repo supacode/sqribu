@@ -165,7 +165,7 @@ impl Sprite {
         let mut layers = self.layers.clone();
         for layer in layers.iter_mut().filter(|layer| !layer.is_group()) {
             let tileset = layer.tileset();
-            for cel in &mut layer.cels {
+            for cel in layer.cels.iter_mut() {
                 // The old sprite keeps the images alive, so this stays unique.
                 let key = (tileset, Arc::as_ptr(cel));
                 if let Some(new) = done.get(&key) {
@@ -205,7 +205,7 @@ impl Sprite {
     fn check_size(&self, size: Size, tile_size: impl Fn(&Tileset) -> Size) -> Result<(), CanvasError> {
         let mut seen = HashSet::new();
         let images = self.layers.iter().filter(|l| l.kind == LayerKind::Image);
-        let images = images.flat_map(|layer| &layer.cels);
+        let images = images.flat_map(|layer| layer.cels.iter());
         let count = images.filter(|cel| !cel.is_blank() && seen.insert(Arc::as_ptr(cel))).count();
         let area = |size: Size| u64::from(size.0) * u64::from(size.1);
         let (mut old, mut new) = (
@@ -650,7 +650,7 @@ mod tests {
             let size = layer.tileset().map_or((sprite.width, sprite.height), |i| {
                 sprite.tilesets[i].grid_size(sprite.width, sprite.height)
             });
-            for cel in &layer.cels {
+            for cel in layer.cels.iter() {
                 assert_eq!((cel.width(), cel.height()), size);
             }
         }

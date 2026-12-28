@@ -8,7 +8,7 @@ use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 use crate::{
     BlendMode, Bounds, Color, ColorMode, Direction, Frame, Image, LABEL_COLORS, Layer, LayerKind,
     MAX_INDEXED, MAX_SIZE, MAX_TILES, Pixel, Region, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Tile, Tileset, blend::scale_u8, color_mode::index_pixel, slice::MAX_EXTENT,
+    Tile, Tileset, cels::Cels, color_mode::index_pixel, slice::MAX_EXTENT,
 };
 
 const FILE_MAGIC: u16 = 0xA5E0;
@@ -367,7 +367,8 @@ impl Loader {
             },
             blend,
             collapsed: is_group && flags & 32 != 0,
-            cels: vec![blank; self.sprite.frames.len()],
+            cels: Cels::new(blank, self.sprite.frames.len()),
+            continuous: flags & 16 != 0 && !is_group,
         });
         Ok(())
     }
@@ -395,15 +396,15 @@ impl Loader {
         }
         if kind == 1 {
             let source = usize::from(data.u16()?);
-            self.note("linked cels");
-            let cels = &mut self.sprite.layers[layer].cels;
-            let source = cels.get(source).ok_or(AsepriteError::Damaged)?;
-            cels[frame] = Arc::clone(source);
+            if source >= self.sprite.frames.len() {
+                return Err(AsepriteError::Damaged);
+            }
+            if !self.sprite.layers[layer].is_group() {
+                self.sprite.layers[layer].cels.link(frame, source);
+            }
             return Ok(());
         }
-        if opacity != 255 {
-            self.note("per-frame opacity");
-        }
+        self.sprite.layers[layer].cels.set_opacity(frame, opacity);
         if kind == 3 {
             return match tileset {
                 Some(tileset) => self.tile_cel(frame, layer, tileset, (x, y), data),
@@ -422,10 +423,7 @@ impl Loader {
         let mut image = Image::new(self.sprite.width, self.sprite.height);
         let mut cropped = false;
         for (i, bytes) in raw.chunks_exact(size).enumerate() {
-            let mut pixel = self.pixel(bytes, background);
-            if self.depth != Depth::Indexed {
-                pixel[3] = scale_u8(pixel[3], opacity);
-            }
+            let pixel = self.pixel(bytes, background);
             if pixel[3] == 0 {
                 continue;
             }
@@ -551,7 +549,7 @@ impl Loader {
     /// Turns a tilemap into a plain layer that looks the same.
     fn make_image(&mut self, layer: usize) {
         let (width, height) = (self.sprite.width, self.sprite.height);
-        for frame in 0..self.sprite.frames.len() {
+        for frame in self.sprite.layers[layer].cels.firsts() {
             let image = if self.sprite.layers[layer].cels[frame].is_blank() {
                 Arc::clone(&self.blank)
             } else {
@@ -816,7 +814,7 @@ impl Loader {
 
         if self.sprite.layers.is_empty() {
             let mut layer = Sprite::new(1, 1).layers.remove(0);
-            layer.cels = vec![self.blank; self.sprite.frames.len()];
+            layer.cels = Cels::new(self.blank, self.sprite.frames.len());
             self.sprite.layers.push(layer);
         }
         Loaded {
@@ -893,10 +891,26 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
         }
         for (position, layer) in order.iter().enumerate() {
             let layer = &sprite.layers[*layer];
-            let cel = &layer.cels[index];
-            if let Some(region) = cel.painted_region() {
+            if layer.is_group() {
+                continue;
+            }
+            let (cel, opacity) = (&layer.cels[index], layer.cels.opacity(index));
+            let source = layer.cels.first_link(index);
+            // Empty ones are left out, unless there is something to know about
+            // them. Those are a single empty pixel, or tile.
+            let matters = opacity != 255 || layer.cels.is_linked(index);
+            let empty = Region {
+                x: 0,
+                y: 0,
+                width: 1,
+                height: 1,
+            };
+            let region = cel.painted_region().or(matters.then_some(empty));
+            if let Some(region) = region {
                 let tileset = layer.tileset().map(|i| &sprite.tilesets[i]);
-                chunks.push(cel_chunk(position, cel, region, tileset, transparent));
+                let link = (source != index).then_some(source);
+                let place = CelPlace { layer: position, opacity, link };
+                chunks.push(cel_chunk(place, cel, region, tileset, transparent));
             }
         }
         let size: usize = chunks.iter().map(Vec::len).sum();
@@ -967,6 +981,7 @@ fn layer_chunk(layer: &Layer) -> Vec<u8> {
     let mut body = Vec::new();
     let flags = u16::from(layer.visible)
         | u16::from(!layer.locked) << 1
+        | u16::from(layer.continuous) << 4
         | u16::from(layer.collapsed) << 5;
     put16(&mut body, flags);
     let kind = match layer.kind {
@@ -1018,8 +1033,15 @@ fn put_tiles(out: &mut impl Write, pixels: &[Pixel]) {
 }
 
 /// Images are stored in pixels, tilemaps in tiles of their tileset.
-fn cel_chunk(
+struct CelPlace {
     layer: usize,
+    opacity: u8,
+    /// The earlier frame that has the same cel.
+    link: Option<usize>,
+}
+
+fn cel_chunk(
+    place: CelPlace,
     image: &Image,
     region: Region,
     tileset: Option<&Tileset>,
@@ -1033,12 +1055,21 @@ fn cel_chunk(
     } = region;
     let (unit_x, unit_y) = tileset.map_or((1, 1), |t| (t.tile_width, t.tile_height));
     let mut body = Vec::new();
-    put16(&mut body, layer as u16);
+    put16(&mut body, place.layer as u16);
     put16(&mut body, (x * unit_x) as u16);
     put16(&mut body, (y * unit_y) as u16);
-    body.push(255);
-    put16(&mut body, if tileset.is_some() { 3 } else { 2 });
+    body.push(place.opacity);
+    let kind = match (place.link, tileset) {
+        (Some(_), _) => 1,
+        (None, Some(_)) => 3,
+        (None, None) => 2,
+    };
+    put16(&mut body, kind);
     body.extend([0; 2 + 5]);
+    if let Some(source) = place.link {
+        put16(&mut body, source as u16);
+        return chunk(CEL, &body);
+    }
     put16(&mut body, width as u16);
     put16(&mut body, height as u16);
     if tileset.is_some() {

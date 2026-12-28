@@ -90,6 +90,7 @@ pub(super) enum Command {
     DuplicateLayer,
     ToggleLayerVisible,
     ToggleLayerLocked,
+    ToggleLayerContinuous,
     ToggleGroupCollapsed,
     Group,
     Ungroup,
@@ -103,6 +104,11 @@ pub(super) enum Command {
     NewEmptyFrame,
     UseDurationForAll,
     DeleteFrame,
+    // About the selected cels.
+    DuplicateCels { linked: bool },
+    LinkCels,
+    UnlinkCels,
+    ClearCels,
     PreviousFrame,
     NextFrame,
     FirstFrame,
@@ -290,6 +296,8 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::NewFrame, &[alt(Key::N)]),
             (Command::NewEmptyFrame, &[alt(Key::B)]),
             (Command::DeleteFrame, &[alt(Key::C)]),
+            (Command::DuplicateCels { linked: false }, &[alt(Key::D)]),
+            (Command::DuplicateCels { linked: true }, &[alt(Key::M)]),
             (Command::NewTag, &[alt(Key::T)]),
         ],
     ),
@@ -450,6 +458,7 @@ impl Command {
             Self::DuplicateLayer => "Duplicate Layer",
             Self::ToggleLayerVisible => "Show / Hide Layer",
             Self::ToggleLayerLocked => "Lock / Unlock Layer",
+            Self::ToggleLayerContinuous => "Link Cels in New Frames",
             Self::ToggleGroupCollapsed => "Collapse / Expand Group",
             Self::Group => "Group Layer",
             Self::Ungroup => "Ungroup",
@@ -461,6 +470,11 @@ impl Command {
             Self::NewEmptyFrame => "New Empty Frame",
             Self::UseDurationForAll => "Use Duration for All Frames",
             Self::DeleteFrame => "Delete Frame",
+            Self::DuplicateCels { linked: false } => "Duplicate Cel to Next Frame",
+            Self::DuplicateCels { linked: true } => "Duplicate as Linked Cel",
+            Self::LinkCels => "Link Cels",
+            Self::UnlinkCels => "Unlink Cel",
+            Self::ClearCels => "Clear Cel",
             Self::PreviousFrame => "Previous Frame",
             Self::NextFrame => "Next Frame",
             Self::FirstFrame => "First Frame",
@@ -561,6 +575,11 @@ impl Command {
             Self::DuplicateLayer | Self::DuplicateSlice | Self::NewFrame => icon::COPY,
             Self::ToggleLayerVisible => icon::EYE,
             Self::ToggleLayerLocked => icon::LOCK_SIMPLE,
+            Self::ToggleLayerContinuous | Self::LinkCels => icon::LINK_SIMPLE,
+            Self::DuplicateCels { linked: false } => icon::COPY_SIMPLE,
+            Self::DuplicateCels { linked: true } => icon::LINK,
+            Self::UnlinkCels => icon::LINK_SIMPLE_BREAK,
+            Self::ClearCels => icon::ERASER,
             Self::ToggleGroupCollapsed => icon::ARROWS_IN_LINE_VERTICAL,
             Self::Group => icon::FOLDER_PLUS,
             Self::Ungroup => icon::FOLDER_MINUS,
@@ -740,6 +759,10 @@ impl App {
             }
         }
         if self.tool != Tool::Slice {
+            let several = !self.selected_cels().is_single();
+            if several && command == Command::Clear && self.project.doc.selection().is_none() {
+                return Command::ClearCels;
+            }
             return command;
         }
         let selected = self.selected_slice().is_some();
@@ -775,6 +798,11 @@ impl App {
             Command::DuplicateLayer => doc.can_duplicate_layer(),
             Command::Ungroup => doc.can_ungroup(),
             Command::DeleteLayer => doc.can_remove_layer(),
+            Command::ToggleLayerContinuous => !sprite.layers()[doc.active_layer()].is_group(),
+            Command::DuplicateCels { .. } => doc.can_duplicate_cels(&self.selected_cels()),
+            Command::LinkCels => doc.can_link_cels(&self.selected_cels()),
+            Command::UnlinkCels => doc.can_unlink_cels(&self.selected_cels()),
+            Command::ClearCels => doc.can_clear_cels(&self.selected_cels()),
             Command::Play | Command::DeleteFrame | Command::UseDurationForAll => {
                 sprite.frames().len() > 1
             }

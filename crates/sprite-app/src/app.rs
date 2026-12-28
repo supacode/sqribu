@@ -1,3 +1,4 @@
+mod cels;
 mod commands;
 mod export;
 mod gradient;
@@ -154,6 +155,8 @@ enum Reorder {
         level: u16,
     },
     Frame,
+    /// Selecting several, rather.
+    Cels,
     Project,
 }
 
@@ -499,13 +502,17 @@ impl App {
         if changes.all_frames {
             self.project.thumbnails.update_all(ctx, sprite);
         } else if changes.region.is_some() {
-            self.project.thumbnails.update(ctx, sprite, frame);
+            for frame in sprite.layers()[self.project.doc.active_layer()].links(frame) {
+                self.project.thumbnails.update(ctx, sprite, frame);
+            }
         }
+        let linked = sprite.layers()[self.project.doc.active_layer()].is_linked(frame);
+        let others = changes.all_frames || (linked && changes.region.is_some());
         let tileset = self.project.doc.active_tileset();
         if changes.region.is_some() || tileset != self.project.atlas.tileset {
             self.project.atlas.update(ctx, sprite, tileset);
         }
-        self.redraw_onion(ctx, changes.all_frames) || changes.region.is_some()
+        self.redraw_onion(ctx, others) || changes.region.is_some()
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
@@ -1475,6 +1482,7 @@ impl App {
             Command::RenameLayer => self.rename_layer(),
             Command::DuplicateLayer => self.project.doc.duplicate_layer(),
             Command::ToggleLayerVisible => self.project.doc.toggle_layer_visible(layer),
+            Command::ToggleLayerContinuous => self.project.doc.toggle_layer_continuous(layer),
             Command::ToggleLayerLocked => self.project.doc.toggle_layer_locked(layer),
             Command::ToggleGroupCollapsed => self.project.doc.toggle_group_collapsed(layer),
             Command::LayerAbove => self.step_layer(true),
@@ -1518,6 +1526,19 @@ impl App {
             Command::NewFrame => self.add_frame(true),
             Command::NewEmptyFrame => self.add_frame(false),
             Command::DeleteFrame => self.project.doc.remove_frame(),
+            Command::DuplicateCels { linked } => self.duplicate_cels(linked),
+            Command::LinkCels => {
+                let cels = self.selected_cels();
+                self.project.doc.link_cels(&cels);
+            }
+            Command::UnlinkCels => {
+                let cels = self.selected_cels();
+                self.project.doc.unlink_cels(&cels);
+            }
+            Command::ClearCels => {
+                let cels = self.selected_cels();
+                self.project.doc.clear_cels(&cels);
+            },
             Command::UseDurationForAll => self.project.doc.use_duration_for_all(),
             Command::PreviousFrame => self.step_frame(false),
             Command::NextFrame => self.step_frame(true),

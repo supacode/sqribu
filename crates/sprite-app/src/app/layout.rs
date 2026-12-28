@@ -120,7 +120,7 @@ impl Section {
             Self::Canvas | Self::Layers | Self::Tileset | Self::Slices => 320.0,
             Self::Color => 308.0,
             Self::Palette => 204.0,
-            Self::Timeline => 204.0,
+            Self::Timeline => 232.0,
             Self::Preview => 184.0,
         }
     }

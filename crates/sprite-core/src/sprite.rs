@@ -2,7 +2,7 @@ use std::{ops::Range, sync::Arc};
 
 use crate::{
     BlendMode, Color, ColorMode, Image, Pixel, Region, Slice, TRANSPARENT, Tag, Tile, Tileset,
-    blend::blend, palette,
+    blend::{blend, scale_u8}, cels::Cels, palette,
 };
 
 pub const MAX_FRAMES: usize = u16::MAX as usize;
@@ -46,12 +46,33 @@ pub struct Layer {
     /// One image per frame: sprite-sized for image layers, a grid of tiles for
     /// tilemaps, and an unused blank for groups. Shared until drawn on, so
     /// copying a frame or a whole sprite costs next to nothing.
-    pub(crate) cels: Vec<Arc<Image>>,
+    pub(crate) cels: Cels,
+    /// Whether new frames get links to its cels, instead of copies.
+    pub continuous: bool,
 }
 
 impl Layer {
     pub fn cel(&self, frame: usize) -> &Image {
         &self.cels[frame]
+    }
+
+    /// Multiplied with that of the layer.
+    pub fn cel_opacity(&self, frame: usize) -> u8 {
+        self.cels.opacity(frame)
+    }
+
+    /// Whether another frame has the same cel.
+    pub fn is_linked(&self, frame: usize) -> bool {
+        self.cels.is_linked(frame)
+    }
+
+    pub fn are_linked(&self, a: usize, b: usize) -> bool {
+        self.cels.are_linked(a, b)
+    }
+
+    /// The frames that have the same cel, with the given one.
+    pub fn links(&self, frame: usize) -> impl Iterator<Item = usize> {
+        self.cels.links(frame)
     }
 
     pub fn is_group(&self) -> bool {
@@ -104,7 +125,8 @@ impl Sprite {
                 opacity: 255,
                 blend: BlendMode::Normal,
                 collapsed: false,
-                cels: vec![Arc::new(image)],
+                cels: Cels::new(Arc::new(image), 1),
+                continuous: false,
             }],
             frames: vec![Frame::default()],
             palette: palette::DEFAULT.into(),
@@ -157,6 +179,7 @@ impl Sprite {
             && layer.kind == LayerKind::Image
             && layer.visible
             && layer.opacity == 255
+            && layer.cel_opacity(0) == 255
             && layer.blend == BlendMode::Normal
             && !self.is_indexed()
             && self.tags.is_empty()
@@ -320,9 +343,10 @@ impl Sprite {
                 pictures.resize_with(level + 1, || None);
             }
             let target = pictures[level].get_or_insert_with(empty);
+            let opacity = scale_u8(layer.opacity, layer.cels.opacity(frame));
             let draw = |target: &mut Color, pixel: Pixel| {
                 if pixel[3] != 0 {
-                    *target = blend(*target, self.resolve(pixel), layer.opacity, layer.blend);
+                    *target = blend(*target, self.resolve(pixel), opacity, layer.blend);
                 }
             };
             for (y, target) in ys.iter().zip(target.chunks_exact_mut(xs.len())) {
