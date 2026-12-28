@@ -1,6 +1,6 @@
 //! Drives the real interface headlessly.
 
-use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2};
+use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2, accesskit::Role};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use sprite_app::{App, Tool};
 use sprite_core::TRANSPARENT;
@@ -122,6 +122,28 @@ fn new_with_unsaved_changes_asks_first() {
     harness.run();
     assert_eq!(app(&harness).document().sprite().width(), 64);
     assert!(!app(&harness).document().is_modified());
+}
+
+#[test]
+fn enter_creates_a_sprite_of_the_typed_size() {
+    let mut harness = harness();
+    press(&mut harness, Modifiers::COMMAND, Key::N);
+    let pos = harness.get_by_label("Preview, 32 × 32 px").rect().center();
+    // Clicking the preview does nothing.
+    button(&mut harness, pos, true);
+    button(&mut harness, pos, false);
+    harness
+        .get_by_role_and_label(Role::SpinButton, "Width")
+        .click();
+    harness.run();
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    harness.event(Event::Text("48".into()));
+    harness.run();
+    harness.get_by_label("Preview, 48 × 32 px");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    let sprite = app(&harness).document().sprite();
+    assert_eq!((sprite.width(), sprite.height()), (48, 32));
+    assert!(harness.query_by_label("Create").is_none());
 }
 
 #[test]
@@ -355,6 +377,14 @@ fn screenshots() {
     harness.get_by_label("Don't Save").click();
     harness.run();
     save(&mut harness, "new.png");
+    click(&mut harness, "128");
+    let height = harness.get_by_role_and_label(Role::SpinButton, "Height");
+    height.click();
+    harness.run();
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    harness.event(Event::Text("48".into()));
+    harness.run();
+    save(&mut harness, "new-wide.png");
     harness.get_by_label("Cancel").click();
 
     // The smallest window the app allows.

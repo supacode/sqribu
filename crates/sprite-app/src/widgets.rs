@@ -115,13 +115,18 @@ fn dock_button(
 }
 
 pub fn primary_button(ui: &mut Ui, label: &str) -> Response {
+    primary_button_sized(ui, label, Vec2::ZERO)
+}
+
+/// A primary button that is at least `size`.
+pub fn primary_button_sized(ui: &mut Ui, label: &str, size: Vec2) -> Response {
     ui.scope(|ui| {
         let widgets = &mut ui.visuals_mut().widgets;
         widgets.inactive.weak_bg_fill = theme::ACCENT;
         widgets.hovered.weak_bg_fill = theme::ACCENT_HOVER;
         widgets.active.weak_bg_fill = theme::ACCENT;
         ui.spacing_mut().button_padding.x = 14.0;
-        ui.button(label)
+        ui.add(egui::Button::new(label).min_size(size))
     })
     .inner
 }
