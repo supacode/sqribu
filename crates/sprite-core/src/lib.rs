@@ -7,7 +7,7 @@ mod clip;
 mod color_mode;
 mod document;
 mod image;
-mod onion;
+pub mod onion;
 pub mod palette;
 mod png_io;
 mod selection;

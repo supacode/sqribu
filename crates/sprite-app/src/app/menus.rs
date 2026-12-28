@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use eframe::egui::{Event, Key, Modifiers, Popup, Pos2, Response};
+use eframe::egui::{Event, Id, Key, Modifiers, Popup, Pos2, Response, ScrollArea, Ui};
 use egui_phosphor::regular as icon;
 use sprite_core::{Color, Tile, Transform};
 
@@ -15,6 +15,7 @@ use super::{
     system_menu::Choice,
     theme,
 };
+use crate::widgets::drop_down_button;
 #[cfg(target_os = "macos")]
 use super::system_menu::SystemMenu;
 
@@ -26,6 +27,8 @@ pub(super) enum Opening {
     Commands(Menu),
     /// For the tab of a sprite.
     Tab(Menu<TabAction>),
+    /// The choices of the drop-down list with that id.
+    List(Id, Menu<usize>),
 }
 
 impl App {
@@ -34,6 +37,7 @@ impl App {
     pub fn use_system_menus(&mut self) {
         let titles = self.bar_menus().into_iter().map(|(title, _)| title);
         self.system_menu = SystemMenu::new(&self.ctx, &titles.collect::<Vec<_>>());
+        self.slim = self.has_system_menus();
     }
 
     pub(super) fn has_system_menus(&self) -> bool {
@@ -130,6 +134,7 @@ impl App {
             match opening {
                 Opening::Commands(menu) => system.open(menu, at),
                 Opening::Tab(menu) => system.open(menu, at),
+                Opening::List(_, menu) => system.open(menu, at),
             }
         }
         for choice in system.choices() {
@@ -140,6 +145,10 @@ impl App {
                     Some(Opening::Tab(menu)) => {
                         let action = action(menu, index)?;
                         return self.run_on_tab(action);
+                    }
+                    Some(Opening::List(id, menu)) => {
+                        self.picked = Some((*id, action(menu, index)?));
+                        return None;
                     }
                     None => continue,
                 },
@@ -211,6 +220,34 @@ impl App {
     pub(super) fn open_system_menu(&mut self, menu: Opening, at: Option<Pos2>) {
         self.opening = Some((menu, at));
         self.ctx.request_repaint();
+    }
+
+    /// A list to choose one from. Returns what was chosen, which is one of the
+    /// actions of the menu.
+    pub(super) fn drop_down(
+        &mut self,
+        ui: &mut Ui,
+        name: &str,
+        width: f32,
+        label: Id,
+        menu: Menu<usize>,
+    ) -> Option<usize> {
+        let id = ui.scope_id().with(name);
+        let chosen = menu.entries().iter().flatten().find(|entry| entry.checked == Some(true));
+        let chosen = chosen.map_or("", |entry| entry.label.as_str());
+        let button = drop_down_button(ui, id, width, label, chosen);
+        if self.has_system_menus() {
+            if button.clicked() {
+                self.open_system_menu(Opening::List(id, menu), Some(button.rect.left_top()));
+            }
+            let (_, picked) = self.picked.take_if(|(list, _)| *list == id)?;
+            return Some(picked);
+        }
+        let popup = Popup::menu(&button).width(width).show(|ui| {
+            let list = ScrollArea::vertical().max_height(420.0);
+            list.show(ui, |ui| menu.show(ui)).inner
+        });
+        popup?.inner
     }
 
     /// Shows a menu when something is right-clicked.

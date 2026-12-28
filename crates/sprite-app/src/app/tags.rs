@@ -6,7 +6,7 @@ use eframe::egui::{
 };
 use sprite_core::{Direction, LABEL_COLORS, Tag};
 
-use super::{App, Command, Dialog, dialog_buttons, enter_pressed, theme};
+use super::{App, Command, Dialog, dialog_buttons, enter_pressed, menu::Menu, theme};
 use crate::widgets::color32;
 
 pub(super) const ROW: f32 = 18.0;
@@ -137,17 +137,13 @@ impl App {
             ui.vertical(|ui| {
                 ui.set_width(column);
                 let label = muted(ui, "Direction");
-                egui::ComboBox::from_id_salt("direction")
-                    .width(column)
-                    .selected_text(tag.direction.name())
-                    .show_ui(ui, |ui| {
-                        super::list_style(ui);
-                        for direction in Direction::ALL {
-                            ui.selectable_value(&mut tag.direction, direction, direction.name());
-                        }
-                    })
-                    .response
-                    .labelled_by(label);
+                let mut menu = Menu::default();
+                for (index, direction) in Direction::ALL.into_iter().enumerate() {
+                    menu.choice(direction.name(), direction == tag.direction, index);
+                }
+                if let Some(chosen) = self.drop_down(ui, "direction", column, label, menu) {
+                    tag.direction = Direction::ALL[chosen];
+                }
             });
             ui.vertical(|ui| {
                 ui.set_width(column);

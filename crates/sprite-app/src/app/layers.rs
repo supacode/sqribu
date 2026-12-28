@@ -8,7 +8,7 @@ use egui_phosphor::regular as icon;
 
 use sprite_core::{BlendMode, LayerKind};
 
-use super::{App, Command, Dialog, Reorder, Section, theme};
+use super::{App, Command, Dialog, Reorder, Section, menu::Menu, theme};
 use crate::widgets::{icon_button, paint_icon, small_icon, trash_button};
 
 const ROW: f32 = 32.0;
@@ -25,6 +25,32 @@ pub(super) struct Rename {
     text: String,
     focused: bool,
 }
+
+/// The blend modes by what they do: none, darken, lighten, add contrast, compare
+/// and take over parts of the color.
+const BLEND_GROUPS: &[&[BlendMode]] = &[
+    &[BlendMode::Normal],
+    &[BlendMode::Darken, BlendMode::Multiply, BlendMode::ColorBurn],
+    &[
+        BlendMode::Lighten,
+        BlendMode::Screen,
+        BlendMode::ColorDodge,
+        BlendMode::Addition,
+    ],
+    &[BlendMode::Overlay, BlendMode::SoftLight, BlendMode::HardLight],
+    &[
+        BlendMode::Difference,
+        BlendMode::Exclusion,
+        BlendMode::Subtract,
+        BlendMode::Divide,
+    ],
+    &[
+        BlendMode::Hue,
+        BlendMode::Saturation,
+        BlendMode::Color,
+        BlendMode::Luminosity,
+    ],
+];
 
 impl App {
     pub(super) fn layers_buttons(&mut self, ui: &mut Ui) {
@@ -78,21 +104,16 @@ impl App {
         ui.horizontal(|ui| {
             let label = label_column(ui, "Blend");
             let current = self.project.doc.sprite().layers()[layer].blend;
-            let mut blend = current;
-            egui::ComboBox::from_id_salt("blend mode")
-                .width(ui.available_width())
-                .height(420.0)
-                .selected_text(current.name())
-                .show_ui(ui, |ui| {
-                    super::list_style(ui);
-                    for mode in BlendMode::ALL {
-                        ui.selectable_value(&mut blend, mode, mode.name());
-                    }
-                })
-                .response
-                .labelled_by(label);
-            if blend != current {
-                self.project.doc.set_layer_blend(layer, blend);
+            let mut menu = Menu::default();
+            for group in BLEND_GROUPS {
+                menu.separator();
+                for mode in *group {
+                    menu.choice(mode.name(), *mode == current, *mode as usize);
+                }
+            }
+            let width = ui.available_width();
+            if let Some(mode) = self.drop_down(ui, "blend mode", width, label, menu) {
+                self.project.doc.set_layer_blend(layer, BlendMode::ALL[mode]);
             }
         });
         let mut percent = (f32::from(self.project.doc.sprite().layers()[layer].opacity) / 2.55).round();
@@ -350,4 +371,16 @@ fn label_column(ui: &mut Ui, text: &str) -> Id {
         ui.colored_label(theme::colors().muted, text).id
     })
     .inner
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_list_has_every_blend_mode_once() {
+        let mut listed = BLEND_GROUPS.concat();
+        listed.sort_by_key(|mode| *mode as usize);
+        assert_eq!(listed, BlendMode::ALL);
+    }
 }

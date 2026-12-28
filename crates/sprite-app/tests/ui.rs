@@ -1232,6 +1232,11 @@ fn onion_skin_settings() {
     click(&mut harness, "Onion skin settings");
     click(&mut harness, "In front of the artwork");
     click(&mut harness, "Only the current layer");
+    click(&mut harness, "More frames before");
+    click(&mut harness, "Less frames after");
+    let field = |label| harness.get_by_role_and_label(Role::SpinButton, label);
+    assert_eq!(field("Frames before").value().as_deref(), Some("2"));
+    assert_eq!(field("Frames after").value().as_deref(), Some("0"));
     assert!(state(&harness));
     // It never becomes part of the artwork.
     assert!(app(&harness).document().active_cel().is_blank());
@@ -1595,6 +1600,15 @@ fn screenshots() {
     save(&mut harness, "light.png");
     click(&mut harness, "Layers options");
     save(&mut harness, "picker-light.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    if section(&harness, "Timeline").is_none() {
+        press(&mut harness, Modifiers::COMMAND, Key::T);
+    }
+    click(&mut harness, "Onion skin settings");
+    save(&mut harness, "onion-light.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    choose(&mut harness, "Blend");
+    save(&mut harness, "blend-light.png");
     press(&mut harness, Modifiers::NONE, Key::Escape);
     menu(&mut harness, "View", "Light Mode");
 

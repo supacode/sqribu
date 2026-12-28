@@ -346,7 +346,7 @@ impl App {
         let (width, height) = (key.bounds.width, key.bounds.height);
 
         let mut nine = key.center.is_some();
-        ui.checkbox(&mut nine, "9-slice")
+        crate::widgets::check_box(ui, &mut nine, "9-slice")
             .on_hover_text("Marks the middle part that stretches");
         key.center = nine.then(|| key.center.unwrap_or(middle(key.bounds)));
         if let Some(center) = &mut key.center {
@@ -362,7 +362,7 @@ impl App {
         }
 
         let mut pivot = key.pivot.is_some();
-        ui.checkbox(&mut pivot, "Pivot")
+        crate::widgets::check_box(ui, &mut pivot, "Pivot")
             .on_hover_text("Marks the point it turns around or stands on");
         key.pivot = pivot.then(|| key.pivot.unwrap_or((width / 2, height / 2)));
         if let Some((x, y)) = &mut key.pivot {

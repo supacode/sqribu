@@ -7,7 +7,7 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 use sprite_core::{MAX_TILE_SIZE, Sprite, Tile};
 
-use super::{App, dialog_buttons, enter_pressed, size_fields, theme};
+use super::{App, dialog_buttons, enter_pressed, size_fields, theme, menu::Menu};
 use crate::widgets::{checker, choices, toggle_button, trash_button};
 
 /// Tiles in a row, or more if there is room.
@@ -245,26 +245,20 @@ impl App {
 
         let tilesets = self.project.doc.sprite().tilesets();
         if !tilesets.is_empty() {
-            let label = |choice: Option<usize>| match choice {
-                None => "New tileset".to_owned(),
-                Some(index) => {
-                    let set = &tilesets[index];
-                    let (width, height) = (set.tile_width(), set.tile_height());
-                    format!("{} ({width} × {height})", set.name)
-                }
-            };
+            // The first one is for a new tileset.
+            let mut menu = Menu::default();
+            menu.choice("New Tileset", tileset.is_none(), 0);
+            menu.separator();
+            for (index, set) in tilesets.iter().enumerate() {
+                let (width, height) = (set.tile_width(), set.tile_height());
+                let label = format!("{} ({width} × {height})", set.name);
+                menu.choice(&label, *tileset == Some(index), index + 1);
+            }
             let heading = ui.colored_label(theme::colors().muted, "Tileset").id;
-            egui::ComboBox::from_id_salt("tileset")
-                .width(ui.available_width())
-                .selected_text(label(*tileset))
-                .show_ui(ui, |ui| {
-                    super::list_style(ui);
-                    for choice in std::iter::once(None).chain((0..tilesets.len()).map(Some)) {
-                        ui.selectable_value(tileset, choice, label(choice));
-                    }
-                })
-                .response
-                .labelled_by(heading);
+            let room = ui.available_width();
+            if let Some(chosen) = self.drop_down(ui, "tileset", room, heading, menu) {
+                *tileset = chosen.checked_sub(1);
+            }
             ui.add_space(4.0);
         }
         if tileset.is_none() {
