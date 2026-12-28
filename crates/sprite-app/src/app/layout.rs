@@ -15,8 +15,11 @@ use egui_tiles::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{App, menu_style, theme};
+use super::{App, theme};
 use crate::widgets::paint_icon;
+
+mod picker;
+use picker::SectionAction;
 
 const GUTTER: f32 = theme::GUTTER;
 /// Sections cannot be dragged smaller than this.
@@ -499,40 +502,8 @@ impl Layout {
         }
     }
 
-    /// Moves a section to one side of the canvas, below what is there already.
-    fn dock(&mut self, section: Section, side: Side) {
-        let own = self.stack_of(section);
-        let Some(canvas) = self.stack_of(Section::Canvas) else {
-            return;
-        };
-        let (Some(middle), Some(root)) = (self.rects.get(&canvas).copied(), self.tree.root())
-        else {
-            return;
-        };
-        let there = |rect: &Rect| match side {
-            Side::Left => rect.right() <= middle.left(),
-            Side::Right => rect.left() >= middle.right(),
-            Side::Top => rect.bottom() <= middle.top(),
-            Side::Bottom => {
-                rect.top() >= middle.bottom() && rect.x_range().contains(middle.center().x)
-            }
-        };
-        let lowest = self
-            .stacks()
-            .filter(|(id, _, rect)| Some(*id) != own && there(rect))
-            .max_by(|a, b| a.2.bottom().total_cmp(&b.2.bottom()));
-        let place = match (lowest, side) {
-            (Some((tile, ..)), Side::Left | Side::Right) => {
-                let side = Side::Bottom;
-                Place::Beside { tile, side }
-            }
-            (Some((stack, tabs, _)), _) => {
-                let index = tabs.children.len();
-                Place::Stack { tabs: stack, index }
-            }
-            (None, Side::Left | Side::Right) => Place::Beside { tile: root, side },
-            (None, _) => Place::Beside { tile: canvas, side },
-        };
+    /// Moves a section and shows it there.
+    fn move_to(&mut self, section: Section, place: Place) {
         self.place(section, place);
         self.set_open(section, true);
     }
@@ -659,12 +630,6 @@ fn distribute(
     }
 }
 
-/// What a section's menu can do.
-enum SectionAction {
-    Hide,
-    Dock(Side),
-}
-
 /// Shows the sections of an [`App`] in their tiles.
 struct Sections<'a> {
     app: &'a mut App,
@@ -677,23 +642,8 @@ struct Sections<'a> {
 }
 
 impl Sections<'_> {
-    fn menu(&mut self, ui: &mut Ui, section: Section) {
-        menu_style(ui);
-        let mut chosen = None;
-        for (label, side) in [
-            ("Move to the Left", Side::Left),
-            ("Move to the Right", Side::Right),
-            ("Move Below the Canvas", Side::Bottom),
-        ] {
-            if ui.button(label).clicked() {
-                chosen = Some(SectionAction::Dock(side));
-            }
-        }
-        ui.separator();
-        if ui.button(format!("Hide {}", section.title())).clicked() {
-            chosen = Some(SectionAction::Hide);
-        }
-        if let Some(action) = chosen {
+    fn menu(&mut self, popup: egui::Popup<'_>, section: Section) {
+        if let Some(action) = self.app.layout.show_picker(popup, section) {
             self.action = Some((section, action));
         }
     }
@@ -772,7 +722,7 @@ impl Behavior<Section> for Sections<'_> {
                 strength: 0.0,
             });
         }
-        response.context_menu(|ui| self.menu(ui, section));
+        self.menu(egui::Popup::context_menu(&response), section);
         if self.app.moving.is_some() {
             return response;
         }
@@ -806,7 +756,7 @@ impl Behavior<Section> for Sections<'_> {
         paint_icon(ui.painter(), rect, icon::DOTS_THREE_VERTICAL, 18.0, color);
         let label = format!("{} options", section.title());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
-        egui::Popup::menu(&response).show(|ui| self.menu(ui, section));
+        self.menu(egui::Popup::menu(&response), section);
     }
 
     fn is_tab_bar_visible(&self, _: TileId, tabs: &Tabs) -> bool {
@@ -870,7 +820,8 @@ impl App {
         self.gutters(ui);
         match action {
             Some((section, SectionAction::Hide)) => self.layout.set_open(section, false),
-            Some((section, SectionAction::Dock(side))) => self.layout.dock(section, side),
+            Some((section, SectionAction::Shift(step))) => self.layout.shift(section, step),
+            Some((section, SectionAction::Move(place))) => self.layout.move_to(section, place),
             None => {}
         }
         self.move_section(ui, area, &titles);
@@ -1243,7 +1194,8 @@ mod tests {
         let space = area(1000.0, 700.0);
         let mut layout = Layout::default();
         layout.arrange(space);
-        layout.dock(Section::Slices, Side::Right);
+        let tile = layout.stack_of(Section::Preview).unwrap();
+        layout.move_to(Section::Slices, Place::Beside { tile, side: Side::Bottom });
         layout.arrange(space);
         let sections = [Section::Layers, Section::Preview, Section::Slices];
         let rects = |layout: &Layout| sections.map(|s| rect(layout, s));
@@ -1303,25 +1255,6 @@ mod tests {
         let space = area(1000.0, 700.0);
         let place = layout.place_at(Section::Palette, own, space, &HashMap::new());
         assert_eq!(place, None);
-    }
-
-    #[test]
-    fn every_section_can_go_to_every_side() {
-        let mut layout = Layout::default();
-        for section in Section::ALL.into_iter().skip(1) {
-            for side in [Side::Left, Side::Bottom, Side::Right] {
-                layout.arrange(area(1200.0, 800.0));
-                layout.dock(section, side);
-                layout.arrange(area(1200.0, 800.0));
-                assert!(layout.is_complete());
-                let (section, canvas) = (rect(&layout, section), rect(&layout, Section::Canvas));
-                assert!(match side {
-                    Side::Left => section.right() < canvas.left(),
-                    Side::Right => section.left() > canvas.right(),
-                    _ => section.top() > canvas.bottom(),
-                });
-            }
-        }
     }
 
     #[test]
