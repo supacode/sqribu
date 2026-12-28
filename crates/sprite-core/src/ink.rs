@@ -55,6 +55,40 @@ impl Document {
         self.inking.ink = ink;
     }
 
+    pub(crate) fn ink(&self) -> &Ink {
+        &self.inking.ink
+    }
+
+    /// Has the stroke go by what is there now, unless it has begun already.
+    pub(crate) fn remember_before(&mut self) {
+        if self.inking.before.is_none() {
+            self.inking.before = Some(Box::new(self.state.clone()));
+        }
+    }
+
+    /// What is below something to be drawn: what was there before the stroke,
+    /// or `on_top` of it, what is there by now.
+    fn under(&self, x: i32, y: i32, on_top: bool) -> Option<Pixel> {
+        let before = self.inking.before.as_deref().filter(|_| !on_top);
+        before.unwrap_or(&self.state).read(false, x, y)
+    }
+
+    /// Makes a pixel more transparent.
+    pub(crate) fn fade(&mut self, x: i32, y: i32, by: u8, on_top: bool) {
+        self.remember_before();
+        let Some(under) = self.under(x, y, on_top) else {
+            return;
+        };
+        let left = (u32::from(under[3]) * u32::from(255 - by) + 127) / 255;
+        let after = match left {
+            0 => TRANSPARENT,
+            _ if self.sprite().is_indexed() && by < 128 => under,
+            _ if self.sprite().is_indexed() => TRANSPARENT,
+            _ => [under[0], under[1], under[2], left as u8],
+        };
+        self.replace(x, y, after);
+    }
+
     /// Whether the ink has to know what was there before.
     fn mixes(&self, pixel: Pixel) -> bool {
         if self.places_tiles() {
@@ -69,15 +103,14 @@ impl Document {
     }
 
     /// What drawing a pixel somewhere turns into. `None` outside of the sprite.
-    pub(crate) fn inked(&mut self, x: i32, y: i32, pixel: Pixel) -> Option<Pixel> {
+    pub(crate) fn inked(&mut self, x: i32, y: i32, pixel: Pixel, on_top: bool) -> Option<Pixel> {
         if !self.mixes(pixel) {
             return Some(pixel);
         }
-        if self.inking.before.is_none() {
-            self.inking.before = Some(Box::new(self.state.clone()));
-        }
-        let state = self.inking.before.as_ref()?;
-        let before = state.read(false, x, y)?;
+        self.remember_before();
+        // Shading is one step for each stroke.
+        let on_top = on_top && !matches!(self.inking.ink, Ink::Shade { .. });
+        let before = self.under(x, y, on_top)?;
         let ink = &self.inking.ink;
         // Blending is faster than looking it up.
         if !self.state.sprite.is_indexed() && !matches!(ink, Ink::Shade { .. }) {

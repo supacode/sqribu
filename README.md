@@ -21,7 +21,7 @@ color, custom properties and so on) open as a copy, which protects the original.
   tabs to reorder them; the middle mouse button closes them. A dot marks unsaved
   changes.
 - **Where things are**: the tools are at the bottom of the canvas, and the
-  settings of the current one in the bar at the top. Colors or tiles and the palette
+  settings of the current one in the bar above the canvas and the sections. Colors or tiles and the palette
   are on the left. What the sprite consists of is on the right (layers or slices,
   and the preview). Time runs below the canvas. The line at the bottom has the
   size, the position of the pointer, the frame and the zoom.
@@ -85,9 +85,9 @@ color, custom properties and so on) open as a copy, which protects the original.
 - **Onion skin** (F3) shows the frames around the current one, the earlier ones
   in red and the later ones in blue. The arrow next to its button in the timeline
   has the settings.
-- **Shapes**: drag with the line, rectangle or ellipse tool. The bar above has
-  the brush size, and whether rectangles and ellipses are filled. Hold Shift for
-  squares, circles, and lines with even steps.
+- **Shapes**: drag with the line, rectangle or ellipse tool. Rectangles and
+  ellipses also come filled, each next to its outlined tool. Hold Shift for squares,
+  circles, and lines with even steps.
 - **Tools** that are alike share a button in the bar below the canvas, marked with a
   small corner. Click it for the others, or press it and let go on one of them.
 - **Inks** decide what drawing does to the pixels that are there. The button is in the
@@ -97,6 +97,16 @@ color, custom properties and so on) open as a copy, which protects the original.
   colors one step along the palette, or a list of your own: to the left with the left
   color, to the right with the right one. A stroke does all of that only once, even
   where it crosses itself.
+- **Your own brushes**: Edit → New Brush (Cmd B) makes one of what is selected. With
+  nothing selected, drag over a part of the active layer, with the right button to cut
+  it out. It draws with its own colors, or with those of the mouse buttons; the right
+  button always draws its shape in the right color. The brush button in the bar above
+  flips and turns it, and says whether dragging leaves the whole picture everywhere or
+  repeats it as a pattern. Filled shapes and the paint bucket repeat it too.
+- **Saved brushes**: the same button has places for brushes. Click a free one to keep
+  the current brush, and choose what it brings back: its size, colors, ink and so on.
+  New brushes are kept there right away. Alt 1 to 9 bring them back, also in the next
+  run.
 - **Curves**: drag a line, then click twice to say what its start and its end bend
   towards. Enter finishes earlier.
 - **Free shapes**: draw around one with the contour tool, or click its corners with
@@ -184,6 +194,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Gradient                          | Shift G, with Shift for even angles       |
 | Line from the last point          | Shift-click, with Cmd for even steps      |
 | Line, Rectangle, Ellipse          | L, U, Shift U                             |
+| Filled rectangle, ellipse         | The same keys again                       |
 | Curve, Contour, Polygon           | K, D, Shift D                             |
 | Spray                             | Shift B                                   |
 | Square, circle or even line       | Shift with those tools                    |
@@ -207,6 +218,9 @@ On Windows and Linux, use Ctrl for Cmd.
 | Paint with the left / right color | Left / right drag, X swaps them           |
 | Open a menu                       | Right-click, also Ctrl-click on macOS     |
 | Brush size                        | `[` and `]`                               |
+| New brush from the sprite         | Cmd B                                     |
+| Use a saved brush                 | Alt 1 to 9                                |
+| Flip / turn your own brush        | Shift H, Shift V / Shift R                |
 | Zoom                              | Mouse wheel, pinch, Cmd + / −, Cmd 0 fits |
 | Pan                               | Trackpad scroll, middle-drag, Space-drag  |
 | Save / save as                    | Cmd S / Cmd Shift S                       |

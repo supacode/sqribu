@@ -1466,6 +1466,133 @@ fn inks_change_what_drawing_does() {
 }
 
 #[test]
+fn brushes_made_of_the_sprite() {
+    let mut harness = harness();
+    let painted = |harness: &Harness<'_, Option<App>>| {
+        let cel = app(harness).document().active_cel();
+        let positions = (0..32).flat_map(|y| (0..32).map(move |x| (x, y)));
+        positions.filter(|(x, y)| cel.get(*x, *y).unwrap()[3] != 0).collect::<Vec<_>>()
+    };
+    let undo = |harness: &mut Harness<'_, Option<App>>| press(harness, Modifiers::COMMAND, Key::Z);
+    // A corner in two colors: the second one is below the first.
+    stroke(&mut harness, (4, 4), (5, 4));
+    press(&mut harness, Modifiers::NONE, Key::X);
+    stroke(&mut harness, (4, 5), (4, 5));
+    let (below, above) = (app(&harness).primary(), app(&harness).document().active_cel().get(4, 4));
+    let corner = vec![(4, 4), (5, 4), (4, 5)];
+    assert_eq!(painted(&harness), corner);
+
+    // Of what is selected.
+    press(&mut harness, Modifiers::NONE, Key::M);
+    stroke(&mut harness, (4, 4), (5, 5));
+    press(&mut harness, Modifiers::COMMAND, Key::B);
+    assert_eq!((app(&harness).tool(), selected(&harness)), (Tool::Pencil, None));
+    stroke(&mut harness, (11, 11), (11, 11));
+    assert_eq!(painted(&harness)[3..], [(10, 10), (11, 10), (10, 11)]);
+    let cel = app(&harness).document().active_cel();
+    assert_eq!((cel.get(10, 10), cel.get(10, 11)), (above, Some(below)));
+    undo(&mut harness);
+    // The right button uses the shape, the eraser too.
+    let (from, to) = (at(&harness, 11, 11), at(&harness, 12, 11));
+    right_drag(&mut harness, from, to);
+    assert_eq!(app(&harness).document().active_cel().get(10, 11), above);
+    undo(&mut harness);
+    press(&mut harness, Modifiers::NONE, Key::E);
+    stroke(&mut harness, (6, 5), (6, 5));
+    assert_eq!(painted(&harness), [(4, 4), (4, 5)]);
+    undo(&mut harness);
+    press(&mut harness, Modifiers::NONE, Key::B);
+
+    // Flipped and larger.
+    press(&mut harness, Modifiers::SHIFT, Key::H);
+    assert_eq!(painted(&harness), corner);
+    stroke(&mut harness, (11, 11), (11, 11));
+    assert_eq!(painted(&harness)[3..], [(10, 10), (11, 10), (11, 11)]);
+    undo(&mut harness);
+    press(&mut harness, Modifiers::NONE, Key::CloseBracket);
+    stroke(&mut harness, (12, 12), (12, 12));
+    assert_eq!(painted(&harness).len(), 3 + 12);
+    undo(&mut harness);
+
+    // Back to the usual ones, and to the saved one with its key. It is as it
+    // was when it was saved.
+    click(&mut harness, "Square brush");
+    stroke(&mut harness, (11, 11), (11, 11));
+    assert_eq!(painted(&harness).len(), 4);
+    undo(&mut harness);
+    press(&mut harness, Modifiers::ALT, Key::Num1);
+    stroke(&mut harness, (11, 11), (11, 11));
+    assert_eq!(painted(&harness)[3..], [(10, 10), (11, 10), (10, 11)]);
+    undo(&mut harness);
+    // Nothing is there yet.
+    press(&mut harness, Modifiers::ALT, Key::Num2);
+    assert_eq!(app(&harness).document().active_cel().pixels().len(), 32 * 32);
+
+    // Filling repeats it.
+    press(&mut harness, Modifiers::NONE, Key::U);
+    press(&mut harness, Modifiers::NONE, Key::U);
+    assert_eq!(app(&harness).tool(), Tool::FilledRectangle);
+    stroke(&mut harness, (11, 11), (14, 14));
+    assert_eq!(painted(&harness).len(), 3 + 12);
+}
+
+#[test]
+fn brushes_are_kept_with_what_belongs_to_them() {
+    let mut harness = harness();
+    let color = app(&harness).primary();
+    click(&mut harness, "Round brush");
+    for _ in 0..4 {
+        press(&mut harness, Modifiers::NONE, Key::CloseBracket);
+    }
+    click(&mut harness, "Brushes");
+    click(&mut harness, "Free place 3");
+    harness.get_by_role_and_label(Role::CheckBox, "Left color").click();
+    harness.run();
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    click(&mut harness, "Square brush");
+    press(&mut harness, Modifiers::NONE, Key::OpenBracket);
+    press(&mut harness, Modifiers::NONE, Key::X);
+    press(&mut harness, Modifiers::NONE, Key::M);
+    press(&mut harness, Modifiers::ALT, Key::Num3);
+    assert_eq!((app(&harness).tool(), app(&harness).primary()), (Tool::Pencil, color));
+    stroke(&mut harness, (10, 10), (10, 10));
+    let cel = app(&harness).document().active_cel();
+    assert_eq!(cel.pixels().iter().filter(|p| p[3] != 0).count(), 21);
+    click(&mut harness, "Brushes");
+    click(&mut harness, "Delete saved brush");
+    assert!(harness.query_by_label("Saved brush 3").is_none());
+}
+
+#[test]
+fn dragging_over_what_to_make_a_brush_of() {
+    let mut harness = harness();
+    let painted = |harness: &Harness<'_, Option<App>>| {
+        app(harness).document().active_cel().pixels().iter().filter(|p| p[3] != 0).count()
+    };
+    stroke(&mut harness, (4, 4), (9, 4));
+    // Nothing there, and giving up.
+    press(&mut harness, Modifiers::COMMAND, Key::B);
+    stroke(&mut harness, (20, 20), (24, 24));
+    assert!(harness.query_by_label_contains("Could not make a brush").is_some());
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    menu(&mut harness, "Edit", "New Brush");
+    assert!(harness.query_by_label_contains("Drag over what").is_some());
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    assert!(harness.query_by_label_contains("Drag over what").is_none());
+
+    // The right button cuts it out, in one step.
+    press(&mut harness, Modifiers::COMMAND, Key::B);
+    let (from, to) = (at(&harness, 6, 4), at(&harness, 12, 4));
+    right_drag(&mut harness, from, to);
+    assert_eq!(painted(&harness), 2);
+    stroke(&mut harness, (20, 20), (20, 20));
+    assert_eq!(painted(&harness), 6);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(painted(&harness), 6);
+}
+
+#[test]
 fn similar_tools_share_a_button() {
     let mut harness = harness();
     let shows = |harness: &Harness<'_, Option<App>>, tool: &str| {
@@ -1507,16 +1634,26 @@ fn similar_tools_share_a_button() {
     assert_eq!(app(&harness).tool(), Tool::Gradient);
 
     // A second click closes it again. Keys change what is shown.
+    assert!(shows(&harness, "Rectangle") && shows(&harness, "Ellipse"));
     click(&mut harness, "Rectangle");
-    assert!(shows(&harness, "Ellipse"));
+    assert!(shows(&harness, "Filled Rectangle") && !shows(&harness, "Filled Ellipse"));
     let rectangle = harness.get_all_by_role(Role::Button);
     let rectangle = rectangle.filter(|b| b.accesskit_node().label().as_deref() == Some("Rectangle"));
     let lowest = rectangle.map(|b| b.rect().center()).max_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
     button(&mut harness, lowest, true);
     button(&mut harness, lowest, false);
-    assert!(!shows(&harness, "Ellipse"));
+    assert!(!shows(&harness, "Filled Rectangle"));
     press(&mut harness, Modifiers::SHIFT, Key::U);
-    assert!(shows(&harness, "Ellipse") && !shows(&harness, "Rectangle"));
+    assert_eq!(app(&harness).tool(), Tool::Ellipse);
+    press(&mut harness, Modifiers::SHIFT, Key::U);
+    assert_eq!(app(&harness).tool(), Tool::FilledEllipse);
+    assert!(shows(&harness, "Rectangle") && !shows(&harness, "Ellipse"));
+    // Coming back, it is the one used last.
+    press(&mut harness, Modifiers::NONE, Key::B);
+    press(&mut harness, Modifiers::SHIFT, Key::U);
+    assert_eq!(app(&harness).tool(), Tool::FilledEllipse);
+    press(&mut harness, Modifiers::SHIFT, Key::U);
+    assert_eq!(app(&harness).tool(), Tool::Ellipse);
 }
 
 #[test]
@@ -1647,7 +1784,8 @@ fn drawing_shapes() {
     stroke(&mut harness, (10, 8), (4, 4));
     assert_eq!(painted(&harness), 7 * 5 - 5 * 3);
     undo(&mut harness);
-    click(&mut harness, "Filled");
+    press(&mut harness, Modifiers::NONE, Key::U);
+    assert_eq!(app(&harness).tool(), Tool::FilledRectangle);
     stroke(&mut harness, (10, 8), (4, 4));
     assert_eq!(painted(&harness), 7 * 5);
     undo(&mut harness);
@@ -1658,7 +1796,8 @@ fn drawing_shapes() {
     undo(&mut harness);
 
     press(&mut harness, Modifiers::SHIFT, Key::U);
-    assert_eq!(app(&harness).tool(), Tool::Ellipse);
+    press(&mut harness, Modifiers::SHIFT, Key::U);
+    assert_eq!(app(&harness).tool(), Tool::FilledEllipse);
     let (from, to) = (at(&harness, 4, 4), at(&harness, 8, 8));
     right_drag(&mut harness, from, to);
     assert_eq!(painted(&harness), 21);
@@ -2541,7 +2680,13 @@ fn screenshots() {
     stroke(&mut harness, (2, 18), (14, 29));
     press(&mut harness, Modifiers::NONE, Key::U);
     stroke(&mut harness, (18, 20), (29, 29));
+    harness.get_by_role_and_label(Role::Button, "Rectangle").click();
+    harness.run();
     save(&mut harness, "shapes.png");
+    click(&mut harness, "Filled Rectangle");
+    harness.event(Event::PointerMoved(at(&harness, 9, 9)));
+    harness.run();
+    save(&mut harness, "shapes-filled.png");
     press(&mut harness, Modifiers::NONE, Key::G);
     click(&mut harness, "More fill settings");
     save(&mut harness, "fill.png");
@@ -2643,6 +2788,25 @@ fn screenshots() {
     harness.event(Event::PointerMoved(at(&harness, 16, 12)));
     harness.run();
     save(&mut harness, "spray.png");
+    press(&mut harness, Modifiers::NONE, Key::B);
+    press(&mut harness, Modifiers::COMMAND, Key::B);
+    let from = at(&harness, 5, 17);
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(at(&harness, 14, 26)));
+    harness.run();
+    save(&mut harness, "brush-taking.png");
+    let to = at(&harness, 14, 26);
+    button(&mut harness, to, false);
+    harness.event(Event::PointerMoved(at(&harness, 20, 8)));
+    harness.run();
+    save(&mut harness, "brush-custom.png");
+    click(&mut harness, "Round brush");
+    click(&mut harness, "Brushes");
+    click(&mut harness, "Free place 2");
+    click(&mut harness, "Saved brush 1");
+    save(&mut harness, "brush-settings.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    click(&mut harness, "Square brush");
     click(&mut harness, "Polygon Lasso");
     save(&mut harness, "tool-strip.png");
     press(&mut harness, Modifiers::SHIFT, Key::Q);

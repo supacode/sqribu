@@ -1,3 +1,4 @@
+mod brushes;
 mod cels;
 mod commands;
 mod corners;
@@ -44,6 +45,7 @@ use crate::{
         checker, choices, color32, icon_button, primary_button, primary_button_sized, swatch, switch_row, toggle_button, tolerance_field, trash_button,
     },
 };
+use brushes::Brushes;
 use commands::Command;
 use export::{GifPreview, SheetPreview};
 use gradient::{GradientDrag, GradientOptions};
@@ -86,6 +88,7 @@ const ONION_KEY: &str = "onion skin";
 const PRESETS_KEY: &str = "palette presets";
 /// The lists of colors for shading that the user has kept.
 const SHADES_KEY: &str = "shades";
+const BRUSHES_KEY: &str = "brushes";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -95,7 +98,9 @@ pub enum Tool {
     Line,
     Curve,
     Rectangle,
+    FilledRectangle,
     Ellipse,
+    FilledEllipse,
     Contour,
     Polygon,
     Fill,
@@ -110,14 +115,16 @@ pub enum Tool {
 }
 
 impl Tool {
-    const ALL: [(Self, &str); 18] = [
+    const ALL: [(Self, &str); 20] = [
         (Self::Pencil, icon::PENCIL_SIMPLE),
         (Self::Spray, icon::SPRAY_BOTTLE),
         (Self::Eraser, icon::ERASER),
         (Self::Line, icon::LINE_SEGMENT),
         (Self::Curve, icon::BEZIER_CURVE),
         (Self::Rectangle, icon::RECTANGLE),
+        (Self::FilledRectangle, icon::RECTANGLE),
         (Self::Ellipse, icon::CIRCLE),
+        (Self::FilledEllipse, icon::CIRCLE),
         (Self::Contour, icon::SCRIBBLE_LOOP),
         (Self::Polygon, icon::PENTAGON),
         (Self::Fill, icon::PAINT_BUCKET),
@@ -144,7 +151,9 @@ impl Tool {
             Self::Line => "Line",
             Self::Curve => "Curve",
             Self::Rectangle => "Rectangle",
+            Self::FilledRectangle => "Filled Rectangle",
             Self::Ellipse => "Ellipse",
+            Self::FilledEllipse => "Filled Ellipse",
             Self::Contour => "Contour",
             Self::Polygon => "Polygon",
             Self::Fill => "Fill",
@@ -163,8 +172,24 @@ impl Tool {
     fn shape(self) -> Option<Shape> {
         match self {
             Self::Line => Some(Shape::Line),
-            Self::Rectangle => Some(Shape::Rectangle),
-            Self::Ellipse => Some(Shape::Ellipse),
+            Self::Rectangle | Self::FilledRectangle => Some(Shape::Rectangle),
+            Self::Ellipse | Self::FilledEllipse => Some(Shape::Ellipse),
+            _ => None,
+        }
+    }
+
+    /// Whether it draws a shape without an outline.
+    fn is_filled(self) -> bool {
+        matches!(self, Self::FilledRectangle | Self::FilledEllipse)
+    }
+
+    /// The same shape filled, or with an outline. The two share a key.
+    fn counterpart(self) -> Option<Self> {
+        match self {
+            Self::Rectangle => Some(Self::FilledRectangle),
+            Self::FilledRectangle => Some(Self::Rectangle),
+            Self::Ellipse => Some(Self::FilledEllipse),
+            Self::FilledEllipse => Some(Self::Ellipse),
             _ => None,
         }
     }
@@ -257,6 +282,13 @@ enum Drag {
     /// Scaling or turning what is selected.
     Handle(HandleDrag),
     Slice(SliceDrag),
+    /// Marking what to make a brush of, in pixels.
+    TakeBrush {
+        from: (i32, i32),
+        to: (i32, i32),
+        /// Whether to take it away from the sprite.
+        cuts: bool,
+    },
     /// One of the lines that drawing is mirrored at.
     Axis(Axis),
 }
@@ -264,6 +296,7 @@ enum Drag {
 /// A shape being drawn. It is drawn anew whenever the pointer moves.
 struct ShapeDrag {
     shape: Shape,
+    filled: bool,
     pixel: Pixel,
     from: (i32, i32),
     /// The layer and frame it is on.
@@ -320,7 +353,7 @@ pub struct App {
     /// Asked for by a section, for once they have all been shown.
     command: Option<Command>,
     system_menu: Option<SystemMenu>,
-    /// Whether the settings of the tool are in the top bar, in place of menus.
+    /// Whether the menus are those of the system, instead of in the top bar.
     slim: bool,
     /// To be opened with the next frame, and where.
     opening: Option<(Opening, Option<Pos2>)>,
@@ -339,12 +372,11 @@ pub struct App {
     tool: Tool,
     brush: Brush,
     brush_size: i32,
+    brushes: Brushes,
     /// Whether strokes leave out the corners of steps.
     pixel_perfect: bool,
     onion: Onion,
-    /// Whether rectangles and ellipses are filled, instead of outlined.
-    filled: bool,
-    /// The same for those with any number of corners.
+    /// Whether shapes with any number of corners are filled, instead of outlined.
     fill_polygons: bool,
     dock: Dock,
     ink: InkSettings,
@@ -412,9 +444,9 @@ impl App {
             tool: Tool::Pencil,
             brush: Brush::Square,
             brush_size: 1,
+            brushes: Brushes::default(),
             pixel_perfect: false,
             onion: Onion::default(),
-            filled: false,
             fill_polygons: true,
             dock: Dock::default(),
             ink: InkSettings::default(),
@@ -463,6 +495,9 @@ impl App {
         }
         if let Some(shades) = eframe::get_value(storage, SHADES_KEY) {
             self.ink.saved = shades;
+        }
+        if let Some(brushes) = eframe::get_value(storage, BRUSHES_KEY) {
+            self.brushes.saved = brushes;
         }
     }
 
@@ -528,6 +563,10 @@ impl App {
 
         let mut command = self.system_choice();
         if self.dialog.is_none() && command.is_none() {
+            if self.brushes.taking && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+                self.brushes.taking = false;
+                self.drag = None;
+            }
             self.corner_keys(&ctx);
             command = self.shortcuts(&ctx);
         }
@@ -599,14 +638,8 @@ impl App {
         ui.horizontal_centered(|ui| {
             if self.slim {
                 ui.add_space(left);
-                ui.scope(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    self.undo_buttons(ui, command);
-                });
-                ui.add_space(GAP);
-                // Dragging a text here moves the window.
-                ui.style_mut().interaction.selectable_labels = false;
-                self.tool_options(ui);
+                ui.spacing_mut().item_spacing.x = 4.0;
+                self.undo_buttons(ui, command);
                 return;
             }
             // Inside a menu bar, hovering switches between open menus.
@@ -686,7 +719,7 @@ impl App {
     }
 
     /// What stays in place around the sections: the settings of the tool above
-    /// them, unless they are in the top bar, and what is only for reading below.
+    /// them, and what is only for reading below.
     fn around_sections(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
         let gutter = theme::GUTTER as i8;
         let window = egui::Frame::new().fill(theme::colors().window);
@@ -700,18 +733,16 @@ impl App {
             top: 0,
             bottom: gutter,
         };
-        if !self.slim {
-            egui::Panel::top("tool options")
-                .exact_size(theme::OPTIONS_HEIGHT + theme::GUTTER)
-                .frame(window.inner_margin(margin))
-                .show_separator_line(false)
-                .show(ui, |ui| {
-                    card.inner_margin(vec2(GAP, 0.0)).show(ui, |ui| {
-                        ui.set_min_size(ui.available_size());
-                        ui.horizontal_centered(|ui| self.tool_options(ui));
-                    });
+        egui::Panel::top("tool options")
+            .exact_size(theme::OPTIONS_HEIGHT + theme::GUTTER)
+            .frame(window.inner_margin(margin))
+            .show_separator_line(false)
+            .show(ui, |ui| {
+                card.inner_margin(vec2(GAP, 0.0)).show(ui, |ui| {
+                    ui.set_min_size(ui.available_size());
+                    ui.horizontal_centered(|ui| self.tool_options(ui));
                 });
-        }
+            });
         egui::Panel::bottom("status")
             .exact_size(theme::STATUS_HEIGHT)
             .frame(window.inner_margin(vec2(GAP, 0.0)))
@@ -729,8 +760,13 @@ impl App {
         let layout = egui::Layout::left_to_right(Align::Center);
         ui.allocate_ui_with_layout(vec2(84.0, ui.available_height()), layout, |ui| {
             ui.set_min_width(84.0);
-            ui.label(egui::RichText::new(tool.name()).font(theme::semibold(13.0)));
+            let name = egui::RichText::new(tool.name()).font(theme::semibold(13.0));
+            ui.add(egui::Label::new(name).extend());
         });
+        if self.brushes.taking {
+            tool_hint(ui, "Drag over what to make a brush of. The right button cuts it out. Esc cancels");
+            return;
+        }
         if tool != Tool::Slice && self.project.doc.active_tileset().is_some() {
             ui.allocate_ui_with_layout(vec2(136.0, 30.0), layout, |ui| {
                 ui.set_width(136.0);
@@ -752,7 +788,9 @@ impl App {
                 Tool::Line
                 | Tool::Curve
                 | Tool::Rectangle
+                | Tool::FilledRectangle
                 | Tool::Ellipse
+                | Tool::FilledEllipse
                 | Tool::Contour
                 | Tool::Polygon,
                 _,
@@ -779,7 +817,7 @@ impl App {
     fn uses_brush(&self) -> bool {
         match self.tool {
             Tool::Pencil | Tool::Spray | Tool::Eraser | Tool::Line | Tool::Curve => true,
-            Tool::Rectangle | Tool::Ellipse => !self.filled,
+            Tool::Rectangle | Tool::Ellipse => true,
             Tool::Contour | Tool::Polygon => !self.fill_polygons,
             _ => false,
         }
@@ -787,17 +825,13 @@ impl App {
 
     fn shape_options(&mut self, ui: &mut egui::Ui) {
         self.ink_button(ui);
-        if !matches!(self.tool, Tool::Line | Tool::Curve) {
+        if matches!(self.tool, Tool::Contour | Tool::Polygon) {
             let layout = egui::Layout::left_to_right(Align::Center);
             ui.allocate_ui_with_layout(vec2(156.0, 30.0), layout, |ui| {
                 ui.set_width(156.0);
-                let filled = match self.tool {
-                    Tool::Contour | Tool::Polygon => &mut self.fill_polygons,
-                    _ => &mut self.filled,
-                };
-                let selected = usize::from(*filled);
+                let selected = usize::from(self.fill_polygons);
                 if let Some(choice) = choices(ui, &["Outline", "Filled"], Some(selected), 6.0) {
-                    *filled = choice == 1;
+                    self.fill_polygons = choice == 1;
                 }
             });
             ui.add_space(GAP);
@@ -805,10 +839,13 @@ impl App {
         if self.uses_brush() {
             self.brush_size_field(ui);
             ui.add_space(GAP);
+        } else if self.custom_brush().is_some() {
+            self.brush_button(ui);
+            ui.add_space(GAP);
         }
         let hint = match self.tool {
             Tool::Line => "Hold Shift for even steps",
-            Tool::Rectangle => "Hold Shift for a square",
+            Tool::Rectangle | Tool::FilledRectangle => "Hold Shift for a square",
             Tool::Contour => "Draw around a shape. Letting go closes it",
             Tool::Polygon if self.project.corners.is_some() => CORNERS_HINT,
             Tool::Polygon => "Click the corners",
@@ -820,6 +857,10 @@ impl App {
 
     fn fill_options(&mut self, ui: &mut egui::Ui) {
         self.ink_button(ui);
+        // It fills with repetitions of a picture.
+        if self.custom_brush().is_some() {
+            self.brush_button(ui);
+        }
         ui.spacing_mut().item_spacing.x = 8.0;
         // Tiles are either the same or not.
         let tiles = self.project.doc.places_tiles();
@@ -849,10 +890,11 @@ impl App {
             (Brush::Round, icon::CIRCLE, "Round brush"),
         ] {
             ui.spacing_mut().item_spacing.x = 2.0;
-            if toggle_button(ui, icon, label, "", self.brush == brush, true).clicked() {
-                self.brush = brush;
+            if toggle_button(ui, icon, label, "", self.brush == brush && self.custom_brush().is_none(), true).clicked() {
+                self.use_brush(brush);
             }
         }
+        self.brush_button(ui);
         ui.add_space(4.0);
         ui.spacing_mut().item_spacing.x = 8.0;
         let label = ui.colored_label(theme::colors().muted, "Size").id;
@@ -861,9 +903,8 @@ impl App {
             self.hint(ui.ctx(), Command::SmallerBrush),
             self.hint(ui.ctx(), Command::LargerBrush),
         );
-        let range = 1..=MAX_BRUSH;
-        // Shorter if there is little room for it and what comes next.
-        ui.spacing_mut().slider_width = (ui.available_width() - 240.0).clamp(60.0, 140.0);
+        let mut width = self.brush_width();
+        let range = 1..=self.custom_brush().map_or(MAX_BRUSH, |custom| custom.max_width());
         // In small windows there may only be room for the number, and for what
         // comes next.
         let next = match self.tool {
@@ -871,20 +912,26 @@ impl App {
             Tool::Pencil | Tool::Eraser => 190.0,
             _ => 76.0,
         };
+        // Shorter if there is little room for it and what comes next.
+        let room = ui.available_width() - f32::max(next + 10.0, 240.0);
+        ui.spacing_mut().slider_width = room.clamp(60.0, 140.0);
         if ui.available_width() > next + 60.0 {
-            ui.add(egui::Slider::new(&mut self.brush_size, range.clone()).show_value(false))
+            ui.add(egui::Slider::new(&mut width, range.clone()).show_value(false))
                 .labelled_by(label)
                 .on_hover_text(hint);
         }
-        let unit = match (self.project.doc.places_tiles(), self.brush_size) {
+        let unit = match (self.project.doc.places_tiles(), width) {
             (false, _) => " px",
             (true, 1) => " tile",
             (true, _) => " tiles",
         };
-        let value = egui::DragValue::new(&mut self.brush_size)
+        let value = egui::DragValue::new(&mut width)
             .range(range)
             .suffix(unit);
         ui.add_sized(vec2(60.0, 28.0), value).labelled_by(label);
+        if width != self.brush_width() {
+            self.set_brush_width(width);
+        }
     }
 
     /// Facts about the sprite and the view of it.
@@ -1103,7 +1150,7 @@ impl App {
     fn canvas_area(&mut self, ui: &mut egui::Ui, popup_open: bool) {
         let rect = ui.available_rect_before_wrap();
         self.canvas_rect = rect;
-        self.project.doc.set_brush(self.brush);
+        self.prepare_brush(None);
         // The tools cover the rest.
         let mut clear = rect.shrink(GAP);
         clear.max.y -= self.dock_height() + GAP;
@@ -1122,11 +1169,12 @@ impl App {
         if hovered {
             self.navigate(ui);
         }
+        let taking = self.brushes.taking;
         self.drag_canvas(ui, hovered && !popup_open);
         let alt_picks = !self.tool.selects();
         let tool_wanted =
             ui.input(|i| (alt_picks && i.modifiers.alt) || i.key_down(Key::Space));
-        self.canvas_context_menu(&response, tool_wanted);
+        self.canvas_context_menu(&response, tool_wanted || taking);
 
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, 0.0, theme::colors().canvas);
@@ -1163,7 +1211,10 @@ impl App {
                 let modifiers = ui.input(|i| i.modifiers);
                 let picking = self.tool == Tool::Eyedropper || (alt_picks && modifiers.alt);
                 let useless = self.tool == Tool::Gradient && self.project.doc.places_tiles();
-                if self.tool.selects() {
+                if self.brushes.taking {
+                    ui.set_cursor_icon(egui::CursorIcon::Crosshair);
+                    self.paint_taking(&painter, pixel);
+                } else if self.tool.selects() {
                     ui.set_cursor_icon(self.select_cursor(pos, modifiers));
                 } else if self.tool == Tool::Slice && !picking {
                     let cursor = match &self.drag {
@@ -1173,7 +1224,6 @@ impl App {
                     ui.set_cursor_icon(cursor);
                 } else if picking || (self.project.doc.can_draw() && !useless) {
                     ui.set_cursor_icon(egui::CursorIcon::Crosshair);
-                    let size = if !picking && self.uses_brush() { self.brush_size } else { 1 };
                     let cell = self.project.doc.cell_at(pixel);
                     let line = self.line_to(cell, modifiers);
                     if let Some(line) = line.filter(|_| !picking && self.drag.is_none()) {
@@ -1184,8 +1234,13 @@ impl App {
                         let (x, y) = (pixel.0.div_euclid(width) * width, pixel.1.div_euclid(height) * height);
                         let bounds = Bounds { x, y, width, height };
                         Selection::rect(bounds).map_or_else(Vec::new, |cell| cell.outline())
+                    } else if self.uses_brush() {
+                        if self.custom_brush().is_some() && self.drag.is_none() && self.tool != Tool::Eraser {
+                            self.paint_picture(&painter, cell);
+                        }
+                        self.project.doc.brush_outline(cell, self.brush_size)
                     } else {
-                        self.project.doc.brush_outline(cell, size)
+                        self.project.doc.cell_outline(cell)
                     };
                     self.project.canvas.paint_brush(&painter, rect, &outline);
                     if self.tool == Tool::Spray && !picking {
@@ -1252,7 +1307,8 @@ impl App {
 
         let mut started = false;
         if let Some(button) = pressed.filter(|_| may_start && self.drag.is_none()) {
-            if button == PointerButton::Secondary && !tool_wanted && self.opens_menu(pos) {
+            let menu = !tool_wanted && !self.brushes.taking && self.opens_menu(pos);
+            if button == PointerButton::Secondary && menu {
                 self.drag = Some(Drag::Undecided(pos));
             } else {
                 started = true;
@@ -1320,12 +1376,14 @@ impl App {
                 self.drag_handle(handle, pos, modifiers);
             }
             Some(Drag::Slice(slice)) => self.drag_slice(slice, position),
+            Some(Drag::TakeBrush { to, .. }) => *to = position,
             Some(Drag::Axis(axis)) => self.drag_axis(*axis, pos),
             None | Some(Drag::Draw { .. } | Drag::Undecided(_)) => {}
         }
         self.drag = drag;
         if !any_down {
             self.finish_selecting();
+            self.finish_taking();
             self.end_drag();
         }
     }
@@ -1356,7 +1414,7 @@ impl App {
     /// For showing what would be drawn with a button.
     fn preview_color(&self, secondary: bool) -> egui::Color32 {
         let doc = &self.project.doc;
-        if self.tool == Tool::Eraser || doc.places_tiles() {
+        if self.tool == Tool::Eraser || doc.places_tiles() || self.has_own_colors(secondary) {
             egui::Color32::from_white_alpha(90)
         } else {
             let color = doc.sprite().resolve(self.pixel(secondary));
@@ -1409,17 +1467,18 @@ impl App {
     }
 
     fn drag_shape(&mut self, drag: &mut ShapeDrag, cell: (i32, i32), constrain: bool) {
+        let width = self.brush_width();
         let doc = &mut self.project.doc;
         // A key may have gone to another frame meanwhile.
         if drag.cel != (doc.active_layer(), doc.active_frame()) {
             return;
         }
         let to = if constrain { drag.shape.constrain(drag.from, cell) } else { cell };
-        let new = Some((to, self.brush_size));
+        let new = Some((to, width));
         if drag.drawn != new {
             drag.drawn = new;
             doc.cancel_stroke();
-            doc.draw_shape(drag.shape, drag.from, to, self.brush_size, self.filled, drag.pixel);
+            doc.draw_shape(drag.shape, drag.from, to, self.brush_size, drag.filled, drag.pixel);
         }
     }
 
@@ -1448,6 +1507,9 @@ impl App {
         self.dip_ink(secondary);
         if button == PointerButton::Middle || space {
             self.drag = Some(Drag::Pan);
+        } else if self.brushes.taking {
+            let at = self.project.canvas.pixel_at(pos, self.canvas_rect);
+            self.drag = Some(Drag::TakeBrush { from: at, to: at, cuts: secondary });
         } else if let Some(axis) = self.axis_at(pos).filter(|_| !secondary && !modifiers.alt) {
             self.drag = Some(Drag::Axis(axis));
         } else if self.tool.selects() {
@@ -1464,6 +1526,7 @@ impl App {
             doc.commit();
             self.drag = Some(Drag::Shape(ShapeDrag {
                 shape,
+                filled: self.tool.is_filled(),
                 pixel,
                 from: cell,
                 cel: (doc.active_layer(), doc.active_frame()),
@@ -1601,9 +1664,15 @@ impl App {
                 self.project.doc.commit();
             }
             Command::ToggleRightClickMenus => self.right_click_menus = !self.right_click_menus,
-            Command::Tool(tool) => self.tool = tool,
-            Command::SmallerBrush => self.brush_size = (self.brush_size - 1).max(1),
-            Command::LargerBrush => self.brush_size = (self.brush_size + 1).min(MAX_BRUSH),
+            Command::Tool(tool) => {
+                self.tool = self.tool_for_key(tool);
+                self.brushes.taking = false;
+            }
+            Command::SmallerBrush => self.step_brush_width(false),
+            Command::LargerBrush => self.step_brush_width(true),
+            Command::NewBrush => self.new_brush(),
+            Command::UseBrush(place) => self.use_saved_brush(place),
+            Command::TransformBrush(transform) => self.transform_brush(transform),
             Command::Pick { at, secondary } => self.pick(at, secondary),
             Command::SwapColors => std::mem::swap(&mut self.primary, &mut self.secondary),
             Command::CopyHex([r, g, b, _]) => ctx.copy_text(format!("#{r:02X}{g:02X}{b:02X}")),
@@ -2018,6 +2087,7 @@ impl eframe::App for App {
         eframe::set_value(storage, ONION_KEY, &self.onion);
         eframe::set_value(storage, PRESETS_KEY, &self.presets);
         eframe::set_value(storage, SHADES_KEY, &self.ink.saved);
+        eframe::set_value(storage, BRUSHES_KEY, &self.brushes.saved);
     }
 
     /// Only what is saved above and the window are worth remembering.
@@ -2197,7 +2267,7 @@ mod tests {
 
     /// With the menus at the top of the screen, as on macOS.
     #[test]
-    fn the_settings_of_every_tool_fit_in_the_top_bar() {
+    fn the_settings_of_every_tool_fit_in_their_bar() {
         use egui_kittest::kittest::Queryable as _;
         let mut harness = egui_kittest::Harness::builder()
             // The smallest window the app allows.
@@ -2225,11 +2295,14 @@ mod tests {
             harness.state_mut().as_mut().unwrap().tool = tool;
             harness.run();
             let name = harness.get_all_by_label(tool.name()).next().unwrap().rect();
-            assert!(name.top() < theme::BAR_HEIGHT, "{tool:?} {name}");
+            let bar = theme::BAR_HEIGHT..theme::BAR_HEIGHT + theme::OPTIONS_HEIGHT;
+            assert!(bar.contains(&name.top()), "{tool:?} {name}");
             let fields = [Role::Button, Role::CheckBox, Role::SpinButton, Role::Slider];
             for field in fields.into_iter().flat_map(|role| harness.query_all_by_role(role)) {
                 let rect = field.rect();
-                assert!(rect.right() < 852.0, "{tool:?} {rect}");
+                // The bar has a margin inside and outside.
+                let end = if bar.contains(&rect.center().y) { 860.0 - theme::GUTTER - GAP } else { 852.0 };
+                assert!(rect.right() <= end + 0.5, "{tool:?} {rect}");
             }
             if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
                 let image = harness.render().unwrap();

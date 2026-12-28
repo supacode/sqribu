@@ -6,6 +6,7 @@ use eframe::egui::{
     self, Popup, PopupCloseBehavior, Rect, Role, Sense, Ui, WidgetInfo, vec2,
 };
 use egui_phosphor::regular as icon;
+use serde::{Deserialize, Serialize};
 use sprite_core::{Color, Ink};
 
 use super::{App, Tool, theme};
@@ -16,8 +17,8 @@ const SWATCH: f32 = 22.0;
 /// More of them would not be told apart in the list.
 const MAX_SHADE: usize = 32;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Kind {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) enum Kind {
     #[default]
     Simple,
     Compose,
@@ -66,11 +67,11 @@ impl Kind {
 
 /// The ink that all tools draw with.
 pub(super) struct InkSettings {
-    kind: Kind,
+    pub(super) kind: Kind,
     /// In percent.
-    opacity: u8,
+    pub(super) opacity: u8,
     /// What shading goes through. With less than two, that is the palette.
-    shade: Vec<Color>,
+    pub(super) shade: Vec<Color>,
     /// Those that the user has kept.
     pub(super) saved: Vec<Vec<Color>>,
 }
@@ -117,6 +118,7 @@ impl App {
             },
         };
         self.project.doc.set_ink(ink);
+        self.prepare_brush(Some(secondary));
     }
 
     fn shading_colors(&self) -> Arc<[Color]> {

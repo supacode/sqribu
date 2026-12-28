@@ -441,6 +441,7 @@ fn symbol(icon: &str) -> &'static str {
         icon::LAYOUT => "rectangle.3.group",
         icon::SUN => "sun.max",
         icon::KEYBOARD => "keyboard",
+        icon::PAINT_BRUSH => "paintbrush",
         icon::BOUNDING_BOX | icon::CROP => "crop",
         icon::SWATCHES => "swatchpalette",
         icon::BOOKMARK_SIMPLE => "bookmark",

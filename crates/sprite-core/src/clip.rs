@@ -27,6 +27,24 @@ pub(crate) struct Floating {
     tileset: Vec<Arc<Image>>,
 }
 
+/// Colours as pixels for a sprite. If they had entries in a palette, those are
+/// `indexed`.
+pub(crate) fn fit(colors: &Image, indexed: Option<&Image>, sprite: &Sprite) -> Image {
+    if !sprite.is_indexed() {
+        return colors.clone();
+    }
+    // Finding the closest colour takes long.
+    let mut known: HashMap<(Color, Option<usize>), Pixel> = HashMap::new();
+    let pixels = colors.pixels().iter().enumerate().map(|(i, color)| {
+        let index = indexed.map(|image| image.pixels()[i]);
+        let index = index.filter(|p| p[3] != 0).map(|p| usize::from(p[0]));
+        *known
+            .entry((*color, index))
+            .or_insert_with(|| sprite.pixel_for(*color, index))
+    });
+    Image::from_pixels(colors.width(), colors.height(), pixels.collect())
+}
+
 impl Floating {
     /// Other content above the same picture.
     pub(crate) fn with(&self, content: Image, placed: Option<Placed>) -> Self {
@@ -83,19 +101,7 @@ impl Clip {
 
     /// The colours as pixels for a sprite, which may have another palette.
     fn pixels_for(&self, sprite: &Sprite) -> Image {
-        if !sprite.is_indexed() {
-            return self.colors.clone();
-        }
-        // Finding the closest colour takes long.
-        let mut known: HashMap<(Color, Option<usize>), Pixel> = HashMap::new();
-        let pixels = self.colors.pixels().iter().enumerate().map(|(i, color)| {
-            let index = self.indexed.as_ref().map(|image| image.pixels()[i]);
-            let index = index.filter(|p| p[3] != 0).map(|p| usize::from(p[0]));
-            *known
-                .entry((*color, index))
-                .or_insert_with(|| sprite.pixel_for(*color, index))
-        });
-        Image::from_pixels(self.colors.width(), self.colors.height(), pixels.collect())
+        fit(&self.colors, self.indexed.as_ref(), sprite)
     }
 
     /// Where to paste it, so that it can be seen.
