@@ -100,6 +100,17 @@ impl App {
     }
 
     fn sprite_menu(&self, menu: &mut Menu) {
+        for command in [Command::ResizeSprite, Command::ResizeCanvas] {
+            self.item(menu, command);
+        }
+        menu.separator();
+        self.item(menu, Command::CropToSelection);
+        self.item(menu, Command::Trim);
+        menu.separator();
+        for transform in TRANSFORMS {
+            self.item(menu, Command::TransformSprite(transform));
+        }
+        menu.separator();
         let indexed = self.project.doc.sprite().is_indexed();
         self.item(menu, if indexed { Command::ConvertToRgb } else { Command::ConvertToIndexed });
     }
@@ -352,6 +363,7 @@ impl App {
         }
         if doc.selection().is_some() {
             self.item(menu, Command::Deselect);
+            self.item(menu, Command::CropToSelection);
             menu.separator();
             for transform in [Transform::FlipX, Transform::FlipY, Transform::Clockwise] {
                 self.item(menu, Command::Transform(transform));

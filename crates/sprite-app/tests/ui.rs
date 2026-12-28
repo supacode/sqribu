@@ -1323,6 +1323,89 @@ fn nudging_inverting_and_flipping() {
     assert_eq!(app(&harness).document().active_frame(), 0);
 }
 
+fn size(harness: &Harness<'_, Option<App>>) -> (u32, u32) {
+    let sprite = app(harness).document().sprite();
+    (sprite.width(), sprite.height())
+}
+
+#[test]
+fn resizing_the_sprite() {
+    let mut harness = harness();
+    let color = app(&harness).primary();
+    stroke(&mut harness, (4, 6), (4, 6));
+    press(&mut harness, Modifiers::COMMAND | Modifiers::ALT, Key::I);
+    click(&mut harness, "200%");
+    harness.get_by_label("Preview, 64 × 64 px");
+    type_into(&mut harness, Role::SpinButton, "Width", "96");
+    harness.get_by_label("Preview, 96 × 96 px");
+    type_into(&mut harness, Role::SpinButton, "Height in percent", "150");
+    harness.get_by_label("Preview, 48 × 48 px");
+    click(&mut harness, "Keep proportions");
+    type_into(&mut harness, Role::SpinButton, "Width", "64");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(size(&harness), (64, 48));
+    let at_pixel = |harness: &Harness<'_, Option<App>>, x, y| {
+        app(harness).document().active_cel().get(x, y)
+    };
+    assert_eq!(at_pixel(&harness, 9, 9), Some(color));
+    // The view and the tools know about it.
+    let rect = app(&harness).sprite_rect();
+    assert!((rect.width() / rect.height() - 64.0 / 48.0).abs() < 0.01);
+    stroke(&mut harness, (60, 45), (60, 45));
+    assert_eq!(at_pixel(&harness, 60, 45), Some(color));
+
+    for _ in 0..2 {
+        press(&mut harness, Modifiers::COMMAND, Key::Z);
+    }
+    assert_eq!(size(&harness), (32, 32));
+    assert_eq!(at_pixel(&harness, 4, 6), Some(color));
+}
+
+#[test]
+fn resizing_the_canvas() {
+    let mut harness = harness();
+    let color = app(&harness).primary();
+    stroke(&mut harness, (4, 6), (4, 6));
+    let at_pixel = |harness: &Harness<'_, Option<App>>, x, y| {
+        app(harness).document().active_cel().get(x, y)
+    };
+    // Around the middle, unless told otherwise.
+    press(&mut harness, Modifiers::NONE, Key::C);
+    type_into(&mut harness, Role::SpinButton, "Width", "40");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(size(&harness), (40, 32));
+    assert_eq!(at_pixel(&harness, 8, 6), Some(color));
+
+    press(&mut harness, Modifiers::NONE, Key::C);
+    type_into(&mut harness, Role::SpinButton, "Height", "20");
+    click(&mut harness, "Top left");
+    click(&mut harness, "Resize");
+    assert_eq!(size(&harness), (40, 20));
+    assert_eq!(at_pixel(&harness, 8, 6), Some(color));
+
+    menu(&mut harness, "Sprite", "Resize Canvas");
+    click(&mut harness, "Cancel");
+    menu(&mut harness, "Sprite", "Rotate Canvas 90° Clockwise");
+    assert_eq!(size(&harness), (20, 40));
+    assert_eq!(at_pixel(&harness, 13, 8), Some(color));
+}
+
+#[test]
+fn cropping_and_trimming() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 6), (9, 6));
+    press(&mut harness, Modifiers::NONE, Key::M);
+    stroke(&mut harness, (2, 3), (21, 12));
+    menu(&mut harness, "Sprite", "Crop to Selection");
+    assert_eq!(size(&harness), (20, 10));
+    assert_eq!(selected(&harness), None);
+    menu(&mut harness, "Sprite", "Trim to Content");
+    assert_eq!(size(&harness), (6, 1));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(size(&harness), (32, 32));
+}
+
 #[test]
 fn magic_wand_and_combining() {
     let mut harness = harness();
@@ -1521,6 +1604,16 @@ fn screenshots() {
     click(&mut harness, "9-slice");
     click(&mut harness, "Pivot");
     save(&mut harness, "slices.png");
+
+    press(&mut harness, Modifiers::COMMAND | Modifiers::ALT, Key::I);
+    save(&mut harness, "resize-sprite.png");
+    click(&mut harness, "Cancel");
+    press(&mut harness, Modifiers::NONE, Key::C);
+    save(&mut harness, "resize-canvas.png");
+    type_into(&mut harness, Role::SpinButton, "Width", "75");
+    type_into(&mut harness, Role::SpinButton, "Height", "70");
+    save(&mut harness, "resize-canvas-tiles.png");
+    click(&mut harness, "Cancel");
 
     // Sections on their way to other places.
     press(&mut harness, Modifiers::NONE, Key::B);

@@ -28,6 +28,32 @@ impl Transform {
         }
     }
 
+    /// Where `bounds` end up when something `width`×`height` large is turned that
+    /// they are in.
+    pub(crate) fn place(self, bounds: Bounds, (width, height): (i32, i32)) -> Bounds {
+        let Bounds { x, y, .. } = bounds;
+        let from_right = width - x - bounds.width;
+        let from_bottom = height - y - bounds.height;
+        let (x, y) = match self {
+            Self::FlipX => (from_right, y),
+            Self::FlipY => (x, from_bottom),
+            Self::HalfTurn => (from_right, from_bottom),
+            Self::Clockwise => (from_bottom, x),
+            Self::Counterclockwise => (y, from_right),
+        };
+        let (width, height) = if self.swaps_sides() {
+            (bounds.height, bounds.width)
+        } else {
+            (bounds.width, bounds.height)
+        };
+        Bounds {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
     /// What `bounds` turn into, around their middle. Turning back gives the
     /// same ones again, even if the middle is between pixels.
     pub(crate) fn bounds(self, bounds: Bounds) -> Bounds {

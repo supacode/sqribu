@@ -1,3 +1,5 @@
+use crate::Bounds;
+
 /// Straight (unmultiplied) RGBA, 8 bits per channel.
 pub type Color = [u8; 4];
 
@@ -65,6 +67,14 @@ impl Image {
             pixels,
             painted,
         }
+    }
+
+    /// With a pixel for each position within `bounds`.
+    pub(crate) fn from_fn(bounds: Bounds, pixel: impl Fn(i32, i32) -> Pixel) -> Self {
+        let rows = bounds.y..bounds.y + bounds.height;
+        let pixels = rows.flat_map(|y| (bounds.x..bounds.x + bounds.width).map(move |x| (x, y)));
+        let pixels = pixels.map(|(x, y)| pixel(x, y)).collect();
+        Self::from_pixels(bounds.width as u32, bounds.height as u32, pixels)
     }
 
     pub fn width(&self) -> u32 {

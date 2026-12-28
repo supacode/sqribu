@@ -298,7 +298,7 @@ impl Document {
 
     /// Takes the given cells out of the picture.
     fn lift(&self, cells: &Selection) -> Arc<Floating> {
-        let content = image(cells.bounds(), |x, y| {
+        let content = Image::from_fn(cells.bounds(), |x, y| {
             let pixel = self.read(x, y).filter(|_| cells.contains(x, y));
             pixel.unwrap_or(TRANSPARENT)
         });
@@ -448,13 +448,13 @@ impl Document {
             selection.contains(x, y) && sprite.contains(x, y)
         })?;
         let (layer, frame) = (self.active_layer(), self.active_frame());
-        let pixels = image(selection.bounds(), |x, y| {
+        let pixels = Image::from_fn(selection.bounds(), |x, y| {
             let pixel = sprite.pixel_at(layer, frame, x, y);
             pixel.filter(|_| selection.contains(x, y)).unwrap_or(TRANSPARENT)
         });
         let tileset = self.active_tileset().filter(|_| self.places_tiles());
         let tiles = tileset.map(|tileset| {
-            let content = image(cells.bounds(), |x, y| {
+            let content = Image::from_fn(cells.bounds(), |x, y| {
                 let tile = self.read(x, y).filter(|_| cells.contains(x, y));
                 tile.unwrap_or(TRANSPARENT)
             });
@@ -520,14 +520,6 @@ impl Document {
         self.place(floating, &cells);
         self.commit();
     }
-}
-
-/// An image with a pixel for each position within `bounds`.
-fn image(bounds: Bounds, pixel: impl Fn(i32, i32) -> Pixel) -> Image {
-    let rows = bounds.y..bounds.y + bounds.height;
-    let pixels = rows.flat_map(|y| (bounds.x..bounds.x + bounds.width).map(move |x| (x, y)));
-    let pixels = pixels.map(|(x, y)| pixel(x, y)).collect();
-    Image::from_pixels(bounds.width as u32, bounds.height as u32, pixels)
 }
 
 #[cfg(test)]

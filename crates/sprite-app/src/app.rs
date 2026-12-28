@@ -5,6 +5,7 @@ mod menu;
 mod menus;
 mod onion;
 mod projects;
+mod resize;
 mod select;
 mod slices;
 #[cfg_attr(not(target_os = "macos"), path = "app/system_menu_none.rs")]
@@ -39,6 +40,7 @@ use menu::Menu;
 use menus::Opening;
 use onion::Onion;
 use projects::Project;
+use resize::{CanvasSize, SpriteSize};
 use select::{MoveDrag, SelectDrag};
 use slices::SliceDrag;
 use system_menu::SystemMenu;
@@ -152,6 +154,8 @@ enum Pending {
 
 enum Dialog {
     New { width: u32, height: u32 },
+    SpriteSize(SpriteSize),
+    CanvasSize(CanvasSize),
     /// Settings for a tilemap layer. The size is for a new tileset.
     Tilemap {
         tileset: Option<usize>,
@@ -1348,6 +1352,20 @@ impl App {
             Command::Group => self.project.doc.group_layer(),
             Command::Ungroup => self.project.doc.ungroup(),
             Command::DeleteLayer => self.project.doc.remove_layer(),
+            Command::ResizeSprite => self.resize_sprite(),
+            Command::ResizeCanvas => self.resize_canvas(),
+            Command::CropToSelection => {
+                let result = self.project.doc.crop_to_selection();
+                self.reshaped(result);
+            }
+            Command::Trim => {
+                let result = self.project.doc.trim();
+                self.reshaped(result);
+            }
+            Command::TransformSprite(transform) => {
+                let result = self.project.doc.transform_sprite(transform);
+                self.reshaped(result);
+            }
             Command::ConvertToIndexed => self.project.doc.convert_to_indexed(),
             Command::ConvertToRgb => self.project.doc.convert_to_rgb(),
             Command::NewFrame => self.add_frame(true),
@@ -1539,6 +1557,8 @@ impl App {
                 ui.set_width(if wide { 640.0 } else { 300.0 });
                 match &mut dialog {
                     Dialog::New { width, height } => self.new_dialog(ui, width, height),
+                    Dialog::SpriteSize(size) => self.sprite_size_dialog(ui, size),
+                    Dialog::CanvasSize(size) => self.canvas_size_dialog(ui, size),
                     Dialog::Tilemap {
                         tileset,
                         width,
@@ -1702,15 +1722,20 @@ fn enter_pressed(ctx: &egui::Context) -> bool {
 const DIALOG_GAP: f32 = 12.0;
 
 fn size_fields(ui: &mut egui::Ui, fields: [(&str, &mut u32); 2], max: u32) {
+    let field = |value| egui::DragValue::new(value).range(1..=max).suffix(" px");
+    dialog_fields(ui, fields.map(|(label, value)| (label, field(value))));
+}
+
+/// Two number fields next to each other, with their labels above.
+fn dialog_fields(ui: &mut egui::Ui, fields: [(&str, egui::DragValue<'_>); 2]) {
     let column = (ui.available_width() - DIALOG_GAP) / 2.0;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = DIALOG_GAP;
-        for (label, value) in fields {
+        for (label, field) in fields {
             ui.vertical(|ui| {
                 ui.set_width(column);
                 ui.spacing_mut().item_spacing.y = 4.0;
                 let label = ui.colored_label(theme::colors().muted, label).id;
-                let field = egui::DragValue::new(value).range(1..=max).suffix(" px");
                 ui.add_sized(vec2(column, 32.0), field).labelled_by(label);
             });
         }
@@ -1737,8 +1762,9 @@ fn menu_style(ui: &mut egui::Ui) {
     ui.set_min_width(ui.available_width().clamp(0.0, 200.0));
 }
 
-/// The shape of a sprite that size, drawn as an empty canvas.
-fn size_preview(ui: &mut egui::Ui, width: u32, height: u32) {
+/// The shape of a sprite that size, drawn as an empty canvas. Returns where that
+/// is.
+fn size_preview(ui: &mut egui::Ui, width: u32, height: u32) -> Rect {
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), 156.0), Sense::hover());
     let painter = ui.painter();
@@ -1765,6 +1791,7 @@ fn size_preview(ui: &mut egui::Ui, width: u32, height: u32) {
         let role = egui::accesskit::Role::Label;
         egui::WidgetInfo::labeled(role, true, format!("Preview, {label}"))
     });
+    canvas
 }
 
 /// Shows one mouse button's colour and selects it for editing.

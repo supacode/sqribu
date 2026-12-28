@@ -424,7 +424,10 @@ fn symbol(icon: &str) -> &'static str {
         icon::LAYOUT => "rectangle.3.group",
         icon::SUN => "sun.max",
         icon::KEYBOARD => "keyboard",
-        icon::BOUNDING_BOX => "crop",
+        icon::BOUNDING_BOX | icon::CROP => "crop",
+        icon::RESIZE => "arrow.up.left.and.arrow.down.right",
+        icon::FRAME_CORNERS => "viewfinder",
+        icon::ARROWS_IN => "arrow.down.right.and.arrow.up.left",
         icon::MONITOR_PLAY => "play.rectangle",
         _ => "",
     }
