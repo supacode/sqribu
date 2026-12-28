@@ -26,6 +26,8 @@ use crate::{
 const WIDTH: f32 = 276.0;
 /// How many there are keys for, which is also how many are in a row.
 pub(super) const KEYS: usize = 9;
+/// How far a key turns the brush, in degrees.
+const TURN: i32 = 15;
 const PLACE_GAP: f32 = 4.0;
 /// Plenty, and it keeps the stored settings small.
 const MAX_SAVED: usize = 10 * KEYS;
@@ -95,6 +97,8 @@ pub(super) struct Brushes {
 struct Keeps {
     brush: bool,
     size: bool,
+    #[serde(default = "yes")]
+    angle: bool,
     left: bool,
     right: bool,
     ink: bool,
@@ -107,6 +111,7 @@ impl Default for Keeps {
         Self {
             brush: true,
             size: true,
+            angle: true,
             left: false,
             right: false,
             ink: false,
@@ -116,11 +121,20 @@ impl Default for Keeps {
     }
 }
 
+/// For brushes that were saved before there were angles.
+fn yes() -> bool {
+    true
+}
+
 /// All settings are stored, so that it can be decided later which ones count.
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct SavedBrush {
     keeps: Keeps,
     round: bool,
+    #[serde(default)]
+    line: bool,
+    #[serde(default)]
+    angle: i32,
     #[serde(with = "stored")]
     image: Option<Arc<BrushImage>>,
     recolored: bool,
@@ -133,6 +147,17 @@ pub(super) struct SavedBrush {
     opacity: u8,
     shade: Vec<Color>,
     pixel_perfect: bool,
+}
+
+impl SavedBrush {
+    /// What it is without a picture.
+    fn brush(&self) -> Brush {
+        match (self.round, self.line) {
+            (true, _) => Brush::Round,
+            (_, true) => Brush::Line,
+            _ => Brush::Square,
+        }
+    }
 }
 
 /// Pictures as text. Those that cannot be read are left out, instead of taking
@@ -205,6 +230,13 @@ impl App {
         self.custom_brush().map_or(self.brush_size, CustomBrush::width)
     }
 
+    /// Differs whenever the size or the angle does, for drawing again what is
+    /// being drawn.
+    pub(super) fn brush_look(&self) -> (i32, i32) {
+        let line = self.brush == Brush::Line;
+        (self.brush_width(), if line { self.line_angle } else { self.square_angle })
+    }
+
     pub(super) fn set_brush_width(&mut self, width: i32) {
         if self.custom_brush().is_none() {
             self.brush_size = width.clamp(1, MAX_BRUSH);
@@ -223,6 +255,39 @@ impl App {
             (None, false) => width - 1,
         };
         self.set_brush_width(next);
+    }
+
+    /// Whether an angle makes a difference to the brush.
+    pub(super) fn can_turn_brush(&self) -> bool {
+        let turns = match self.brush {
+            Brush::Square => self.brush_size > 2,
+            Brush::Round => false,
+            Brush::Line => self.brush_size > 1,
+        };
+        turns && self.custom_brush().is_none()
+    }
+
+    /// The angle of the brush, if it makes a difference.
+    pub(super) fn brush_angle(&mut self) -> Option<&mut i32> {
+        if !self.can_turn_brush() {
+            return None;
+        }
+        Some(if self.brush == Brush::Line { &mut self.line_angle } else { &mut self.square_angle })
+    }
+
+    /// To the next multiple of a few degrees. They look the same after half a
+    /// turn, so there is no end to it.
+    pub(super) fn turn_brush(&mut self, clockwise: bool) {
+        if let Some(angle) = self.brush_angle() {
+            let step = angle.div_euclid(TURN);
+            let next = match clockwise {
+                false => step + 1,
+                true if angle.rem_euclid(TURN) == 0 => step - 1,
+                true => step,
+            };
+            let next = next * TURN;
+            *angle = if next > 90 { next - 180 } else if next <= -90 { next + 180 } else { next };
+        }
     }
 
     pub(super) fn use_brush(&mut self, brush: Brush) {
@@ -251,6 +316,7 @@ impl App {
             own_colors,
         });
         self.project.doc.set_brush(self.brush);
+        self.project.doc.set_brush_angle(self.brush_look().1);
         // Another tool may be chosen during a stroke, which goes on.
         if custom.is_some() || self.drag.is_none() || secondary.is_some() {
             self.project.doc.set_image_brush(custom);
@@ -388,6 +454,8 @@ impl App {
         let new = SavedBrush {
             keeps: old.map(|old| old.keeps).unwrap_or_default(),
             round: self.brush == Brush::Round,
+            line: self.brush == Brush::Line,
+            angle: self.brush_look().1,
             image: custom.map(|custom| Arc::clone(&custom.original)),
             recolored: self.brushes.recolored,
             pattern: PATTERNS.iter().position(|(p, ..)| *p == self.brushes.pattern).unwrap_or(0),
@@ -420,12 +488,20 @@ impl App {
                     self.brushes.recolored = saved.recolored;
                     self.brushes.pattern = PATTERNS.get(saved.pattern).unwrap_or(&PATTERNS[0]).0;
                 }
-                None => self.brush = if saved.round { Brush::Round } else { Brush::Square },
+                None => self.brush = saved.brush(),
             }
             self.draw_with_brush();
         }
         if keeps.size {
             self.set_brush_width(saved.size);
+        }
+        if keeps.angle && !self.brushes.on {
+            let angle = saved.angle.clamp(-90, 90);
+            match self.brush {
+                Brush::Line => self.line_angle = angle,
+                Brush::Square => self.square_angle = angle,
+                Brush::Round => {}
+            }
         }
         let ink = |(color, index)| Ink { color, index };
         if keeps.left {
@@ -574,11 +650,22 @@ impl App {
             Some(saved) => {
                 let side = (saved.size as f32).clamp(3.0, inside.width());
                 let color = if saved.keeps.left { color32(saved.left.0) } else { colors.text };
-                if saved.round {
-                    painter.circle_filled(inside.center(), side / 2.0, color);
-                } else {
-                    let square = Rect::from_center_size(inside.center(), vec2(side, side));
-                    painter.rect_filled(square, 0.0, color);
+                let middle = inside.center();
+                let (sin, cos) = (-saved.angle as f32).to_radians().sin_cos();
+                let along = vec2(cos, sin) * side / 2.0;
+                let across = along.rot90();
+                match saved.brush() {
+                    Brush::Round => {
+                        painter.circle_filled(middle, side / 2.0, color);
+                    }
+                    Brush::Line => {
+                        painter.line_segment([middle - along, middle + along], Stroke::new(1.5, color));
+                    }
+                    Brush::Square => {
+                        let corners = [along + across, across - along, -along - across, along - across];
+                        let corners = corners.map(|corner| middle + corner).to_vec();
+                        painter.add(egui::Shape::convex_polygon(corners, color, Stroke::NONE));
+                    }
                 }
             }
             None if place < KEYS => {
@@ -612,15 +699,16 @@ impl App {
             &mut [
                 (&mut keeps.brush, "Brush"),
                 (&mut keeps.size, "Its size"),
-                (&mut keeps.pixel_perfect, "Pixel-perfect"),
+                (&mut keeps.angle, "Its angle"),
             ][..],
             &mut [
                 (&mut keeps.left, "Left color"),
                 (&mut keeps.right, "Right color"),
             ],
             &mut [
-                (&mut keeps.ink, "Ink and opacity"),
-                (&mut keeps.shades, "Shading colors"),
+                (&mut keeps.ink, "Ink"),
+                (&mut keeps.shades, "Shades"),
+                (&mut keeps.pixel_perfect, "Pixel-perfect"),
             ],
         ] {
             ui.horizontal(|ui| {

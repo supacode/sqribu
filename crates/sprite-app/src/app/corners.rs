@@ -29,9 +29,9 @@ pub(super) struct Corners {
     pub(super) secondary: bool,
     /// Pixels and tiles do not mix.
     cell_size: (i32, i32),
-    /// The corners with the one at the pointer, the brush size and whether it
-    /// is filled, that the rest is for.
-    shown: (Vec<(i32, i32)>, i32, bool),
+    /// The corners with the one at the pointer, the size and angle of the brush
+    /// and whether it is filled, that the rest is for.
+    shown: (Vec<(i32, i32)>, (i32, i32), bool),
     outline: Vec<[(i32, i32); 2]>,
     parts: Vec<Bounds>,
 }
@@ -71,7 +71,7 @@ impl App {
                 how,
                 secondary,
                 cell_size: self.project.doc.cell_size(),
-                shown: (Vec::new(), 0, false),
+                shown: (Vec::new(), (0, 0), false),
                 outline: Vec::new(),
                 parts: Vec::new(),
             });
@@ -229,9 +229,10 @@ impl App {
         }
         let doc = &self.project.doc;
         let selects = made.tool.selects();
-        let shown = (corners, self.brush_width(), self.fill_polygons);
+        let shown = (corners, self.brush_look(), self.fill_polygons);
         if made.shown != shown {
-            let (corners, size, filled) = &shown;
+            let (corners, _, filled) = &shown;
+            let size = &self.brush_size;
             match made.tool {
                 Tool::Curve => made.parts = doc.curve_preview(corners, *size),
                 Tool::Polygon => made.parts = doc.polygon_preview(corners, *size, *filled),

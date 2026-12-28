@@ -52,6 +52,8 @@ pub(super) enum Command {
     Tool(Tool),
     SmallerBrush,
     LargerBrush,
+    /// By a few degrees.
+    TurnBrush { clockwise: bool },
     /// Of what is selected, or dragged over next.
     NewBrush,
     /// A saved one, by its place.
@@ -275,6 +277,8 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::Tool(Tool::Slice), &[key(Key::S)]),
             (Command::SmallerBrush, &[key(Key::OpenBracket)]),
             (Command::LargerBrush, &[key(Key::CloseBracket)]),
+            (Command::TurnBrush { clockwise: false }, &[alt(Key::OpenBracket)]),
+            (Command::TurnBrush { clockwise: true }, &[alt(Key::CloseBracket)]),
             (Command::NewBrush, &[command(Key::B)]),
             (Command::TransformBrush(Transform::Clockwise), &[shift(Key::R)]),
             (Command::SwapColors, &[key(Key::X)]),
@@ -448,6 +452,8 @@ impl Command {
             Self::Tool(tool) => tool.name(),
             Self::SmallerBrush => "Smaller Brush",
             Self::LargerBrush => "Larger Brush",
+            Self::TurnBrush { clockwise: false } => "Turn Brush Left",
+            Self::TurnBrush { clockwise: true } => "Turn Brush Right",
             Self::NewBrush => "New Brush",
             Self::UseBrush(_) => "Use Saved Brush",
             Self::TransformBrush(transform) => match transform {
@@ -608,6 +614,8 @@ impl Command {
             Self::Tool(tool) => tool.icon(),
             Self::SmallerBrush => icon::MINUS,
             Self::LargerBrush => icon::PLUS,
+            Self::TurnBrush { clockwise: false } => icon::ARROW_COUNTER_CLOCKWISE,
+            Self::TurnBrush { clockwise: true } => icon::ARROW_CLOCKWISE,
             Self::NewBrush | Self::UseBrush(_) => icon::PAINT_BRUSH,
             Self::Pick { secondary, .. } | Self::UsePaletteColor { secondary, .. } => {
                 if secondary {
@@ -696,6 +704,7 @@ impl Command {
             Self::Tool(_)
                 | Self::SmallerBrush
                 | Self::LargerBrush
+                | Self::TurnBrush { .. }
                 | Self::SwapColors
                 | Self::LayerAbove
                 | Self::LayerBelow
@@ -867,6 +876,7 @@ impl App {
                 self.tool.selects() && doc.selection().is_some() && doc.can_draw()
             }
             Command::Transform(transform) => doc.can_transform(transform),
+            Command::TurnBrush { .. } => self.uses_brush() && self.can_turn_brush(),
             Command::UseBrush(place) => self.has_saved_brush(place),
             Command::TransformBrush(_) => self.custom_brush().is_some(),
             Command::CropToSelection => doc.can_crop(),

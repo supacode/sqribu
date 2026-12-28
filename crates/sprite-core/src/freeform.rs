@@ -46,7 +46,7 @@ impl Document {
     /// Draws a curve between the first two points, bent towards the others, of
     /// which there may be up to two.
     pub fn draw_curve(&mut self, points: &[(i32, i32)], size: i32, pixel: Pixel) {
-        for (x, y) in curve(points) {
+        for (x, y) in self.path(curve(points), size) {
             self.stamp(x, y, size, pixel);
         }
     }
@@ -56,13 +56,14 @@ impl Document {
         self.covered(self.stamps(curve(points), size))
     }
 
-    fn stamps(&self, at: impl IntoIterator<Item = (i32, i32)>, size: i32) -> Vec<Bounds> {
-        at.into_iter().flat_map(|at| self.brush_parts(at, size)).collect()
+    fn stamps(&self, path: Vec<(i32, i32)>, size: i32) -> Vec<Bounds> {
+        let path = self.path(path, size).into_iter();
+        path.flat_map(|at| self.brush_parts(at, size)).collect()
     }
 
     /// Goes around a shape with the brush.
     pub(crate) fn outline(&mut self, corners: &[(i32, i32)], size: i32, pixel: Pixel) {
-        for (x, y) in around(corners) {
+        for (x, y) in self.path(around(corners), size) {
             self.stamp(x, y, size, pixel);
         }
     }
