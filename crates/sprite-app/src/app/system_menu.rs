@@ -1,0 +1,431 @@
+//! The menus of macOS: the bar at the top of the screen, and context menus.
+//!
+//! They only show shortcuts. The keys themselves still come to the window, as
+//! what they do depends on whether something is being typed there.
+
+use std::cell::RefCell;
+
+use eframe::egui::{self, Key, KeyboardShortcut, Pos2};
+use egui_phosphor::regular as icon;
+use objc2::{
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+    rc::Retained,
+    runtime::{AnyObject, NSObject, NSObjectProtocol, Sel},
+    sel,
+};
+use objc2_app_kit::{
+    NSAppearance, NSAppearanceCustomization as _, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+    NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags,
+    NSImage, NSMenu, NSMenuItem, NSWindow,
+};
+use objc2_foundation::{NSPoint, NSString};
+use sprite_core::brand::APP_NAME;
+
+use super::{Command, menu::Menu, theme};
+
+/// The number of the entry for quitting, which is not in one of our menus.
+const QUIT: isize = -1;
+/// The numbers of the entries of each menu in the bar start at a multiple of it.
+const PER_MENU: usize = 1000;
+/// Context menus have numbers of their own.
+const CONTEXT: usize = 1_000_000;
+
+struct Choices {
+    ctx: egui::Context,
+    /// The numbers of the entries that were chosen.
+    chosen: RefCell<Vec<isize>>,
+}
+
+define_class!(
+    // SAFETY: NSObject can be subclassed freely, and this has no Drop.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "SpriteMenuTarget"]
+    #[ivars = Choices]
+    struct Target;
+
+    // SAFETY: There is nothing else to uphold.
+    unsafe impl NSObjectProtocol for Target {}
+
+    impl Target {
+        #[unsafe(method(choose:))]
+        fn choose(&self, item: &NSMenuItem) {
+            self.ivars().chosen.borrow_mut().push(item.tag());
+            self.ivars().ctx.request_repaint();
+        }
+    }
+);
+
+define_class!(
+    // SAFETY: Menus are made to be subclassed, and this has no Drop.
+    #[unsafe(super(NSMenu))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "SpriteMenuBar"]
+    struct Bar;
+
+    impl Bar {
+        /// Leaves the keys of our own menus to the window. Those of the system
+        /// are in the first menu and in the one for windows.
+        #[unsafe(method(performKeyEquivalent:))]
+        fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
+            let app = NSApplication::sharedApplication(self.mtm());
+            let first = self.itemAtIndex(0).and_then(|item| item.submenu());
+            let mut menus = [first, app.windowsMenu()].into_iter().flatten();
+            menus.any(|menu| menu.performKeyEquivalent(event))
+        }
+    }
+);
+
+pub(super) struct SystemMenu {
+    target: Retained<Target>,
+    /// What is in the bar, with the menus that show it.
+    bar: Vec<(Menu, Retained<NSMenu>)>,
+}
+
+/// Something chosen from a system menu.
+pub(super) enum Choice {
+    Command(Command),
+    /// The position in the context menu that is open.
+    Context(usize),
+}
+
+impl SystemMenu {
+    /// Fills the bar with the menus of the system. `None` if this is not the
+    /// main thread.
+    pub(super) fn new(ctx: &egui::Context, titles: &[&str]) -> Option<Self> {
+        let mtm = MainThreadMarker::new()?;
+        let app = NSApplication::sharedApplication(mtm);
+        // Would add entries for tabs that we do not have.
+        NSWindow::setAllowsAutomaticWindowTabbing(false, mtm);
+
+        let choices = Choices {
+            ctx: ctx.clone(),
+            chosen: RefCell::default(),
+        };
+        let target = Target::alloc(mtm).set_ivars(choices);
+        // SAFETY: This is the initializer of NSObject.
+        let target: Retained<Target> = unsafe { msg_send![super(target), init] };
+        // SAFETY: This is an initializer of NSMenu without arguments.
+        let bar: Retained<Bar> = unsafe { msg_send![Bar::alloc(mtm), init] };
+
+        let first = submenu(&bar, APP_NAME, mtm);
+        first.addItem(&system_item(
+            &format!("About {APP_NAME}"),
+            sel!(orderFrontStandardAboutPanel:),
+            "",
+            "info.circle",
+            mtm,
+        ));
+        first.addItem(&NSMenuItem::separatorItem(mtm));
+        let hide = format!("Hide {APP_NAME}");
+        first.addItem(&system_item(&hide, sel!(hide:), "h", "eye.slash", mtm));
+        let others = sel!(hideOtherApplications:);
+        let others = system_item("Hide Others", others, "h", "", mtm);
+        others.setKeyEquivalentModifierMask(
+            NSEventModifierFlags::Command | NSEventModifierFlags::Option,
+        );
+        first.addItem(&others);
+        let all = sel!(unhideAllApplications:);
+        first.addItem(&system_item("Show All", all, "", "", mtm));
+        first.addItem(&NSMenuItem::separatorItem(mtm));
+        // Ours, as there may be something to save.
+        let quit = format!("Quit {APP_NAME}");
+        let quit = system_item(&quit, sel!(choose:), "q", "xmark.rectangle", mtm);
+        quit.setTag(QUIT);
+        // SAFETY: The target has a method for the action, and is kept in `self`.
+        unsafe { quit.setTarget(Some(&target)) };
+        first.addItem(&quit);
+
+        let mut menus = Vec::new();
+        for title in titles {
+            if *title == "Help" {
+                window_menu(&bar, &app, mtm);
+            }
+            let menu = submenu(&bar, title, mtm);
+            menu.setAutoenablesItems(false);
+            if *title == "Help" {
+                app.setHelpMenu(Some(&menu));
+            }
+            menus.push((Menu::default(), menu));
+        }
+        app.setMainMenu(Some(&bar));
+        Some(Self { target, bar: menus })
+    }
+
+    /// Makes the bar show these menus, in the order of the titles.
+    pub(super) fn update(&mut self, menus: Vec<Menu>) {
+        for (index, ((shown, native), menu)) in self.bar.iter_mut().zip(menus).enumerate() {
+            if *shown != menu {
+                fill(native, &menu, index * PER_MENU, &self.target);
+                *shown = menu;
+            }
+        }
+    }
+
+    /// What has been chosen since the last time.
+    pub(super) fn choices(&self) -> Vec<Choice> {
+        let chosen = self.target.ivars().chosen.take();
+        let choices = chosen.into_iter().filter_map(|tag| {
+            if tag == QUIT {
+                return Some(Choice::Command(Command::Quit));
+            }
+            let tag = usize::try_from(tag).ok()?;
+            if tag >= CONTEXT {
+                return Some(Choice::Context(tag - CONTEXT));
+            }
+            let (menu, _) = self.bar.get(tag / PER_MENU)?;
+            let entry = menu.entries().get(tag % PER_MENU)?.as_ref()?;
+            Some(Choice::Command(entry.action))
+        });
+        choices.collect()
+    }
+
+    /// Opens a context menu and waits until it is closed. It is at the pointer
+    /// if there is no position, which is in the points of the system.
+    pub(super) fn open<A: Clone>(&self, menu: &Menu<A>, at: Option<Pos2>) {
+        let mtm = self.target.mtm();
+        let native = NSMenu::new(mtm);
+        native.setAutoenablesItems(false);
+        fill(&native, menu, CONTEXT, &self.target);
+        // SAFETY: These are constants of the system.
+        let name = unsafe {
+            if theme::is_light() { NSAppearanceNameAqua } else { NSAppearanceNameDarkAqua }
+        };
+        native.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
+
+        let app = NSApplication::sharedApplication(mtm);
+        let view = app.keyWindow().and_then(|window| window.contentView());
+        if let (Some(at), Some(view)) = (at, view) {
+            let (x, mut y) = (f64::from(at.x), f64::from(at.y));
+            if !view.isFlipped() {
+                y = view.bounds().size.height - y;
+            }
+            native.popUpMenuPositioningItem_atLocation_inView(None, NSPoint::new(x, y), Some(&view));
+        } else {
+            let at = NSEvent::mouseLocation();
+            native.popUpMenuPositioningItem_atLocation_inView(None, at, None);
+        }
+    }
+}
+
+/// The system adds the open windows to it, and ways to arrange them.
+fn window_menu(bar: &NSMenu, app: &NSApplication, mtm: MainThreadMarker) {
+    let menu = submenu(bar, "Window", mtm);
+    for (label, action, key, symbol) in [
+        ("Minimize", sel!(performMiniaturize:), "m", "minus.rectangle"),
+        ("Zoom", sel!(performZoom:), "", "arrow.up.left.and.down.right.square"),
+    ] {
+        menu.addItem(&system_item(label, action, key, symbol, mtm));
+    }
+    let full = "arrow.up.left.and.arrow.down.right.rectangle";
+    let full = system_item("Enter Full Screen", sel!(toggleFullScreen:), "f", full, mtm);
+    full.setKeyEquivalentModifierMask(
+        NSEventModifierFlags::Command | NSEventModifierFlags::Control,
+    );
+    menu.addItem(&full);
+    app.setWindowsMenu(Some(&menu));
+}
+
+fn submenu(bar: &NSMenu, title: &str, mtm: MainThreadMarker) -> Retained<NSMenu> {
+    let title = NSString::from_str(title);
+    let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &title);
+    let item = NSMenuItem::new(mtm);
+    item.setTitle(&title);
+    item.setSubmenu(Some(&menu));
+    bar.addItem(&item);
+    menu
+}
+
+fn system_item(
+    label: &str,
+    action: Sel,
+    key: &str,
+    symbol: &str,
+    mtm: MainThreadMarker,
+) -> Retained<NSMenuItem> {
+    let (label, key) = (NSString::from_str(label), NSString::from_str(key));
+    let item = NSMenuItem::alloc(mtm);
+    // SAFETY: These selectors take the sender, as actions have to.
+    let item =
+        unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(item, &label, Some(action), &key) };
+    item.setImage(image(symbol).as_deref());
+    item
+}
+
+fn image(symbol: &str) -> Option<Retained<NSImage>> {
+    // Without a description, as the label says it already.
+    NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(symbol), None)
+}
+
+/// Replaces the entries of a menu. They are numbered from `first`.
+fn fill<A: Clone>(native: &NSMenu, menu: &Menu<A>, first: usize, target: &Retained<Target>) {
+    let mtm = target.mtm();
+    native.removeAllItems();
+    for (index, entry) in menu.entries().iter().enumerate() {
+        let Some(entry) = entry else {
+            native.addItem(&NSMenuItem::separatorItem(mtm));
+            continue;
+        };
+        let (key, modifiers) = entry
+            .shortcut
+            .and_then(key_equivalent)
+            .unwrap_or((String::new(), NSEventModifierFlags::empty()));
+        let symbol = symbol(entry.icon);
+        let item = system_item(&entry.label, sel!(choose:), &key, symbol, mtm);
+        item.setKeyEquivalentModifierMask(modifiers);
+        item.setTag((first + index) as isize);
+        item.setEnabled(entry.enabled);
+        item.setState(if entry.checked == Some(true) {
+            NSControlStateValueOn
+        } else {
+            NSControlStateValueOff
+        });
+        let target: &AnyObject = target;
+        // SAFETY: The target has a method for the action. It is not kept alive
+        // by the item, but outlives the menus as part of `SystemMenu`.
+        unsafe { item.setTarget(Some(target)) };
+        native.addItem(&item);
+    }
+}
+
+/// How the system writes a shortcut.
+fn key_equivalent(shortcut: KeyboardShortcut) -> Option<(String, NSEventModifierFlags)> {
+    let key = match shortcut.logical_key {
+        Key::Backspace => "\u{8}".to_owned(),
+        Key::Delete => "\u{F728}".to_owned(),
+        Key::Enter => "\r".to_owned(),
+        Key::Tab => "\t".to_owned(),
+        Key::ArrowUp => "\u{F700}".to_owned(),
+        Key::ArrowDown => "\u{F701}".to_owned(),
+        Key::ArrowLeft => "\u{F702}".to_owned(),
+        Key::ArrowRight => "\u{F703}".to_owned(),
+        Key::Home => "\u{F729}".to_owned(),
+        Key::End => "\u{F72B}".to_owned(),
+        Key::F1 => "\u{F704}".to_owned(),
+        Key::F2 => "\u{F705}".to_owned(),
+        Key::F3 => "\u{F706}".to_owned(),
+        Key::Equals => "=".to_owned(),
+        Key::Minus => "-".to_owned(),
+        Key::Slash => "/".to_owned(),
+        Key::OpenBracket => "[".to_owned(),
+        Key::CloseBracket => "]".to_owned(),
+        // Capitals would mean Shift.
+        key if key.name().len() == 1 => key.name().to_lowercase(),
+        _ => return None,
+    };
+    let pressed = shortcut.modifiers;
+    let mut modifiers = NSEventModifierFlags::empty();
+    for (on, flag) in [
+        (pressed.command || pressed.mac_cmd, NSEventModifierFlags::Command),
+        (pressed.shift, NSEventModifierFlags::Shift),
+        (pressed.alt, NSEventModifierFlags::Option),
+        (pressed.ctrl, NSEventModifierFlags::Control),
+    ] {
+        if on {
+            modifiers |= flag;
+        }
+    }
+    Some((key, modifiers))
+}
+
+/// The symbol of the system that is closest to one of our icons.
+fn symbol(icon: &str) -> &'static str {
+    match icon {
+        icon::FILE_PLUS => "doc.badge.plus",
+        icon::FOLDER_OPEN => "folder",
+        icon::FLOPPY_DISK => "square.and.arrow.down",
+        icon::FLOPPY_DISK_BACK => "square.and.arrow.down.on.square",
+        icon::FILE_IMAGE => "photo",
+        icon::SQUARES_FOUR => "square.grid.2x2",
+        icon::X => "xmark",
+        icon::X_SQUARE => "xmark.square",
+        icon::X_CIRCLE => "xmark.circle",
+        icon::SIGN_OUT => "xmark.rectangle",
+        icon::ARROW_U_UP_LEFT => "arrow.uturn.backward",
+        icon::ARROW_U_UP_RIGHT => "arrow.uturn.forward",
+        icon::SCISSORS => "scissors",
+        icon::COPY => "doc.on.doc",
+        icon::CLIPBOARD => "doc.on.clipboard",
+        icon::ERASER => "eraser",
+        icon::SELECTION_ALL => "square.dashed.inset.filled",
+        icon::SELECTION_SLASH => "square.slash",
+        icon::SELECTION_INVERSE => "circle.lefthalf.filled",
+        icon::FLIP_HORIZONTAL => {
+            "arrow.left.and.right.righttriangle.left.righttriangle.right"
+        }
+        icon::FLIP_VERTICAL => "arrow.up.and.down.righttriangle.up.righttriangle.down",
+        icon::ARROW_CLOCKWISE => "rotate.right",
+        icon::ARROW_COUNTER_CLOCKWISE => "rotate.left",
+        icon::ARROWS_CLOCKWISE => "arrow.triangle.2.circlepath",
+        icon::MOUSE_RIGHT_CLICK | icon::MOUSE_LEFT_CLICK => "computermouse",
+        icon::ARROWS_LEFT_RIGHT => "arrow.left.arrow.right",
+        icon::HASH => "number",
+        icon::PLUS => "plus",
+        icon::PENCIL_SIMPLE => "pencil",
+        icon::PALETTE => "paintpalette",
+        icon::DROP_HALF => "drop.halffull",
+        icon::GRID_FOUR => "squareshape.split.2x2",
+        icon::GRID_NINE => "rectangle.split.3x3",
+        icon::TEXTBOX => "character.cursor.ibeam",
+        icon::EYE => "eye",
+        icon::EYE_CLOSED => "eye.slash",
+        icon::EYEDROPPER => "eyedropper",
+        icon::LOCK_SIMPLE => "lock",
+        icon::LOCK_SIMPLE_OPEN => "lock.open",
+        icon::FOLDER_PLUS => "folder.badge.plus",
+        icon::FOLDER_MINUS => "folder.badge.minus",
+        icon::ARROWS_IN_LINE_VERTICAL => "rectangle.compress.vertical",
+        icon::ARROWS_OUT_LINE_VERTICAL => "rectangle.expand.vertical",
+        icon::STACK => "square.3.layers.3d",
+        icon::TIMER => "timer",
+        icon::SKIP_BACK => "backward.end",
+        icon::SKIP_FORWARD => "forward.end",
+        icon::FILM_STRIP => "film",
+        icon::PLAY => "play",
+        icon::PAUSE => "pause",
+        icon::TAG => "tag",
+        icon::CROSSHAIR_SIMPLE => "scope",
+        icon::ARROW_LINE_RIGHT => "arrow.right.to.line",
+        icon::SWAP => "arrow.up.arrow.down",
+        icon::TRASH => "trash",
+        icon::MAGNIFYING_GLASS_PLUS => "plus.magnifyingglass",
+        icon::MAGNIFYING_GLASS_MINUS => "minus.magnifyingglass",
+        icon::CORNERS_OUT => "arrow.up.left.and.down.right.magnifyingglass",
+        icon::CARDS => "square.on.square",
+        icon::LAYOUT => "rectangle.3.group",
+        icon::SUN => "sun.max",
+        icon::KEYBOARD => "keyboard",
+        icon::BOUNDING_BOX => "crop",
+        icon::MONITOR_PLAY => "play.rectangle",
+        _ => "",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::App;
+    use super::*;
+
+    #[test]
+    fn every_entry_of_the_bar_has_a_symbol_and_its_shortcut() {
+        let app = App::new(&egui::Context::default());
+        let menus = app.bar_menus();
+        let entries = menus.iter().flat_map(|(_, menu)| menu.entries().iter().flatten());
+        for entry in entries {
+            let symbol = symbol(entry.icon);
+            assert!(image(symbol).is_some(), "{}: {symbol:?}", entry.label);
+            let shown = entry.shortcut.and_then(key_equivalent);
+            assert_eq!(shown.is_some(), entry.shortcut.is_some(), "{}", entry.label);
+        }
+    }
+
+    #[test]
+    fn shortcuts_are_written_like_the_system_does() {
+        use NSEventModifierFlags as Flags;
+        let modifiers = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+        let shown = key_equivalent(KeyboardShortcut::new(modifiers, Key::S));
+        assert_eq!(shown, Some(("s".into(), Flags::Command | Flags::Shift)));
+        let shown = key_equivalent(KeyboardShortcut::new(egui::Modifiers::ALT, Key::N));
+        assert_eq!(shown, Some(("n".into(), Flags::Option)));
+    }
+}

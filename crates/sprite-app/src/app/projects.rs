@@ -10,7 +10,8 @@ use egui_phosphor::regular as icon;
 use sprite_core::{Document, Sprite, Tile};
 
 use super::{
-    App, Command, Dialog, Pending, Reorder, menu_style, menus, theme,
+    App, Command, Dialog, Pending, Reorder, menus, theme,
+    menu::{Entry, Menu},
     onion::OnionKey,
     select::Outline,
     tiles::Atlas,
@@ -105,13 +106,15 @@ impl Project {
 }
 
 /// What was done with the tabs.
-enum TabAction {
+#[derive(Clone)]
+pub(super) enum TabAction {
     Select(usize),
     Close(usize),
     CloseOthers(usize),
     CloseAfter(usize),
     /// Selects the tab first.
     Run(usize, Command),
+    CopyPath(PathBuf),
     Reveal(PathBuf),
 }
 
@@ -295,26 +298,34 @@ impl App {
                     }
                 });
             });
+        if let Some(action) = action {
+            *command = self.run_on_tab(action).or(*command);
+        }
+    }
+
+    /// Returns the command that is left to run, if any.
+    pub(super) fn run_on_tab(&mut self, action: TabAction) -> Option<Command> {
         match action {
-            Some(TabAction::Select(index)) => self.select_project(index),
-            Some(TabAction::Close(index)) => self.close_tabs([index]),
-            Some(TabAction::CloseOthers(index)) => {
+            TabAction::Select(index) => self.select_project(index),
+            TabAction::Close(index) => self.close_tabs([index]),
+            TabAction::CloseOthers(index) => {
                 self.close_tabs((0..self.project_count()).filter(|tab| *tab != index));
             }
-            Some(TabAction::CloseAfter(index)) => {
+            TabAction::CloseAfter(index) => {
                 self.close_tabs(index + 1..self.project_count());
             }
-            Some(TabAction::Run(index, chosen)) => {
+            TabAction::Run(index, chosen) => {
                 self.select_project(index);
-                *command = Some(chosen);
+                return Some(chosen);
             }
-            Some(TabAction::Reveal(path)) => {
+            TabAction::CopyPath(path) => self.ctx.copy_text(path.display().to_string()),
+            TabAction::Reveal(path) => {
                 if let Err(e) = menus::reveal(&path) {
                     self.fail("show", &path, &e.to_string());
                 }
             }
-            None => {}
         }
+        None
     }
 
     fn tab(&mut self, ui: &mut Ui, index: usize, action: &mut Option<TabAction>) -> Rect {
@@ -375,58 +386,46 @@ impl App {
         if selected && std::mem::take(&mut self.scroll_to_tab) {
             ui.scroll_to_rect(rect, None);
         }
-        response.union(close).context_menu(|ui| {
-            menu_style(ui);
-            if let Some(chosen) = self.tab_menu(ui, index, path.as_deref()) {
-                *action = Some(chosen);
+        let whole = response.union(close);
+        if self.has_system_menus() {
+            if whole.secondary_clicked() {
+                let menu = self.tab_menu(index, path.as_deref());
+                self.open_system_menu(menus::Opening::Tab(menu), None);
             }
-        });
+        } else {
+            whole.context_menu(|ui| {
+                if let Some(chosen) = self.tab_menu(index, path.as_deref()).show(ui) {
+                    *action = Some(chosen);
+                }
+            });
+        }
         if let Some(path) = path {
             response.on_hover_text(path.display().to_string());
         }
         rect
     }
 
-    fn tab_menu(&self, ui: &mut Ui, index: usize, path: Option<&Path>) -> Option<TabAction> {
-        let mut action = None;
-        let mut chosen = None;
-        self.item(ui, &mut chosen, Command::Save);
-        self.item(ui, &mut chosen, Command::SaveAs);
-        if let Some(command) = chosen {
-            action = Some(TabAction::Run(index, command));
-        }
-        ui.separator();
+    fn tab_menu(&self, index: usize, path: Option<&Path>) -> Menu<TabAction> {
+        let mut menu = Menu::default();
+        let run = |command| self.entry(command).map(|command| TabAction::Run(index, command));
+        menu.add(run(Command::Save));
+        menu.add(run(Command::SaveAs));
+        menu.separator();
         // Only for sprites that have a file.
-        ui.add_enabled_ui(path.is_some(), |ui| {
-            if ui.button("Copy Path").clicked()
-                && let Some(path) = path
-            {
-                ui.ctx().copy_text(path.display().to_string());
-            }
-            if ui.button(menus::REVEAL).clicked() {
-                action = path.map(|path| TabAction::Reveal(path.to_owned()));
-            }
-        });
-        ui.separator();
-        let mut chosen = None;
-        self.item(ui, &mut chosen, Command::CloseTab);
-        if chosen.is_some() {
-            action = Some(TabAction::Close(index));
-        }
+        let (saved, path) = (path.is_some(), path.unwrap_or(Path::new("")).to_owned());
+        let copy = TabAction::CopyPath(path.clone());
+        menu.add(Entry::new(icon::COPY, "Copy Path", saved, copy));
+        let reveal = TabAction::Reveal(path);
+        menu.add(Entry::new(icon::FOLDER_OPEN, menus::REVEAL, saved, reveal));
+        menu.separator();
         let count = self.project_count();
-        if ui.add_enabled(count > 1, egui::Button::new("Close Others")).clicked() {
-            action = Some(TabAction::CloseOthers(index));
-        }
-        let after = egui::Button::new("Close Tabs to the Right");
-        if ui.add_enabled(index + 1 < count, after).clicked() {
-            action = Some(TabAction::CloseAfter(index));
-        }
-        let mut chosen = None;
-        self.item(ui, &mut chosen, Command::CloseAllTabs);
-        if let Some(command) = chosen {
-            action = Some(TabAction::Run(index, command));
-        }
-        action
+        menu.add(self.entry(Command::CloseTab).map(|_| TabAction::Close(index)));
+        let others = TabAction::CloseOthers(index);
+        menu.add(Entry::new(icon::X_CIRCLE, "Close Others", count > 1, others));
+        let (label, after) = ("Close Tabs to the Right", TabAction::CloseAfter(index));
+        menu.add(Entry::new(icon::ARROW_LINE_RIGHT, label, index + 1 < count, after));
+        menu.add(run(Command::CloseAllTabs));
+        menu
     }
 
     /// While a tab is being dragged, keeps it under the pointer. That tab is

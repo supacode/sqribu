@@ -33,7 +33,8 @@ original.
   small map of the window to choose a place on, arrows to reorder tabs, and a
   button to hide the section; the View menu brings it back. The layout is
   remembered; View → Reset Layout brings back the original one.
-- **Menus**: right-click layers, frames, tags, slices, tiles, colors, tabs or the
+- **Menus**: on macOS they are those of the system, at the top of the screen.
+  Everywhere, right-click layers, frames, tags, slices, tiles, colors, tabs or the
   canvas for what can be done with them. On the canvas, dragging with the right
   button still paints with the right color. To do that with single clicks too,
   turn off Edit → Right-Click Opens Menus.

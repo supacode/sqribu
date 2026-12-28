@@ -1,11 +1,14 @@
 mod commands;
 mod layers;
 mod layout;
+mod menu;
 mod menus;
 mod onion;
 mod projects;
 mod select;
 mod slices;
+#[cfg_attr(not(target_os = "macos"), path = "app/system_menu_none.rs")]
+mod system_menu;
 mod tags;
 mod tiles;
 mod timeline;
@@ -32,10 +35,13 @@ use crate::{
 use commands::Command;
 use layers::Rename;
 use layout::{Layout, Moving, Resizing, Section};
+use menu::Menu;
+use menus::Opening;
 use onion::Onion;
 use projects::Project;
 use select::{MoveDrag, SelectDrag};
 use slices::SliceDrag;
+use system_menu::SystemMenu;
 
 const MAX_BRUSH: i32 = 32;
 const GAP: f32 = theme::GAP;
@@ -86,6 +92,11 @@ impl Tool {
         (Self::Wand, icon::MAGIC_WAND),
         (Self::Slice, icon::BOUNDING_BOX),
     ];
+
+    fn icon(self) -> &'static str {
+        let found = Self::ALL.iter().find(|(tool, _)| *tool == self);
+        found.map_or("", |(_, icon)| icon)
+    }
 
     fn name(self) -> &'static str {
         match self {
@@ -220,6 +231,9 @@ pub struct App {
     covered: Option<Section>,
     /// Asked for by a section, for once they have all been shown.
     command: Option<Command>,
+    system_menu: Option<SystemMenu>,
+    /// To be opened with the next frame, and where.
+    opening: Option<(Opening, Option<Pos2>)>,
     /// Whether right-clicking the canvas and the palette opens menus. Otherwise
     /// it is for the second color, as dragging always is.
     right_click_menus: bool,
@@ -281,6 +295,8 @@ impl App {
             tool_section: Section::Color,
             covered: None,
             command: None,
+            system_menu: None,
+            opening: None,
             right_click_menus: true,
             menu_at: (0, 0),
             ctrl_click: false,
@@ -387,8 +403,8 @@ impl App {
             self.proceed(Pending::Quit { from: 0 }, &ctx);
         }
 
-        let mut command = None;
-        if self.dialog.is_none() {
+        let mut command = self.system_choice();
+        if self.dialog.is_none() && command.is_none() {
             command = self.shortcuts(&ctx);
         }
         egui::Panel::top("bar")
@@ -424,6 +440,7 @@ impl App {
             ctx.request_repaint();
         }
         self.update_title(&ctx);
+        self.update_system_menu();
     }
 
     /// Brings the showing sprite's textures up to date. Returns whether anything had changed.
@@ -458,15 +475,14 @@ impl App {
                     ui.add_space(WINDOW_BUTTONS);
                 }
                 ui.spacing_mut().item_spacing.x = 4.0;
-                self.menus(ui, command);
-                ui.add_space(8.0);
-                for (icon, value) in [
-                    (icon::ARROW_U_UP_LEFT, Command::Undo),
-                    (icon::ARROW_U_UP_RIGHT, Command::Redo),
-                ] {
+                if !self.has_system_menus() {
+                    self.menus(ui, command);
+                    ui.add_space(8.0);
+                }
+                for value in [Command::Undo, Command::Redo] {
                     let hint = self.hint(ui.ctx(), value);
                     let enabled = self.can_run(value);
-                    if icon_button(ui, icon, value.label(), &hint, enabled).clicked() {
+                    if icon_button(ui, value.icon(), value.label(), &hint, enabled).clicked() {
                         *command = Some(value);
                     }
                 }
@@ -494,98 +510,36 @@ impl App {
             ui.visuals_mut().widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
             ui.spacing_mut().button_padding.x = 8.0;
             ui.spacing_mut().item_spacing.x = 0.0;
-            ui.menu_button("File", |ui| {
-                menu_style(ui);
-                self.item(ui, command, Command::New);
-                self.item(ui, command, Command::Open);
-                ui.separator();
-                self.item(ui, command, Command::Save);
-                self.item(ui, command, Command::SaveAs);
-                ui.separator();
-                self.item(ui, command, Command::ExportFrame);
-                self.item(ui, command, Command::ExportSheet);
-                ui.separator();
-                self.item(ui, command, Command::CloseTab);
-                self.item(ui, command, Command::CloseAllTabs);
-                self.item(ui, command, Command::Quit);
-            });
-            ui.menu_button("Edit", |ui| {
-                menu_style(ui);
-                self.check_item(ui, command, None, Command::Undo);
-                self.check_item(ui, command, None, Command::Redo);
-                ui.separator();
-                for value in [Command::Cut, Command::Copy, Command::Paste, Command::Clear] {
-                    self.check_item(ui, command, None, value);
-                }
-                ui.separator();
-                for value in [Command::SelectAll, Command::Deselect, Command::InvertSelection] {
-                    self.check_item(ui, command, None, value);
-                }
-                ui.separator();
-                for transform in commands::TRANSFORMS {
-                    self.check_item(ui, command, None, Command::Transform(transform));
-                }
-                ui.separator();
-                let menus = Some(self.right_click_menus);
-                self.check_item(ui, command, menus, Command::ToggleRightClickMenus);
-            });
-            ui.menu_button("Sprite", |ui| {
-                menu_style(ui);
-                let convert = if self.project.doc.sprite().is_indexed() {
-                    Command::ConvertToRgb
-                } else {
-                    Command::ConvertToIndexed
-                };
-                self.item(ui, command, convert);
-            });
-            ui.menu_button("Layer", |ui| {
-                menu_style(ui);
-                self.layer_menu(ui, command);
-            });
-            ui.menu_button("Frame", |ui| {
-                menu_style(ui);
-                self.frame_menu(ui, command);
-            });
-            ui.menu_button("View", |ui| {
-                menu_style(ui);
-                // All rows leave room for a check mark, so the labels line up.
-                for value in [Command::ZoomIn, Command::ZoomOut, Command::Fit] {
-                    self.check_item(ui, command, None, value);
-                }
-                for group in Section::MENU {
-                    ui.separator();
-                    for section in *group {
-                        let open = Some(self.layout.is_open(*section));
-                        let value = match section {
-                            Section::Timeline => Command::ToggleTimeline,
-                            _ => Command::ToggleSection(*section),
-                        };
-                        self.check_item(ui, command, open, value);
+            for (title, menu) in self.bar_menus() {
+                ui.menu_button(title, |ui| {
+                    if let Some(chosen) = menu.show(ui) {
+                        *command = Some(chosen);
                     }
-                }
-                ui.separator();
-                self.check_item(ui, command, None, Command::ResetLayout);
-                ui.separator();
-                let onion = Some(self.onion.on);
-                self.check_item(ui, command, onion, Command::ToggleOnionSkin);
-                let light = Some(theme::is_light());
-                self.check_item(ui, command, light, Command::ToggleLightMode);
-            });
-            ui.menu_button("Help", |ui| {
-                menu_style(ui);
-                self.item(ui, command, Command::Shortcuts);
-            });
+                });
+            }
         });
     }
 
-    fn zoom_menu(&self, ui: &mut egui::Ui, command: &mut Option<Command>) {
+    fn zoom_menu(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
         let zoom = (self.project.canvas.zoom() * 100.0).round();
+        let mut menu = Menu::default();
+        self.zoom_items(&mut menu);
         ui.scope(|ui| {
             ui.visuals_mut().widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
             let caret = egui::RichText::new(icon::CARET_DOWN).font(theme::icons(12.0));
-            ui.menu_button((format!("{zoom}%"), caret), |ui| {
-                menu_style(ui);
-                self.zoom_items(ui, command);
+            let label = (format!("{zoom}%"), caret);
+            if self.has_system_menus() {
+                let button = ui.button(label);
+                if button.clicked() {
+                    let at = button.rect.left_bottom() + vec2(0.0, 4.0);
+                    self.open_system_menu(Opening::Commands(menu), Some(at));
+                }
+                return;
+            }
+            ui.menu_button(label, |ui| {
+                if let Some(chosen) = menu.show(ui) {
+                    *command = Some(chosen);
+                }
             });
         });
     }
@@ -755,7 +709,7 @@ impl App {
     }
 
     /// Facts about the sprite and the view of it.
-    fn status(&self, ui: &mut egui::Ui, command: &mut Option<Command>) {
+    fn status(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
         let doc = &self.project.doc;
         let sprite = doc.sprite();
         ui.spacing_mut().item_spacing.x = 20.0;
@@ -807,7 +761,7 @@ impl App {
                 if chip.clicked() {
                     self.editing_secondary = secondary;
                 }
-                self.context_menu(&chip, |app, ui, chosen| app.color_menu(ui, chosen, color));
+                self.context_menu(&chip, |app, menu| app.color_menu(menu, color));
             }
             let hint = self.hint(ui.ctx(), Command::SwapColors);
             if icon_button(ui, icon::ARROWS_LEFT_RIGHT, "Swap colors", &hint, true).clicked() {
@@ -913,8 +867,8 @@ impl App {
                         self.use_palette_color(position, false);
                     }
                     if self.right_click_menus {
-                        self.context_menu(&response, |app, ui, chosen| {
-                            app.swatch_menu(ui, chosen, position, color);
+                        self.context_menu(&response, |app, menu| {
+                            app.swatch_menu(menu, position, color);
                         });
                     } else if response.secondary_clicked() {
                         self.use_palette_color(position, true);

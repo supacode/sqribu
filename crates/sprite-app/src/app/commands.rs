@@ -7,7 +7,11 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 use sprite_core::{Color, Tile, Transform};
 
-use super::{App, Section, Tool, theme};
+use super::{
+    App, Section, Tool,
+    menu::{Entry, Menu},
+    theme,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Command {
@@ -429,6 +433,97 @@ impl Command {
         }
     }
 
+    /// What stands for it in menus: the same as on its button, if it has one.
+    pub(super) fn icon(self) -> &'static str {
+        match self {
+            Self::New => icon::FILE_PLUS,
+            Self::Open => icon::FOLDER_OPEN,
+            Self::Save => icon::FLOPPY_DISK,
+            Self::SaveAs => icon::FLOPPY_DISK_BACK,
+            Self::ExportFrame | Self::ExportSlice => icon::FILE_IMAGE,
+            Self::ExportSheet => icon::SQUARES_FOUR,
+            Self::CloseTab => icon::X,
+            Self::CloseAllTabs => icon::X_SQUARE,
+            Self::Quit => icon::SIGN_OUT,
+            Self::Undo => icon::ARROW_U_UP_LEFT,
+            Self::Redo => icon::ARROW_U_UP_RIGHT,
+            Self::Cut => icon::SCISSORS,
+            Self::Copy => icon::COPY,
+            Self::Paste => icon::CLIPBOARD,
+            Self::Clear => icon::ERASER,
+            Self::SelectAll => icon::SELECTION_ALL,
+            Self::Deselect => icon::SELECTION_SLASH,
+            Self::InvertSelection => icon::SELECTION_INVERSE,
+            Self::Nudge { .. } => icon::ARROWS_OUT_CARDINAL,
+            Self::Transform(transform) => match transform {
+                Transform::FlipX => icon::FLIP_HORIZONTAL,
+                Transform::FlipY => icon::FLIP_VERTICAL,
+                Transform::Clockwise => icon::ARROW_CLOCKWISE,
+                Transform::Counterclockwise => icon::ARROW_COUNTER_CLOCKWISE,
+                Transform::HalfTurn => icon::ARROWS_CLOCKWISE,
+            },
+            Self::ToggleRightClickMenus => icon::MOUSE_RIGHT_CLICK,
+            Self::Tool(tool) => tool.icon(),
+            Self::SmallerBrush => icon::MINUS,
+            Self::LargerBrush => icon::PLUS,
+            Self::Pick { secondary, .. } | Self::UsePaletteColor { secondary, .. } => {
+                if secondary {
+                    icon::MOUSE_RIGHT_CLICK
+                } else {
+                    icon::MOUSE_LEFT_CLICK
+                }
+            }
+            Self::SwapColors => icon::ARROWS_LEFT_RIGHT,
+            Self::CopyHex(_) => icon::HASH,
+            Self::AddToPalette(_) => icon::PLUS,
+            Self::EditPaletteColor(_) | Self::EditTag(_) => icon::PENCIL_SIMPLE,
+            Self::ConvertToIndexed => icon::PALETTE,
+            Self::ConvertToRgb => icon::DROP_HALF,
+            Self::NewLayer | Self::NewEmptyFrame => icon::PLUS,
+            Self::NewTilemap => icon::GRID_FOUR,
+            Self::RenameLayer | Self::RenameSlice => icon::TEXTBOX,
+            // A new frame starts as a copy of the active one.
+            Self::DuplicateLayer | Self::DuplicateSlice | Self::NewFrame => icon::COPY,
+            Self::ToggleLayerVisible => icon::EYE,
+            Self::ToggleLayerLocked => icon::LOCK_SIMPLE,
+            Self::ToggleGroupCollapsed => icon::ARROWS_IN_LINE_VERTICAL,
+            Self::Group => icon::FOLDER_PLUS,
+            Self::Ungroup => icon::FOLDER_MINUS,
+            Self::LayerAbove => icon::ARROW_UP,
+            Self::LayerBelow => icon::ARROW_DOWN,
+            Self::SelectLayer(_) => icon::STACK,
+            Self::UseDurationForAll => icon::TIMER,
+            Self::PreviousFrame | Self::PreviousTab => icon::CARET_LEFT,
+            Self::NextFrame | Self::NextTab => icon::CARET_RIGHT,
+            Self::FirstFrame => icon::SKIP_BACK,
+            Self::LastFrame => icon::SKIP_FORWARD,
+            Self::GoToFrame(_) => icon::FILM_STRIP,
+            Self::Play => icon::PLAY,
+            Self::NewTag => icon::TAG,
+            Self::ToggleNineSlice => icon::GRID_NINE,
+            Self::TogglePivot => icon::CROSSHAIR_SIMPLE,
+            Self::ChangeSliceFromHere => icon::ARROW_LINE_RIGHT,
+            Self::FlipTileX => icon::FLIP_HORIZONTAL,
+            Self::FlipTileY => icon::FLIP_VERTICAL,
+            Self::SwapTileAxes => icon::SWAP,
+            Self::DeletePaletteColor(_)
+            | Self::DeleteLayer
+            | Self::DeleteFrame
+            | Self::DeleteTag(_)
+            | Self::DeleteSlice
+            | Self::DeleteTile => icon::TRASH,
+            Self::ZoomIn => icon::MAGNIFYING_GLASS_PLUS,
+            Self::ZoomOut => icon::MAGNIFYING_GLASS_MINUS,
+            Self::Fit => icon::CORNERS_OUT,
+            Self::ToggleTimeline => Section::Timeline.icon(),
+            Self::ToggleOnionSkin => icon::CARDS,
+            Self::ToggleSection(section) => section.icon(),
+            Self::ResetLayout => icon::LAYOUT,
+            Self::ToggleLightMode => icon::SUN,
+            Self::Shortcuts => icon::KEYBOARD,
+        }
+    }
+
     /// Whether it works in the middle of a stroke, without ending it.
     pub(super) fn is_instant(self) -> bool {
         matches!(
@@ -625,63 +720,51 @@ impl App {
         }
     }
 
-    /// The shortcut that runs a command at the moment, as text. Empty if there
-    /// is none.
-    pub(super) fn hint(&self, ctx: &egui::Context, command: Command) -> String {
+    /// The shortcut that runs a command at the moment.
+    fn shortcut(&self, command: Command) -> Option<KeyboardShortcut> {
         let binding = bindings().find(|(bound, _)| self.in_context(*bound) == command);
-        binding.map_or_else(String::new, |(_, keys)| shortcut_text(ctx, &keys[0]))
+        binding.map(|(_, keys)| keys[0])
     }
 
-    /// A menu entry.
-    pub(super) fn item(&self, ui: &mut Ui, chosen: &mut Option<Command>, command: Command) {
-        self.item_as(ui, chosen, command.label(), command);
+    /// The same as text. Empty if there is none.
+    pub(super) fn hint(&self, ctx: &egui::Context, command: Command) -> String {
+        let shortcut = self.shortcut(command);
+        shortcut.map_or_else(String::new, |shortcut| shortcut_text(ctx, &shortcut))
+    }
+
+    /// The menu entry for a command.
+    pub(super) fn entry(&self, command: Command) -> Entry<Command> {
+        let enabled = self.can_run(command);
+        let mut entry = Entry::new(command.icon(), command.label(), enabled, command);
+        entry.shortcut = self.shortcut(command);
+        entry
+    }
+
+    pub(super) fn item(&self, menu: &mut Menu, command: Command) {
+        menu.add(self.entry(command));
     }
 
     /// A menu entry with a more fitting name than the usual one.
-    pub(super) fn item_as(
+    pub(super) fn item_as(&self, menu: &mut Menu, label: &str, command: Command) {
+        self.item_with(menu, command.icon(), label, command);
+    }
+
+    /// A menu entry that looks different depending on what it would do.
+    pub(super) fn item_with(
         &self,
-        ui: &mut Ui,
-        chosen: &mut Option<Command>,
+        menu: &mut Menu,
+        icon: &'static str,
         label: &str,
         command: Command,
     ) {
-        let hint = self.hint(ui.ctx(), command);
-        let button = egui::Button::new(label).shortcut_text(hint);
-        if ui.add_enabled(self.can_run(command), button).clicked() {
-            *chosen = Some(command);
-        }
+        let label = label.to_owned();
+        menu.add(Entry { icon, label, ..self.entry(command) });
     }
 
-    /// An entry in a menu where some can be on or off. `checked` is `None` for
-    /// those that cannot.
-    pub(super) fn check_item(
-        &self,
-        ui: &mut Ui,
-        chosen: &mut Option<Command>,
-        checked: Option<bool>,
-        command: Command,
-    ) {
-        let enabled = self.can_run(command);
-        let label = command.label();
-        // Invisible rather than left out, to take up the same space.
-        let color = if checked == Some(true) {
-            theme::colors().text
-        } else {
-            egui::Color32::TRANSPARENT
-        };
-        let mark = RichText::new(icon::CHECK).font(theme::icons(14.0));
-        let button = egui::Button::new((mark.color(color), label));
-        let button = button.shortcut_text(self.hint(ui.ctx(), command));
-        let response = ui.add_enabled(enabled, button);
-        response.widget_info(|| match checked {
-            Some(on) => {
-                egui::WidgetInfo::selected(egui::accesskit::Role::CheckBox, enabled, on, label)
-            }
-            None => egui::WidgetInfo::labeled(egui::accesskit::Role::Button, enabled, label),
-        });
-        if response.clicked() {
-            *chosen = Some(command);
-        }
+    /// A menu entry for something that is on or off.
+    pub(super) fn check_item(&self, menu: &mut Menu, on: bool, command: Command) {
+        let checked = Some(on);
+        menu.add(Entry { checked, ..self.entry(command) });
     }
 
     /// Every shortcut there is. Returns whether the dialog is finished.
@@ -752,7 +835,7 @@ fn shortcut_group(ui: &mut Ui, title: &str, rows: &[(&str, String)]) {
 
 /// A shortcut for showing. egui spells out some keys, and has symbols for others
 /// that do not match our font.
-fn shortcut_text(ctx: &egui::Context, shortcut: &KeyboardShortcut) -> String {
+pub(super) fn shortcut_text(ctx: &egui::Context, shortcut: &KeyboardShortcut) -> String {
     let mut text = ctx.format_shortcut(shortcut);
     for (from, to) in [
         ("Equals", "="),
