@@ -424,6 +424,8 @@ fn symbol(icon: &str) -> &'static str {
         icon::CARDS => "square.on.square",
         icon::SQUARE_SPLIT_HORIZONTAL => "square.split.2x1",
         icon::SQUARE_SPLIT_VERTICAL => "square.split.1x2",
+        icon::DOTS_THREE_OUTLINE => "rectangle.split.3x1",
+        icon::DOTS_THREE_OUTLINE_VERTICAL => "rectangle.split.1x2",
         icon::ARROW_UP_RIGHT => "arrow.up.right",
         icon::ARROW_DOWN_RIGHT => "arrow.down.right",
         icon::LAYOUT => "rectangle.3.group",

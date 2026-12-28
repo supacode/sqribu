@@ -1329,6 +1329,75 @@ fn drawing_symmetrically() {
 }
 
 #[test]
+fn drawing_gradients() {
+    let mut harness = harness();
+    press(&mut harness, Modifiers::SHIFT, Key::G);
+    assert_eq!(app(&harness).tool(), Tool::Gradient);
+    let color = |harness: &Harness<'_, Option<App>>, x, y| {
+        app(harness).document().active_cel().get(x, y).unwrap()
+    };
+    let colors = |harness: &Harness<'_, Option<App>>| {
+        let pixels = app(harness).document().active_cel().pixels().iter().copied();
+        pixels.collect::<std::collections::BTreeSet<_>>().len()
+    };
+    stroke(&mut harness, (4, 10), (28, 10));
+    let left = app(&harness).primary();
+    assert_eq!(color(&harness, 0, 0), left);
+    assert_eq!(colors(&harness), 25);
+    // The whole drag is one step, and a click is none.
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert!(app(&harness).document().active_cel().is_blank());
+    stroke(&mut harness, (4, 10), (4, 10));
+    assert!(app(&harness).document().active_cel().is_blank());
+
+    click(&mut harness, "4×4");
+    let (from, to) = (at(&harness, 4, 10), at(&harness, 28, 10));
+    right_drag(&mut harness, from, to);
+    assert_eq!(colors(&harness), 2);
+    assert_eq!(color(&harness, 31, 0), left);
+    assert_ne!(color(&harness, 0, 0), left);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+
+    click(&mut harness, "Off");
+    click(&mut harness, "Radial gradient");
+    harness.event(Event::ModifiersChanged(Modifiers::SHIFT));
+    stroke(&mut harness, (4, 4), (24, 9));
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    assert_eq!(color(&harness, 14, 14), left);
+    assert_eq!(color(&harness, 14, 6), color(&harness, 6, 14));
+}
+
+#[test]
+fn drawing_on_repetitions() {
+    let mut harness = harness();
+    menu_check(&mut harness, "Repeat Left and Right");
+    let color = app(&harness).primary();
+    let get = |harness: &Harness<'_, Option<App>>, x, y| {
+        app(harness).document().active_cel().get(x, y)
+    };
+    // Out over the edge, and in again on the other side.
+    stroke(&mut harness, (30, 5), (33, 5));
+    assert_eq!([29, 30, 31, 0, 1, 2].map(|x| get(&harness, x, 5) == Some(color)), [false, true, true, true, true, false]);
+    // Above it is still nothing.
+    stroke(&mut harness, (5, -2), (8, -2));
+    assert_eq!(get(&harness, 5, 30), Some(TRANSPARENT));
+    click(&mut harness, "Tiled mode");
+    click(&mut harness, "Repeat up and down");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    stroke(&mut harness, (5, -2), (8, -2));
+    assert_eq!(get(&harness, 5, 30), Some(color));
+    let tiled = app(&harness).document().tiled();
+    assert!(tiled.x && tiled.y);
+
+    // Colors can be picked there too.
+    press(&mut harness, Modifiers::NONE, Key::X);
+    assert_ne!(app(&harness).primary(), color);
+    press(&mut harness, Modifiers::NONE, Key::I);
+    stroke(&mut harness, (32, 5), (32, 5));
+    assert_eq!(app(&harness).primary(), color);
+}
+
+#[test]
 fn round_brushes_and_fill_settings() {
     let mut harness = harness();
     let painted = |harness: &Harness<'_, Option<App>>| {
@@ -1850,6 +1919,42 @@ fn screenshots() {
     click(&mut harness, "More fill settings");
     save(&mut harness, "fill.png");
     press(&mut harness, Modifiers::NONE, Key::Escape);
+    press(&mut harness, Modifiers::SHIFT, Key::G);
+    for (kind, dither, name) in
+        [("Linear gradient", "Off", "gradient.png"), ("Radial gradient", "4×4", "gradient-dither.png")]
+    {
+        click(&mut harness, kind);
+        click(&mut harness, dither);
+        let (from, to) = (at(&harness, 6, 2), at(&harness, 26, 14));
+        button(&mut harness, from, true);
+        harness.event(Event::PointerMoved(to));
+        harness.run();
+        save(&mut harness, name);
+        button(&mut harness, to, false);
+        press(&mut harness, Modifiers::COMMAND, Key::Z);
+    }
+    click(&mut harness, "What to fill");
+    save(&mut harness, "gradient-fill.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    menu_check(&mut harness, "Repeat Left and Right");
+    click(&mut harness, "Tiled mode");
+    save(&mut harness, "tiled-across.png");
+    click(&mut harness, "Repeat up and down");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press(&mut harness, Modifiers::NONE, Key::B);
+    stroke(&mut harness, (28, 1), (35, 3));
+    press(&mut harness, Modifiers::COMMAND, Key::Minus);
+    press(&mut harness, Modifiers::COMMAND, Key::Minus);
+    harness.event(Event::ModifiersChanged(Modifiers::SHIFT));
+    harness.event(Event::PointerMoved(at(&harness, 40, -6)));
+    harness.run();
+    save(&mut harness, "tiled.png");
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::COMMAND, Key::Num0);
+    for label in ["Repeat Left and Right", "Repeat Up and Down"] {
+        menu_check(&mut harness, label);
+    }
     press(&mut harness, Modifiers::NONE, Key::B);
     menu_check(&mut harness, "Mirror Left and Right");
     click(&mut harness, "Round brush");

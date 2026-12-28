@@ -136,6 +136,10 @@ impl App {
             self.check_item(menu, axis.is_on(symmetry), Command::ToggleMirror(axis));
         }
         menu.separator();
+        let tiled = self.project.doc.tiled();
+        self.check_item(menu, tiled.x, Command::ToggleTiled { across: true });
+        self.check_item(menu, tiled.y, Command::ToggleTiled { across: false });
+        menu.separator();
         self.check_item(menu, self.onion.on, Command::ToggleOnionSkin);
         self.check_item(menu, theme::is_light(), Command::ToggleLightMode);
         menu.separator();
@@ -311,7 +315,9 @@ impl App {
         // Slices and selections have no use for a second color, nor does what is
         // around the sprite.
         let colorless = self.tool == Tool::Slice || self.tool.selects();
-        self.right_click_menus || colorless || !self.sprite_rect().contains(pos)
+        let at = self.project.canvas.pixel_at(pos, self.canvas_rect);
+        let (x, y) = self.project.doc.wrap_pixel(at);
+        self.right_click_menus || colorless || !self.project.doc.sprite().contains(x, y)
     }
 
     pub(super) fn canvas_context_menu(&mut self, response: &Response, tool_wanted: bool) {
@@ -324,7 +330,8 @@ impl App {
                     opens = true;
                     // The menu is about the frame that was clicked.
                     self.project.playback = None;
-                    self.menu_at = self.project.canvas.pixel_at(pos, self.canvas_rect);
+                    let at = self.project.canvas.pixel_at(pos, self.canvas_rect);
+                    self.menu_at = self.project.doc.wrap_pixel(at);
                     if self.tool == Tool::Slice {
                         self.select_slice_at(pos);
                     }

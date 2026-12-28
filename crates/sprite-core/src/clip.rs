@@ -260,6 +260,7 @@ impl Document {
         };
         let sprite = self.sprite();
         let look = |pixel| if self.places_tiles() { pixel } else { sprite.resolve(pixel) };
+        let at = self.wrap(at);
         let cells = self.matching(at, &options, |x, y| self.read(x, y).map(look))?;
         Some(cells.scaled(self.cell_size()))
     }
@@ -301,7 +302,8 @@ impl Document {
         let index = |x: i32, y: i32| (y * grid.width + x) as usize;
         let mut found = vec![false; index(0, grid.height)];
         let mut stack = vec![at];
-        while let Some((x, y)) = stack.pop() {
+        while let Some(at) = stack.pop() {
+            let (x, y) = self.wrap(at);
             if grid.contains(x, y) && !found[index(x, y)] && matches(x, y) {
                 found[index(x, y)] = true;
                 stack.extend([(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
