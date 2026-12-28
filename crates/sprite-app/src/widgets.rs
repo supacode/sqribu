@@ -273,11 +273,22 @@ pub fn numbers(ui: &mut Ui, fields: &mut [(&str, &mut i32, std::ops::RangeInclus
 }
 
 /// A tool; filled with the accent colour while selected.
-pub fn tool_button(ui: &mut Ui, icon: &str, label: &str, hint: &str, selected: bool) -> Response {
+///
+/// While something else is being held, it does not notice the pointer unless it
+/// is a `target` for letting go.
+pub fn tool_button(
+    ui: &mut Ui,
+    icon: &str,
+    label: &str,
+    hint: Option<&str>,
+    selected: bool,
+    target: bool,
+) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(theme::TOOL_SIZE), Sense::click());
+    let hovered = response.hovered() || (target && ui.rect_contains_pointer(rect));
     let fill = if selected {
         theme::ACCENT
-    } else if response.hovered() || response.has_focus() {
+    } else if hovered || response.has_focus() {
         theme::colors().raised
     } else {
         Color32::TRANSPARENT
@@ -290,7 +301,10 @@ pub fn tool_button(ui: &mut Ui, icon: &str, label: &str, hint: &str, selected: b
     };
     paint_icon(ui.painter(), rect, icon, 20.0, color);
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label));
-    response.on_hover_text(format!("{label}  {hint}"))
+    match hint {
+        Some(hint) => response.on_hover_text(format!("{label}  {hint}")),
+        None => response,
+    }
 }
 
 pub fn primary_button(ui: &mut Ui, label: &str) -> Response {

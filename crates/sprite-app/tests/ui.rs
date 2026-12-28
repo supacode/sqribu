@@ -1386,6 +1386,60 @@ fn spraying_goes_on_while_the_button_is_held() {
 }
 
 #[test]
+fn similar_tools_share_a_button() {
+    let mut harness = harness();
+    let shows = |harness: &Harness<'_, Option<App>>, tool: &str| {
+        harness.query_all_by_role(Role::Button).any(|b| b.accesskit_node().label().as_deref() == Some(tool))
+    };
+    let center = |harness: &Harness<'_, Option<App>>, tool: &str| {
+        harness.get_by_role_and_label(Role::Button, tool).rect().center()
+    };
+    assert!(shows(&harness, "Marquee") && !shows(&harness, "Lasso"));
+
+    // A click opens the others, and the one chosen takes its place.
+    click(&mut harness, "Marquee");
+    assert_eq!(app(&harness).tool(), Tool::Marquee);
+    click(&mut harness, "Lasso");
+    assert_eq!(app(&harness).tool(), Tool::Lasso);
+    assert!(shows(&harness, "Lasso") && !shows(&harness, "Marquee") && !shows(&harness, "Magic Wand"));
+
+    // It is not in the way of drawing.
+    click(&mut harness, "Pencil");
+    assert!(shows(&harness, "Spray"));
+    stroke(&mut harness, (4, 4), (8, 4));
+    assert!(!shows(&harness, "Spray"));
+    let cel = app(&harness).document().active_cel();
+    assert!((4..=8).all(|x| cel.get(x, 4).unwrap()[3] != 0));
+
+    // In one go, also from the button of another group.
+    let line = center(&harness, "Line");
+    button(&mut harness, line, true);
+    let curve = center(&harness, "Curve");
+    button(&mut harness, curve, false);
+    assert_eq!(app(&harness).tool(), Tool::Curve);
+    assert!(!shows(&harness, "Line"));
+    let (fill, eraser) = (center(&harness, "Fill"), center(&harness, "Eraser"));
+    button(&mut harness, eraser, true);
+    harness.event(Event::PointerMoved(fill));
+    harness.run();
+    let gradient = center(&harness, "Gradient");
+    button(&mut harness, gradient, false);
+    assert_eq!(app(&harness).tool(), Tool::Gradient);
+
+    // A second click closes it again. Keys change what is shown.
+    click(&mut harness, "Rectangle");
+    assert!(shows(&harness, "Ellipse"));
+    let rectangle = harness.get_all_by_role(Role::Button);
+    let rectangle = rectangle.filter(|b| b.accesskit_node().label().as_deref() == Some("Rectangle"));
+    let lowest = rectangle.map(|b| b.rect().center()).max_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+    button(&mut harness, lowest, true);
+    button(&mut harness, lowest, false);
+    assert!(!shows(&harness, "Ellipse"));
+    press(&mut harness, Modifiers::SHIFT, Key::U);
+    assert!(shows(&harness, "Ellipse") && !shows(&harness, "Rectangle"));
+}
+
+#[test]
 fn expanding_and_selecting_again() {
     let mut harness = harness();
     press(&mut harness, Modifiers::NONE, Key::M);
@@ -2494,6 +2548,8 @@ fn screenshots() {
     harness.event(Event::PointerMoved(at(&harness, 16, 12)));
     harness.run();
     save(&mut harness, "spray.png");
+    click(&mut harness, "Polygon Lasso");
+    save(&mut harness, "tool-strip.png");
     press(&mut harness, Modifiers::SHIFT, Key::Q);
     for (x, y) in [(6, 5), (20, 3), (25, 16)] {
         stroke(&mut harness, (x, y), (x, y));
