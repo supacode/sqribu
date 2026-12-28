@@ -18,8 +18,8 @@ use crate::{
     color_picker::ColorPicker,
     theme,
     widgets::{
-        checker, color32, field, icon_button, panel_button, primary_button, section, swatch,
-        tool_button,
+        checker, color32, field, icon_button, panel_button, primary_button, primary_button_sized,
+        section, swatch, tool_button,
     },
 };
 use layers::Rename;
@@ -27,6 +27,8 @@ use timeline::Thumbnails;
 
 const MAX_BRUSH: i32 = 32;
 const GAP: f32 = theme::GAP;
+/// Square sizes offered for a new sprite.
+const SIZE_PRESETS: [u32; 5] = [16, 32, 64, 128, 256];
 
 /// Room for the window buttons, which macOS draws on top of our bar.
 const WINDOW_BUTTONS: f32 = if cfg!(target_os = "macos") { 84.0 } else { 0.0 };
@@ -1084,33 +1086,64 @@ impl App {
 
     /// Dialog bodies return whether the dialog is finished.
     fn new_dialog(&mut self, ui: &mut egui::Ui, width: &mut u32, height: &mut u32) -> bool {
+        // Enter creates, unless it is pressing a button that has the focus.
+        let ctx = ui.ctx().clone();
+        let free = ctx.text_edit_focused() || ctx.memory(|m| m.focused().is_none());
+        let enter = free && ctx.input(|i| i.key_pressed(Key::Enter));
+
         ui.heading("New sprite");
-        ui.add_space(8.0);
-        egui::Grid::new("size").show(ui, |ui| {
-            for (label, value) in [("Width", &mut *width), ("Height", &mut *height)] {
-                ui.label(label);
-                ui.add(
-                    egui::DragValue::new(value)
-                        .range(1..=MAX_SIZE)
-                        .suffix(" px"),
-                );
-                ui.end_row();
-            }
-        });
+        ui.add_space(4.0);
+        size_preview(ui, *width, *height);
+        ui.add_space(4.0);
+
         ui.horizontal(|ui| {
-            for size in [16, 32, 64, 128, 256] {
-                if ui.small_button(size.to_string()).clicked() {
+            let gap = 6.0;
+            ui.spacing_mut().item_spacing.x = gap;
+            ui.visuals_mut().selection.bg_fill = theme::HOVER;
+            let count = SIZE_PRESETS.len() as f32;
+            let button = vec2((ui.available_width() - gap * (count - 1.0)) / count, 30.0);
+            for size in SIZE_PRESETS {
+                let selected = (*width, *height) == (size, size);
+                let mut preset = egui::Button::new(size.to_string()).selected(selected);
+                if selected {
+                    preset = preset.stroke(Stroke::new(1.5, theme::ACCENT));
+                }
+                let hint = format!("{size} × {size} px");
+                if ui.add_sized(button, preset).on_hover_text(hint).clicked() {
                     (*width, *height) = (size, size);
                 }
             }
         });
-        ui.add_space(12.0);
+        ui.add_space(4.0);
+
+        // The fields and the buttons below share two columns.
+        let gap = 12.0;
+        let column = (ui.available_width() - gap) / 2.0;
         ui.horizontal(|ui| {
-            let create = primary_button(ui, "Create").clicked();
-            if create {
+            ui.spacing_mut().item_spacing.x = gap;
+            for (label, value) in [("Width", &mut *width), ("Height", &mut *height)] {
+                ui.vertical(|ui| {
+                    ui.set_width(column);
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    let label = ui.colored_label(theme::MUTED, label).id;
+                    let field = egui::DragValue::new(value)
+                        .range(1..=MAX_SIZE)
+                        .suffix(" px");
+                    ui.add_sized(vec2(column, 32.0), field).labelled_by(label);
+                });
+            }
+        });
+        ui.add_space(12.0);
+
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            let size = vec2(column, 34.0);
+            let cancel = ui.add_sized(size, egui::Button::new("Cancel")).clicked();
+            let create = primary_button_sized(ui, "Create", size).clicked() || enter;
+            if create && !cancel {
                 self.set_sprite(Sprite::new(*width, *height), None);
             }
-            ui.button("Cancel").clicked() || create
+            create || cancel
         })
         .inner
     }
@@ -1196,6 +1229,36 @@ fn zoom_items(ui: &mut egui::Ui, command: &mut Option<Command>) {
     item(ui, command, "Zoom In", ZOOM_IN, true, Command::ZoomIn);
     item(ui, command, "Zoom Out", ZOOM_OUT, true, Command::ZoomOut);
     item(ui, command, "Fit to Window", FIT, true, Command::Fit);
+}
+
+/// The shape of a sprite that size, drawn as an empty canvas.
+fn size_preview(ui: &mut egui::Ui, width: u32, height: u32) {
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), 156.0), Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, 10.0, theme::CANVAS);
+
+    let caption = 28.0;
+    let mut room = rect.shrink(14.0);
+    room.max.y = rect.bottom() - caption;
+    let size = vec2(width as f32, height as f32);
+    let scale = (room.width() / size.x).min(room.height() / size.y);
+    let canvas = Rect::from_center_size(room.center(), (size * scale).max(Vec2::splat(1.0)));
+    // One square per pixel, or per 2, 4, 8… pixels once those get too small.
+    let mut cell = scale;
+    while cell < 3.0 {
+        cell *= 2.0;
+    }
+    checker(painter, canvas, cell);
+
+    let label = format!("{width} × {height} px");
+    let pos = pos2(rect.center().x, rect.bottom() - caption / 2.0);
+    let font = egui::FontId::proportional(12.0);
+    painter.text(pos, Align2::CENTER_CENTER, &label, font, theme::MUTED);
+    response.widget_info(|| {
+        let role = egui::accesskit::Role::Label;
+        egui::WidgetInfo::labeled(role, true, format!("Preview, {label}"))
+    });
 }
 
 /// Shows one mouse button's colour and selects it for editing.
