@@ -12,9 +12,8 @@ Sprites are saved as `.aseprite`, so they open in Aseprite too. PNG files can be
 opened, and saved as long as they have one layer and one frame. Any frame, or all
 of them as a sprite sheet, can be exported as PNG.
 
-Files using features Sprite does not have yet (background layers, cel order,
-grayscale color, custom properties and so on) open as a copy, which protects the
-original.
+Files using features Sprite does not have yet (background layers, grayscale
+color, custom properties and so on) open as a copy, which protects the original.
 
 ## Working with it
 
@@ -76,6 +75,13 @@ original.
   layer links its new frames right away.
 - **Cel opacity** is below the opacity of the layer, and both apply together. It
   changes all selected cels, and those linked to them.
+- **Moving cels**: drag selected cels to other frames or layers, over what is
+  there; hold Alt to copy them. Several can be grabbed anywhere, a single one by its
+  outline. Escape cancels. Frames are added if you go past the last one. Links stay.
+  Between plain layers and tilemaps, pixels are cut into tiles and the other way
+  around.
+- **Cel order**: Alt Up brings a cel further in front of the other layers, and Alt
+  Down sends it back, on just that frame. A number in the timeline tells how far.
 - **Onion skin** (F3) shows the frames around the current one, the earlier ones
   in red and the later ones in blue. The arrow next to its button in the timeline
   has the settings.
@@ -181,6 +187,8 @@ On Windows and Linux, use Ctrl for Cmd.
 | Delete frame                      | Alt C                                     |
 | Duplicate cel, as a linked one    | Alt D, Alt M                              |
 | Select several cels               | Drag or Shift-click in the timeline       |
+| Move / copy selected cels         | Drag them / with Alt                      |
+| Bring cel forward / send backward | Alt Up / Alt Down                         |
 | New tag                           | Alt T                                     |
 | Previous / next frame             | Left / Right                              |
 | First / last frame                | Home / End                                |

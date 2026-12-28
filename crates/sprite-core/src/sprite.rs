@@ -1,4 +1,4 @@
-use std::{ops::Range, sync::Arc};
+use std::{cmp::Reverse, ops::Range, sync::Arc};
 
 use crate::{
     BlendMode, Color, ColorMode, Image, Pixel, Region, Slice, TRANSPARENT, Tag, Tile, Tileset,
@@ -59,6 +59,12 @@ impl Layer {
     /// Multiplied with that of the layer.
     pub fn cel_opacity(&self, frame: usize) -> u8 {
         self.cels.opacity(frame)
+    }
+
+    /// How many layers further in front the cel is drawn, or behind if that is
+    /// negative. See [`Sprite::drawing_order`].
+    pub fn z_index(&self, frame: usize) -> i16 {
+        self.cels.z_index(frame)
     }
 
     /// Whether another frame has the same cel.
@@ -180,6 +186,7 @@ impl Sprite {
             && layer.visible
             && layer.opacity == 255
             && layer.cel_opacity(0) == 255
+            && layer.z_index(0) == 0
             && layer.blend == BlendMode::Normal
             && !self.is_indexed()
             && self.tags.is_empty()
@@ -231,6 +238,61 @@ impl Sprite {
         visible
     }
 
+    /// Every layer from bottom to top, like our own order, but with groups before
+    /// their contents. This is how Aseprite counts them.
+    pub(crate) fn groups_first(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.layers.len()).collect();
+        order.sort_by_cached_key(|i| (self.contents(*i).start, Reverse(*i)));
+        order
+    }
+
+    /// Every layer in the order they are drawn in on a frame. That is the order
+    /// of the layers, except for cels with a z-index. It is added to the
+    /// position of the layer among all of them, groups included. Where that
+    /// gives the same, the higher z-index is in front. Groups that are merged on
+    /// their own keep their contents together.
+    pub fn drawing_order(&self, frame: usize) -> Vec<usize> {
+        if self.layers.iter().all(|layer| layer.z_index(frame) == 0) {
+            return (0..self.layers.len()).collect();
+        }
+        if self.blend_groups {
+            let mut order = Vec::with_capacity(self.layers.len());
+            self.order_contents(frame, 0..self.layers.len(), &mut order);
+            return order;
+        }
+        let mut order = self.groups_first();
+        self.apply_z_indexes(frame, &mut order);
+        order
+    }
+
+    /// Sorts layers by their positions with the z-index added.
+    fn apply_z_indexes(&self, frame: usize, layers: &mut Vec<usize>) {
+        let mut keys: Vec<_> = std::iter::zip(0_i64.., layers.iter())
+            .map(|(position, layer)| {
+                let z_index = i64::from(self.layers[*layer].z_index(frame));
+                (position + z_index, z_index, *layer)
+            })
+            .collect();
+        keys.sort_unstable();
+        *layers = keys.into_iter().map(|(_, _, layer)| layer).collect();
+    }
+
+    /// The layers in a range, each group right after what is in it.
+    fn order_contents(&self, frame: usize, range: Range<usize>, order: &mut Vec<usize>) {
+        let mut siblings = Vec::new();
+        let mut end = range.end;
+        while end > range.start {
+            siblings.push(end - 1);
+            end = self.contents(end - 1).start;
+        }
+        siblings.reverse();
+        self.apply_z_indexes(frame, &mut siblings);
+        for layer in siblings {
+            self.order_contents(frame, self.contents(layer), order);
+            order.push(layer);
+        }
+    }
+
     // Looking at the picture.
 
     pub fn contains(&self, x: i32, y: i32) -> bool {
@@ -277,7 +339,7 @@ impl Sprite {
     /// The topmost visible layer that has something at a pixel.
     pub fn layer_at(&self, frame: usize, x: i32, y: i32) -> Option<usize> {
         let visible = self.visibility();
-        (0..self.layers.len()).rev().find(|layer| {
+        self.drawing_order(frame).into_iter().rev().find(|layer| {
             let drawn = visible[*layer] && !self.layers[*layer].is_group();
             drawn && self.pixel_at(*layer, frame, x, y).is_some_and(|pixel| pixel[3] != 0)
         })
@@ -317,7 +379,9 @@ impl Sprite {
         let mut pictures: Vec<Option<Vec<Color>>> = vec![None];
         let empty = || vec![TRANSPARENT; xs.len() * ys.len()];
 
-        for (layer, visible) in self.layers.iter().zip(self.visibility()) {
+        let visible = self.visibility();
+        for index in self.drawing_order(frame) {
+            let (layer, visible) = (&self.layers[index], visible[index]);
             let level = if self.blend_groups {
                 usize::from(layer.level)
             } else {

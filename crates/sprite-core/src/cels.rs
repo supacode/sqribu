@@ -5,12 +5,21 @@ use std::{
     sync::Arc,
 };
 
-use crate::{Document, Frame, Image, MAX_FRAMES, Sprite, document::Merge};
+use crate::{CanvasError, Document, Image, MAX_FRAMES, Sprite, document::Merge};
 
 #[derive(Clone, Debug)]
 struct Cel {
     image: Arc<Image>,
     opacity: u8,
+}
+
+/// What a frame has of its own, also if its cel is linked.
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    /// The position in [`Cels::cels`].
+    cel: usize,
+    /// See [`Sprite::drawing_order`].
+    z_index: i16,
 }
 
 /// One cel per frame. Linked frames have the very same one, so whatever happens
@@ -19,8 +28,7 @@ struct Cel {
 pub(crate) struct Cels {
     /// In no particular order. Every one is on at least one frame.
     cels: Vec<Cel>,
-    /// The position in `cels` for each frame.
-    frames: Vec<usize>,
+    frames: Vec<Place>,
 }
 
 impl Cels {
@@ -32,7 +40,7 @@ impl Cels {
         };
         Self {
             cels: vec![cel; count],
-            frames: (0..count).collect(),
+            frames: (0..count).map(|cel| Place { cel, z_index: 0 }).collect(),
         }
     }
 
@@ -43,21 +51,28 @@ impl Cels {
     }
 
     pub(crate) fn opacity(&self, frame: usize) -> u8 {
-        self.cels[self.frames[frame]].opacity
+        self.cels[self.frames[frame].cel].opacity
     }
 
     pub(crate) fn set_opacity(&mut self, frame: usize, opacity: u8) {
-        self.cels[self.frames[frame]].opacity = opacity;
+        self.cels[self.frames[frame].cel].opacity = opacity;
+    }
+
+    pub(crate) fn z_index(&self, frame: usize) -> i16 {
+        self.frames[frame].z_index
+    }
+
+    pub(crate) fn set_z_index(&mut self, frame: usize, z_index: i16) {
+        self.frames[frame].z_index = z_index;
     }
 
     pub(crate) fn are_linked(&self, a: usize, b: usize) -> bool {
-        self.frames[a] == self.frames[b]
+        self.frames[a].cel == self.frames[b].cel
     }
 
     /// The first frame that has the same cel, which may be this one.
     pub(crate) fn first_link(&self, frame: usize) -> usize {
-        let same = |other: &usize| *other == self.frames[frame];
-        self.frames.iter().position(same).unwrap_or(frame)
+        self.links(frame).next().unwrap_or(frame)
     }
 
     pub(crate) fn is_linked(&self, frame: usize) -> bool {
@@ -72,7 +87,7 @@ impl Cels {
     /// The first frame of each cel.
     pub(crate) fn firsts(&self) -> Vec<usize> {
         let mut seen = vec![false; self.cels.len()];
-        let new = |frame: &usize| !std::mem::replace(&mut seen[self.frames[*frame]], true);
+        let new = |frame: &usize| !std::mem::replace(&mut seen[self.frames[*frame].cel], true);
         (0..self.frames.len()).filter(new).collect()
     }
 
@@ -80,19 +95,19 @@ impl Cels {
     pub(crate) fn set(&mut self, frame: usize, image: Arc<Image>, opacity: u8) {
         let cel = Cel { image, opacity };
         if self.is_linked(frame) {
-            self.frames[frame] = self.cels.len();
+            self.frames[frame].cel = self.cels.len();
             self.cels.push(cel);
         } else {
-            self.cels[self.frames[frame]] = cel;
+            let place = self.frames[frame].cel;
+            self.cels[place] = cel;
         }
     }
 
+    /// Has a frame look just like `source`, with the same cel.
     pub(crate) fn link(&mut self, frame: usize, source: usize) {
-        if !self.are_linked(frame, source) {
-            let shared = self.frames[source];
-            let before = std::mem::replace(&mut self.frames[frame], shared);
-            self.drop_unused(before);
-        }
+        let place = self.frames[source];
+        let before = std::mem::replace(&mut self.frames[frame], place);
+        self.drop_unused(before.cel);
     }
 
     pub(crate) fn unlink(&mut self, frame: usize) {
@@ -102,7 +117,11 @@ impl Cels {
     }
 
     pub(crate) fn insert(&mut self, frame: usize, image: Arc<Image>, opacity: u8) {
-        self.frames.insert(frame, self.cels.len());
+        let place = Place {
+            cel: self.cels.len(),
+            z_index: 0,
+        };
+        self.frames.insert(frame, place);
         self.cels.push(Cel { image, opacity });
     }
 
@@ -113,23 +132,69 @@ impl Cels {
 
     pub(crate) fn remove(&mut self, frame: usize) {
         let before = self.frames.remove(frame);
-        self.drop_unused(before);
+        self.drop_unused(before.cel);
     }
 
     pub(crate) fn move_frame(&mut self, from: usize, to: usize) {
-        let cel = self.frames.remove(from);
-        self.frames.insert(to, cel);
+        let place = self.frames.remove(from);
+        self.frames.insert(to, place);
     }
 
     fn drop_unused(&mut self, cel: usize) {
-        if self.frames.contains(&cel) {
+        if self.frames.iter().any(|place| place.cel == cel) {
             return;
         }
         self.cels.swap_remove(cel);
         let moved = self.cels.len();
-        for other in self.frames.iter_mut().filter(|other| **other == moved) {
-            *other = cel;
+        for other in self.frames.iter_mut().filter(|other| other.cel == moved) {
+            other.cel = cel;
         }
+    }
+
+    /// Empties a frame, but keeps what it had until [`Self::tidy`].
+    fn vacate(&mut self, frame: usize) {
+        let blank = blank_like(&self[frame]);
+        self.frames[frame] = Place {
+            cel: self.cels.len(),
+            z_index: 0,
+        };
+        self.cels.push(Cel {
+            image: blank,
+            opacity: 255,
+        });
+    }
+
+    /// Puts some frames of `source` here, from the frame `to` on. They stay
+    /// linked to each other. If they are to be `shared`, `source` is what was
+    /// here before, and they also stay linked to the others from there. Needs
+    /// [`Self::tidy`] afterwards.
+    fn put(&mut self, source: &Self, frames: RangeInclusive<usize>, to: usize, shared: bool) {
+        let mut copies = vec![None; source.cels.len()];
+        for (offset, frame) in frames.enumerate() {
+            let Place { cel, z_index } = source.frames[frame];
+            let cel = if shared {
+                cel
+            } else {
+                *copies[cel].get_or_insert_with(|| {
+                    self.cels.push(source.cels[cel].clone());
+                    self.cels.len() - 1
+                })
+            };
+            self.frames[to + offset] = Place { cel, z_index };
+        }
+    }
+
+    /// Drops the cels that no frame has any more.
+    fn tidy(&mut self) {
+        let mut kept = vec![None; self.cels.len()];
+        let mut cels = Vec::new();
+        for place in &mut self.frames {
+            place.cel = *kept[place.cel].get_or_insert_with(|| {
+                cels.push(self.cels[place.cel].clone());
+                cels.len() - 1
+            });
+        }
+        self.cels = cels;
     }
 
     /// Every image once, in the order of the frames.
@@ -147,13 +212,13 @@ impl Index<usize> for Cels {
     type Output = Arc<Image>;
 
     fn index(&self, frame: usize) -> &Arc<Image> {
-        &self.cels[self.frames[frame]].image
+        &self.cels[self.frames[frame].cel].image
     }
 }
 
 impl IndexMut<usize> for Cels {
     fn index_mut(&mut self, frame: usize) -> &mut Arc<Image> {
-        &mut self.cels[self.frames[frame]].image
+        &mut self.cels[self.frames[frame].cel].image
     }
 }
 
@@ -165,6 +230,7 @@ impl PartialEq for Cels {
             && (0..self.frames.len()).all(|frame| {
                 self.first_link(frame) == other.first_link(frame)
                     && self.opacity(frame) == other.opacity(frame)
+                    && self.z_index(frame) == other.z_index(frame)
                     && self[frame] == other[frame]
             })
     }
@@ -199,6 +265,14 @@ impl CelRange {
 
     pub fn contains(&self, layer: usize, frame: usize) -> bool {
         self.layers().contains(&layer) && self.frames().contains(&frame)
+    }
+
+    /// A range of the same size somewhere else, given its first layer and frame.
+    pub fn moved_to(&self, layer: usize, frame: usize) -> Self {
+        Self {
+            layers: (layer, layer + self.layers.1 - self.layers.0),
+            frames: (frame, frame + self.frames.1 - self.frames.0),
+        }
     }
 
     pub fn is_single(&self) -> bool {
@@ -341,15 +415,7 @@ impl Document {
         let layers = self.open_layers(range);
         self.edit(None, |state| {
             let sprite = &mut state.sprite;
-            while sprite.frames.len() <= copies.frames.1 {
-                let last = sprite.frames.len();
-                let frame: Frame = sprite.frames[last - count].clone();
-                sprite.frames.push(frame);
-                for layer in &mut sprite.layers {
-                    let blank = blank_like(&layer.cels[last - 1]);
-                    layer.cels.insert(last, blank, 255);
-                }
-            }
+            sprite.extend_frames(copies.frames.1 + 1, count);
             for layer in layers {
                 let cels = &mut sprite.layers[layer].cels;
                 for frame in range.frames() {
@@ -357,12 +423,125 @@ impl Document {
                         cels.link(frame + count, frame);
                     } else {
                         cels.set(frame + count, Arc::clone(&cels[frame]), cels.opacity(frame));
+                        cels.set_z_index(frame + count, cels.z_index(frame));
                     }
                 }
             }
             state.frame = copies.frames.1.min(state.frame + count);
         });
         copies
+    }
+
+    /// Whether the cels of a range could go to `to`, a range of the same size.
+    /// It may reach past the last frame, but has to start right after it at
+    /// most. Groups in the range are left out, but no cel may end up on one.
+    pub fn can_move_cels(&self, range: &CelRange, to: &CelRange, copy: bool) -> bool {
+        let sprite = &self.state.sprite;
+        let size = |range: &CelRange| range.moved_to(0, 0);
+        let mut cels = std::iter::zip(range.layers(), to.layers())
+            .filter(|(from, _)| !sprite.layers[*from].is_group())
+            .peekable();
+        size(range) == size(to)
+            && range != to
+            && to.layers.1 < sprite.layers.len()
+            && to.frames.0 <= sprite.frames.len()
+            && to.frames.1 < MAX_FRAMES
+            && cels.peek().is_some()
+            && cels.all(|(from, to)| {
+                let open = !sprite.layers[to].is_group() && !sprite.is_locked(to);
+                open && (copy || !sprite.is_locked(from))
+            })
+    }
+
+    /// Moves or copies the cels of a range, over what is there. Adds frames if
+    /// the sprite ends before that. Links between them stay, and also those to
+    /// others on the same layer, except that copies are only linked on layers
+    /// that prefer it. Artwork is cut into tiles on tilemaps, for which their
+    /// tilesets may turn out too small.
+    pub fn move_cels(&mut self, range: &CelRange, to: &CelRange, copy: bool) -> Result<(), CanvasError> {
+        if !self.can_move_cels(range, to, copy) {
+            return Ok(());
+        }
+        self.commit();
+        let mut sprite = self.state.sprite.clone();
+        sprite.extend_frames(to.frames.1 + 1, 1);
+        let mut moving = Vec::new();
+        for (from, to) in std::iter::zip(range.layers(), to.layers()) {
+            if sprite.layers[from].is_group() {
+                continue;
+            }
+            let mut cels = sprite.layers[from].cels.clone();
+            let tilesets = (sprite.layers[from].tileset(), sprite.layers[to].tileset());
+            if tilesets.0 != tilesets.1 {
+                for frame in range.frames() {
+                    // Only once if linked.
+                    if (range.frames.0..frame).all(|other| !cels.are_linked(frame, other)) {
+                        cels[frame] = sprite.converted(&cels[frame], tilesets.0, tilesets.1)?;
+                    }
+                }
+            }
+            moving.push((from, to, cels));
+        }
+        if !copy {
+            for (from, _, _) in &moving {
+                let cels = &mut sprite.layers[*from].cels;
+                range.frames().for_each(|frame| cels.vacate(frame));
+            }
+        }
+        for (from, to_layer, cels) in &moving {
+            let layer = &mut sprite.layers[*to_layer];
+            let shared = from == to_layer && (!copy || layer.continuous);
+            layer.cels.put(cels, range.frames(), to.frames.0, shared);
+        }
+        for layer in range.layers().chain(to.layers()) {
+            sprite.layers[layer].cels.tidy();
+        }
+        let (layer, frame) = (self.state.layer, self.state.frame);
+        self.edit(None, |state| {
+            state.sprite = sprite;
+            if range.contains(layer, frame) {
+                state.layer = layer - range.layers.0 + to.layers.0;
+                state.frame = frame - range.frames.0 + to.frames.0;
+            }
+        });
+        Ok(())
+    }
+
+    /// Shows the cels in a range further in front of the other layers, or
+    /// further behind with a negative number. Those linked to them stay.
+    pub fn shift_cel_order(&mut self, range: &CelRange, by: i16) {
+        self.set_cel_order(range, |z_index| z_index.saturating_add(by));
+    }
+
+    pub fn can_reset_cel_order(&self, range: &CelRange) -> bool {
+        self.open_layers(range).into_iter().any(|layer| {
+            let cels = &self.state.sprite.layers[layer].cels;
+            range.frames().any(|frame| cels.z_index(frame) != 0)
+        })
+    }
+
+    /// Has the layers decide again.
+    pub fn reset_cel_order(&mut self, range: &CelRange) {
+        self.set_cel_order(range, |_| 0);
+    }
+
+    fn set_cel_order(&mut self, range: &CelRange, change: impl Fn(i16) -> i16) {
+        let layers = self.open_layers(range);
+        let differs = |layer: &usize| {
+            let cels = &self.state.sprite.layers[*layer].cels;
+            range.frames().any(|frame| change(cels.z_index(frame)) != cels.z_index(frame))
+        };
+        if !layers.iter().any(differs) {
+            return;
+        }
+        self.edit(None, |state| {
+            for layer in layers {
+                let cels = &mut state.sprite.layers[layer].cels;
+                for frame in range.frames() {
+                    cels.set_z_index(frame, change(cels.z_index(frame)));
+                }
+            }
+        });
     }
 
     /// Whether new frames get links to what a layer has, instead of copies.
@@ -372,6 +551,21 @@ impl Document {
                 let layer = &mut state.sprite.layers[layer];
                 layer.continuous = !layer.continuous;
             });
+        }
+    }
+}
+
+impl Sprite {
+    /// Adds empty frames until there are `count`. Their durations repeat those
+    /// of the last few.
+    fn extend_frames(&mut self, count: usize, repeat: usize) {
+        while self.frames.len() < count {
+            let last = self.frames.len();
+            self.frames.push(self.frames[last - repeat].clone());
+            for layer in &mut self.layers {
+                let blank = blank_like(&layer.cels[last - 1]);
+                layer.cels.insert(last, blank, 255);
+            }
         }
     }
 }
@@ -388,6 +582,7 @@ pub(crate) fn blank_like(image: &Arc<Image>) -> Arc<Image> {
 /// Empties one frame, leaving those linked to it alone.
 pub(crate) fn clear(cels: &mut Cels, frame: usize) {
     cels.set(frame, blank_like(&cels[frame]), 255);
+    cels.set_z_index(frame, 0);
 }
 
 #[cfg(test)]
@@ -572,5 +767,118 @@ mod tests {
         assert_eq!(at(&doc, 0), Some([255, 0, 0, 64]));
         doc.set_layer_opacity(0, 255);
         assert!(!doc.sprite().is_flat());
+    }
+
+    #[test]
+    fn moving_keeps_links_and_copying_makes_new_ones() {
+        let mut doc = four();
+        doc.link_cels(&frames(1, 2));
+        doc.set_cel_opacity(&frames(1, 1), 99);
+        doc.shift_cel_order(&frames(2, 2), 3);
+        // Over itself, and past the end.
+        doc.select_frame(1);
+        doc.move_cels(&frames(1, 2), &frames(2, 3), false).unwrap();
+        assert_eq!(links(&doc, 0), [0, 1, 2, 2]);
+        assert_eq!((at(&doc, 1), at(&doc, 2)), (Some([0; 4]), Some([255, 0, 0, 99])));
+        let z = |doc: &Document| -> Vec<i16> {
+            let layer = &doc.sprite().layers()[0];
+            (0..doc.sprite().frames().len()).map(|frame| layer.z_index(frame)).collect()
+        };
+        assert_eq!((z(&doc), doc.active_frame()), (vec![0, 0, 0, 3], 2));
+        doc.move_cels(&frames(3, 3), &frames(4, 4), false).unwrap();
+        assert_eq!((links(&doc, 0), z(&doc)), (vec![0, 1, 2, 3, 2], vec![0, 0, 0, 0, 3]));
+        // Only right after the end.
+        assert!(!doc.can_move_cels(&frames(4, 4), &frames(6, 6), false));
+
+        doc.move_cels(&frames(2, 4), &frames(0, 2), true).unwrap();
+        assert_eq!(links(&doc, 0), [0, 1, 0, 3, 4]);
+        doc.toggle_layer_continuous(0);
+        doc.move_cels(&frames(0, 0), &frames(1, 1), true).unwrap();
+        assert_eq!(links(&doc, 0), [0, 0, 0, 3, 4]);
+    }
+
+    #[test]
+    fn moving_to_other_layers() {
+        let mut doc = four();
+        doc.link_cels(&frames(1, 2));
+        doc.add_layer();
+        doc.add_layer();
+        doc.group_layer();
+        let cel = |layer, frame| CelRange::between((layer, frame), (layer, frame));
+        // Not onto a group, and from or to a locked layer.
+        assert!(!doc.can_move_cels(&cel(0, 1), &cel(3, 1), false));
+        doc.toggle_layer_locked(0);
+        assert!(!doc.can_move_cels(&cel(0, 1), &cel(1, 1), false));
+        assert!(doc.can_move_cels(&cel(0, 1), &cel(1, 1), true));
+        assert!(!doc.can_move_cels(&cel(1, 1), &cel(0, 1), true));
+        doc.toggle_layer_locked(0);
+
+        doc.select_layer(0);
+        doc.select_frame(2);
+        let range = CelRange::between((0, 1), (1, 2));
+        doc.move_cels(&range, &range.moved_to(1, 0), false).unwrap();
+        assert_eq!((doc.active_layer(), doc.active_frame()), (1, 1));
+        assert_eq!((links(&doc, 0), links(&doc, 1)), (vec![0, 1, 2, 3], vec![0, 0, 2, 3]));
+        assert!(doc.sprite().layers()[0].cel(1).is_blank());
+        doc.undo();
+        assert_eq!(links(&doc, 0), [0, 1, 1, 3]);
+    }
+
+    #[test]
+    fn moving_between_pixels_and_tiles() {
+        let mut doc = four();
+        doc.link_cels(&frames(1, 2));
+        doc.add_tilemap(None, 2, 2);
+        let range = frames(1, 2);
+        doc.move_cels(&range, &range.moved_to(1, 1), false).unwrap();
+        let sprite = doc.sprite();
+        assert_eq!((at(&doc, 1), links(&doc, 1)), (Some(RED), vec![0, 1, 1, 3]));
+        // The empty tile and one with the pixel.
+        assert_eq!((sprite.tilesets()[0].tiles.len(), sprite.layers()[1].cel(1).width()), (2, 2));
+        let before = doc.sprite().flatten(1);
+        doc.move_cels(&range.moved_to(1, 1), &range, false).unwrap();
+        assert!(doc.sprite().layers()[1].cel(1).is_blank());
+        assert_eq!((doc.sprite().flatten(1), links(&doc, 0)), (before, vec![0, 1, 1, 3]));
+    }
+
+    #[test]
+    fn the_order_of_cels_is_that_of_aseprite() {
+        let mut doc = Document::new(1, 1);
+        for _ in 0..3 {
+            doc.add_layer();
+        }
+        doc.select_layer(2);
+        doc.group_layer();
+        // In our own order: two layers, one inside a group, the group, and one
+        // above it. Aseprite counts the group before its contents.
+        let order = |doc: &Document| doc.sprite().drawing_order(0);
+        assert_eq!(order(&doc), [0, 1, 2, 3, 4]);
+        let cel = |layer| CelRange::between((layer, 0), (layer, 0));
+        doc.shift_cel_order(&cel(0), 1);
+        assert_eq!(order(&doc), [1, 0, 3, 2, 4]);
+        doc.shift_cel_order(&cel(4), -1);
+        assert_eq!(order(&doc), [1, 0, 3, 4, 2]);
+        doc.shift_cel_order(&cel(0), i16::MAX);
+        assert_eq!(order(&doc), [1, 3, 4, 2, 0]);
+        // Merged groups stay together, and count as one.
+        doc.state.sprite.blend_groups = true;
+        assert_eq!(order(&doc), [1, 4, 2, 3, 0]);
+        let loaded = decode_aseprite(&encode_aseprite(doc.sprite())).unwrap();
+        assert!(loaded.unsupported.is_empty());
+        assert_eq!(&loaded.sprite, doc.sprite());
+        doc.reset_cel_order(&CelRange::between((0, 0), (4, 0)));
+        assert_eq!(order(&doc), [0, 1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn cels_in_front_are_seen_and_picked() {
+        let mut doc = four();
+        doc.add_layer();
+        doc.select_frame(1);
+        doc.stamp(0, 0, 1, BLUE);
+        doc.commit();
+        assert_eq!((at(&doc, 1), doc.sprite().layer_at(1, 0, 0)), (Some(BLUE), Some(1)));
+        doc.shift_cel_order(&frames(1, 1), 1);
+        assert_eq!((at(&doc, 1), doc.sprite().layer_at(1, 0, 0)), (Some(RED), Some(0)));
     }
 }

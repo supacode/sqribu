@@ -1209,6 +1209,7 @@ impl Document {
                     cels.insert_link(state.frame, from);
                 } else if copy {
                     cels.insert(state.frame, Arc::clone(&cels[from]), cels.opacity(from));
+                    cels.set_z_index(state.frame, cels.z_index(from));
                 } else {
                     cels.insert(state.frame, cels::blank_like(&cels[from]), 255);
                 }
@@ -2290,7 +2291,15 @@ mod tests {
                         (random(sprite.layers.len()), random(sprite.frames.len()))
                     };
                     let range = CelRange::between(cel(), cel());
-                    match random(7) {
+                    match random(11) {
+                        7 | 8 => {
+                            let (layers, frames) = (range.layers(), range.frames());
+                            let to = (random(layers.end() + 2), random(frames.end() + 2));
+                            let to = range.moved_to(to.0, to.1);
+                            doc.move_cels(&range, &to, random(2) == 0).unwrap();
+                        }
+                        9 => doc.shift_cel_order(&range, random(7) as i16 - 3),
+                        10 => doc.reset_cel_order(&range),
                         0 => doc.unlink_cels(&range),
                         1 => doc.set_cel_opacity(&range, random(256) as u8),
                         2 => doc.toggle_layer_continuous(layer),

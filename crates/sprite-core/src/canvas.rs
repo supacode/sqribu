@@ -194,6 +194,34 @@ impl Sprite {
         })
     }
 
+    /// A cel of a layer with the tileset `from`, or none, for one that has `to`.
+    /// Gives the latter more tiles if needed.
+    pub(crate) fn converted(
+        &mut self,
+        cel: &Image,
+        from: Option<usize>,
+        to: Option<usize>,
+    ) -> Result<Arc<Image>, CanvasError> {
+        let (size, whole) = ((self.width, self.height), self.whole());
+        let old = from.map(|index| self.tilesets[index].clone());
+        let pixel = |x, y| match &old {
+            Some(set) => pixel_of(set, cel, x, y),
+            None => cel.get(x, y).unwrap_or(TRANSPARENT),
+        };
+        let Some(to) = to else {
+            return Ok(Arc::new(Image::from_fn(whole, pixel)));
+        };
+        let set = &self.tilesets[to];
+        let mut tiles = Tiles {
+            old: set.clone(),
+            new: set.clone(),
+            known: HashMap::new(),
+        };
+        let cut = tiles.cut(size, pixel)?;
+        self.tilesets[to] = tiles.new;
+        Ok(Arc::new(cut))
+    }
+
     fn map_slices(&mut self, change: impl Fn(SliceKey) -> SliceKey) {
         for key in self.slices.iter_mut().flat_map(|slice| &mut slice.keys) {
             *key = change(*key);

@@ -391,18 +391,20 @@ impl Loader {
         let Some(layer) = layer.index else {
             return Ok(());
         };
-        if z_index != 0 {
-            self.note("per-frame layer order");
-        }
+        let is_group = self.sprite.layers[layer].is_group();
         if kind == 1 {
             let source = usize::from(data.u16()?);
             if source >= self.sprite.frames.len() {
                 return Err(AsepriteError::Damaged);
             }
-            if !self.sprite.layers[layer].is_group() {
+            if !is_group {
                 self.sprite.layers[layer].cels.link(frame, source);
+                self.sprite.layers[layer].cels.set_z_index(frame, z_index);
             }
             return Ok(());
+        }
+        if !is_group {
+            self.sprite.layers[layer].cels.set_z_index(frame, z_index);
         }
         self.sprite.layers[layer].cels.set_opacity(frame, opacity);
         if kind == 3 {
@@ -412,7 +414,7 @@ impl Loader {
             };
         }
         // Pixels only make sense in image layers.
-        if kind > 3 || self.sprite.layers[layer].is_group() || tileset.is_some() {
+        if kind > 3 || is_group || tileset.is_some() {
             self.note("unknown kinds of cels");
             return Ok(());
         }
@@ -870,7 +872,7 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
     out.extend([1, 1, 0, 0, 0, 0, 16, 0, 16, 0]);
     out.resize(HEADER_SIZE, 0);
 
-    let order = file_order(sprite);
+    let order = sprite.groups_first();
     for (index, frame) in sprite.frames.iter().enumerate() {
         let mut chunks = Vec::new();
         if index == 0 {
@@ -898,7 +900,8 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
             let source = layer.cels.first_link(index);
             // Empty ones are left out, unless there is something to know about
             // them. Those are a single empty pixel, or tile.
-            let matters = opacity != 255 || layer.cels.is_linked(index);
+            let z_index = layer.cels.z_index(index);
+            let matters = opacity != 255 || z_index != 0 || layer.cels.is_linked(index);
             let empty = Region {
                 x: 0,
                 y: 0,
@@ -909,7 +912,7 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
             if let Some(region) = region {
                 let tileset = layer.tileset().map(|i| &sprite.tilesets[i]);
                 let link = (source != index).then_some(source);
-                let place = CelPlace { layer: position, opacity, link };
+                let place = CelPlace { layer: position, opacity, z_index, link };
                 chunks.push(cel_chunk(place, cel, region, tileset, transparent));
             }
         }
@@ -925,13 +928,6 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
     let size = out.len() as u32;
     out[..4].copy_from_slice(&size.to_le_bytes());
     out
-}
-
-/// Bottom to top like our own order, but with groups before their contents.
-fn file_order(sprite: &Sprite) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..sprite.layers.len()).collect();
-    order.sort_by_cached_key(|i| (sprite.contents(*i).start, std::cmp::Reverse(*i)));
-    order
 }
 
 fn put16(out: &mut Vec<u8>, value: u16) {
@@ -1036,6 +1032,7 @@ fn put_tiles(out: &mut impl Write, pixels: &[Pixel]) {
 struct CelPlace {
     layer: usize,
     opacity: u8,
+    z_index: i16,
     /// The earlier frame that has the same cel.
     link: Option<usize>,
 }
@@ -1065,7 +1062,8 @@ fn cel_chunk(
         (None, None) => 2,
     };
     put16(&mut body, kind);
-    body.extend([0; 2 + 5]);
+    put16(&mut body, place.z_index as u16);
+    body.extend([0; 5]);
     if let Some(source) = place.link {
         put16(&mut body, source as u16);
         return chunk(CEL, &body);

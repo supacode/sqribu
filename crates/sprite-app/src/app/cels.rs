@@ -1,7 +1,7 @@
 //! The grid below the frames that shows what each layer has on them.
 
 use eframe::egui::{
-    self, Align2, CornerRadius, FontId, PointerButton, Pos2, Rect, Sense, Stroke, StrokeKind, Ui,
+    self, Align2, CornerRadius, CursorIcon, FontId, Key, PointerButton, Pos2, Rect, Sense, Stroke, StrokeKind, Ui,
     UiBuilder, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
@@ -14,6 +14,10 @@ pub(super) const ROW: f32 = 24.0;
 /// How much further in each group moves its contents, up to a few.
 const INDENT: f32 = 8.0;
 const MAX_INDENT: u16 = 5;
+/// How close to its outline a single cel can be grabbed.
+const EDGE: f32 = 5.0;
+/// How far the timeline scrolls at a time when dragging out of it.
+const SCROLL_STEP: f32 = 12.0;
 
 /// Several cels that were selected together.
 #[derive(Clone, Copy)]
@@ -60,9 +64,24 @@ impl Grid {
 
     /// The closest cel to a position, as layer and frame.
     fn closest(&self, pos: Pos2, count: usize) -> Option<(usize, usize)> {
+        let (layer, frame) = self.closest_place(pos)?;
+        Some((layer, frame.min(count - 1)))
+    }
+
+    /// The same, as if the frames went on forever.
+    fn closest_place(&self, pos: Pos2) -> Option<(usize, usize)> {
         let at = (pos - self.corner).max(Vec2::ZERO);
         let row = ((at.y / ROW) as usize).min(self.rows.len().checked_sub(1)?);
-        Some((self.rows[row], ((at.x / self.pitch) as usize).min(count - 1)))
+        Some((self.rows[row], (at.x / self.pitch) as usize))
+    }
+
+    /// What the cels of a range cover, without folded away layers.
+    fn area(&self, range: &CelRange) -> Option<Rect> {
+        let mut rows = (0..self.rows.len()).filter(|row| range.layers().contains(&self.rows[*row]));
+        let top = rows.next()?;
+        let bottom = rows.next_back().unwrap_or(top);
+        let (from, to) = (self.cell(top, *range.frames().start()), self.cell(bottom, *range.frames().end()));
+        Some(from.union(to))
     }
 }
 
@@ -94,14 +113,19 @@ impl App {
         self.project.playback = None;
         let copies = self.project.doc.duplicate_cels(&self.selected_cels(), linked);
         self.show_timeline(true);
+        self.keep_selected(copies);
+    }
+
+    /// Selects a range that has the active cel at a corner.
+    fn keep_selected(&mut self, range: CelRange) {
         self.project.scroll_to_frame = true;
         let to = self.active_cel();
         // The active one is at a corner, so this is the opposite one.
         let other = |range: std::ops::RangeInclusive<usize>, at: usize| {
             if at == *range.end() { *range.start() } else { *range.end() }
         };
-        let from = (other(copies.layers(), to.0), other(copies.frames(), to.1));
-        self.project.cels = Some(CelSelection { range: copies, from, to });
+        let from = (other(range.layers(), to.0), other(range.frames(), to.1));
+        self.project.cels = Some(CelSelection { range, from, to });
     }
 
     pub(super) fn cel_grid(&mut self, ui: &mut Ui, grid: &Grid) {
@@ -119,6 +143,10 @@ impl App {
                 self.cel(&mut cells, grid.cell(row, frame), layer, frame);
             }
         }
+        self.move_cels(&cells, grid);
+        if let Some(Reorder::Cels | Reorder::MoveCels { .. }) = self.reorder {
+            scroll_along(ui, grid.cells);
+        }
         if let Some(Reorder::Cels) = self.reorder
             && let Some(pos) = ui.input(|i| i.pointer.interact_pos())
             && let Some(to) = grid.closest(pos, count)
@@ -127,6 +155,81 @@ impl App {
         {
             self.select_cels(selection.from, to);
         }
+    }
+
+    /// While the selected cels are being dragged, shows where they would go. Lets
+    /// go of them there, too.
+    fn move_cels(&mut self, ui: &Ui, grid: &Grid) {
+        let Some(Reorder::MoveCels { grabbed, moved }) = self.reorder else {
+            return;
+        };
+        let (pos, down, copy, escape) = ui.input(|i| {
+            let modifiers = i.modifiers;
+            (
+                i.pointer.interact_pos(),
+                i.pointer.primary_down(),
+                modifiers.alt || modifiers.command || modifiers.ctrl,
+                i.key_pressed(Key::Escape),
+            )
+        });
+        let Some(place) = pos.and_then(|pos| grid.closest_place(pos)).filter(|_| !escape) else {
+            self.reorder = None;
+            return;
+        };
+        let moved = moved || place != grabbed;
+        self.reorder = Some(Reorder::MoveCels { grabbed, moved });
+        if !moved {
+            if !down {
+                // That was a click.
+                self.select_cels(grabbed, grabbed);
+            }
+            return;
+        }
+        self.project.playback = None;
+
+        let range = self.selected_cels();
+        let sprite = self.project.doc.sprite();
+        let first = |range: std::ops::RangeInclusive<usize>, from: usize, to: usize, most: usize| {
+            (range.start() + to).saturating_sub(from).min(most)
+        };
+        let rest = range.layers().end() - range.layers().start();
+        let to = range.moved_to(
+            first(range.layers(), grabbed.0, place.0, sprite.layers().len() - 1 - rest),
+            first(range.frames(), grabbed.1, place.1, sprite.frames().len()),
+        );
+        let possible = self.project.doc.can_move_cels(&range, &to, copy);
+        if !down {
+            if possible {
+                let result = self.project.doc.move_cels(&range, &to, copy);
+                let failed = result.is_err();
+                self.reshaped(result);
+                if !failed {
+                    self.keep_selected(to);
+                }
+            }
+            return;
+        }
+        ui.set_cursor_icon(match (possible || to == range, copy) {
+            (false, _) => CursorIcon::NoDrop,
+            (true, true) => CursorIcon::Copy,
+            (true, false) => CursorIcon::Grabbing,
+        });
+        if let Some(area) = grid.area(&to) {
+            let area = area.shrink(1.0);
+            let color = if possible { theme::ACCENT_HOVER } else { theme::colors().muted };
+            ui.painter().rect_filled(area, 4.0, color.gamma_multiply(0.25));
+            ui.painter().rect_stroke(area, 4.0, Stroke::new(2.0, color), StrokeKind::Inside);
+        }
+    }
+
+    /// Whether dragging from here moves what is selected. As in Aseprite that is
+    /// its outline, but also anywhere within if there are several.
+    fn grabs(&self, rect: Rect, cel: (usize, usize), pos: Pos2) -> bool {
+        let range = self.selected_cels();
+        let layers = self.project.doc.sprite().layers();
+        range.contains(cel.0, cel.1)
+            && range.layers().any(|layer| !layers[layer].is_group())
+            && (!range.is_single() || !rect.shrink(EDGE).contains(pos))
     }
 
     /// The layer that a row is about.
@@ -241,10 +344,29 @@ impl App {
                 painter.circle_filled(center, 5.0, colors.panel);
                 painter.circle_filled(center, 5.0, color.gamma_multiply(strength));
             }
+            let z_index = layer.z_index(frame);
+            if z_index != 0 {
+                // In the corner, where the bars of links do not reach.
+                let place = rect.right_top() + vec2(-5.0, 0.0);
+                let sign = if z_index > 0 { '+' } else { '−' };
+                let text = format!("{sign}{}", z_index.unsigned_abs());
+                painter.text(place, Align2::RIGHT_TOP, text, FontId::proportional(9.0), colors.text);
+            }
         }
 
         let (pressed, shift) = ui.input(|i| (i.pointer.primary_pressed(), i.modifiers.shift));
-        if response.is_pointer_button_down_on() && pressed && self.reorder.is_none() {
+        let grabs = !shift
+            && self.reorder.is_none()
+            && response.hover_pos().is_some_and(|pos| self.grabs(rect, (index, frame), pos));
+        if grabs {
+            ui.set_cursor_icon(CursorIcon::Grab);
+        }
+        if grabs && response.is_pointer_button_down_on() && pressed {
+            self.reorder = Some(Reorder::MoveCels {
+                grabbed: (index, frame),
+                moved: false,
+            });
+        } else if response.is_pointer_button_down_on() && pressed && self.reorder.is_none() {
             let to = (index, frame);
             let before = self.project.cels.filter(|cels| cels.to == self.active_cel());
             let from = match before {
@@ -263,10 +385,19 @@ impl App {
         }
         self.context_menu(&response, Self::cel_menu);
         let layer = &self.project.doc.sprite().layers()[index];
-        let opacity = layer.cel_opacity(frame);
-        if !layer.is_group() && opacity != 255 {
-            let percent = (f32::from(opacity) / 2.55).round();
-            response.on_hover_text(format!("Opacity {percent}%"));
+        let (opacity, z_index) = (layer.cel_opacity(frame), layer.z_index(frame));
+        let mut notes = Vec::new();
+        if opacity != 255 {
+            notes.push(format!("Opacity {}%", (f32::from(opacity) / 2.55).round()));
+        }
+        if z_index != 0 {
+            let place = if z_index > 0 { "in front" } else { "behind" };
+            let count = z_index.unsigned_abs();
+            let layers = if count == 1 { "layer" } else { "layers" };
+            notes.push(format!("Moved {count} {layers} further {place}"));
+        }
+        if !layer.is_group() && !notes.is_empty() && self.reorder.is_none() {
+            response.on_hover_text(notes.join("\n"));
         }
     }
 
@@ -286,5 +417,25 @@ impl App {
             );
             ui.scroll_to_rect(rect, None);
         }
+    }
+}
+
+/// Scrolls on while something is dragged out of the cels.
+fn scroll_along(ui: &Ui, cells: Rect) {
+    let Some(pos) = ui.input(|i| i.pointer.interact_pos()) else {
+        return;
+    };
+    let step = |pos: f32, from: f32, to: f32| match pos {
+        pos if pos < from => SCROLL_STEP,
+        pos if pos > to => -SCROLL_STEP,
+        _ => 0.0,
+    };
+    let delta = vec2(
+        step(pos.x, cells.left(), cells.right()),
+        step(pos.y, cells.top(), cells.bottom()),
+    );
+    if delta != Vec2::ZERO {
+        ui.scroll_with_delta_animation(delta, egui::style::ScrollAnimation::none());
+        ui.request_repaint();
     }
 }
