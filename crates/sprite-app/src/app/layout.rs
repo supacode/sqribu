@@ -90,6 +90,19 @@ impl Section {
         }
     }
 
+    pub(super) fn icon(self) -> &'static str {
+        match self {
+            Self::Canvas => icon::IMAGE,
+            Self::Layers => icon::STACK,
+            Self::Palette => icon::PALETTE,
+            Self::Timeline => icon::FILM_STRIP,
+            Self::Color => icon::DROP_HALF,
+            Self::Tileset => icon::GRID_FOUR,
+            Self::Slices => icon::BOUNDING_BOX,
+            Self::Preview => icon::MONITOR_PLAY,
+        }
+    }
+
     /// For those that fill the space they have: how much they need at least.
     fn fills(self) -> Option<f32> {
         match self {

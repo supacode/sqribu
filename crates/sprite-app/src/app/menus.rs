@@ -3,33 +3,240 @@
 
 use std::path::Path;
 
-use eframe::egui::{Popup, Pos2, Response, Ui};
+use eframe::egui::{Event, Key, Modifiers, Popup, Pos2, Response};
+use egui_phosphor::regular as icon;
 use sprite_core::{Color, Tile, Transform};
 
-use super::{App, Command, Tool, menu_style};
+use super::{
+    App, Command, Section, Tool,
+    commands::TRANSFORMS,
+    menu::Menu,
+    projects::TabAction,
+    system_menu::Choice,
+    theme,
+};
+#[cfg(target_os = "macos")]
+use super::system_menu::SystemMenu;
 
 /// Longer names are cut off in menus.
 const NAME_LENGTH: usize = 24;
 
-type Chosen = Option<Command>;
+/// A menu of the system on its way to the screen.
+pub(super) enum Opening {
+    Commands(Menu),
+    /// For the tab of a sprite.
+    Tab(Menu<TabAction>),
+}
 
 impl App {
+    /// Uses the menus of the system instead of our own, where it has them.
+    #[cfg(target_os = "macos")]
+    pub fn use_system_menus(&mut self) {
+        let titles = self.bar_menus().into_iter().map(|(title, _)| title);
+        self.system_menu = SystemMenu::new(&self.ctx, &titles.collect::<Vec<_>>());
+    }
+
+    pub(super) fn has_system_menus(&self) -> bool {
+        self.system_menu.is_some()
+    }
+
+    /// The menus of the bar with their titles.
+    pub(super) fn bar_menus(&self) -> Vec<(&'static str, Menu)> {
+        let menu = |build: &dyn Fn(&mut Menu)| {
+            let mut menu = Menu::default();
+            build(&mut menu);
+            menu
+        };
+        vec![
+            ("File", menu(&|menu| self.file_menu(menu))),
+            ("Edit", menu(&|menu| self.edit_menu(menu))),
+            ("Sprite", menu(&|menu| self.sprite_menu(menu))),
+            ("Layer", menu(&|menu| self.layer_menu(menu))),
+            ("Frame", menu(&|menu| self.frame_menu(menu))),
+            ("View", menu(&|menu| self.view_menu(menu))),
+            ("Help", menu(&|menu| self.item(menu, Command::Shortcuts))),
+        ]
+    }
+
+    fn file_menu(&self, menu: &mut Menu) {
+        self.item(menu, Command::New);
+        self.item(menu, Command::Open);
+        menu.separator();
+        self.item(menu, Command::Save);
+        self.item(menu, Command::SaveAs);
+        menu.separator();
+        self.item(menu, Command::ExportFrame);
+        self.item(menu, Command::ExportSheet);
+        menu.separator();
+        self.item(menu, Command::CloseTab);
+        self.item(menu, Command::CloseAllTabs);
+        // macOS has it in the menu of the app.
+        if !self.has_system_menus() {
+            self.item(menu, Command::Quit);
+        }
+    }
+
+    fn edit_menu(&self, menu: &mut Menu) {
+        self.item(menu, Command::Undo);
+        self.item(menu, Command::Redo);
+        menu.separator();
+        for command in [Command::Cut, Command::Copy, Command::Paste, Command::Clear] {
+            self.item(menu, command);
+        }
+        menu.separator();
+        for command in [Command::SelectAll, Command::Deselect, Command::InvertSelection] {
+            self.item(menu, command);
+        }
+        menu.separator();
+        for transform in TRANSFORMS {
+            self.item(menu, Command::Transform(transform));
+        }
+        menu.separator();
+        self.check_item(menu, self.right_click_menus, Command::ToggleRightClickMenus);
+    }
+
+    fn sprite_menu(&self, menu: &mut Menu) {
+        let indexed = self.project.doc.sprite().is_indexed();
+        self.item(menu, if indexed { Command::ConvertToRgb } else { Command::ConvertToIndexed });
+    }
+
+    fn view_menu(&self, menu: &mut Menu) {
+        self.zoom_items(menu);
+        for group in Section::MENU {
+            menu.separator();
+            for section in *group {
+                let command = match section {
+                    Section::Timeline => Command::ToggleTimeline,
+                    _ => Command::ToggleSection(*section),
+                };
+                self.check_item(menu, self.layout.is_open(*section), command);
+            }
+        }
+        menu.separator();
+        self.check_item(menu, self.onion.on, Command::ToggleOnionSkin);
+        self.check_item(menu, theme::is_light(), Command::ToggleLightMode);
+        menu.separator();
+        self.item(menu, Command::ResetLayout);
+    }
+
+    /// Opens the system menu that was asked for, and returns what was chosen
+    /// from any of them.
+    pub(super) fn system_choice(&mut self) -> Option<Command> {
+        // Only now, as the last frame has to be on screen before this waits.
+        let opening = self.opening.take();
+        let system = self.system_menu.as_ref()?;
+        if let Some((opening, at)) = &opening {
+            let at = at.map(|at| at * self.ctx.zoom_factor());
+            match opening {
+                Opening::Commands(menu) => system.open(menu, at),
+                Opening::Tab(menu) => system.open(menu, at),
+            }
+        }
+        for choice in system.choices() {
+            let command = match choice {
+                Choice::Command(command) => command,
+                Choice::Context(index) => match opening.as_ref().map(|(opening, _)| opening) {
+                    Some(Opening::Commands(menu)) => action(menu, index)?,
+                    Some(Opening::Tab(menu)) => {
+                        let action = action(menu, index)?;
+                        return self.run_on_tab(action);
+                    }
+                    None => continue,
+                },
+            };
+            // Dialogs come first.
+            if self.dialog.is_some() {
+                return None;
+            }
+            if self.ctx.text_edit_focused() && self.edit_text(command) {
+                return None;
+            }
+            return self.can_run(command).then_some(command);
+        }
+        None
+    }
+
+    /// While something is being typed, the system's Edit menu is about that.
+    /// Returns whether the command was for it.
+    fn edit_text(&self, command: Command) -> bool {
+        let key = |key, modifiers| Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        let command_key = Modifiers::MAC_CMD | Modifiers::COMMAND;
+        let event = match command {
+            Command::Cut => Event::Cut,
+            Command::Copy => Event::Copy,
+            Command::Undo => key(Key::Z, command_key),
+            Command::Redo => key(Key::Z, command_key | Modifiers::SHIFT),
+            Command::SelectAll => key(Key::A, command_key),
+            Command::Paste => {
+                self.request_paste();
+                return true;
+            }
+            _ => return false,
+        };
+        self.ctx.input_mut(|i| i.events.push(event));
+        true
+    }
+
+    /// Brings the system's menu bar up to date.
+    pub(super) fn update_system_menu(&mut self) {
+        if !self.has_system_menus() {
+            return;
+        }
+        let mut menus: Vec<_> = self.bar_menus().into_iter().map(|(_, menu)| menu).collect();
+        let (blocked, typing) = (self.dialog.is_some(), self.ctx.text_edit_focused());
+        for entry in menus.iter_mut().flat_map(Menu::entries_mut) {
+            let for_text = matches!(
+                entry.action,
+                Command::Cut
+                    | Command::Copy
+                    | Command::Paste
+                    | Command::SelectAll
+                    | Command::Undo
+                    | Command::Redo
+            );
+            entry.enabled = !blocked && (entry.enabled || (typing && for_text));
+        }
+        if let Some(system) = &mut self.system_menu {
+            system.update(menus);
+        }
+    }
+
+    /// Asks for a menu of the system. Without a position it is at the pointer.
+    pub(super) fn open_system_menu(&mut self, menu: Opening, at: Option<Pos2>) {
+        self.opening = Some((menu, at));
+        self.ctx.request_repaint();
+    }
+
     /// Shows a menu when something is right-clicked.
     pub(super) fn context_menu(
         &mut self,
         response: &Response,
-        menu: impl FnOnce(&Self, &mut Ui, &mut Chosen),
+        build: impl FnOnce(&Self, &mut Menu),
     ) {
-        self.show_menu(Popup::context_menu(response), menu);
+        self.show_menu(Popup::context_menu(response), response.secondary_clicked(), build);
     }
 
-    fn show_menu(&mut self, popup: Popup<'_>, menu: impl FnOnce(&Self, &mut Ui, &mut Chosen)) {
-        let mut chosen = None;
-        popup.show(|ui| {
-            menu_style(ui);
-            menu(self, ui, &mut chosen);
+    /// `opens` is whether it was asked for just now.
+    fn show_menu(&mut self, popup: Popup<'_>, opens: bool, build: impl FnOnce(&Self, &mut Menu)) {
+        let mut menu = Menu::default();
+        if self.has_system_menus() {
+            if opens {
+                build(self, &mut menu);
+                self.open_system_menu(Opening::Commands(menu), None);
+            }
+            return;
+        }
+        let chosen = popup.show(|ui| {
+            build(self, &mut menu);
+            menu.show(ui)
         });
-        self.command = chosen.or(self.command);
+        self.command = chosen.and_then(|chosen| chosen.inner).or(self.command);
     }
 
     // The canvas.
@@ -44,10 +251,12 @@ impl App {
 
     pub(super) fn canvas_context_menu(&mut self, response: &Response, tool_wanted: bool) {
         let mut popup = Popup::context_menu(response);
+        let mut opens = false;
         if response.secondary_clicked() {
             let pos = response.interact_pointer_pos();
             match pos.filter(|pos| !tool_wanted && self.opens_menu(*pos)) {
                 Some(pos) => {
+                    opens = true;
                     // The menu is about the frame that was clicked.
                     self.project.playback = None;
                     self.menu_at = self.project.canvas.pixel_at(pos, self.canvas_rect);
@@ -58,215 +267,236 @@ impl App {
                 None => popup = popup.open_memory(None),
             }
         }
-        self.show_menu(popup, |app, ui, chosen| {
+        self.show_menu(popup, opens, |app, menu| {
             if app.tool == Tool::Slice && app.selected_slice().is_some() {
-                app.slice_menu(ui, chosen);
+                app.slice_menu(menu);
             } else {
-                app.canvas_menu(ui, chosen);
+                app.canvas_menu(menu);
             }
         });
     }
 
-    fn canvas_menu(&self, ui: &mut Ui, chosen: &mut Chosen) {
+    fn canvas_menu(&self, menu: &mut Menu) {
         let doc = &self.project.doc;
         let sprite = doc.sprite();
         let (layer, frame) = (doc.active_layer(), doc.active_frame());
         let at = self.menu_at;
-        let top = ui.cursor().top();
         if sprite.contains(at.0, at.1) {
             let pick = |secondary| Command::Pick { at, secondary };
             if doc.places_tiles() {
                 let tile = sprite.tile_at(layer, frame, at.0, at.1);
                 if tile.is_some_and(|tile| tile != Tile::EMPTY) {
-                    self.item_as(ui, chosen, "Pick Tile", pick(false));
+                    self.item_with(menu, icon::EYEDROPPER, "Pick Tile", pick(false));
                 }
             } else if sprite.color_at(frame, at.0, at.1).is_some_and(|c| c[3] != 0) {
-                self.item(ui, chosen, pick(false));
-                self.item(ui, chosen, pick(true));
+                self.item(menu, pick(false));
+                self.item(menu, pick(true));
             }
             if let Some(found) = sprite.layer_at(frame, at.0, at.1).filter(|i| *i != layer) {
                 let label = format!("Go to “{}”", shorten(&sprite.layers()[found].name));
-                self.item_as(ui, chosen, &label, Command::SelectLayer(found));
+                self.item_as(menu, &label, Command::SelectLayer(found));
             }
             // Says why drawing does not work, and helps with it.
             let active = &sprite.layers()[layer];
             if !active.visible {
-                self.item_as(ui, chosen, "Show Layer", Command::ToggleLayerVisible);
+                self.item_as(menu, "Show Layer", Command::ToggleLayerVisible);
             }
             if active.locked {
-                self.item_as(ui, chosen, "Unlock Layer", Command::ToggleLayerLocked);
+                let icon = icon::LOCK_SIMPLE_OPEN;
+                self.item_with(menu, icon, "Unlock Layer", Command::ToggleLayerLocked);
             }
         }
-        if ui.cursor().top() > top {
-            ui.separator();
-        }
-        self.item(ui, chosen, Command::Undo);
-        self.item(ui, chosen, Command::Redo);
-        ui.separator();
+        menu.separator();
+        self.item(menu, Command::Undo);
+        self.item(menu, Command::Redo);
+        menu.separator();
         for command in [Command::Cut, Command::Copy, Command::Paste, Command::Clear] {
-            self.item(ui, chosen, command);
+            self.item(menu, command);
         }
         if doc.selection().is_some() {
-            self.item(ui, chosen, Command::Deselect);
-            ui.separator();
+            self.item(menu, Command::Deselect);
+            menu.separator();
             for transform in [Transform::FlipX, Transform::FlipY, Transform::Clockwise] {
-                self.item(ui, chosen, Command::Transform(transform));
+                self.item(menu, Command::Transform(transform));
             }
         }
-        ui.separator();
-        self.zoom_items(ui, chosen);
-        ui.separator();
-        self.item(ui, chosen, Command::ExportFrame);
-        ui.separator();
+        menu.separator();
+        self.zoom_items(menu);
+        menu.separator();
+        self.item(menu, Command::ExportFrame);
+        menu.separator();
         let label = if self.right_click_menus {
             "Paint with Right-Click Instead"
         } else {
             "Open Menus with Right-Click"
         };
-        self.item_as(ui, chosen, label, Command::ToggleRightClickMenus);
+        self.item_as(menu, label, Command::ToggleRightClickMenus);
     }
 
-    pub(super) fn zoom_items(&self, ui: &mut Ui, chosen: &mut Chosen) {
+    pub(super) fn zoom_items(&self, menu: &mut Menu) {
         for command in [Command::ZoomIn, Command::ZoomOut, Command::Fit] {
-            self.item(ui, chosen, command);
+            self.item(menu, command);
         }
     }
 
     // Layers.
 
-    pub(super) fn layer_menu(&self, ui: &mut Ui, chosen: &mut Chosen) {
+    pub(super) fn layer_menu(&self, menu: &mut Menu) {
         let doc = &self.project.doc;
         let layer = &doc.sprite().layers()[doc.active_layer()];
-        self.new_layer_items(ui, chosen);
-        ui.separator();
-        self.item(ui, chosen, Command::RenameLayer);
-        self.item(ui, chosen, Command::DuplicateLayer);
-        let label = if layer.visible { "Hide Layer" } else { "Show Layer" };
-        self.item_as(ui, chosen, label, Command::ToggleLayerVisible);
-        let label = if layer.locked { "Unlock Layer" } else { "Lock Layer" };
-        self.item_as(ui, chosen, label, Command::ToggleLayerLocked);
-        ui.separator();
-        self.item(ui, chosen, Command::Group);
+        self.new_layer_items(menu);
+        menu.separator();
+        self.item(menu, Command::RenameLayer);
+        self.item(menu, Command::DuplicateLayer);
+        let (icon, label) = if layer.visible {
+            (icon::EYE_CLOSED, "Hide Layer")
+        } else {
+            (icon::EYE, "Show Layer")
+        };
+        self.item_with(menu, icon, label, Command::ToggleLayerVisible);
+        let (icon, label) = if layer.locked {
+            (icon::LOCK_SIMPLE_OPEN, "Unlock Layer")
+        } else {
+            (icon::LOCK_SIMPLE, "Lock Layer")
+        };
+        self.item_with(menu, icon, label, Command::ToggleLayerLocked);
+        menu.separator();
+        self.item(menu, Command::Group);
         if layer.is_group() {
-            self.item(ui, chosen, Command::Ungroup);
-            let label = if layer.collapsed { "Expand Group" } else { "Collapse Group" };
-            self.item_as(ui, chosen, label, Command::ToggleGroupCollapsed);
+            self.item(menu, Command::Ungroup);
+            let (icon, label) = if layer.collapsed {
+                (icon::ARROWS_OUT_LINE_VERTICAL, "Expand Group")
+            } else {
+                (icon::ARROWS_IN_LINE_VERTICAL, "Collapse Group")
+            };
+            self.item_with(menu, icon, label, Command::ToggleGroupCollapsed);
         }
-        ui.separator();
+        menu.separator();
         if !layer.is_group() {
-            self.item(ui, chosen, Command::Clear);
+            self.item(menu, Command::Clear);
         }
-        self.item(ui, chosen, Command::DeleteLayer);
+        self.item(menu, Command::DeleteLayer);
     }
 
     /// For the space below the layers.
-    pub(super) fn new_layer_items(&self, ui: &mut Ui, chosen: &mut Chosen) {
-        self.item(ui, chosen, Command::NewLayer);
-        self.item(ui, chosen, Command::NewTilemap);
+    pub(super) fn new_layer_items(&self, menu: &mut Menu) {
+        self.item(menu, Command::NewLayer);
+        self.item(menu, Command::NewTilemap);
     }
 
     // The timeline.
 
-    pub(super) fn frame_menu(&self, ui: &mut Ui, chosen: &mut Chosen) {
+    pub(super) fn frame_menu(&self, menu: &mut Menu) {
         let doc = &self.project.doc;
-        self.new_frame_items(ui, chosen);
-        ui.separator();
-        self.play_item(ui, chosen);
+        self.new_frame_items(menu);
+        menu.separator();
+        self.play_item(menu);
         let duration = doc.sprite().frames()[doc.active_frame()].duration_ms;
         let label = format!("Use {duration} ms for All Frames");
-        self.item_as(ui, chosen, &label, Command::UseDurationForAll);
-        self.item(ui, chosen, Command::ExportFrame);
-        ui.separator();
-        self.item(ui, chosen, Command::DeleteFrame);
+        self.item_as(menu, &label, Command::UseDurationForAll);
+        self.item(menu, Command::ExportFrame);
+        menu.separator();
+        self.item(menu, Command::DeleteFrame);
     }
 
     /// For the space next to the frames, too.
-    pub(super) fn new_frame_items(&self, ui: &mut Ui, chosen: &mut Chosen) {
-        self.item(ui, chosen, Command::NewFrame);
-        self.item(ui, chosen, Command::NewEmptyFrame);
-        self.item(ui, chosen, Command::NewTag);
+    pub(super) fn new_frame_items(&self, menu: &mut Menu) {
+        self.item(menu, Command::NewFrame);
+        self.item(menu, Command::NewEmptyFrame);
+        self.item(menu, Command::NewTag);
     }
 
-    fn play_item(&self, ui: &mut Ui, chosen: &mut Chosen) {
-        let label = if self.is_playing() { "Pause" } else { "Play" };
-        self.item_as(ui, chosen, label, Command::Play);
+    fn play_item(&self, menu: &mut Menu) {
+        let (icon, label) = if self.is_playing() {
+            (icon::PAUSE, "Pause")
+        } else {
+            (icon::PLAY, "Play")
+        };
+        self.item_with(menu, icon, label, Command::Play);
     }
 
-    pub(super) fn tag_menu(&self, ui: &mut Ui, chosen: &mut Chosen, index: usize) {
+    pub(super) fn tag_menu(&self, menu: &mut Menu, index: usize) {
         let Some(tag) = self.project.doc.sprite().tags().get(index) else {
             return;
         };
-        self.item(ui, chosen, Command::EditTag(index));
-        ui.separator();
-        self.item_as(ui, chosen, "Go to First Frame", Command::GoToFrame(tag.from));
-        self.item_as(ui, chosen, "Go to Last Frame", Command::GoToFrame(tag.to));
-        ui.separator();
-        self.item(ui, chosen, Command::DeleteTag(index));
+        self.item(menu, Command::EditTag(index));
+        menu.separator();
+        for (icon, label, frame) in [
+            (icon::SKIP_BACK, "Go to First Frame", tag.from),
+            (icon::SKIP_FORWARD, "Go to Last Frame", tag.to),
+        ] {
+            self.item_with(menu, icon, label, Command::GoToFrame(frame));
+        }
+        menu.separator();
+        self.item(menu, Command::DeleteTag(index));
     }
 
-    pub(super) fn preview_menu(&self, ui: &mut Ui, chosen: &mut Chosen) {
-        self.play_item(ui, chosen);
-        ui.separator();
-        self.item(ui, chosen, Command::ExportFrame);
-        self.item(ui, chosen, Command::ExportSheet);
+    pub(super) fn preview_menu(&self, menu: &mut Menu) {
+        self.play_item(menu);
+        menu.separator();
+        self.item(menu, Command::ExportFrame);
+        self.item(menu, Command::ExportSheet);
     }
 
     // Slices and tiles.
 
-    pub(super) fn slice_menu(&self, ui: &mut Ui, chosen: &mut Chosen) {
+    pub(super) fn slice_menu(&self, menu: &mut Menu) {
         let key = self.slice_key();
-        self.item(ui, chosen, Command::RenameSlice);
-        self.item(ui, chosen, Command::DuplicateSlice);
-        ui.separator();
+        self.item(menu, Command::RenameSlice);
+        self.item(menu, Command::DuplicateSlice);
+        menu.separator();
         let nine = key.is_some_and(|key| key.center.is_some());
         let label = if nine { "Remove 9-Slice" } else { "Add 9-Slice" };
-        self.item_as(ui, chosen, label, Command::ToggleNineSlice);
+        self.item_as(menu, label, Command::ToggleNineSlice);
         let pivot = key.is_some_and(|key| key.pivot.is_some());
         let label = if pivot { "Remove Pivot" } else { "Add Pivot" };
-        self.item_as(ui, chosen, label, Command::TogglePivot);
+        self.item_as(menu, label, Command::TogglePivot);
         if self.project.doc.sprite().frames().len() > 1 {
-            self.item(ui, chosen, Command::ChangeSliceFromHere);
+            self.item(menu, Command::ChangeSliceFromHere);
         }
-        ui.separator();
-        self.item(ui, chosen, Command::ExportSlice);
-        ui.separator();
-        self.item(ui, chosen, Command::DeleteSlice);
+        menu.separator();
+        self.item(menu, Command::ExportSlice);
+        menu.separator();
+        self.item(menu, Command::DeleteSlice);
     }
 
-    pub(super) fn tile_menu(&self, ui: &mut Ui, chosen: &mut Chosen) {
-        self.item(ui, chosen, Command::FlipTileX);
-        self.item(ui, chosen, Command::FlipTileY);
-        self.item(ui, chosen, Command::SwapTileAxes);
-        ui.separator();
-        self.item(ui, chosen, Command::DeleteTile);
+    pub(super) fn tile_menu(&self, menu: &mut Menu) {
+        self.item(menu, Command::FlipTileX);
+        self.item(menu, Command::FlipTileY);
+        self.item(menu, Command::SwapTileAxes);
+        menu.separator();
+        self.item(menu, Command::DeleteTile);
     }
 
     // Colors.
 
     /// For one of the two drawing colors.
-    pub(super) fn color_menu(&self, ui: &mut Ui, chosen: &mut Chosen, color: Color) {
-        self.item(ui, chosen, Command::CopyHex(color));
-        self.item(ui, chosen, Command::AddToPalette(color));
-        ui.separator();
-        self.item(ui, chosen, Command::SwapColors);
+    pub(super) fn color_menu(&self, menu: &mut Menu, color: Color) {
+        self.item(menu, Command::CopyHex(color));
+        self.item(menu, Command::AddToPalette(color));
+        menu.separator();
+        self.item(menu, Command::SwapColors);
     }
 
     pub(super) fn swatch_menu(
         &self,
-        ui: &mut Ui,
-        chosen: &mut Chosen,
+        menu: &mut Menu,
         index: usize,
         color: Color,
     ) {
         for secondary in [false, true] {
-            self.item(ui, chosen, Command::UsePaletteColor { index, secondary });
+            self.item(menu, Command::UsePaletteColor { index, secondary });
         }
-        ui.separator();
-        self.item(ui, chosen, Command::EditPaletteColor(index));
-        self.item(ui, chosen, Command::CopyHex(color));
-        ui.separator();
-        self.item(ui, chosen, Command::DeletePaletteColor(index));
+        menu.separator();
+        self.item(menu, Command::EditPaletteColor(index));
+        self.item(menu, Command::CopyHex(color));
+        menu.separator();
+        self.item(menu, Command::DeletePaletteColor(index));
     }
+}
+
+fn action<A: Clone>(menu: &Menu<A>, index: usize) -> Option<A> {
+    Some(menu.entries().get(index)?.as_ref()?.action.clone())
 }
 
 fn shorten(name: &str) -> String {

@@ -73,7 +73,7 @@ impl App {
             if response.clicked() {
                 self.command = Some(Command::EditTag(index));
             }
-            self.context_menu(&response, |app, ui, chosen| app.tag_menu(ui, chosen, index));
+            self.context_menu(&response, |app, menu| app.tag_menu(menu, index));
             response.on_hover_text(hint);
         }
     }
