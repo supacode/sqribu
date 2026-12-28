@@ -157,6 +157,12 @@ enum Reorder {
     Frame,
     /// Selecting several, rather.
     Cels,
+    /// Those selected, by the one that was grabbed: its layer and frame.
+    MoveCels {
+        grabbed: (usize, usize),
+        /// Whether the pointer has been on another one since.
+        moved: bool,
+    },
     Project,
 }
 
@@ -1539,6 +1545,15 @@ impl App {
                 let cels = self.selected_cels();
                 self.project.doc.clear_cels(&cels);
             },
+            Command::CelForward | Command::CelBackward => {
+                let cels = self.selected_cels();
+                let by = if command == Command::CelForward { 1 } else { -1 };
+                self.project.doc.shift_cel_order(&cels, by);
+            }
+            Command::ResetCelOrder => {
+                let cels = self.selected_cels();
+                self.project.doc.reset_cel_order(&cels);
+            }
             Command::UseDurationForAll => self.project.doc.use_duration_for_all(),
             Command::PreviousFrame => self.step_frame(false),
             Command::NextFrame => self.step_frame(true),

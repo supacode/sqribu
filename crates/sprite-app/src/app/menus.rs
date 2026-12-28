@@ -489,6 +489,10 @@ impl App {
         self.item(menu, Command::LinkCels);
         item(menu, Command::UnlinkCels, "Unlink Cels");
         item(menu, Command::ClearCels, "Clear Cels");
+        menu.separator();
+        item(menu, Command::CelForward, "Bring Cels Forward");
+        item(menu, Command::CelBackward, "Send Cels Backward");
+        self.item(menu, Command::ResetCelOrder);
     }
 
     /// For the space next to the frames, too.

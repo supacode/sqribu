@@ -416,6 +416,8 @@ fn symbol(icon: &str) -> &'static str {
         icon::TAG => "tag",
         icon::CROSSHAIR_SIMPLE => "scope",
         icon::ARROW_LINE_RIGHT => "arrow.right.to.line",
+        icon::ARROW_LINE_UP => "arrow.up.to.line",
+        icon::ARROW_LINE_DOWN => "arrow.down.to.line",
         icon::SWAP => "arrow.up.arrow.down",
         icon::TRASH => "trash",
         icon::MAGNIFYING_GLASS_PLUS => "plus.magnifyingglass",

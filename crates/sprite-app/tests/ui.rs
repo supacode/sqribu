@@ -1402,6 +1402,80 @@ fn linking_cels_in_the_timeline() {
 }
 
 #[test]
+fn moving_cels_in_the_timeline() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 4), (4, 4));
+    press(&mut harness, Modifiers::ALT, Key::M);
+    press(&mut harness, Modifiers::ALT, Key::B);
+    press(&mut harness, Modifiers::SHIFT, Key::N);
+    let painted = |harness: &Harness<'_, Option<App>>| -> Vec<Vec<bool>> {
+        let sprite = app(harness).document().sprite();
+        let frames = 0..sprite.frames().len();
+        let row = |layer: &sprite_core::Layer| frames.clone().map(|f| !layer.cel(f).is_blank()).collect();
+        sprite.layers().iter().map(row).collect()
+    };
+    assert_eq!(painted(&harness), [[true, true, false], [false; 3]]);
+
+    // Several are moved by dragging from anywhere within.
+    let place = |harness: &Harness<'_, Option<App>>, layer, frame| cel(harness, &format!("Layer {layer}"), frame);
+    let (first, second) = (place(&harness, 1, 1), place(&harness, 1, 2));
+    drag_to(&mut harness, first, second);
+    let above = place(&harness, 2, 3);
+    drag_to(&mut harness, second, above);
+    assert_eq!(painted(&harness), [[false; 3], [false, true, true]]);
+    assert!(app(&harness).document().sprite().layers()[1].are_linked(1, 2));
+    let range = app(&harness).selected_cels();
+    assert_eq!((range.layers(), range.frames()), (1..=1, 1..=2));
+
+    // Alt copies, also past the last frame.
+    let right = above + Vec2::new(54.0, 0.0);
+    harness.event(Event::ModifiersChanged(Modifiers::ALT));
+    drag_to(&mut harness, above, right);
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    assert_eq!(painted(&harness), [vec![false; 4], vec![false, true, true, true]]);
+
+    // Escape leaves everything as it was, and so does coming back.
+    let before = painted(&harness);
+    let below = place(&harness, 1, 4);
+    let from = place(&harness, 2, 4);
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(below));
+    harness.run();
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    button(&mut harness, below, false);
+    assert_eq!(painted(&harness), before);
+    // A click within selects only that one, which moves by its outline.
+    drag_to(&mut harness, from, from);
+    assert!(app(&harness).selected_cels().is_single());
+    let grip = Vec2::new(-24.0, 0.0);
+    drag_to(&mut harness, from + grip, below + grip);
+    assert_eq!(painted(&harness), [[false, false, false, true], [false, true, true, false]]);
+    assert_eq!(app(&harness).document().active_layer(), 0);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(painted(&harness), before);
+}
+
+#[test]
+fn changing_the_order_of_cels() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 4), (4, 4));
+    press(&mut harness, Modifiers::SHIFT, Key::N);
+    press(&mut harness, Modifiers::NONE, Key::ArrowDown);
+    let z_index = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().layers()[0].z_index(0);
+    press(&mut harness, Modifiers::ALT, Key::ArrowUp);
+    press(&mut harness, Modifiers::ALT, Key::ArrowUp);
+    assert_eq!((z_index(&harness), app(&harness).document().active_layer()), (2, 0));
+    assert_eq!(app(&harness).document().sprite().drawing_order(0), [1, 0]);
+    press(&mut harness, Modifiers::ALT, Key::ArrowDown);
+    assert_eq!(z_index(&harness), 1);
+    press(&mut harness, Modifiers::COMMAND, Key::T);
+    let place = cel(&harness, "Layer 1", 1);
+    right_click(&mut harness, place);
+    entry(&mut harness, "Reset Cel Order");
+    assert_eq!(z_index(&harness), 0);
+}
+
+#[test]
 fn cels_can_be_reached_in_a_low_timeline() {
     let mut harness = harness();
     for _ in 0..4 {
@@ -2133,6 +2207,14 @@ fn screenshots() {
     drag_to(&mut harness, cels[0], cels[1]);
     menu(&mut harness, "Frame", "Link Cels");
     save(&mut harness, "cels.png");
+    press(&mut harness, Modifiers::ALT, Key::ArrowUp);
+    let (from, to) = (cel(&harness, "Layer 2", 3), cel(&harness, "Layer 1", 5));
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(to));
+    harness.run();
+    save(&mut harness, "cels-moving.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    button(&mut harness, to, false);
     let single = cel(&harness, "Layer 2", 3);
     drag_to(&mut harness, single, single);
     type_into(&mut harness, Role::SpinButton, "Cel", "30");

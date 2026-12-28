@@ -582,7 +582,7 @@ impl Sheet {
             format!("  \"size\": {}", dimensions(self.width, self.height)),
             "  \"scale\": \"1\"".to_owned(),
             list("frameTags", tags(sprite, options.tag)),
-            list("layers", layers(sprite, options.layer)),
+            list("layers", layers(sprite, options)),
             list("slices", slices(sprite, options.tag)),
         ];
         format!(
@@ -703,8 +703,9 @@ fn tags(sprite: &Sprite, only: Option<usize>) -> Vec<String> {
 }
 
 /// The visible layers from bottom to top, each group before what is in it.
-fn layers(sprite: &Sprite, only: Option<usize>) -> Vec<String> {
-    let single = only.map(|layer| sprite.layer_shown_alone(layer));
+fn layers(sprite: &Sprite, options: &SheetOptions) -> Vec<String> {
+    let (first, last) = sprite.frame_range(options.tag);
+    let single = options.layer.map(|layer| sprite.layer_shown_alone(layer));
     let sprite = single.as_ref().unwrap_or(sprite);
     let mut listed: Vec<usize> = Vec::new();
     for layer in (0..sprite.layers.len()).filter(|layer| sprite.is_visible(*layer)) {
@@ -726,6 +727,21 @@ fn layers(sprite: &Sprite, only: Option<usize>) -> Vec<String> {
         if !layer.is_group() {
             fields.push(format!("\"opacity\": {}", layer.opacity));
             fields.push(format!("\"blendMode\": \"{}\"", blend_name(layer.blend)));
+            // Only what the images alone do not tell.
+            let cels: Vec<String> = (first..=last)
+                .filter(|frame| layer.z_index(*frame) != 0)
+                .map(|frame| {
+                    let opacity = match layer.cel_opacity(frame) {
+                        255 => String::new(),
+                        opacity => format!("\"opacity\": {opacity}, "),
+                    };
+                    let z_index = layer.z_index(frame);
+                    format!("{{ \"frame\": {}, {opacity}\"zIndex\": {z_index} }}", frame - first)
+                })
+                .collect();
+            if !cels.is_empty() {
+                fields.push(format!("\"cels\": [{}]", cels.join(", ")));
+            }
         }
         format!("{{ {} }}", fields.join(", "))
     };
