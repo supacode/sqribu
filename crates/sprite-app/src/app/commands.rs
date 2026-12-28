@@ -10,6 +10,7 @@ use sprite_core::{Color, PaletteOrder, Tile, Transform};
 use super::{
     App, Section, Tool,
     menu::{Entry, Menu},
+    symmetry::Axis,
     theme,
 };
 
@@ -132,6 +133,7 @@ pub(super) enum Command {
     Fit,
     ToggleTimeline,
     ToggleOnionSkin,
+    ToggleMirror(Axis),
     ToggleSection(Section),
     ResetLayout,
     ToggleLightMode,
@@ -481,6 +483,7 @@ impl Command {
             Self::Fit => "Fit to Window",
             Self::ToggleTimeline => "Timeline",
             Self::ToggleOnionSkin => "Onion Skin",
+            Self::ToggleMirror(axis) => axis.label(),
             Self::ToggleSection(section) => section.title(),
             Self::ResetLayout => "Reset Layout",
             Self::ToggleLightMode => "Light Mode",
@@ -584,6 +587,7 @@ impl Command {
             Self::Fit => icon::CORNERS_OUT,
             Self::ToggleTimeline => Section::Timeline.icon(),
             Self::ToggleOnionSkin => icon::CARDS,
+            Self::ToggleMirror(axis) => axis.icon(),
             Self::ToggleSection(section) => section.icon(),
             Self::ResetLayout => icon::LAYOUT,
             Self::ToggleLightMode => icon::SUN,

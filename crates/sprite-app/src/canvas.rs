@@ -217,35 +217,27 @@ impl Canvas {
         painter.rect_stroke(rect, 0.0, border, StrokeKind::Outside);
     }
 
-    /// Outlines the cells a `size`-wide brush at `cell` would touch. A cell is
-    /// `unit` pixels large.
+    /// Draws the lines around what the brush would touch, given as corners of
+    /// cells. A cell is `unit` pixels large.
     pub fn paint_brush(
         &self,
         painter: &egui::Painter,
         viewport: Rect,
-        cell: (i32, i32),
-        size: i32,
+        lines: &[[(i32, i32); 2]],
         unit: (i32, i32),
     ) {
-        let bounds = Bounds {
-            x: (cell.0 - size / 2) * unit.0,
-            y: (cell.1 - size / 2) * unit.1,
-            width: size * unit.0,
-            height: size * unit.1,
+        let corner = self.sprite_rect(viewport).min;
+        let on_screen = |(x, y): (i32, i32)| {
+            corner + vec2((x * unit.0) as f32, (y * unit.1) as f32) * self.zoom
         };
-        let rect = self.screen_rect(bounds, viewport);
-        painter.rect_stroke(
-            rect,
-            0.0,
-            Stroke::new(1.0, Color32::WHITE),
-            StrokeKind::Inside,
-        );
-        painter.rect_stroke(
-            rect,
-            0.0,
-            Stroke::new(1.0, Color32::BLACK),
-            StrokeKind::Outside,
-        );
+        for (width, color) in [(3.0, Color32::BLACK), (1.0, Color32::WHITE)] {
+            for line in lines {
+                let [a, b] = line.map(on_screen);
+                // Fills the corners too.
+                let rect = Rect::from_two_pos(a, b).expand(width / 2.0);
+                painter.rect_filled(rect, 0.0, color);
+            }
+        }
     }
 }
 

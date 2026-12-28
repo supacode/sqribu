@@ -9,8 +9,8 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 use sprite_core::{Bounds, Clip, Color, Combine, Image, MAX_SIZE, Selection};
 
-use super::{App, Command, Drag, Tool, theme};
-use crate::widgets::{color32, toggle_button};
+use super::{App, Command, Drag, Tool};
+use crate::widgets::{color32, toggle_button, tolerance_field};
 
 /// Length of the dashes around the selection, in points.
 const DASH: f32 = 4.0;
@@ -178,14 +178,7 @@ impl App {
         }
         // Tiles are either the same or not.
         if !self.project.doc.places_tiles() {
-            let label = ui.colored_label(theme::colors().muted, "Tolerance").id;
-            ui.spacing_mut().slider_width = (ui.available_width() - 250.0).clamp(50.0, 100.0);
-            ui.add(egui::Slider::new(&mut self.tolerance, 0..=255).show_value(false))
-                .labelled_by(label)
-                .on_hover_text("How different colors may be");
-            let value = egui::DragValue::new(&mut self.tolerance).range(0..=255);
-            ui.add_sized([44.0, 28.0], value).labelled_by(label);
-            ui.add_space(4.0);
+            tolerance_field(ui, &mut self.tolerance);
         }
         crate::widgets::check_box(ui, &mut self.connected, "Connected")
             .on_hover_text("Only what touches, instead of everything that looks the same");

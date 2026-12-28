@@ -10,6 +10,7 @@ mod projects;
 mod resize;
 mod select;
 mod slices;
+mod symmetry;
 #[cfg_attr(not(target_os = "macos"), path = "app/system_menu_none.rs")]
 mod system_menu;
 mod tags;
@@ -19,12 +20,12 @@ mod timeline;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{
-    self, Align, Align2, Id, Key, MouseWheelUnit, PointerButton, Pos2, Rect, Sense, Vec2,
+    self, Align, Align2, Id, Key, MouseWheelUnit, PointerButton, Popup, PopupCloseBehavior, Pos2, Rect, Sense, Vec2,
     ViewportCommand, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{
-    Bounds, Clip, Color, Combine, Document, Image, MAX_INDEXED, MAX_SIZE, Pixel, Shape, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
+    Bounds, Brush, Clip, Color, Combine, Document, FillOptions, Image, MAX_BRUSH, MAX_INDEXED, MAX_SIZE, Pixel, Selection, Shape, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
     decode_aseprite, decode_png, encode_aseprite, encode_png, is_aseprite,
 };
 
@@ -32,7 +33,7 @@ use crate::{
     color_picker::ColorPicker,
     theme,
     widgets::{
-        checker, choices, color32, icon_button, primary_button, primary_button_sized, swatch, toggle_button, tool_button, trash_button,
+        checker, choices, color32, icon_button, primary_button, primary_button_sized, swatch, switch_row, toggle_button, tolerance_field, tool_button, trash_button,
     },
 };
 use commands::Command;
@@ -47,9 +48,9 @@ use projects::Project;
 use resize::{CanvasSize, SpriteSize};
 use select::{MoveDrag, SelectDrag};
 use slices::SliceDrag;
+use symmetry::Axis;
 use system_menu::SystemMenu;
 
-const MAX_BRUSH: i32 = 32;
 const GAP: f32 = theme::GAP;
 /// Between the tools, and around them.
 const DOCK_GAP: f32 = 4.0;
@@ -197,6 +198,8 @@ enum Drag {
     Select(SelectDrag),
     Move(MoveDrag),
     Slice(SliceDrag),
+    /// One of the lines that drawing is mirrored at.
+    Axis(Axis),
 }
 
 /// A shape being drawn. It is drawn anew whenever the pointer moves.
@@ -266,6 +269,7 @@ pub struct App {
     closing: Vec<u64>,
     canvas_rect: Rect,
     tool: Tool,
+    brush: Brush,
     brush_size: i32,
     /// Whether strokes leave out the corners of steps.
     pixel_perfect: bool,
@@ -278,6 +282,8 @@ pub struct App {
     tolerance: u8,
     /// Whether it only takes what is connected.
     connected: bool,
+    /// What the paint bucket fills.
+    fill: FillOptions,
     /// What was copied or pasted last.
     clip: Option<Clip>,
     primary: Ink,
@@ -328,6 +334,7 @@ impl App {
             closing: Vec::new(),
             canvas_rect: Rect::ZERO,
             tool: Tool::Pencil,
+            brush: Brush::Square,
             brush_size: 1,
             pixel_perfect: false,
             onion: Onion::default(),
@@ -335,6 +342,7 @@ impl App {
             combine: Combine::Replace,
             tolerance: 0,
             connected: true,
+            fill: FillOptions::default(),
             clip: None,
             primary: Ink::from_palette(10),
             secondary: Ink::from_palette(6),
@@ -687,8 +695,7 @@ impl App {
             }
             (Tool::Line | Tool::Rectangle | Tool::Ellipse, _) => return self.shape_options(ui),
             (Tool::Marquee | Tool::Wand, _) => return self.selection_options(ui),
-            (Tool::Fill, false) => "Fills connected pixels of the same color",
-            (Tool::Fill, true) => "Fills connected cells with the same tile",
+            (Tool::Fill, _) => return self.fill_options(ui),
             (Tool::Eyedropper, false) => "Picks a color. With other tools, hold Alt",
             (Tool::Eyedropper, true) => "Picks a tile. With other tools, hold Alt",
             (Tool::Slice, _) => "Drag to make a slice, or to move and resize one",
@@ -729,7 +736,43 @@ impl App {
         tool_hint(ui, hint);
     }
 
+    fn fill_options(&mut self, ui: &mut egui::Ui) {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        // Tiles are either the same or not.
+        let tiles = self.project.doc.places_tiles();
+        if !tiles {
+            tolerance_field(ui, &mut self.fill.tolerance);
+        }
+        crate::widgets::check_box(ui, &mut self.fill.connected, "Connected")
+            .on_hover_text("Only what touches, instead of everything that looks the same");
+        let settings = icon_button(ui, icon::SLIDERS_HORIZONTAL, "More fill settings", "", true);
+        Popup::from_toggle_button_response(&settings)
+            .frame(theme::floating(12, 12))
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                ui.set_width(236.0);
+                switch_row(ui, &mut self.fill.corners, "Go through corners")
+                    .on_hover_text("Pixels that only touch at a corner are connected too");
+                if !tiles {
+                    switch_row(ui, &mut self.fill.all_layers, "Look at all layers")
+                        .on_hover_text("Goes by what is visible, but fills the current layer");
+                }
+            });
+        tool_hint(ui, "Click to fill. Stays inside the selection");
+    }
+
     fn brush_size_field(&mut self, ui: &mut egui::Ui) {
+        for (brush, icon, label) in [
+            (Brush::Square, icon::SQUARE, "Square brush"),
+            (Brush::Round, icon::CIRCLE, "Round brush"),
+        ] {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            if toggle_button(ui, icon, label, "", self.brush == brush, true).clicked() {
+                self.brush = brush;
+            }
+        }
+        ui.add_space(4.0);
+        ui.spacing_mut().item_spacing.x = 8.0;
         let label = ui.colored_label(theme::colors().muted, "Size").id;
         let hint = format!(
             "Brush size  {}  {}",
@@ -774,7 +817,12 @@ impl App {
             let text = egui::RichText::new(fact).size(12.0).color(theme::colors().muted);
             ui.label(text);
         }
-        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+        // With an id of its own, or the popups would close whenever the number of
+        // facts changes.
+        let buttons = egui::UiBuilder::new()
+            .scope_id(Id::unique("status buttons"))
+            .layout(egui::Layout::right_to_left(Align::Center));
+        ui.scope_builder(buttons, |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             self.zoom_menu(ui, command);
             let open = self.layout.is_open(Section::Timeline);
@@ -782,6 +830,7 @@ impl App {
             if toggle_button(ui, icon::FILM_STRIP, "Timeline", &hint, open, true).clicked() {
                 *command = Some(Command::ToggleTimeline);
             }
+            self.symmetry_button(ui);
         });
     }
 
@@ -962,6 +1011,7 @@ impl App {
     fn canvas_area(&mut self, ui: &mut egui::Ui, popup_open: bool) {
         let rect = ui.available_rect_before_wrap();
         self.canvas_rect = rect;
+        self.project.doc.set_brush(self.brush);
         // The tools cover the rest.
         let mut clear = rect.shrink(GAP);
         clear.max.y -= dock_length(self.dock_rows()) + GAP;
@@ -996,13 +1046,21 @@ impl App {
         if self.tool == Tool::Slice {
             self.paint_slices(&painter);
         }
+        self.paint_symmetry(&painter);
         self.paint_selection(ui, &painter);
 
         self.hover = None;
         let pointer = ui.input(|i| i.pointer.hover_pos());
         if let Some(pos) = pointer.filter(|_| hovered) {
+            let axis = match &self.drag {
+                Some(Drag::Axis(axis)) => Some(*axis),
+                Some(_) => None,
+                None => self.axis_at(pos).filter(|_| !tool_wanted),
+            };
             if matches!(self.drag, Some(Drag::Pan)) {
                 ui.set_cursor_icon(egui::CursorIcon::Grabbing);
+            } else if let Some(axis) = axis {
+                ui.set_cursor_icon(Self::axis_cursor(axis));
             } else {
                 let pixel = self.project.canvas.pixel_at(pos, rect);
                 let modifiers = ui.input(|i| i.modifiers);
@@ -1024,7 +1082,13 @@ impl App {
                     if let Some(line) = line.filter(|_| !picking && self.drag.is_none()) {
                         self.paint_line_preview(&painter, line);
                     }
-                    self.project.canvas.paint_brush(&painter, rect, cell, size, unit);
+                    let outline = if picking {
+                        let bounds = Bounds { x: cell.0, y: cell.1, width: 1, height: 1 };
+                        Selection::rect(bounds).map_or_else(Vec::new, |cell| cell.outline())
+                    } else {
+                        self.project.doc.brush_outline(cell, size)
+                    };
+                    self.project.canvas.paint_brush(&painter, rect, &outline, unit);
                 } else {
                     // The layer is hidden or locked.
                     ui.set_cursor_icon(egui::CursorIcon::NotAllowed);
@@ -1131,6 +1195,7 @@ impl App {
             Some(Drag::Select(select)) => self.drag_selection(select, cell),
             Some(Drag::Move(moving)) => self.drag_selected(moving, cell),
             Some(Drag::Slice(slice)) => self.drag_slice(slice, position),
+            Some(Drag::Axis(axis)) => self.drag_axis(*axis, pos),
             None | Some(Drag::Draw { .. } | Drag::Undecided(_)) => {}
         }
         self.drag = drag;
@@ -1202,6 +1267,8 @@ impl App {
         let cell = self.cell_at(pos);
         if button == PointerButton::Middle || space {
             self.drag = Some(Drag::Pan);
+        } else if let Some(axis) = self.axis_at(pos).filter(|_| !secondary && !modifiers.alt) {
+            self.drag = Some(Drag::Axis(axis));
         } else if self.tool.selects() {
             self.project.playback = None;
             self.drag = self.start_selecting(pos, modifiers);
@@ -1223,7 +1290,7 @@ impl App {
             }));
         } else if self.tool == Tool::Fill {
             self.project.playback = None;
-            self.project.doc.flood_fill(cell.0, cell.1, pixel);
+            self.project.doc.fill_similar(cell, pixel, &self.fill);
             self.project.doc.commit();
         } else {
             self.project.playback = None;
@@ -1426,6 +1493,7 @@ impl App {
                 self.show_timeline(!self.layout.is_open(Section::Timeline));
             }
             Command::ToggleOnionSkin => self.onion.on = !self.onion.on,
+            Command::ToggleMirror(axis) => self.toggle_mirror(axis),
             Command::ToggleSection(section) => {
                 self.layout.set_open(section, !self.layout.is_open(section));
             }
