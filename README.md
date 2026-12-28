@@ -4,7 +4,7 @@ A modern pixel-art editor for Windows, macOS and Linux, written in Rust.
 
 Early days: several sprites in tabs, an interface you can rearrange, layers with groups and blend modes, tilemaps, animation frames with
 tags and playback, slices, RGB and indexed color, pencil, eraser, fill,
-lines, rectangles, ellipses, symmetry, eyedropper, marquee, magic wand and undo/redo.
+lines, rectangles, ellipses, gradients, symmetry, tiled mode, eyedropper, marquee, magic wand and undo/redo.
 
 ## Files
 
@@ -58,6 +58,15 @@ original.
   only what is connected. Behind the button next to that: going through corners,
   and looking at all visible layers, for coloring below or above line art. Filling
   stays inside the selection.
+- **Gradients** (Shift G): drag from where the left color should be to where the
+  right one should be; with the right button it is the other way around. They are
+  linear, or radial within an ellipse; Shift gives even angles and circles. They
+  cover what the paint bucket would fill. Dithering mixes just the two colors in a
+  pattern. In an indexed sprite, the colors in between are the closest ones in the
+  palette.
+- **Tiled mode**: the dots at the bottom right, or the View menu, repeat the sprite
+  left and right, up and down, or both, for seamless patterns. Draw on any
+  repetition; what goes over an edge comes in at the opposite one.
 - **Onion skin** (F3) shows the frames around the current one, the earlier ones
   in red and the later ones in blue. The arrow next to its button in the timeline
   has the settings.
@@ -130,6 +139,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Action                            | Input                                     |
 | --------------------------------- | ----------------------------------------- |
 | Pencil, Eraser, Fill, Pick        | B, E, G, I (hold Alt to pick anytime)     |
+| Gradient                          | Shift G, with Shift for even angles       |
 | Line from the last point          | Shift-click, with Cmd for even steps      |
 | Line, Rectangle, Ellipse          | L, U, Shift U                             |
 | Square, circle or even line       | Shift with those tools                    |

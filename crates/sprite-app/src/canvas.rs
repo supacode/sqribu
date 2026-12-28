@@ -4,7 +4,7 @@ use eframe::egui::{
     self, Color32, ColorImage, Pos2, Rect, Stroke, StrokeKind, TextureHandle, TextureOptions, Vec2,
     pos2, vec2,
 };
-use sprite_core::{Bounds, Image, Region, Sprite};
+use sprite_core::{Bounds, Image, Region, Sprite, Tiled};
 
 use crate::theme;
 
@@ -15,6 +15,8 @@ const GRID_FROM_ZOOM: f32 = 12.0;
 /// Smallest tile, in points, that still gets grid lines.
 const TILE_GRID_FROM: f32 = 6.0;
 const CHECKER_CELL: f32 = 8.0;
+/// Textures that can go on beyond their edges, for repeating the sprite.
+const SHARP: TextureOptions = TextureOptions::NEAREST_REPEAT;
 
 pub struct Canvas {
     /// Screen points per sprite pixel.
@@ -52,10 +54,10 @@ impl Canvas {
             sprite: ctx.load_texture(
                 "sprite",
                 to_texture(&sprite.flatten(0)),
-                TextureOptions::NEAREST,
+                SHARP,
             ),
             onion: None,
-            checker: ctx.load_texture("checker", checker, TextureOptions::NEAREST_REPEAT),
+            checker: ctx.load_texture("checker", checker, SHARP),
         }
     }
 
@@ -66,18 +68,18 @@ impl Canvas {
             self.fit_next_frame |= self.size != size_of(sprite);
             self.size = size_of(sprite);
             let image = to_texture(&sprite.flatten(frame));
-            self.sprite.set(image, TextureOptions::NEAREST);
+            self.sprite.set(image, SHARP);
         } else {
             let image = to_texture(&sprite.flatten_region(frame, region));
             let pos = [region.x as usize, region.y as usize];
-            self.sprite.set_partial(pos, image, TextureOptions::NEAREST);
+            self.sprite.set_partial(pos, image, SHARP);
         }
     }
 
     /// Has a picture of the frames around shown with the sprite, or none.
     pub fn set_onion(&mut self, ctx: &egui::Context, image: Option<&Image>, in_front: bool) {
         self.onion = image.map(|image| {
-            let texture = ctx.load_texture("onion", to_texture(image), TextureOptions::NEAREST);
+            let texture = ctx.load_texture("onion", to_texture(image), SHARP);
             (texture, in_front)
         });
     }
@@ -185,32 +187,50 @@ impl Canvas {
         painter.image(self.sprite.id(), rect, unit, Color32::WHITE);
     }
 
-    /// `tile` is the tile size to draw a second grid for, if any.
-    pub fn paint(&self, painter: &egui::Painter, viewport: Rect, tile: Option<(u32, u32)>) {
+    /// `tile` is the tile size to draw a second grid for, if any. `tiled` says
+    /// in which directions the sprite is repeated.
+    pub fn paint(
+        &self,
+        painter: &egui::Painter,
+        viewport: Rect,
+        tile: Option<(u32, u32)>,
+        tiled: Tiled,
+    ) {
         let rect = self.sprite_rect(viewport);
-        let unit = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        let checker_uv = Rect::from_min_size(Pos2::ZERO, rect.size() / (2.0 * CHECKER_CELL));
+        // Repeats as far as anyone can see.
+        let mut area = rect;
+        if tiled.x {
+            (area.min.x, area.max.x) = (viewport.min.x, viewport.max.x);
+        }
+        if tiled.y {
+            (area.min.y, area.max.y) = (viewport.min.y, viewport.max.y);
+        }
+        let part_of = |size: Vec2| {
+            let position = |pos: Pos2| ((pos - rect.min) / size).to_pos2();
+            Rect::from_min_max(position(area.min), position(area.max))
+        };
+        let unit = part_of(rect.size());
         let [even, odd] = theme::colors().canvas_checker;
-        painter.rect_filled(rect, 0.0, even);
-        painter.image(self.checker.id(), rect, checker_uv, odd);
+        painter.rect_filled(area, 0.0, even);
+        painter.image(self.checker.id(), area, part_of(Vec2::splat(2.0 * CHECKER_CELL)), odd);
         let onion = |front: bool| {
             if let Some((texture, _)) = self.onion.as_ref().filter(|onion| onion.1 == front) {
-                painter.image(texture.id(), rect, unit, Color32::WHITE);
+                painter.image(texture.id(), area, unit, Color32::WHITE);
             }
         };
         onion(false);
-        painter.image(self.sprite.id(), rect, unit, Color32::WHITE);
+        painter.image(self.sprite.id(), area, unit, Color32::WHITE);
         onion(true);
 
         if self.zoom >= GRID_FROM_ZOOM {
             let line = Stroke::new(1.0, Color32::from_black_alpha(48));
-            paint_grid(painter, rect, viewport, Vec2::splat(self.zoom), line);
+            paint_grid(painter, rect.min, area, viewport, Vec2::splat(self.zoom), line);
         }
         if let Some((width, height)) = tile {
             let step = vec2(width as f32, height as f32) * self.zoom;
             if step.min_elem() >= TILE_GRID_FROM {
                 let line = Stroke::new(1.0, theme::colors().tile_grid);
-                paint_grid(painter, rect, viewport, step, line);
+                paint_grid(painter, rect.min, rect, viewport, step, line);
             }
         }
         let border = Stroke::new(1.0, Color32::BLACK);
@@ -218,18 +238,15 @@ impl Canvas {
     }
 
     /// Draws the lines around what the brush would touch, given as corners of
-    /// cells. A cell is `unit` pixels large.
+    /// pixels.
     pub fn paint_brush(
         &self,
         painter: &egui::Painter,
         viewport: Rect,
         lines: &[[(i32, i32); 2]],
-        unit: (i32, i32),
     ) {
         let corner = self.sprite_rect(viewport).min;
-        let on_screen = |(x, y): (i32, i32)| {
-            corner + vec2((x * unit.0) as f32, (y * unit.1) as f32) * self.zoom
-        };
+        let on_screen = |(x, y): (i32, i32)| corner + vec2(x as f32, y as f32) * self.zoom;
         for (width, color) in [(3.0, Color32::BLACK), (1.0, Color32::WHITE)] {
             for line in lines {
                 let [a, b] = line.map(on_screen);
@@ -241,16 +258,23 @@ impl Canvas {
     }
 }
 
-/// Lines every `step` points from the corner of `rect`, where it is visible.
-fn paint_grid(painter: &egui::Painter, rect: Rect, viewport: Rect, step: Vec2, line: Stroke) {
-    let visible = rect.intersect(viewport);
-    let first = ((visible.min - rect.min) / step).ceil();
-    let last = ((visible.max - rect.min) / step).floor();
+/// Lines every `step` points from `corner`, within `area` where it is visible.
+fn paint_grid(
+    painter: &egui::Painter,
+    corner: Pos2,
+    area: Rect,
+    viewport: Rect,
+    step: Vec2,
+    line: Stroke,
+) {
+    let visible = area.intersect(viewport);
+    let first = ((visible.min - corner) / step).ceil();
+    let last = ((visible.max - corner) / step).floor();
     for x in first.x as i32..=last.x as i32 {
-        painter.vline(rect.min.x + x as f32 * step.x, visible.y_range(), line);
+        painter.vline(corner.x + x as f32 * step.x, visible.y_range(), line);
     }
     for y in first.y as i32..=last.y as i32 {
-        painter.hline(visible.x_range(), rect.min.y + y as f32 * step.y, line);
+        painter.hline(visible.x_range(), corner.y + y as f32 * step.y, line);
     }
 }
 

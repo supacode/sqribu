@@ -172,6 +172,7 @@ pub struct Document {
     pub(crate) tile_mode: bool,
     brush: Brush,
     symmetry: Symmetry,
+    tiled: Tiled,
     /// Size of the tileset before the current stroke started adding to it.
     pub(crate) old_tiles: usize,
     undo: Vec<Edit>,
@@ -209,6 +210,7 @@ impl Document {
             tile_mode: false,
             brush: Brush::default(),
             symmetry: Symmetry::default(),
+            tiled: Tiled::default(),
             old_tiles: 0,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -269,6 +271,71 @@ impl Document {
         self.symmetry = symmetry;
     }
 
+    pub fn tiled(&self) -> Tiled {
+        self.tiled
+    }
+
+    pub fn set_tiled(&mut self, tiled: Tiled) {
+        self.commit();
+        self.tiled = tiled;
+    }
+
+    /// The pixel of the sprite that is seen at a position, if that is on one of
+    /// its repetitions.
+    pub fn wrap_pixel(&self, at: (i32, i32)) -> (i32, i32) {
+        let size = (self.sprite().width() as i32, self.sprite().height() as i32);
+        self.tiled.wrap(at, size)
+    }
+
+    /// The same for cells.
+    pub(crate) fn wrap(&self, at: (i32, i32)) -> (i32, i32) {
+        let grid = self.grid();
+        self.tiled.wrap(at, (grid.width, grid.height))
+    }
+
+    /// The cell at a pixel. Each repetition starts with a whole one, even if
+    /// the sprite ends in the middle of one.
+    pub fn cell_at(&self, (x, y): (i32, i32)) -> (i32, i32) {
+        let (unit, grid, sprite) = (self.cell_size(), self.grid(), self.sprite());
+        let cell = |at: i32, unit, cells, size, tiled| match tiled {
+            true => at.div_euclid(size) * cells + at.rem_euclid(size) / unit,
+            false => at.div_euclid(unit),
+        };
+        (
+            cell(x, unit.0, grid.width, sprite.width() as i32, self.tiled.x),
+            cell(y, unit.1, grid.height, sprite.height() as i32, self.tiled.y),
+        )
+    }
+
+    /// The pixel at the corner of a cell.
+    fn corner_of(&self, (x, y): (i32, i32)) -> (i32, i32) {
+        let (unit, grid, sprite) = (self.cell_size(), self.grid(), self.sprite());
+        let corner = |cell: i32, unit, cells, size, tiled| match tiled {
+            true => cell.div_euclid(cells) * size + cell.rem_euclid(cells) * unit,
+            false => cell * unit,
+        };
+        (
+            corner(x, unit.0, grid.width, sprite.width() as i32, self.tiled.x),
+            corner(y, unit.1, grid.height, sprite.height() as i32, self.tiled.y),
+        )
+    }
+
+    /// The parts of the sprite that `cells` cover, which are several if they
+    /// come in again on the opposite side.
+    fn on_sprite(&self, cells: Bounds) -> impl Iterator<Item = Bounds> + use<> {
+        let grid = self.grid();
+        let across = spans(cells.x, cells.width, grid.width, self.tiled.x);
+        let down = spans(cells.y, cells.height, grid.height, self.tiled.y);
+        down.into_iter().flat_map(move |(y, height)| {
+            across.clone().into_iter().map(move |(x, width)| Bounds {
+                x,
+                y,
+                width,
+                height,
+            })
+        })
+    }
+
     /// Where the lines meet that drawing is mirrored at, in half pixels.
     pub fn symmetry_center(&self) -> (i32, i32) {
         let size = (self.sprite().width as i32, self.sprite().height as i32);
@@ -278,7 +345,7 @@ impl Document {
     }
 
     /// How to get from what is drawn to all of its images, itself being last.
-    fn mirrors(&self) -> Vec<Mirror> {
+    pub(crate) fn mirrors(&self) -> Vec<Mirror> {
         let (center, size) = (self.symmetry_center(), self.cell_size());
         self.symmetry.mirrors((center.0.div_euclid(size.0), center.1.div_euclid(size.1)))
     }
@@ -356,15 +423,11 @@ impl Document {
     fn fill(&mut self, bounds: Bounds, pixel: Pixel) {
         for mirror in self.mirrors() {
             let pixel = self.mirrored(mirror, pixel);
-            let Bounds {
-                x,
-                y,
-                width,
-                height,
-            } = mirror.bounds(bounds).intersection(self.grid());
-            for y in y..y + height {
-                for x in x..x + width {
-                    self.write(x, y, pixel);
+            for part in self.on_sprite(mirror.bounds(bounds)) {
+                for y in part.y..part.y + part.height {
+                    for x in part.x..part.x + part.width {
+                        self.write(x, y, pixel);
+                    }
                 }
             }
         }
@@ -509,7 +572,7 @@ impl Document {
             height: 1,
         });
         let grid = self.grid();
-        if !self.symmetry.is_on() {
+        if !self.symmetry.is_on() && self.tiled == Tiled::default() {
             let selected = |x, y| self.is_selected(x, y);
             return rows.flat_map(|row| runs(row.intersection(grid), selected)).collect();
         }
@@ -519,13 +582,11 @@ impl Document {
         let mirrors = self.mirrors();
         for row in rows {
             for mirror in &mirrors {
-                let part = mirror.bounds(row).intersection(grid);
-                if part.is_empty() {
-                    continue;
-                }
-                for y in part.y..part.y + part.height {
-                    let start = index(part.x, y);
-                    covered[start..start + part.width as usize].fill(true);
+                for part in self.on_sprite(mirror.bounds(row)) {
+                    for y in part.y..part.y + part.height {
+                        let start = index(part.x, y);
+                        covered[start..start + part.width as usize].fill(true);
+                    }
                 }
             }
         }
@@ -533,12 +594,12 @@ impl Document {
     }
 
     /// The lines around what the brush would cover at a position, along with
-    /// its images. As pairs of corners of cells.
+    /// its images. As pairs of corners of pixels.
     pub fn brush_outline(&self, at: (i32, i32), size: i32) -> Vec<[(i32, i32); 2]> {
         let shape = self.brush.shape(at, size);
         let lines = shape.map_or_else(Vec::new, |shape| shape.outline());
         let mirrors = self.mirrors().into_iter();
-        let images = mirrors.map(|mirror| lines.iter().map(move |line| line.map(|at| mirror.corner(at))));
+        let images = mirrors.map(|mirror| lines.iter().map(move |line| line.map(|at| self.corner_of(mirror.corner(at)))));
         images.flatten().collect()
     }
 
@@ -555,7 +616,7 @@ impl Document {
         let mut done: Vec<Selection> = Vec::new();
         // What was asked for comes first, as the others may be part of it.
         for mirror in self.mirrors().into_iter().rev() {
-            let at = mirror.position(at);
+            let at = self.wrap(mirror.position(at));
             if done.iter().any(|cells| cells.contains(at.0, at.1)) {
                 continue;
             }
@@ -576,7 +637,7 @@ impl Document {
     }
 
     /// Returns whether anything changed.
-    fn write(&mut self, x: i32, y: i32, after: Pixel) -> bool {
+    pub(crate) fn write(&mut self, x: i32, y: i32, after: Pixel) -> bool {
         if !self.can_draw() || !self.is_selected(x, y) {
             return false;
         }
@@ -1349,6 +1410,41 @@ fn is_corner(before: (i32, i32), at: (i32, i32), after: (i32, i32)) -> bool {
 }
 
 /// What a brush covers.
+/// Which sides of the sprite count as next to each other. What is drawn beyond
+/// one comes in again on the other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tiled {
+    pub x: bool,
+    pub y: bool,
+}
+
+impl Tiled {
+    fn wrap(self, (x, y): (i32, i32), (width, height): (i32, i32)) -> (i32, i32) {
+        let wrap = |at: i32, size, on| if on { at.rem_euclid(size) } else { at };
+        (wrap(x, width, self.x), wrap(y, height, self.y))
+    }
+}
+
+/// The parts of 0 to `size` that so many cells from `start` on cover, as where
+/// they start and how many they are.
+fn spans(start: i32, length: i32, size: i32, tiled: bool) -> Vec<(i32, i32)> {
+    let end = start + length;
+    if !tiled {
+        let (start, end) = (start.max(0), end.min(size));
+        return if start < end { vec![(start, end - start)] } else { Vec::new() };
+    }
+    if length >= size {
+        return vec![(0, size)];
+    }
+    let start = start.rem_euclid(size);
+    let before_edge = length.min(size - start);
+    let mut spans = vec![(start, before_edge)];
+    if before_edge < length {
+        spans.push((0, length - before_edge));
+    }
+    spans
+}
+
 /// The cells within `bounds` that are `wanted`, in pieces that are one row high
 /// and do not overlap.
 fn runs(bounds: Bounds, wanted: impl Fn(i32, i32) -> bool) -> Vec<Bounds> {
@@ -1560,10 +1656,13 @@ mod tests {
                 cases.extend([Brush::Square, Brush::Round].map(|brush| (end, brush, symmetry)));
             }
         }
-        for ((to, size), brush, symmetry) in cases {
+        let tiled = [Tiled::default(), Tiled { x: true, y: false }, Tiled { x: true, y: true }];
+        let cases = cases.iter().flat_map(|case| tiled.map(|tiled| (*case, tiled)));
+        for (((to, size), brush, symmetry), tiled) in cases {
             let mut doc = Document::new(8, 8);
             doc.set_brush(brush);
             doc.set_symmetry(symmetry);
+            doc.set_tiled(tiled);
             doc.select(doc.rectangle((1, 1), (5, 6)));
             let parts = doc.line_preview((4, 4), to, size);
             doc.line((4, 4), to, size, RED);
@@ -1575,6 +1674,7 @@ mod tests {
                 }
             }
             // Next to the canvas, on any side.
+            doc.set_tiled(Tiled::default());
             for (from, to) in [((20, 1), (25, 3)), ((-20, 1), (-15, 6)), ((2, 30), (5, 40))] {
                 assert!(doc.line_preview(from, to, size).is_empty());
             }
@@ -1648,6 +1748,45 @@ mod tests {
         doc.line((3, 0), (3, 3), 1, RED);
         doc.fill_similar((0, 0), BLUE, &FillOptions::default());
         assert_eq!(drawing(&doc), ["ooo##ooo"; 4]);
+    }
+
+    #[test]
+    fn drawing_goes_on_at_the_opposite_edge() {
+        let mut doc = Document::new(6, 3);
+        doc.set_tiled(Tiled { x: true, y: false });
+        doc.line((4, 1), (7, 1), 1, RED);
+        doc.line((4, -1), (7, -1), 1, RED);
+        assert_eq!(drawing(&doc), ["......", "##..##", "......"]);
+        // So does filling.
+        doc.set_tiled(Tiled { x: true, y: true });
+        doc.line((0, 0), (0, 2), 1, RED);
+        doc.line((3, 0), (3, 2), 1, RED);
+        doc.stamp(0, 1, 1, RED);
+        doc.fill_similar((4 - 6, 2 + 3), BLUE, &FillOptions::default());
+        assert_eq!(drawing(&doc), ["#..#oo", "##.###", "#..#oo"]);
+        // More than all of it is all of it.
+        doc.draw_shape(Shape::Rectangle, (-9, 1), (30, 1), 1, true, BLUE);
+        assert_eq!(drawing(&doc)[1], "oooooo");
+    }
+
+    #[test]
+    fn repetitions_start_with_a_whole_tile() {
+        let mut doc = Document::new(10, 8);
+        doc.add_tilemap(None, 4, 4);
+        doc.set_tile_mode(true);
+        assert_eq!([-1, 9, 10, 14].map(|x| doc.cell_at((x, 0)).0), [-1, 2, 2, 3]);
+        doc.set_tiled(Tiled { x: true, y: false });
+        assert_eq!([-1, 9, 10, 14].map(|x| doc.cell_at((x, 0)).0), [-1, 2, 3, 4]);
+        let xs = |doc: &Document, cell| {
+            let lines = doc.brush_outline((cell, 0), 1);
+            let mut xs: Vec<i32> = lines.iter().flatten().map(|at| at.0).collect();
+            xs.sort_unstable();
+            (xs[0], xs[xs.len() - 1])
+        };
+        assert_eq!(xs(&doc, 1), (4, 8));
+        assert_eq!(xs(&doc, 2), (8, 10));
+        assert_eq!(xs(&doc, 3), (10, 14));
+        assert_eq!(xs(&doc, -1), (-2, 0));
     }
 
     #[test]
@@ -2143,6 +2282,7 @@ mod tests {
                 falling: on(4) && on(3),
                 center: on(1).then_some((7, 4)),
             });
+            doc.set_tiled(Tiled { x: on(1) && on(2), y: on(3) });
             doc.set_brush(if on(2) { Brush::Round } else { Brush::Square });
             let depth = doc.undo.len();
             let layer = random(doc.sprite().layers.len());
@@ -2168,6 +2308,17 @@ mod tests {
                         corners: random(2) == 0,
                         all_layers: random(3) == 0,
                     };
+                    if !doc.places_tiles() && random(3) == 0 {
+                        let from = (random(6) as i32, random(5) as i32);
+                        let gradient = crate::Gradient {
+                            kind: crate::GradientKind::Radial,
+                            dither: Some(2),
+                            pixels: [pixel, crate::TRANSPARENT],
+                        };
+                        if let Some(area) = doc.gradient_area(from, &options) {
+                            doc.draw_gradient(&area, (random(9) as i32, 2), &gradient);
+                        }
+                    }
                     if !doc.places_tiles() {
                         let at = (random(6) as i32, random(5) as i32);
                         doc.fill_similar(at, pixel, &options);

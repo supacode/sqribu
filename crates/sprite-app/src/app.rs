@@ -1,5 +1,6 @@
 mod commands;
 mod export;
+mod gradient;
 mod layers;
 mod layout;
 mod menu;
@@ -14,6 +15,7 @@ mod symmetry;
 #[cfg_attr(not(target_os = "macos"), path = "app/system_menu_none.rs")]
 mod system_menu;
 mod tags;
+mod tiled;
 mod tiles;
 mod timeline;
 
@@ -38,6 +40,7 @@ use crate::{
 };
 use commands::Command;
 use export::{GifPreview, SheetPreview};
+use gradient::{GradientDrag, GradientOptions};
 use layers::Rename;
 use layout::{Layout, Moving, Resizing, Section};
 use menu::Menu;
@@ -82,6 +85,7 @@ pub enum Tool {
     Rectangle,
     Ellipse,
     Fill,
+    Gradient,
     Eyedropper,
     Marquee,
     Wand,
@@ -89,13 +93,14 @@ pub enum Tool {
 }
 
 impl Tool {
-    const ALL: [(Self, &str); 10] = [
+    const ALL: [(Self, &str); 11] = [
         (Self::Pencil, icon::PENCIL_SIMPLE),
         (Self::Eraser, icon::ERASER),
         (Self::Line, icon::LINE_SEGMENT),
         (Self::Rectangle, icon::RECTANGLE),
         (Self::Ellipse, icon::CIRCLE),
         (Self::Fill, icon::PAINT_BUCKET),
+        (Self::Gradient, icon::GRADIENT),
         (Self::Eyedropper, icon::EYEDROPPER),
         (Self::Marquee, icon::SELECTION),
         (Self::Wand, icon::MAGIC_WAND),
@@ -115,6 +120,7 @@ impl Tool {
             Self::Rectangle => "Rectangle",
             Self::Ellipse => "Ellipse",
             Self::Fill => "Fill",
+            Self::Gradient => "Gradient",
             Self::Eyedropper => "Eyedropper",
             Self::Marquee => "Marquee",
             Self::Wand => "Magic Wand",
@@ -194,6 +200,7 @@ enum Drag {
     Pan,
     Draw { pixel: Pixel, last: (i32, i32) },
     Shape(ShapeDrag),
+    Gradient(GradientDrag),
     Pick { secondary: bool },
     Select(SelectDrag),
     Move(MoveDrag),
@@ -284,6 +291,7 @@ pub struct App {
     connected: bool,
     /// What the paint bucket fills.
     fill: FillOptions,
+    gradient: GradientOptions,
     /// What was copied or pasted last.
     clip: Option<Clip>,
     primary: Ink,
@@ -343,6 +351,7 @@ impl App {
             tolerance: 0,
             connected: true,
             fill: FillOptions::default(),
+            gradient: GradientOptions::default(),
             clip: None,
             primary: Ink::from_palette(10),
             secondary: Ink::from_palette(6),
@@ -696,6 +705,7 @@ impl App {
             (Tool::Line | Tool::Rectangle | Tool::Ellipse, _) => return self.shape_options(ui),
             (Tool::Marquee | Tool::Wand, _) => return self.selection_options(ui),
             (Tool::Fill, _) => return self.fill_options(ui),
+            (Tool::Gradient, _) => return self.gradient_options(ui),
             (Tool::Eyedropper, false) => "Picks a color. With other tools, hold Alt",
             (Tool::Eyedropper, true) => "Picks a tile. With other tools, hold Alt",
             (Tool::Slice, _) => "Drag to make a slice, or to move and resize one",
@@ -751,11 +761,10 @@ impl App {
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
                 ui.set_width(236.0);
-                switch_row(ui, &mut self.fill.corners, "Go through corners")
-                    .on_hover_text("Pixels that only touch at a corner are connected too");
-                if !tiles {
-                    switch_row(ui, &mut self.fill.all_layers, "Look at all layers")
-                        .on_hover_text("Goes by what is visible, but fills the current layer");
+                if tiles {
+                    corners_switch(ui, &mut self.fill);
+                } else {
+                    fill_switches(ui, &mut self.fill);
                 }
             });
         tool_hint(ui, "Click to fill. Stays inside the selection");
@@ -830,6 +839,7 @@ impl App {
             if toggle_button(ui, icon::FILM_STRIP, "Timeline", &hint, open, true).clicked() {
                 *command = Some(Command::ToggleTimeline);
             }
+            self.tiled_button(ui);
             self.symmetry_button(ui);
         });
     }
@@ -1042,11 +1052,14 @@ impl App {
             let tileset = &self.project.doc.sprite().tilesets()[index];
             (tileset.tile_width(), tileset.tile_height())
         });
-        self.project.canvas.paint(&painter, rect, tile);
+        self.project.canvas.paint(&painter, rect, tile, self.project.doc.tiled());
         if self.tool == Tool::Slice {
             self.paint_slices(&painter);
         }
         self.paint_symmetry(&painter);
+        if let Some(Drag::Gradient(drag)) = &self.drag {
+            self.paint_gradient(&painter, drag);
+        }
         self.paint_selection(ui, &painter);
 
         self.hover = None;
@@ -1065,6 +1078,7 @@ impl App {
                 let pixel = self.project.canvas.pixel_at(pos, rect);
                 let modifiers = ui.input(|i| i.modifiers);
                 let picking = self.tool == Tool::Eyedropper || (alt_picks && modifiers.alt);
+                let useless = self.tool == Tool::Gradient && self.project.doc.places_tiles();
                 if self.tool.selects() {
                     ui.set_cursor_icon(self.select_cursor(pos, modifiers));
                 } else if self.tool == Tool::Slice && !picking {
@@ -1073,26 +1087,28 @@ impl App {
                         None => self.slice_cursor(pos),
                     };
                     ui.set_cursor_icon(cursor);
-                } else if picking || self.project.doc.can_draw() {
+                } else if picking || (self.project.doc.can_draw() && !useless) {
                     ui.set_cursor_icon(egui::CursorIcon::Crosshair);
                     let size = if !picking && self.uses_brush() { self.brush_size } else { 1 };
-                    let unit = self.project.doc.cell_size();
-                    let cell = (pixel.0.div_euclid(unit.0), pixel.1.div_euclid(unit.1));
+                    let cell = self.project.doc.cell_at(pixel);
                     let line = self.line_to(cell, modifiers);
                     if let Some(line) = line.filter(|_| !picking && self.drag.is_none()) {
-                        self.paint_line_preview(&painter, line);
+                        self.paint_line_preview(&painter, line, pixel);
                     }
                     let outline = if picking {
-                        let bounds = Bounds { x: cell.0, y: cell.1, width: 1, height: 1 };
+                        let (width, height) = self.project.doc.cell_size();
+                        let (x, y) = (pixel.0.div_euclid(width) * width, pixel.1.div_euclid(height) * height);
+                        let bounds = Bounds { x, y, width, height };
                         Selection::rect(bounds).map_or_else(Vec::new, |cell| cell.outline())
                     } else {
                         self.project.doc.brush_outline(cell, size)
                     };
-                    self.project.canvas.paint_brush(&painter, rect, &outline, unit);
+                    self.project.canvas.paint_brush(&painter, rect, &outline);
                 } else {
                     // The layer is hidden or locked.
                     ui.set_cursor_icon(egui::CursorIcon::NotAllowed);
                 }
+                let pixel = self.project.doc.wrap_pixel(pixel);
                 let inside = self.project.doc.sprite().contains(pixel.0, pixel.1);
                 self.hover = inside.then_some(pixel);
             }
@@ -1192,6 +1208,10 @@ impl App {
                 let shift = ui.input(|i| i.modifiers.shift);
                 self.drag_shape(shape, cell, shift);
             }
+            Some(Drag::Gradient(gradient)) => {
+                let shift = ui.input(|i| i.modifiers.shift);
+                self.drag_gradient(gradient, cell, shift);
+            }
             Some(Drag::Select(select)) => self.drag_selection(select, cell),
             Some(Drag::Move(moving)) => self.drag_selected(moving, cell),
             Some(Drag::Slice(slice)) => self.drag_slice(slice, position),
@@ -1217,7 +1237,12 @@ impl App {
     }
 
     /// Shows the line that a click would draw.
-    fn paint_line_preview(&self, painter: &egui::Painter, (from, to): ((i32, i32), (i32, i32))) {
+    fn paint_line_preview(
+        &self,
+        painter: &egui::Painter,
+        (from, to): ((i32, i32), (i32, i32)),
+        pointer: (i32, i32),
+    ) {
         let doc = &self.project.doc;
         let color = if self.tool == Tool::Eraser || doc.places_tiles() {
             egui::Color32::from_white_alpha(90)
@@ -1225,6 +1250,23 @@ impl App {
             color32(doc.sprite().resolve(self.pixel(false)))
         };
         let unit = doc.cell_size();
+        // On the repetition that the pointer is on, and on those around it.
+        let (tiled, sprite) = (doc.tiled(), doc.sprite());
+        let near = |at: i32, size: u32, on| {
+            let size = size as i32;
+            let middle = at.div_euclid(size);
+            let near = if on { middle - 1..=middle + 1 } else { 0..=0 };
+            near.map(move |i| i * size)
+        };
+        let shifts: Vec<_> = near(pointer.0, sprite.width(), tiled.x)
+            .flat_map(|x| near(pointer.1, sprite.height(), tiled.y).map(move |y| (x, y)))
+            .collect();
+        let sprite = Bounds {
+            x: 0,
+            y: 0,
+            width: sprite.width() as i32,
+            height: sprite.height() as i32,
+        };
         for part in doc.line_preview(from, to, self.brush_size) {
             let bounds = Bounds {
                 x: part.x * unit.0,
@@ -1232,8 +1274,13 @@ impl App {
                 width: part.width * unit.0,
                 height: part.height * unit.1,
             };
-            let rect = self.project.canvas.screen_rect(bounds, self.canvas_rect);
-            painter.rect_filled(rect, 0.0, color);
+            // Tiles at the edge may reach past the sprite.
+            let bounds = bounds.intersection(sprite);
+            for (x, y) in &shifts {
+                let bounds = Bounds { x: bounds.x + x, y: bounds.y + y, ..bounds };
+                let rect = self.project.canvas.screen_rect(bounds, self.canvas_rect);
+                painter.rect_filled(rect, 0.0, color);
+            }
         }
     }
 
@@ -1254,9 +1301,7 @@ impl App {
 
     /// What a brush step at a screen position covers: a pixel, or a tile.
     fn cell_at(&self, pos: Pos2) -> (i32, i32) {
-        let (x, y) = self.project.canvas.pixel_at(pos, self.canvas_rect);
-        let unit = self.project.doc.cell_size();
-        (x.div_euclid(unit.0), y.div_euclid(unit.1))
+        self.project.doc.cell_at(self.project.canvas.pixel_at(pos, self.canvas_rect))
     }
 
     /// Begins what a button does at a screen position.
@@ -1288,6 +1333,10 @@ impl App {
                 cel: (doc.active_layer(), doc.active_frame()),
                 drawn: None,
             }));
+        } else if self.tool == Tool::Gradient {
+            self.project.playback = None;
+            self.project.doc.commit();
+            self.drag = self.start_gradient(cell, secondary).map(Drag::Gradient);
         } else if self.tool == Tool::Fill {
             self.project.playback = None;
             self.project.doc.fill_similar(cell, pixel, &self.fill);
@@ -1315,7 +1364,8 @@ impl App {
     }
 
     /// Takes the colour, or tile, at a position.
-    fn pick(&mut self, (x, y): (i32, i32), secondary: bool) {
+    fn pick(&mut self, at: (i32, i32), secondary: bool) {
+        let (x, y) = self.project.doc.wrap_pixel(at);
         let (layer, frame) = (self.project.doc.active_layer(), self.project.doc.active_frame());
         let sprite = self.project.doc.sprite();
         if self.project.doc.places_tiles() {
@@ -1493,6 +1543,7 @@ impl App {
                 self.show_timeline(!self.layout.is_open(Section::Timeline));
             }
             Command::ToggleOnionSkin => self.onion.on = !self.onion.on,
+            Command::ToggleTiled { across } => self.toggle_tiled(across),
             Command::ToggleMirror(axis) => self.toggle_mirror(axis),
             Command::ToggleSection(section) => {
                 self.layout.set_open(section, !self.layout.is_open(section));
@@ -1790,6 +1841,18 @@ impl eframe::App for App {
     fn persist_egui_memory(&self) -> bool {
         false
     }
+}
+
+fn corners_switch(ui: &mut egui::Ui, fill: &mut FillOptions) {
+    switch_row(ui, &mut fill.corners, "Go through corners")
+        .on_hover_text("Pixels that only touch at a corner are connected too");
+}
+
+/// The settings for filling pixels that are needed less often.
+fn fill_switches(ui: &mut egui::Ui, fill: &mut FillOptions) {
+    corners_switch(ui, fill);
+    switch_row(ui, &mut fill.all_layers, "Look at all layers")
+        .on_hover_text("Goes by what is visible, but fills the current layer");
 }
 
 /// Explains a tool, as far as there is room.

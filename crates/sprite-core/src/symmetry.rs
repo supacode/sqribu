@@ -109,6 +109,17 @@ impl Mirror {
         (self.x.0 * x + self.x.1, self.y.0 * y + self.y.1)
     }
 
+    /// Leads back.
+    pub(crate) fn inverse(self) -> Self {
+        let back = |(factor, added): (i32, i32)| (factor, -factor * added);
+        let (x, y) = if self.swap { (self.y, self.x) } else { (self.x, self.y) };
+        Self {
+            swap: self.swap,
+            x: back(x),
+            y: back(y),
+        }
+    }
+
     /// The same for a corner between cells.
     pub(crate) fn corner(self, corner: (i32, i32)) -> (i32, i32) {
         let (x, y) = self.position(corner);
