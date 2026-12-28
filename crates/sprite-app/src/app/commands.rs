@@ -112,6 +112,7 @@ pub(super) enum Command {
     ZoomOut,
     Fit,
     ToggleTimeline,
+    ToggleOnionSkin,
     ToggleSection(Section),
     ResetLayout,
     ToggleLightMode,
@@ -264,6 +265,7 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::ZoomOut, &[command(Key::Minus)]),
             (Command::Fit, &[command(Key::Num0)]),
             (Command::ToggleTimeline, &[command(Key::T)]),
+            (Command::ToggleOnionSkin, &[key(Key::F3)]),
             (Command::Shortcuts, &[command(Key::Slash), key(Key::F1)]),
         ],
     ),
@@ -282,11 +284,19 @@ const SELECTION_TOOLS: &[(&str, &str)] = &[
     ("Move selection by 8", "Shift arrow keys"),
 ];
 
+const EVEN_LINE: &str = if cfg!(target_os = "macos") {
+    "Shift Cmd click"
+} else {
+    "Shift Ctrl click"
+};
+
 /// What the mouse does, for the list of shortcuts.
 const MOUSE: &[(&str, &str)] = &[
     ("Paint with the left / right color", "Left / right drag"),
     ("Open a menu", "Right-click"),
     ("Pick a color while drawing", "Alt click"),
+    ("Draw a line from the last point", "Shift click"),
+    ("The same with even steps", EVEN_LINE),
     ("Draw a square, circle or even line", "Shift drag"),
     ("Add to / subtract from selection", "Shift / Alt drag"),
     ("Pan", "Space drag, middle drag"),
@@ -411,6 +421,7 @@ impl Command {
             Self::ZoomOut => "Zoom Out",
             Self::Fit => "Fit to Window",
             Self::ToggleTimeline => "Timeline",
+            Self::ToggleOnionSkin => "Onion Skin",
             Self::ToggleSection(section) => section.title(),
             Self::ResetLayout => "Reset Layout",
             Self::ToggleLightMode => "Light Mode",

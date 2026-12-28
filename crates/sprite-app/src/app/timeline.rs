@@ -169,7 +169,7 @@ impl App {
         let count = self.project.doc.sprite().frames().len();
         let several = count > 1;
         // Side by side if there is room for both groups of buttons.
-        let wide = ui.available_width() > 300.0;
+        let wide = ui.available_width() > 364.0;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             let hint = self.hint(ui.ctx(), Command::PreviousFrame);
@@ -190,7 +190,7 @@ impl App {
                 self.step_frame(true);
             }
             // The buttons on the right need this much; the tiles have numbers too.
-            if ui.available_width() > 280.0 {
+            if ui.available_width() > 344.0 {
                 ui.add_space(6.0);
                 ui.colored_label(theme::colors().muted, format!("{} / {count}", frame + 1));
             }
@@ -248,6 +248,7 @@ impl App {
         if icon_button(ui, icon::TAG, "New tag", "names a run of frames", true).clicked() {
             self.new_tag();
         }
+        self.onion_buttons(ui);
         ui.add_space(6.0);
         // The buttons above may have changed the selection.
         let frame = self.project.doc.active_frame();

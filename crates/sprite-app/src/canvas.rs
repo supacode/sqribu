@@ -31,6 +31,8 @@ pub struct Canvas {
     /// Sprite size in pixels.
     size: Vec2,
     sprite: TextureHandle,
+    /// The frames around, and whether they go in front.
+    onion: Option<(TextureHandle, bool)>,
     checker: TextureHandle,
 }
 
@@ -52,6 +54,7 @@ impl Canvas {
                 to_texture(&sprite.flatten(0)),
                 TextureOptions::NEAREST,
             ),
+            onion: None,
             checker: ctx.load_texture("checker", checker, TextureOptions::NEAREST_REPEAT),
         }
     }
@@ -67,6 +70,14 @@ impl Canvas {
             let pos = [region.x as usize, region.y as usize];
             self.sprite.set_partial(pos, image, TextureOptions::NEAREST);
         }
+    }
+
+    /// Has a picture of the frames around shown with the sprite, or none.
+    pub fn set_onion(&mut self, ctx: &egui::Context, image: Option<&Image>, in_front: bool) {
+        self.onion = image.map(|image| {
+            let texture = ctx.load_texture("onion", to_texture(image), TextureOptions::NEAREST);
+            (texture, in_front)
+        });
     }
 
     pub fn zoom(&self) -> f32 {
@@ -176,7 +187,14 @@ impl Canvas {
         let [even, odd] = theme::colors().canvas_checker;
         painter.rect_filled(rect, 0.0, even);
         painter.image(self.checker.id(), rect, checker_uv, odd);
+        let onion = |front: bool| {
+            if let Some((texture, _)) = self.onion.as_ref().filter(|onion| onion.1 == front) {
+                painter.image(texture.id(), rect, unit, Color32::WHITE);
+            }
+        };
+        onion(false);
         painter.image(self.sprite.id(), rect, unit, Color32::WHITE);
+        onion(true);
 
         if self.zoom >= GRID_FROM_ZOOM {
             let line = Stroke::new(1.0, Color32::from_black_alpha(48));

@@ -173,7 +173,7 @@ impl App {
         ui.spacing_mut().item_spacing.x = 8.0;
         if self.tool == Tool::Marquee {
             let hint = "Drag to select, or inside the selection to move it";
-            ui.colored_label(theme::colors().muted, hint);
+            super::tool_hint(ui, hint);
             return;
         }
         // Tiles are either the same or not.

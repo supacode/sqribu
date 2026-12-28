@@ -1,4 +1,7 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::Arc,
+};
 
 use crate::{
     BlendMode, Bounds, Color, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
@@ -137,6 +140,17 @@ pub(crate) enum Merge {
     Float,
 }
 
+/// The last point of a pixel-perfect stroke. It goes if it turns out to be the
+/// corner of a step.
+struct Tip {
+    before: Option<(i32, i32)>,
+    at: (i32, i32),
+    /// How many changes there were without it.
+    changes: usize,
+    /// What there was without it, when drawing on tiles.
+    state: Option<Box<State>>,
+}
+
 /// What needs redrawing since [`Document::take_changes`] was last called.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Changes {
@@ -160,6 +174,8 @@ pub struct Document {
     pub(crate) old_tiles: usize,
     undo: Vec<Edit>,
     redo: Vec<Edit>,
+    /// The end of a pixel-perfect stroke, until the next commit.
+    tip: Option<Tip>,
     /// Undo depth that matches the file on disk; `None` once unreachable.
     saved_at: Option<usize>,
     pub(crate) changes: Changes,
@@ -192,6 +208,7 @@ impl Document {
             old_tiles: 0,
             undo: Vec::new(),
             redo: Vec::new(),
+            tip: None,
             saved_at: Some(0),
             changes,
         }
@@ -352,6 +369,7 @@ impl Document {
     /// Takes back what has been drawn since the last commit, as if it had never
     /// happened.
     pub fn cancel_stroke(&mut self) {
+        self.tip = None;
         if self.merge == Some(Merge::Tiles) {
             self.merge = None;
             if let Some(Edit::Structure(before)) = self.undo.pop() {
@@ -359,7 +377,12 @@ impl Document {
             }
             self.everything_changed();
         }
-        for change in std::mem::take(&mut self.current).into_iter().rev() {
+        self.take_back(0);
+    }
+
+    /// Takes back all but the first few changes of the current stroke.
+    fn take_back(&mut self, keep: usize) {
+        for change in self.current.split_off(keep).into_iter().rev() {
             let State {
                 sprite,
                 layer,
@@ -375,25 +398,86 @@ impl Document {
 
     /// Stamps along the line between two points, both ends included.
     pub fn line(&mut self, from: (i32, i32), to: (i32, i32), size: i32, pixel: Pixel) {
-        let (mut x, mut y) = from;
-        let (dx, dy) = ((to.0 - x).abs(), -(to.1 - y).abs());
-        let (step_x, step_y) = ((to.0 - x).signum(), (to.1 - y).signum());
-        let mut error = dx + dy;
-        loop {
+        for (x, y) in shape::line(from, to) {
             self.stamp(x, y, size, pixel);
-            if (x, y) == to {
-                break;
-            }
-            let doubled = 2 * error;
-            if doubled >= dy {
-                error += dy;
-                x += step_x;
-            }
-            if doubled <= dx {
-                error += dx;
-                y += step_y;
+        }
+    }
+
+    /// Goes on with a stroke drawn by hand, leaving out the corners of steps so
+    /// that it is one pixel thin everywhere.
+    pub fn pixel_perfect(&mut self, from: (i32, i32), to: (i32, i32), size: i32, pixel: Pixel) {
+        for at in shape::line(from, to) {
+            let before = match self.tip.take() {
+                Some(tip) if tip.at == at => {
+                    self.tip = Some(tip);
+                    continue;
+                }
+                Some(tip) if tip.before.is_some_and(|before| is_corner(before, tip.at, at)) => {
+                    let before = tip.before;
+                    match tip.state {
+                        Some(state) => {
+                            self.state = *state;
+                            self.everything_changed();
+                        }
+                        None => self.take_back(tip.changes),
+                    }
+                    before
+                }
+                Some(tip) => Some(tip.at),
+                None => None,
+            };
+            let changes = self.current.len();
+            // Changes to tiles are not in the list.
+            let in_tiles = self.active_tileset().is_some() && !self.places_tiles();
+            let state = in_tiles.then(|| Box::new(self.state.clone()));
+            self.stamp(at.0, at.1, size, pixel);
+            self.tip = Some(Tip {
+                before,
+                at,
+                changes,
+                state,
+            });
+        }
+    }
+
+    /// What [`Self::line`] would cover, in pixels or tiles.
+    pub fn line_preview(&self, from: (i32, i32), to: (i32, i32), size: i32) -> Vec<Bounds> {
+        // Each row is covered from its first to its last pixel.
+        let mut rows: BTreeMap<i32, (i32, i32)> = BTreeMap::new();
+        for (x, y) in shape::line(from, to) {
+            let brush = square(x, y, size);
+            for y in brush.y..brush.y + size {
+                let (start, end) = rows.entry(y).or_insert((brush.x, brush.x + size));
+                (*start, *end) = ((*start).min(brush.x), (*end).max(brush.x + size));
             }
         }
+        let grid = self.grid();
+        let mut parts = Vec::new();
+        for (y, (start, end)) in rows {
+            let row = Bounds {
+                x: start,
+                y,
+                width: end - start,
+                height: 1,
+            };
+            let row = row.intersection(grid);
+            let mut part: Option<Bounds> = None;
+            for x in row.x..row.x + if row.height > 0 { row.width } else { 0 } {
+                if self.is_selected(x, y) {
+                    let new = Bounds {
+                        x,
+                        y,
+                        width: 0,
+                        height: 1,
+                    };
+                    part.get_or_insert(new).width += 1;
+                } else {
+                    parts.extend(part.take());
+                }
+            }
+            parts.extend(part);
+        }
+        parts
     }
 
     /// Replaces the 4-connected area of identical pixels around (`x`, `y`) on
@@ -1072,6 +1156,7 @@ impl Document {
 
     /// Closes the current edit, making it one undo step.
     pub fn commit(&mut self) {
+        self.tip = None;
         if matches!(self.merge.take(), Some(Merge::Tiles | Merge::Float)) {
             self.merge_new_tiles();
             self.everything_changed();
@@ -1183,6 +1268,12 @@ impl Document {
         self.commit();
         self.saved_at = Some(self.undo.len());
     }
+}
+
+/// Whether a stroke steps sideways in the middle of three points.
+fn is_corner(before: (i32, i32), at: (i32, i32), after: (i32, i32)) -> bool {
+    let straight = |a: (i32, i32), b: (i32, i32)| a.0 == b.0 || a.1 == b.1;
+    straight(before, at) && straight(at, after) && !straight(before, after)
 }
 
 /// What a brush covers.
@@ -1327,6 +1418,63 @@ mod tests {
                     cel.get(x, y) == Some(RED)
                 };
                 assert!(matches!((0..24).filter(red).count(), 0 | 2), "{end:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn pixel_perfect_strokes_have_no_corners() {
+        let stroke = |doc: &mut Document, perfect| {
+            // A staircase, then straight on, then a real corner.
+            let points = [(0, 0), (1, 0), (1, 1), (2, 1), (2, 2), (3, 2), (6, 2), (6, 6)];
+            for pair in points.windows(2) {
+                if perfect {
+                    doc.pixel_perfect(pair[0], pair[1], 1, RED);
+                } else {
+                    doc.line(pair[0], pair[1], 1, RED);
+                }
+            }
+            doc.commit();
+            let red = |(x, y): &(i32, i32)| doc.sprite().color_at(0, *x, *y) == Some(RED);
+            let all = (0..8).flat_map(|y| (0..8).map(move |x| (x, y)));
+            all.filter(red).collect::<Vec<_>>()
+        };
+        let mut doc = Document::new(8, 8);
+        assert_eq!(stroke(&mut doc, false).len(), 13);
+        doc.undo();
+        let expected = [
+            (0, 0), (1, 1), (2, 2), (3, 2), (4, 2), (5, 2), (6, 3), (6, 4), (6, 5), (6, 6),
+        ];
+        assert_eq!(stroke(&mut doc, true), expected);
+        doc.undo();
+        assert!(doc.active_cel().is_blank());
+
+        // What was there before comes back, not what is transparent.
+        doc.flood_fill(0, 0, BLUE);
+        doc.commit();
+        assert_eq!(stroke(&mut doc, true), expected);
+        assert_eq!(doc.active_cel().get(1, 0), Some(BLUE));
+
+        doc.add_tilemap(None, 4, 4);
+        doc.toggle_layer_visible(0);
+        assert_eq!(stroke(&mut doc, true), expected);
+        assert_eq!(doc.sprite().tilesets()[0].tiles().len(), 4);
+        doc.undo();
+        assert!(doc.active_cel().is_blank());
+    }
+
+    #[test]
+    fn line_previews_show_what_will_be_drawn() {
+        for (to, size) in [((7, 3), 1), ((1, 9), 3), ((-4, 2), 2)] {
+            let mut doc = Document::new(8, 8);
+            doc.select(doc.rectangle((1, 1), (5, 6)));
+            let parts = doc.line_preview((4, 4), to, size);
+            doc.line((4, 4), to, size, RED);
+            for y in 0..8 {
+                for x in 0..8 {
+                    let shown = parts.iter().any(|part| part.contains(x, y));
+                    assert_eq!(doc.active_cel().get(x, y) == Some(RED), shown, "{x} {y}");
+                }
             }
         }
     }
@@ -1755,7 +1903,7 @@ mod tests {
             let depth = doc.undo.len();
             let layer = random(doc.sprite().layers.len());
             let frame = random(doc.sprite().frames.len());
-            match random(46) {
+            match random(48) {
                 0 => doc.add_layer(),
                 1 => doc.remove_layer(),
                 2 => doc.move_layer(layer, random(4) as u16),
@@ -1814,6 +1962,19 @@ mod tests {
                 36 | 37 => doc.move_selected((random(8) as i32 - 2, random(7) as i32 - 2)),
                 38 => doc.clear(),
                 40 => doc.invert_selection(),
+                46 | 47 => {
+                    let pixel = if doc.places_tiles() {
+                        TRANSPARENT
+                    } else {
+                        doc.sprite().pixel_for([9, 0, random(256) as u8, 255], None)
+                    };
+                    let mut from = (3, 3);
+                    for _ in 0..12 {
+                        let to = (random(6) as i32, random(5) as i32);
+                        doc.pixel_perfect(from, to, 1, pixel);
+                        from = to;
+                    }
+                }
                 43..=45 => {
                     let pixel = if doc.places_tiles() {
                         TRANSPARENT
