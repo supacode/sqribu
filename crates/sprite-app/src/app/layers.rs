@@ -9,9 +9,11 @@ use egui_phosphor::regular as icon;
 use sprite_core::{BlendMode, LayerKind};
 
 use super::{App, Dialog, Reorder, theme};
-use crate::widgets::{heading_with_buttons, icon_button, paint_icon, small_icon};
+use crate::widgets::{icon_button, paint_icon, small_icon, trash_button};
 
 const ROW: f32 = 32.0;
+/// With less than this, everything scrolls instead of only the list.
+pub(super) const MIN_HEIGHT: f32 = 150.0;
 /// How much further in each group moves its contents.
 const INDENT: f32 = 12.0;
 /// Deeper layers stop moving further in.
@@ -25,27 +27,36 @@ pub(super) struct Rename {
 }
 
 impl App {
-    pub(super) fn layers_section(&mut self, ui: &mut Ui, max_height: f32) {
-        heading_with_buttons(ui, "Layers", |ui| {
-            if icon_button(ui, icon::PLUS, "New layer", "Shift+N", true).clicked() {
-                self.doc.add_layer();
-            }
-            if icon_button(ui, icon::GRID_FOUR, "New tilemap layer", "", true).clicked() {
-                self.new_tilemap();
-            }
-            let hint = ui.ctx().format_shortcut(&super::GROUP);
-            if icon_button(ui, icon::FOLDER_PLUS, "Group layer", &hint, true).clicked() {
-                self.doc.group_layer();
-            }
-            let removable = self.doc.can_remove_layer();
-            if icon_button(ui, icon::TRASH, "Delete layer", "", removable).clicked() {
-                self.doc.remove_layer();
-            }
-        });
+    pub(super) fn layers_buttons(&mut self, ui: &mut Ui) {
+        if icon_button(ui, icon::PLUS, "New layer", "Shift+N", true).clicked() {
+            self.project.doc.add_layer();
+        }
+        if icon_button(ui, icon::GRID_FOUR, "New tilemap layer", "", true).clicked() {
+            self.new_tilemap();
+        }
+        let hint = ui.ctx().format_shortcut(&super::GROUP);
+        if icon_button(ui, icon::FOLDER_PLUS, "Group layer", &hint, true).clicked() {
+            self.project.doc.group_layer();
+        }
+        let removable = self.project.doc.can_remove_layer();
+        if trash_button(ui, "Delete layer", removable) {
+            self.project.doc.remove_layer();
+        }
+    }
+
+    pub(super) fn layers_section(&mut self, ui: &mut Ui) {
+        // What is below the list needs this much.
+        let scrolls = ui.available_height() > MIN_HEIGHT;
+        let max_height = if scrolls {
+            ui.available_height() - 74.0
+        } else {
+            f32::INFINITY
+        };
 
         egui::ScrollArea::vertical()
             .id_salt("layers")
             .max_height(max_height)
+            .auto_shrink([false, !scrolls])
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 let top = ui.cursor().top();
@@ -55,16 +66,17 @@ impl App {
                 self.drag_layer(ui, top);
             });
 
-        let layer = self.doc.active_layer();
+        let layer = self.project.doc.active_layer();
         ui.horizontal(|ui| {
             let label = label_column(ui, "Blend");
-            let current = self.doc.sprite().layers()[layer].blend;
+            let current = self.project.doc.sprite().layers()[layer].blend;
             let mut blend = current;
             egui::ComboBox::from_id_salt("blend mode")
                 .width(ui.available_width())
                 .height(420.0)
                 .selected_text(current.name())
                 .show_ui(ui, |ui| {
+                    super::list_style(ui);
                     for mode in BlendMode::ALL {
                         ui.selectable_value(&mut blend, mode, mode.name());
                     }
@@ -72,10 +84,10 @@ impl App {
                 .response
                 .labelled_by(label);
             if blend != current {
-                self.doc.set_layer_blend(layer, blend);
+                self.project.doc.set_layer_blend(layer, blend);
             }
         });
-        let mut percent = (f32::from(self.doc.sprite().layers()[layer].opacity) / 2.55).round();
+        let mut percent = (f32::from(self.project.doc.sprite().layers()[layer].opacity) / 2.55).round();
         let before = percent;
         ui.horizontal(|ui| {
             let label = label_column(ui, "Opacity");
@@ -92,13 +104,13 @@ impl App {
         });
         if percent != before {
             let opacity = (percent * 2.55).round() as u8;
-            self.doc.set_layer_opacity(layer, opacity);
+            self.project.doc.set_layer_opacity(layer, opacity);
         }
     }
 
     /// The layers in the list from top to bottom, without folded away ones.
     fn layer_rows(&self) -> Vec<usize> {
-        let sprite = self.doc.sprite();
+        let sprite = self.project.doc.sprite();
         let mut rows = Vec::new();
         let mut next = sprite.layers().len();
         while next > 0 {
@@ -113,7 +125,7 @@ impl App {
 
     /// Selects the next layer up or down the list.
     pub(super) fn step_layer(&mut self, up: bool) {
-        let active = self.doc.active_layer();
+        let active = self.project.doc.active_layer();
         let mut rows = self.layer_rows().into_iter();
         // The active one may be folded away.
         let next = if up {
@@ -122,24 +134,24 @@ impl App {
             rows.find(|row| *row < active)
         };
         if let Some(next) = next {
-            self.doc.select_layer(next);
+            self.project.doc.select_layer(next);
         }
     }
 
     pub(super) fn new_tilemap(&mut self) {
         self.dialog = Some(Dialog::Tilemap {
             tileset: None,
-            width: 16.min(self.doc.sprite().width()),
-            height: 16.min(self.doc.sprite().height()),
+            width: 16.min(self.project.doc.sprite().width()),
+            height: 16.min(self.project.doc.sprite().height()),
         });
     }
 
     fn layer_row(&mut self, ui: &mut Ui, index: usize) {
-        let layer = &self.doc.sprite().layers()[index];
+        let layer = &self.project.doc.sprite().layers()[index];
         let (name, visible, locked) = (layer.name.clone(), layer.visible, layer.locked);
         let (kind, collapsed, level) = (layer.kind, layer.collapsed, layer.level);
-        let showing = self.doc.sprite().is_visible(index);
-        let selected = index == self.doc.active_layer();
+        let showing = self.project.doc.sprite().is_visible(index);
+        let selected = index == self.project.doc.active_layer();
 
         let size = vec2(ui.available_width(), ROW - 2.0);
         let (rect, row) = ui.allocate_exact_size(size, Sense::click_and_drag());
@@ -150,7 +162,7 @@ impl App {
             ui.painter().rect_filled(rect, theme::RADIUS, theme::LINE);
         }
         if row.is_pointer_button_down_on() && !selected && self.reorder.is_none() {
-            self.doc.select_layer(index);
+            self.project.doc.select_layer(index);
         }
         if row.drag_started() {
             let origin = ui.input(|i| i.pointer.press_origin());
@@ -169,7 +181,7 @@ impl App {
         let id = row.id.with("eye");
         let eye = small_icon(ui, button(rect.left() + 16.0), id, icon, &label, !visible);
         if eye.clicked() {
-            self.doc.toggle_layer_visible(index);
+            self.project.doc.toggle_layer_visible(index);
         }
         // The open lock only appears when it is useful.
         if locked || row.contains_pointer() {
@@ -181,7 +193,7 @@ impl App {
             let id = row.id.with("lock");
             let lock = small_icon(ui, button(rect.right() - 16.0), id, icon, &label, locked);
             if lock.clicked() {
-                self.doc.toggle_layer_locked(index);
+                self.project.doc.toggle_layer_locked(index);
             }
         }
 
@@ -200,7 +212,7 @@ impl App {
                 let id = row.id.with("caret");
                 let caret = button(text.left() + 5.0).shrink2(vec2(4.0, 0.0));
                 if small_icon(ui, caret, id, icon, &label, false).clicked() {
-                    self.doc.toggle_group_collapsed(index);
+                    self.project.doc.toggle_group_collapsed(index);
                 }
                 let folder = if collapsed {
                     icon::FOLDER_SIMPLE
@@ -254,7 +266,7 @@ impl App {
             let cancelled = ui.input(|i| i.key_pressed(Key::Escape));
             let (layer, name) = (rename.layer, rename.text.trim().to_owned());
             if !cancelled && !name.is_empty() {
-                self.doc.rename_layer(layer, &name);
+                self.project.doc.rename_layer(layer, &name);
             }
             self.rename = None;
         }
@@ -268,8 +280,8 @@ impl App {
         let Some(pos) = ui.input(|i| i.pointer.interact_pos()) else {
             return;
         };
-        let sprite = self.doc.sprite();
-        let active = self.doc.active_layer();
+        let sprite = self.project.doc.sprite();
+        let active = self.project.doc.active_layer();
         let moving = sprite.contents(active).start..active + 1;
         let mut others = self.layer_rows();
         others.retain(|row| !moving.contains(row));
@@ -291,7 +303,7 @@ impl App {
                 wanted = f32::from(deepest);
             }
         }
-        self.doc.move_layer(to, (wanted.max(0.0) as u16).min(deepest));
+        self.project.doc.move_layer(to, (wanted.max(0.0) as u16).min(deepest));
     }
 }
 

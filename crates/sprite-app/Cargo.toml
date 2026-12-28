@@ -13,9 +13,11 @@ name = "sprite"
 path = "src/main.rs"
 
 [dependencies]
-eframe = "0.38.1"
+eframe = { version = "0.38.1", features = ["persistence"] }
 egui-phosphor = "0.15"
+egui_tiles = "0.19"
 rfd = "0.18"
+serde = { version = "1", features = ["derive"] }
 sprite-core = { path = "../sprite-core" }
 
 [target.'cfg(target_os = "macos")'.dependencies]

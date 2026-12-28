@@ -1,0 +1,376 @@
+//! The open sprites, and the tabs for switching between them.
+
+use std::path::{Path, PathBuf};
+
+use eframe::egui::{
+    self, Context, CursorIcon, FontId, Id, Rect, Sense, Ui, Vec2, WidgetInfo,
+    accesskit::Role, pos2, scroll_area::ScrollBarVisibility, text::LayoutJob, vec2,
+};
+use egui_phosphor::regular as icon;
+use sprite_core::{Document, Sprite, Tile};
+
+use super::{
+    App, Command, Dialog, Pending, Reorder, item, menu_style, theme,
+    tiles::Atlas,
+    timeline::{Playback, Thumbnails},
+};
+use crate::{
+    canvas::Canvas,
+    widgets::{icon_button, paint_icon},
+};
+
+const UNTITLED: &str = "Untitled";
+/// Longer names are cut off.
+const NAME_WIDTH: f32 = 180.0;
+const TAB_PADDING: f32 = 12.0;
+const CLOSE_SIZE: f32 = 20.0;
+
+/// An open sprite, with everything that is remembered while another one shows.
+pub(super) struct Project {
+    /// Tells the tabs apart while they move around.
+    id: u64,
+    pub(super) doc: Document,
+    pub(super) path: Option<PathBuf>,
+    /// Suggested file name while there is no path.
+    pub(super) name: String,
+    /// Whether it was only made because there has to be one. Opening something
+    /// else takes its place, unless it has been drawn on.
+    placeholder: bool,
+    pub(super) canvas: Canvas,
+    pub(super) thumbnails: Thumbnails,
+    /// The tile that gets placed on tilemaps.
+    pub(super) tile: Tile,
+    pub(super) atlas: Atlas,
+    /// The selected slice, and its name while that is being typed.
+    pub(super) slice: Option<usize>,
+    pub(super) slice_name: Option<(usize, String)>,
+    pub(super) playback: Option<Playback>,
+    pub(super) scroll_to_frame: bool,
+}
+
+impl Project {
+    fn new(ctx: &Context, id: u64, sprite: Sprite, path: Option<PathBuf>, name: String) -> Self {
+        let doc = Document::from_sprite(sprite);
+        Self {
+            id,
+            canvas: Canvas::new(ctx, doc.sprite()),
+            doc,
+            path,
+            name,
+            placeholder: false,
+            thumbnails: Thumbnails::default(),
+            tile: Tile::EMPTY,
+            atlas: Atlas::default(),
+            slice: None,
+            slice_name: None,
+            playback: None,
+            scroll_to_frame: false,
+        }
+    }
+
+    /// The empty sprite that is there when nothing else is open.
+    pub(super) fn placeholder(ctx: &Context, id: u64) -> Self {
+        let name = format!("{UNTITLED}.aseprite");
+        Self {
+            placeholder: true,
+            ..Self::new(ctx, id, Sprite::new(32, 32), None, name)
+        }
+    }
+
+    pub(super) fn file_name(&self) -> String {
+        let name = self.path.as_deref().and_then(Path::file_name);
+        name.map_or(self.name.clone(), |n| n.to_string_lossy().into_owned())
+    }
+
+    fn is_unused(&self) -> bool {
+        self.placeholder
+            && self.path.is_none()
+            && !self.doc.is_modified()
+            && !self.doc.can_undo()
+            && !self.doc.can_redo()
+    }
+}
+
+/// What was done with the tabs.
+enum TabAction {
+    Select(usize),
+    Close(usize),
+}
+
+impl App {
+    /// How many sprites are open. Never zero.
+    pub fn project_count(&self) -> usize {
+        self.others.len() + 1
+    }
+
+    /// The position of the showing sprite's tab.
+    pub fn active_project(&self) -> usize {
+        self.position
+    }
+
+    /// The project of a tab.
+    pub(super) fn project_at(&self, index: usize) -> &Project {
+        match index.cmp(&self.position) {
+            std::cmp::Ordering::Less => &self.others[index],
+            std::cmp::Ordering::Equal => &self.project,
+            std::cmp::Ordering::Greater => &self.others[index - 1],
+        }
+    }
+
+    fn next_id(&mut self) -> u64 {
+        self.last_id += 1;
+        self.last_id
+    }
+
+    /// A name for a new sprite that no open one has.
+    fn untitled(&self) -> String {
+        let taken = |name: &String| {
+            let mut all = self.others.iter().chain([&self.project]);
+            all.any(|p| !p.is_unused() && p.file_name() == *name)
+        };
+        let numbered = (2..).map(|n| format!("{UNTITLED} {n}.aseprite"));
+        std::iter::once(format!("{UNTITLED}.aseprite"))
+            .chain(numbered)
+            .find(|name| !taken(name))
+            .unwrap_or_default()
+    }
+
+    /// Opens a sprite in a new tab. Without a `name` it gets a free one.
+    pub(super) fn add_project(
+        &mut self,
+        sprite: Sprite,
+        path: Option<PathBuf>,
+        name: Option<String>,
+    ) {
+        let name = name.unwrap_or_else(|| self.untitled());
+        let animated = sprite.frames().len() > 1;
+        let id = self.next_id();
+        let project = Project::new(&self.ctx, id, sprite, path, name);
+        self.leave_project();
+        let old = std::mem::replace(&mut self.project, project);
+        if !old.is_unused() {
+            self.others.insert(self.position, old);
+            self.position = self.others.len();
+        }
+        self.scroll_to_tab = true;
+        if animated {
+            self.show_timeline(true);
+        }
+    }
+
+    /// Finishes what only makes sense while the current sprite is showing.
+    fn leave_project(&mut self) {
+        self.end_drag();
+        self.rename = None;
+        self.reorder = None;
+        self.hover = None;
+        self.project.playback = None;
+        self.project.slice_name = None;
+        // Other sprites have other palettes.
+        self.primary.index = None;
+        self.secondary.index = None;
+        // Closes fields that are being typed in, as they belong to the sprite.
+        self.ctx.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id);
+            }
+        });
+    }
+
+    pub(super) fn select_project(&mut self, index: usize) {
+        if index == self.position || index >= self.project_count() {
+            return;
+        }
+        self.leave_project();
+        // Where both are among the others, which lack the showing one.
+        let before = index < self.position;
+        let next = self.others.remove(if before { index } else { index - 1 });
+        let old = std::mem::replace(&mut self.project, next);
+        let place = if before { self.position - 1 } else { self.position };
+        self.others.insert(place, old);
+        self.position = index;
+        self.scroll_to_tab = true;
+    }
+
+    /// Goes to the next or previous tab, wrapping around.
+    pub(super) fn step_project(&mut self, forward: bool) {
+        let count = self.project_count();
+        let step = if forward { 1 } else { count - 1 };
+        self.select_project((self.position + step) % count);
+    }
+
+    /// Closes a tab, or asks first if that would lose changes.
+    pub(super) fn request_close(&mut self, index: usize) {
+        if self.project_at(index).doc.is_modified() {
+            self.select_project(index);
+            self.dialog = Some(Dialog::Unsaved(Pending::Close));
+        } else if index == self.position {
+            self.close_project();
+        } else if index < self.position {
+            self.others.remove(index);
+            self.position -= 1;
+        } else {
+            self.others.remove(index - 1);
+        }
+    }
+
+    /// Closes the showing sprite without asking.
+    pub(super) fn close_project(&mut self) {
+        self.leave_project();
+        self.project = if self.others.is_empty() {
+            let id = self.next_id();
+            Project::placeholder(&self.ctx, id)
+        } else {
+            // The one after it takes over, or the one before if it was the last.
+            self.position = self.position.min(self.others.len() - 1);
+            self.others.remove(self.position)
+        };
+        self.scroll_to_tab = true;
+    }
+
+    /// The tab that has a file open.
+    pub(super) fn tab_of(&self, path: &Path) -> Option<usize> {
+        let same = |other: &PathBuf| {
+            other == path
+                || matches!((other.canonicalize(), path.canonicalize()), (Ok(a), Ok(b)) if a == b)
+        };
+        (0..self.project_count()).find(|i| self.project_at(*i).path.as_ref().is_some_and(same))
+    }
+
+    pub(super) fn tab_strip(&mut self, ui: &mut Ui, command: &mut Option<Command>) {
+        let mut action = None;
+        egui::ScrollArea::horizontal()
+            .id_salt("projects")
+            .auto_shrink(false)
+            .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
+            .show(ui, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    let mut rects = Vec::new();
+                    for index in 0..self.project_count() {
+                        rects.push(self.tab(ui, index, &mut action, command));
+                    }
+                    self.drag_tab(ui, &rects);
+                    let hint = ui.ctx().format_shortcut(&super::NEW);
+                    if icon_button(ui, icon::PLUS, "New sprite", &hint, true).clicked() {
+                        *command = Some(Command::New);
+                    }
+                });
+            });
+        match action {
+            Some(TabAction::Select(index)) => self.select_project(index),
+            Some(TabAction::Close(index)) => self.request_close(index),
+            None => {}
+        }
+    }
+
+    fn tab(
+        &mut self,
+        ui: &mut Ui,
+        index: usize,
+        action: &mut Option<TabAction>,
+        command: &mut Option<Command>,
+    ) -> Rect {
+        let project = self.project_at(index);
+        let selected = index == self.position;
+        let name = project.file_name();
+        let modified = project.doc.is_modified();
+        let hint = project.path.as_ref().map(|path| path.display().to_string());
+        let id = Id::unique(("project", project.id));
+
+        let color = if selected { theme::TEXT } else { theme::MUTED };
+        let mut job = LayoutJob::simple_singleline(name.clone(), FontId::proportional(13.0), color);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(NAME_WIDTH);
+        let galley = ui.painter().layout_job(job);
+
+        let width = TAB_PADDING + galley.size().x + 6.0 + CLOSE_SIZE + 6.0;
+        let (_, rect) = ui.allocate_space(vec2(width, ui.available_height()));
+        let response = ui.interact(rect, id, Sense::click_and_drag());
+        response.widget_info(|| WidgetInfo::selected(Role::Tab, true, selected, &name));
+
+        let corners = theme::TAB_CORNERS;
+        let hovered = response.contains_pointer();
+        if selected {
+            ui.painter().rect_filled(rect, corners, theme::CANVAS);
+        } else if hovered {
+            let fill = theme::CANVAS.gamma_multiply(0.6);
+            ui.painter().rect_filled(rect, corners, fill);
+        }
+        let middle = rect.center().y;
+        let text = pos2(rect.left() + TAB_PADDING, middle - galley.size().y / 2.0);
+        ui.painter().galley(text, galley, color);
+
+        // A dot for unsaved changes, which makes way for the close button.
+        let center = pos2(rect.right() - 6.0 - CLOSE_SIZE / 2.0, middle);
+        let square = Rect::from_center_size(center, Vec2::splat(CLOSE_SIZE));
+        let close = ui.interact(square, id.with("close"), Sense::click());
+        close.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("Close {name}")));
+        if close.hovered() {
+            ui.painter().rect_filled(square, 4.0, theme::HOVER);
+        }
+        if hovered || close.hovered() || (selected && !modified) {
+            let strong = close.hovered();
+            let color = if strong { theme::TEXT } else { theme::MUTED };
+            paint_icon(ui.painter(), square, icon::X, 13.0, color);
+        } else if modified {
+            ui.painter().circle_filled(center, 3.5, theme::ACCENT);
+        }
+
+        if close.clicked() || response.middle_clicked() {
+            *action = Some(TabAction::Close(index));
+        } else if response.clicked() {
+            *action = Some(TabAction::Select(index));
+        }
+        if response.drag_started_by(egui::PointerButton::Primary) {
+            *action = Some(TabAction::Select(index));
+            self.dragged_tab = Some(id);
+        }
+        if selected && std::mem::take(&mut self.scroll_to_tab) {
+            ui.scroll_to_rect(rect, None);
+        }
+        response.context_menu(|ui| {
+            menu_style(ui);
+            item(ui, command, "New…", super::NEW, true, Command::New);
+            ui.separator();
+            let mut chosen = None;
+            item(ui, &mut chosen, "Close", super::CLOSE, true, Command::CloseTab);
+            if chosen.is_some() {
+                *action = Some(TabAction::Close(index));
+            }
+        });
+        if let Some(hint) = hint {
+            response.on_hover_text(hint);
+        }
+        rect
+    }
+
+    /// While a tab is being dragged, keeps it under the pointer. That tab is
+    /// always the selected one.
+    fn drag_tab(&mut self, ui: &Ui, rects: &[Rect]) {
+        let Some(dragged) = self.dragged_tab else {
+            return;
+        };
+        if !ui.input(|i| i.pointer.any_down()) {
+            self.dragged_tab = None;
+            return;
+        }
+        // Selecting it happens after the tabs have been drawn.
+        if Id::unique(("project", self.project.id)) != dragged {
+            return;
+        }
+        self.reorder = Some(Reorder::Project);
+        ui.set_cursor_icon(CursorIcon::Grabbing);
+        let Some(pos) = ui.input(|i| i.pointer.interact_pos()) else {
+            return;
+        };
+        // Only as far that it still is under the pointer afterwards.
+        let width = rects[self.position].width();
+        let next = rects.get(self.position + 1);
+        let previous = self.position.checked_sub(1).map(|i| rects[i]);
+        if next.is_some_and(|next| pos.x > next.right() - width.min(next.width())) {
+            self.position += 1;
+        } else if previous.is_some_and(|rect| pos.x < rect.left() + width.min(rect.width())) {
+            self.position -= 1;
+        }
+    }
+}

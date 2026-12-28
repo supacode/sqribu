@@ -1,4 +1,6 @@
 mod layers;
+mod layout;
+mod projects;
 mod slices;
 mod tags;
 mod tiles;
@@ -7,8 +9,8 @@ mod timeline;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{
-    self, Align, Align2, Area, Id, Key, KeyboardShortcut, Layout, Modifiers, MouseWheelUnit,
-    PointerButton, Rect, Sense, Stroke, StrokeKind, Vec2, ViewportCommand, pos2, vec2,
+    self, Align, Align2, Area, Id, Key, KeyboardShortcut, Modifiers, MouseWheelUnit, PointerButton,
+    Rect, Sense, Vec2, ViewportCommand, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{
@@ -17,20 +19,21 @@ use sprite_core::{
 };
 
 use crate::{
-    canvas::Canvas,
     color_picker::ColorPicker,
     theme,
     widgets::{
-        checker, choices, color32, divider, field, heading_with_buttons, icon_button, panel_button,
-        primary_button, primary_button_sized, section, swatch, toggle_button, tool_button,
+        checker, choices, color32, field, icon_button, panel_button, primary_button,
+        primary_button_sized, swatch, toggle_button, tool_button, trash_button,
     },
 };
 use layers::Rename;
+use layout::{Layout, Moving, Resizing, Section};
+use projects::Project;
 use slices::SliceDrag;
-use tiles::Atlas;
-use timeline::{Playback, Thumbnails};
 
 const MAX_BRUSH: i32 = 32;
+/// The tools, and the button for the timeline.
+const DOCK_BUTTONS: usize = Tool::ALL.len() + 1;
 const GAP: f32 = theme::GAP;
 /// Square sizes offered for a new sprite.
 const SIZE_PRESETS: [u32; 5] = [16, 32, 64, 128, 256];
@@ -43,6 +46,10 @@ const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O)
 const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
 const SAVE_AS: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S);
+const CLOSE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::W);
+const NEXT_TAB: KeyboardShortcut = KeyboardShortcut::new(Modifiers::CTRL, Key::Tab);
+const PREVIOUS_TAB: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::CTRL.plus(Modifiers::SHIFT), Key::Tab);
 const QUIT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Q);
 const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
 const REDO: KeyboardShortcut =
@@ -64,8 +71,10 @@ const TIMELINE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key
 const PLAY: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Enter);
 
 const ASEPRITE: &[&str] = &["aseprite", "ase"];
-const UNTITLED: &str = "Untitled.aseprite";
 const PNG: &[&str] = &["png"];
+
+/// Where the arrangement of the sections is kept between runs.
+const LAYOUT_KEY: &str = "sections";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -94,6 +103,9 @@ enum Command {
     SaveAs,
     ExportFrame,
     ExportSheet,
+    CloseTab,
+    NextTab,
+    PreviousTab,
     Quit,
     Undo,
     Redo,
@@ -113,9 +125,11 @@ enum Command {
     NewTag,
     Play,
     ToggleTimeline,
+    ToggleSection(Section),
+    ResetLayout,
 }
 
-/// Which list has a row being dragged to a new position.
+/// Which list has something being dragged to a new position.
 #[derive(Clone, Copy, PartialEq)]
 enum Reorder {
     /// Where the pointer was and how deep the layer was at the start. Moving
@@ -125,14 +139,15 @@ enum Reorder {
         level: u16,
     },
     Frame,
+    Project,
 }
 
 /// What to do once unsaved changes have been dealt with.
 #[derive(Clone, Copy)]
 enum Pending {
-    New,
-    Open,
-    Quit,
+    Close,
+    /// Tabs before this one have been asked about already.
+    Quit { from: usize },
 }
 
 enum Dialog {
@@ -178,12 +193,24 @@ impl Ink {
 }
 
 pub struct App {
-    doc: Document,
-    path: Option<PathBuf>,
-    /// Suggested file name while there is no path.
-    name: String,
-    canvas: Canvas,
-    thumbnails: Thumbnails,
+    ctx: egui::Context,
+    /// The sprite that is showing.
+    project: Project,
+    /// The other open ones, in the order of their tabs, and where the showing
+    /// one goes among them.
+    others: Vec<Project>,
+    position: usize,
+    last_id: u64,
+    dragged_tab: Option<Id>,
+    scroll_to_tab: bool,
+    layout: Layout,
+    moving: Option<Moving>,
+    /// The gutter being dragged.
+    resizing: Option<Resizing>,
+    /// The section that went with the tool last time.
+    tool_section: Section,
+    /// Asked for by a section, for once they have all been shown.
+    command: Option<Command>,
     canvas_rect: Rect,
     tool: Tool,
     brush_size: i32,
@@ -194,20 +221,11 @@ pub struct App {
     picker: ColorPicker,
     /// Whether the picker changes the selected palette entry too.
     editing_palette: bool,
-    /// The tile that gets placed on tilemaps.
-    tile: Tile,
-    atlas: Atlas,
-    /// The selected slice, and its name while that is being typed.
-    slice: Option<usize>,
-    slice_name: Option<(usize, String)>,
     /// The sprite pixel under the pointer, if any.
     hover: Option<(i32, i32)>,
     drag: Option<Drag>,
     reorder: Option<Reorder>,
     rename: Option<Rename>,
-    playback: Option<Playback>,
-    scroll_to_frame: bool,
-    timeline_open: bool,
     dialog: Option<Dialog>,
     quitting: bool,
     title: String,
@@ -218,14 +236,20 @@ impl App {
         theme::install(ctx);
         // Cmd +/-/0 zoom the canvas, not the interface.
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
-        let doc = Document::new(32, 32);
         Self {
-            canvas: Canvas::new(ctx, doc.sprite()),
-            thumbnails: Thumbnails::default(),
+            ctx: ctx.clone(),
+            project: Project::placeholder(ctx, 0),
+            others: Vec::new(),
+            position: 0,
+            last_id: 0,
+            dragged_tab: None,
+            scroll_to_tab: false,
+            layout: Layout::default(),
+            moving: None,
+            resizing: None,
+            tool_section: Section::Color,
+            command: None,
             canvas_rect: Rect::ZERO,
-            doc,
-            path: None,
-            name: UNTITLED.into(),
             tool: Tool::Pencil,
             brush_size: 1,
             primary: Ink::from_palette(10),
@@ -233,25 +257,26 @@ impl App {
             editing_secondary: false,
             picker: ColorPicker::default(),
             editing_palette: false,
-            tile: Tile::EMPTY,
-            atlas: Atlas::default(),
-            slice: None,
-            slice_name: None,
             hover: None,
             drag: None,
             reorder: None,
             rename: None,
-            playback: None,
-            scroll_to_frame: false,
-            timeline_open: false,
             dialog: None,
             quitting: false,
             title: String::new(),
         }
     }
 
+    /// Brings back what [`eframe::App::save`] has kept.
+    pub fn restore(&mut self, storage: &dyn eframe::Storage) {
+        let layout: Option<Layout> = eframe::get_value(storage, LAYOUT_KEY);
+        if let Some(layout) = layout.filter(Layout::is_complete) {
+            self.layout = layout;
+        }
+    }
+
     pub fn document(&self) -> &Document {
-        &self.doc
+        &self.project.doc
     }
 
     pub fn tool(&self) -> Tool {
@@ -259,7 +284,7 @@ impl App {
     }
 
     pub fn is_playing(&self) -> bool {
-        self.playback.is_some()
+        self.project.playback.is_some()
     }
 
     pub fn primary(&self) -> Color {
@@ -277,7 +302,7 @@ impl App {
 
     /// What a mouse button puts on the canvas.
     fn pixel(&self, secondary: bool) -> Pixel {
-        if self.doc.places_tiles() {
+        if self.project.doc.places_tiles() {
             // There is only one tile, so the other button takes away.
             return if secondary {
                 TRANSPARENT
@@ -286,12 +311,12 @@ impl App {
             };
         }
         let ink = if secondary { self.secondary } else { self.primary };
-        self.doc.sprite().pixel_for(ink.color, ink.index)
+        self.project.doc.sprite().pixel_for(ink.color, ink.index)
     }
 
     /// Where the sprite is on screen, in points.
     pub fn sprite_rect(&self) -> Rect {
-        self.canvas.sprite_rect(self.canvas_rect)
+        self.project.canvas.sprite_rect(self.canvas_rect)
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
@@ -300,12 +325,10 @@ impl App {
         let popup_open = egui::Popup::is_any_open(&ctx);
 
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
-            if self.doc.is_modified() {
-                ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-                self.dialog = Some(Dialog::Unsaved(Pending::Quit));
-            } else {
-                self.quitting = true;
-            }
+            // Asking about unsaved changes may lead to closing after all.
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.end_drag();
+            self.proceed(Pending::Quit { from: 0 }, &ctx);
         }
 
         let mut command = None;
@@ -316,20 +339,28 @@ impl App {
             .exact_size(theme::BAR_HEIGHT)
             .frame(
                 egui::Frame::new()
-                    .fill(theme::PANEL)
+                    .fill(theme::WINDOW)
                     .inner_margin(vec2(GAP, 0.0)),
             )
             .show_separator_line(false)
             .show(ui, |ui| self.top_bar(ui, &mut command));
         self.advance_playback(&ctx);
-        egui::CentralPanel::no_frame().show(ui, |ui| self.canvas_area(ui, popup_open));
         self.redraw(&ctx);
-        self.floating_panels(&ctx);
+        let gutter = theme::GUTTER as i8;
+        let around = egui::Margin {
+            top: 0,
+            ..egui::Margin::same(gutter)
+        };
+        egui::CentralPanel::no_frame()
+            .frame(egui::Frame::new().fill(theme::WINDOW).inner_margin(around))
+            .show(ui, |ui| self.sections(ui, popup_open));
 
+        let command = command.or(self.command.take());
         if let Some(command) = command {
             self.run(command, &ctx);
         }
         self.show_dialog(&ctx);
+        self.follow_tool();
         if !ctx.input(|i| i.pointer.any_down()) {
             self.reorder = None;
         }
@@ -340,21 +371,21 @@ impl App {
         self.update_title(&ctx);
     }
 
-    /// Brings the textures up to date. Returns whether anything had changed.
+    /// Brings the showing sprite's textures up to date. Returns whether anything had changed.
     fn redraw(&mut self, ctx: &egui::Context) -> bool {
-        let changes = self.doc.take_changes();
-        let (sprite, frame) = (self.doc.sprite(), self.doc.active_frame());
+        let changes = self.project.doc.take_changes();
+        let (sprite, frame) = (self.project.doc.sprite(), self.project.doc.active_frame());
         if let Some(region) = changes.region {
-            self.canvas.upload(sprite, frame, region);
+            self.project.canvas.upload(sprite, frame, region);
         }
         if changes.all_frames {
-            self.thumbnails.update_all(ctx, sprite);
+            self.project.thumbnails.update_all(ctx, sprite);
         } else if changes.region.is_some() {
-            self.thumbnails.update(ctx, sprite, frame);
+            self.project.thumbnails.update(ctx, sprite, frame);
         }
-        let tileset = self.doc.active_tileset();
-        if changes.region.is_some() || tileset != self.atlas.tileset {
-            self.atlas.update(ctx, sprite, tileset);
+        let tileset = self.project.doc.active_tileset();
+        if changes.region.is_some() || tileset != self.project.atlas.tileset {
+            self.project.atlas.update(ctx, sprite, tileset);
         }
         changes.region.is_some()
     }
@@ -371,6 +402,9 @@ impl App {
             (GROUP, Command::Group),
             (NEW, Command::New),
             (OPEN, Command::Open),
+            (CLOSE, Command::CloseTab),
+            (PREVIOUS_TAB, Command::PreviousTab),
+            (NEXT_TAB, Command::NextTab),
             (QUIT, Command::Quit),
             (ZOOM_IN, Command::ZoomIn),
             (ZOOM_IN_PLUS, Command::ZoomIn),
@@ -443,8 +477,6 @@ impl App {
         self.window_drag(ui, bar);
 
         let fullscreen = ui.input(|i| i.viewport().fullscreen.unwrap_or(false));
-        // The free space between the two groups of buttons.
-        let (mut left, mut right) = (bar.left(), bar.right());
         // Inside a menu bar, hovering switches between open menus.
         let menu_bar = egui::MenuBar::new().style(egui::style::StyleModifier::default());
         ui.horizontal_centered(|ui| {
@@ -460,14 +492,14 @@ impl App {
                         icon::ARROW_U_UP_LEFT,
                         "Undo",
                         UNDO,
-                        self.doc.can_undo(),
+                        self.project.doc.can_undo(),
                         Command::Undo,
                     ),
                     (
                         icon::ARROW_U_UP_RIGHT,
                         "Redo",
                         REDO,
-                        self.doc.can_redo(),
+                        self.project.doc.can_redo(),
                         Command::Redo,
                     ),
                 ] {
@@ -477,37 +509,16 @@ impl App {
                     }
                 }
 
-                left = ui.cursor().left();
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     let hint = ui.ctx().format_shortcut(&SAVE);
                     if primary_button(ui, "Save").on_hover_text(hint).clicked() {
                         *command = Some(Command::Save);
                     }
                     self.zoom_menu(ui, command);
-                    right = ui.cursor().right();
                 });
             })
         });
-
-        let name = self.file_name();
-        let font = theme::semibold(13.0);
-        let galley = ui.painter().layout_no_wrap(name, font, theme::TEXT);
-        // Centred in the window if that fits, else in the space that is left.
-        let room = Rect::from_x_y_ranges(left + GAP..=right - 2.0 * GAP, bar.y_range());
-        let mut title = Align2::CENTER_CENTER.anchor_size(bar.center(), galley.size());
-        if !room.x_range().contains(title.left()) || !room.x_range().contains(title.right()) {
-            let x = (room.center().x - title.width() / 2.0).max(room.left());
-            title = title.translate(vec2(x - title.left(), 0.0));
-        }
-        if self.doc.is_modified() {
-            let x = title.right().min(room.right()) + 10.0;
-            let dot = pos2(x, title.center().y);
-            ui.painter().circle_filled(dot, 3.0, theme::ACCENT);
-        }
-        ui.painter()
-            .with_clip_rect(room)
-            .galley(title.min, galley, theme::TEXT);
     }
 
     /// On macOS our bar is the title bar, so it has to move the window.
@@ -555,17 +566,18 @@ impl App {
                     Command::ExportSheet,
                 );
                 ui.separator();
+                item(ui, command, "Close", CLOSE, true, Command::CloseTab);
                 item(ui, command, "Quit", QUIT, true, Command::Quit);
             });
             ui.menu_button("Edit", |ui| {
                 menu_style(ui);
-                let (undo, redo) = (self.doc.can_undo(), self.doc.can_redo());
+                let (undo, redo) = (self.project.doc.can_undo(), self.project.doc.can_redo());
                 item(ui, command, "Undo", UNDO, undo, Command::Undo);
                 item(ui, command, "Redo", REDO, redo, Command::Redo);
             });
             ui.menu_button("Sprite", |ui| {
                 menu_style(ui);
-                let (label, value) = if self.doc.sprite().is_indexed() {
+                let (label, value) = if self.project.doc.sprite().is_indexed() {
                     ("Convert to RGB Color", Command::ConvertToRgb)
                 } else {
                     ("Convert to Indexed Color", Command::ConvertToIndexed)
@@ -574,57 +586,54 @@ impl App {
             });
             ui.menu_button("Layer", |ui| {
                 menu_style(ui);
-                let ungroup = self.doc.can_ungroup();
-                let delete = self.doc.can_remove_layer();
-                for (label, shortcut, enabled, value) in [
-                    ("New Layer", Some(NEW_LAYER), true, Command::NewLayer),
-                    ("New Tilemap Layer…", None, true, Command::NewTilemap),
-                    ("Group Layer", Some(GROUP), true, Command::Group),
-                    ("Ungroup", Some(UNGROUP), ungroup, Command::Ungroup),
-                    ("Delete Layer", None, delete, Command::DeleteLayer),
-                ] {
-                    item(ui, command, label, shortcut, enabled, value);
-                }
+                let ungroup = self.project.doc.can_ungroup();
+                let delete = self.project.doc.can_remove_layer();
+                let new = "New Tilemap Layer…";
+                item(ui, command, "New Layer", NEW_LAYER, true, Command::NewLayer);
+                item(ui, command, new, None, true, Command::NewTilemap);
+                ui.separator();
+                item(ui, command, "Group Layer", GROUP, true, Command::Group);
+                item(ui, command, "Ungroup", UNGROUP, ungroup, Command::Ungroup);
+                ui.separator();
+                item(ui, command, "Delete Layer", None, delete, Command::DeleteLayer);
             });
             ui.menu_button("Frame", |ui| {
                 menu_style(ui);
-                let several = self.doc.sprite().frames().len() > 1;
-                for (label, shortcut, enabled, value) in [
-                    ("New Frame", Some(NEW_FRAME), true, Command::NewFrame),
-                    (
-                        "New Empty Frame",
-                        Some(NEW_EMPTY_FRAME),
-                        true,
-                        Command::NewEmptyFrame,
-                    ),
-                    (
-                        "Delete Frame",
-                        Some(DELETE_FRAME),
-                        several,
-                        Command::DeleteFrame,
-                    ),
-                    ("New Tag…", None, true, Command::NewTag),
-                    ("Play / Pause", Some(PLAY), several, Command::Play),
-                ] {
-                    item(ui, command, label, shortcut, enabled, value);
-                }
+                let several = self.project.doc.sprite().frames().len() > 1;
+                let (empty, delete) = ("New Empty Frame", "Delete Frame");
+                item(ui, command, "New Frame", NEW_FRAME, true, Command::NewFrame);
+                item(ui, command, empty, NEW_EMPTY_FRAME, true, Command::NewEmptyFrame);
+                item(ui, command, "New Tag…", None, true, Command::NewTag);
+                ui.separator();
+                item(ui, command, "Play / Pause", PLAY, several, Command::Play);
+                ui.separator();
+                item(ui, command, delete, DELETE_FRAME, several, Command::DeleteFrame);
             });
             ui.menu_button("View", |ui| {
                 menu_style(ui);
-                zoom_items(ui, command);
+                // All rows leave room for a check mark, so the labels line up.
+                for (label, shortcut, value) in ZOOM_ITEMS {
+                    check_item(ui, command, label, shortcut, None, value);
+                }
+                for group in Section::MENU {
+                    ui.separator();
+                    for section in *group {
+                        let timeline = *section == Section::Timeline;
+                        let shortcut = timeline.then_some(TIMELINE);
+                        let open = Some(self.layout.is_open(*section));
+                        let value = Command::ToggleSection(*section);
+                        check_item(ui, command, section.title(), shortcut, open, value);
+                    }
+                }
                 ui.separator();
-                let label = if self.timeline_open {
-                    "Hide Timeline"
-                } else {
-                    "Show Timeline"
-                };
-                item(ui, command, label, TIMELINE, true, Command::ToggleTimeline);
+                let label = "Reset Layout";
+                check_item(ui, command, label, None, None, Command::ResetLayout);
             });
         });
     }
 
     fn zoom_menu(&self, ui: &mut egui::Ui, command: &mut Option<Command>) {
-        let zoom = (self.canvas.zoom() * 100.0).round();
+        let zoom = (self.project.canvas.zoom() * 100.0).round();
         ui.scope(|ui| {
             ui.visuals_mut().widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
             let caret = egui::RichText::new(icon::CARET_DOWN).font(theme::icons(12.0));
@@ -635,111 +644,84 @@ impl App {
         });
     }
 
-    fn floating_panels(&mut self, ctx: &egui::Context) {
+    /// The tools, floating above the lower edge of the canvas.
+    fn dock(&mut self, ui: &egui::Ui) {
         let area = self.canvas_rect;
-        let inner = theme::PANEL_WIDTH - 2.0 * f32::from(theme::PANEL_PADDING);
-        let panel = |id: &str, x: f32| {
+        let floating = |id: &str, bottom: f32| {
             Area::new(Id::unique(id.to_owned()))
-                .fixed_pos(pos2(x, area.top() + GAP))
+                .pivot(Align2::CENTER_BOTTOM)
+                .fixed_pos(pos2(area.center().x, area.bottom() - bottom))
+                .constrain(false)
                 .fade_in(false)
         };
-
-        panel("sprite panel", area.left() + GAP).show(ctx, |ui| {
-            theme::floating(14, theme::PANEL_PADDING).show(ui, |ui| {
-                ui.set_width(inner);
-                // Everything in this panel except the list itself.
-                const OTHER_CONTENT: f32 = 466.0;
-                let list = (area.height() - 2.0 * GAP - OTHER_CONTENT).max(66.0);
-                self.layers_section(ui, list);
-                self.sprite_sections(ui);
-            });
-        });
-        let right = area.right() - GAP - theme::PANEL_WIDTH;
-        panel("color panel", right).show(ctx, |ui| {
-            theme::floating(14, theme::PANEL_PADDING).show(ui, |ui| {
-                ui.set_width(inner);
-                if self.tool == Tool::Slice {
-                    self.slices_panel(ui);
-                    return;
-                }
-                let tileset = self.doc.active_tileset();
-                if tileset.is_some() {
-                    self.tile_mode_switch(ui);
-                }
-                match tileset.filter(|_| self.doc.places_tiles()) {
-                    Some(tileset) => self.tiles_panel(ui, tileset),
-                    None => self.color_panel(ui),
-                }
-                self.brush_section(ui);
-            });
-        });
-
-        if self.timeline_open {
-            let side = 2.0 * GAP + theme::PANEL_WIDTH;
-            let width = (area.width() - 2.0 * side).min(760.0);
-            let height = theme::TIMELINE_HEIGHT + self.tags_height();
-            Area::new(Id::unique("timeline"))
-                .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -GAP))
-                .fade_in(false)
-                .show(ctx, |ui| {
-                    theme::floating(14, 10).show(ui, |ui| {
-                        ui.set_width(width - 20.0);
-                        ui.set_height(height - 20.0);
-                        self.timeline(ui);
-                    });
-                });
-        }
-
-        Area::new(Id::unique("dock"))
-            .anchor(
-                Align2::CENTER_BOTTOM,
-                vec2(0.0, -GAP - self.timeline_room()),
-            )
-            .fade_in(false)
-            .show(ctx, |ui| {
-                theme::floating(15, 5).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
+        let rows = self.dock_rows();
+        floating("dock", GAP).show(ui.ctx(), |ui| {
+            ui.set_clip_rect(area);
+            theme::floating(15, 5).show(ui, |ui| {
+                ui.spacing_mut().item_spacing = egui::Vec2::splat(4.0);
+                let in_row = DOCK_BUTTONS.div_ceil(rows);
+                for row in 0..rows {
                     ui.horizontal(|ui| {
-                        for (tool, name, icon, key) in Tool::ALL {
+                        let tools = Tool::ALL.iter().skip(row * in_row).take(in_row);
+                        for (tool, name, icon, key) in tools {
                             let hint = key.symbol_or_name();
-                            if tool_button(ui, icon, name, hint, self.tool == tool).clicked() {
-                                self.tool = tool;
+                            if tool_button(ui, icon, name, hint, self.tool == *tool).clicked() {
+                                self.tool = *tool;
                             }
                         }
-                        ui.add_space(4.0);
-                        let (line, _) = ui.allocate_exact_size(vec2(1.0, 38.0), Sense::hover());
-                        ui.painter()
-                            .rect_filled(line.shrink2(vec2(0.0, 8.0)), 0.0, theme::HOVER);
-                        ui.add_space(4.0);
+                        if row + 1 < rows {
+                            return;
+                        }
+                        if rows == 1 {
+                            ui.add_space(4.0);
+                            let (line, _) =
+                                ui.allocate_exact_size(vec2(1.0, 38.0), Sense::hover());
+                            ui.painter()
+                                .rect_filled(line.shrink2(vec2(0.0, 8.0)), 0.0, theme::HOVER);
+                            ui.add_space(4.0);
+                        }
                         let hint = ui.ctx().format_shortcut(&TIMELINE);
-                        let open = self.timeline_open;
+                        let open = self.layout.is_open(Section::Timeline);
                         if panel_button(ui, icon::FILM_STRIP, "Timeline", &hint, open).clicked() {
-                            self.show_timeline(!open);
+                            self.command = Some(Command::ToggleTimeline);
                         }
                     });
+                }
+            });
+        });
+        if self.project.doc.active_tileset().is_some() {
+            let bottom = GAP + self.dock_height() + 6.0;
+            floating("tile mode", bottom).show(ui.ctx(), |ui| {
+                ui.set_clip_rect(area);
+                theme::floating(10, 4).show(ui, |ui| {
+                    ui.set_width(136.0);
+                    self.tile_mode_switch(ui);
                 });
             });
+        }
     }
 
-    /// Height the open timeline takes from the canvas.
-    fn timeline_room(&self) -> f32 {
-        if self.timeline_open {
-            theme::TIMELINE_HEIGHT + self.tags_height() + GAP
-        } else {
-            0.0
-        }
+    /// More than one if the canvas is too narrow for all tools side by side.
+    fn dock_rows(&self) -> usize {
+        let fits = |rows: usize| {
+            let in_row = DOCK_BUTTONS.div_ceil(rows) as f32;
+            in_row * 50.0 + 30.0 <= self.canvas_rect.width() - 2.0 * GAP
+        };
+        [1, 2].into_iter().find(|rows| fits(*rows)).unwrap_or(3)
+    }
+
+    fn dock_height(&self) -> f32 {
+        10.0 + 42.0 * self.dock_rows() as f32 - 4.0
     }
 
     fn show_timeline(&mut self, open: bool) {
-        if self.timeline_open != open {
-            self.timeline_open = open;
-            self.scroll_to_frame = open;
-            self.canvas.space_changed();
+        if self.layout.is_open(Section::Timeline) != open {
+            self.layout.set_open(Section::Timeline, open);
         }
+        self.project.scroll_to_frame |= open;
     }
 
-    fn color_panel(&mut self, ui: &mut egui::Ui) {
-        section(ui, "Color", true);
+    fn color_section(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let width = (ui.available_width() - 30.0 - 2.0 * 4.0) / 2.0;
@@ -764,70 +746,77 @@ impl App {
         let before = ink.color;
         self.picker.ui(ui, &mut ink.color);
         if ink.color != before {
-            let fixed = |i: &usize| self.doc.sprite().is_transparent_index(*i);
+            let fixed = |i: &usize| self.project.doc.sprite().is_transparent_index(*i);
             ink.index = ink
                 .index
                 .filter(|i| self.editing_palette && !fixed(i));
             if let Some(index) = ink.index {
-                self.doc.set_palette_color(index, ink.color);
+                self.project.doc.set_palette_color(index, ink.color);
             }
             *self.edited_ink() = ink;
         }
+    }
 
-        divider(ui);
-        let indexed = self.doc.sprite().is_indexed();
-        let title = if indexed { "Palette (indexed)" } else { "Palette" };
-        heading_with_buttons(ui, title, |ui| self.palette_buttons(ui, ink));
-        let palette = self.doc.sprite().palette().to_vec();
+    fn palette_section(&mut self, ui: &mut egui::Ui) {
+        let ink = *self.edited_ink();
+        let indexed = self.project.doc.sprite().is_indexed();
+        let palette = self.project.doc.sprite().palette().to_vec();
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing = Vec2::splat(4.0);
-            let size = (ui.available_width() - 7.0 * 4.0) / 8.0;
+            // Swatches fill the width; there are more to a row if there is room.
+            let width = ui.available_width();
+            let columns = ((width / 32.0) as usize).max(8);
+            let size = (width - (columns - 1) as f32 * 4.0) / columns as f32;
             // Rows are as tall as the swatches, not as a button.
             ui.spacing_mut().interact_size.y = size;
-            egui::ScrollArea::vertical()
-                .id_salt("palette")
-                .max_height(4.0 * size + 3.0 * 4.0)
-                .show(ui, |ui| self.palette_grid(ui, &palette, size));
+            self.palette_grid(ui, &palette, columns, size);
         });
         if indexed && ink.color[3] != 0 && !palette.contains(&ink.color) {
             ui.colored_label(theme::MUTED, "Draws in the closest palette color.");
         }
     }
 
-    fn palette_buttons(&mut self, ui: &mut egui::Ui, ink: Ink) {
-        let removable = ink
-            .index
-            .filter(|i| self.doc.can_remove_palette_color(*i));
-        let label = "Delete palette color";
-        if icon_button(ui, icon::TRASH, label, "", removable.is_some()).clicked()
-            && let Some(index) = removable
-        {
-            self.doc.remove_palette_color(index);
-            // The entries after it have moved.
-            self.primary.index = None;
-            self.secondary.index = None;
-        }
-        let free = self.doc.can_add_palette_color();
+    fn palette_buttons(&mut self, ui: &mut egui::Ui) {
+        let ink = *self.edited_ink();
+        let free = self.project.doc.can_add_palette_color();
         if icon_button(ui, icon::PLUS, "Add color to palette", "", free).clicked() {
-            self.edited_ink().index = self.doc.add_palette_color(ink.color);
+            self.edited_ink().index = self.project.doc.add_palette_color(ink.color);
         }
         let label = "Edit palette colors: the picker changes the selected one";
         let on = self.editing_palette;
         if toggle_button(ui, icon::PENCIL_SIMPLE, label, on, true).clicked() {
             self.editing_palette = !on;
         }
+        let removable = ink
+            .index
+            .filter(|i| self.project.doc.can_remove_palette_color(*i));
+        let label = "Delete palette color";
+        if trash_button(ui, label, removable.is_some())
+            && let Some(index) = removable
+        {
+            self.project.doc.remove_palette_color(index);
+            // The entries after it have moved.
+            self.primary.index = None;
+            self.secondary.index = None;
+        }
     }
 
-    fn palette_grid(&mut self, ui: &mut egui::Ui, palette: &[Color], size: f32) {
+    fn palette_grid(
+        &mut self,
+        ui: &mut egui::Ui,
+        palette: &[Color],
+        columns: usize,
+        size: f32,
+    ) {
         let current = *self.edited_ink();
         // One of several equal colours can be meant, but does not have to be.
         let index = current.index.filter(|i| palette.get(*i) == Some(&current.color));
-        for (row, colors) in palette.chunks(8).enumerate() {
+        for (row, colors) in palette.chunks(columns).enumerate() {
             ui.horizontal(|ui| {
                 for (column, color) in colors.iter().enumerate() {
-                    let position = row * 8 + column;
+                    let position = row * columns + column;
                     let selected = index.map_or(*color == current.color, |i| i == position);
-                    let transparent = self.doc.sprite().is_transparent_index(position);
+                    let transparent = self.project.doc.sprite().is_transparent_index(position);
                     let color = if transparent { TRANSPARENT } else { *color };
                     let response = swatch(ui, color, size, selected);
                     let ink = Ink {
@@ -847,19 +836,18 @@ impl App {
         }
     }
 
-    fn sprite_sections(&mut self, ui: &mut egui::Ui) {
-        section(ui, "Preview", false);
-        let size = vec2(ui.available_width(), 136.0);
-        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    fn preview_section(&mut self, ui: &mut egui::Ui) {
+        let (rect, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
         let painter = ui.painter().with_clip_rect(rect);
         checker(&painter, rect, 6.0);
-        self.canvas.paint_preview(&painter, rect.shrink(4.0));
-        let border = Stroke::new(3.0, theme::PANEL);
+        self.project.canvas.paint_preview(&painter, rect.shrink(4.0));
+        let border = egui::Stroke::new(3.0, theme::PANEL);
         ui.painter()
-            .rect_stroke(rect, theme::RADIUS, border, StrokeKind::Outside);
+            .rect_stroke(rect, theme::RADIUS, border, egui::StrokeKind::Outside);
+    }
 
-        section(ui, "Sprite", false);
-        let (width, height) = (self.doc.sprite().width(), self.doc.sprite().height());
+    fn info_section(&mut self, ui: &mut egui::Ui) {
+        let (width, height) = (self.project.doc.sprite().width(), self.project.doc.sprite().height());
         let position = |value: Option<i32>| value.map_or("–".to_owned(), |v| v.to_string());
         let column = (ui.available_width() - 8.0) / 2.0;
         ui.horizontal(|ui| {
@@ -873,14 +861,13 @@ impl App {
     }
 
     fn brush_section(&mut self, ui: &mut egui::Ui) {
-        section(ui, "Brush", false);
         ui.horizontal(|ui| {
             let value_width = 56.0;
             ui.spacing_mut().slider_width = ui.available_width() - value_width - 8.0;
             let range = 1..=MAX_BRUSH;
             ui.add(egui::Slider::new(&mut self.brush_size, range.clone()).show_value(false))
                 .on_hover_text("Brush size  [  ]");
-            let unit = match (self.doc.places_tiles(), self.brush_size) {
+            let unit = match (self.project.doc.places_tiles(), self.brush_size) {
                 (false, _) => " px",
                 (true, 1) => " tile",
                 (true, _) => " tiles",
@@ -892,18 +879,50 @@ impl App {
         });
     }
 
+    /// The canvas below the tabs of the open sprites.
+    fn canvas_card(&mut self, ui: &mut egui::Ui, popup_open: bool) {
+        let card = ui.max_rect();
+        let (strip, body) = card.split_top_bottom_at_y(card.top() + theme::TITLE_HEIGHT);
+        let mut command = None;
+        ui.scope_builder(egui::UiBuilder::new().max_rect(strip), |ui| {
+            self.tab_strip(ui, &mut command);
+        });
+        self.command = self.command.or(command);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+            self.canvas_area(ui, popup_open);
+        });
+        // Rounds the corners by covering them.
+        let mut corners = egui::CornerRadius::same(theme::CARD_RADIUS);
+        if self.position == 0 {
+            corners.nw = 0;
+        }
+        let width = theme::GUTTER / 2.0;
+        let line = egui::Stroke::new(width, theme::WINDOW);
+        let sides = body.expand(width).with_min_y(body.top());
+        ui.painter()
+            .with_clip_rect(sides)
+            .rect_stroke(body, corners, line, egui::StrokeKind::Outside);
+    }
+
     fn canvas_area(&mut self, ui: &mut egui::Ui, popup_open: bool) {
         let rect = ui.available_rect_before_wrap();
         self.canvas_rect = rect;
-        let side = 2.0 * GAP + theme::PANEL_WIDTH;
-        let clear = Rect::from_min_max(
-            rect.min + vec2(side, GAP),
-            rect.max - vec2(side, 2.0 * GAP + theme::DOCK_HEIGHT + self.timeline_room()),
-        );
-        self.canvas.apply_pending_fit(rect, clear);
+        let mut above_dock = 2.0 * GAP + self.dock_height();
+        if self.project.doc.active_tileset().is_some() {
+            above_dock += 44.0;
+        }
+        let clear = Rect::from_min_max(rect.min + vec2(GAP, GAP), rect.max - vec2(GAP, above_dock));
+        // Changing the zoom while something is being resized would be jumpy.
+        let settled = !ui.input(|i| i.pointer.any_down());
+        let dt = ui.input(|i| i.stable_dt);
+        if self.project.canvas.apply_fit(rect, clear, settled, dt) {
+            ui.ctx().request_repaint();
+        }
 
         let response = ui.allocate_rect(rect, Sense::drag());
-        let hovered = response.contains_pointer() && self.dialog.is_none();
+        // The lines for resizing sections reach over the edges of the canvas.
+        let hovered =
+            response.hovered() && response.contains_pointer() && self.dialog.is_none();
         if hovered {
             self.navigate(ui);
         }
@@ -911,11 +930,11 @@ impl App {
 
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, 0.0, theme::CANVAS);
-        let tile = self.doc.active_tileset().map(|index| {
-            let tileset = &self.doc.sprite().tilesets()[index];
+        let tile = self.project.doc.active_tileset().map(|index| {
+            let tileset = &self.project.doc.sprite().tilesets()[index];
             (tileset.tile_width(), tileset.tile_height())
         });
-        self.canvas.paint(&painter, rect, tile);
+        self.project.canvas.paint(&painter, rect, tile);
         if self.tool == Tool::Slice {
             self.paint_slices(&painter);
         }
@@ -926,7 +945,7 @@ impl App {
             if matches!(self.drag, Some(Drag::Pan)) {
                 ui.set_cursor_icon(egui::CursorIcon::Grabbing);
             } else {
-                let pixel = self.canvas.pixel_at(pos, rect);
+                let pixel = self.project.canvas.pixel_at(pos, rect);
                 let picking = self.tool == Tool::Eyedropper || ui.input(|i| i.modifiers.alt);
                 if self.tool == Tool::Slice && !picking {
                     let cursor = match &self.drag {
@@ -934,21 +953,22 @@ impl App {
                         None => self.slice_cursor(pos),
                     };
                     ui.set_cursor_icon(cursor);
-                } else if picking || self.doc.can_draw() {
+                } else if picking || self.project.doc.can_draw() {
                     ui.set_cursor_icon(egui::CursorIcon::Crosshair);
                     let brush = !picking && self.tool != Tool::Fill;
                     let size = if brush { self.brush_size } else { 1 };
                     let unit = self.brush_unit();
                     let cell = (pixel.0.div_euclid(unit.0), pixel.1.div_euclid(unit.1));
-                    self.canvas.paint_brush(&painter, rect, cell, size, unit);
+                    self.project.canvas.paint_brush(&painter, rect, cell, size, unit);
                 } else {
                     // The layer is hidden or locked.
                     ui.set_cursor_icon(egui::CursorIcon::NotAllowed);
                 }
-                let inside = self.doc.sprite().contains(pixel.0, pixel.1);
+                let inside = self.project.doc.sprite().contains(pixel.0, pixel.1);
                 self.hover = inside.then_some(pixel);
             }
         }
+        self.dock(ui);
     }
 
     /// Mouse wheel and pinch zoom; trackpad scrolling pans.
@@ -957,15 +977,15 @@ impl App {
             ui.input(|i| (i.events.clone(), i.zoom_delta(), i.pointer.hover_pos()));
         let anchor = pointer.unwrap_or(self.canvas_rect.center());
         if pinch != 1.0 {
-            self.canvas.zoom_by(pinch, self.canvas_rect, anchor);
+            self.project.canvas.zoom_by(pinch, self.canvas_rect, anchor);
             return;
         }
         for event in events {
             if let egui::Event::MouseWheel { unit, delta, .. } = event {
                 if unit == MouseWheelUnit::Point {
-                    self.canvas.pan_by(delta);
+                    self.project.canvas.pan_by(delta);
                 } else if delta.y != 0.0 {
-                    self.canvas
+                    self.project.canvas
                         .zoom_step(delta.y > 0.0, self.canvas_rect, anchor);
                 }
             }
@@ -994,7 +1014,7 @@ impl App {
             self.end_drag();
             return;
         };
-        let position = self.canvas.pixel_at(pos, self.canvas_rect);
+        let position = self.project.canvas.pixel_at(pos, self.canvas_rect);
         let unit = self.brush_unit();
         let cell = (
             position.0.div_euclid(unit.0),
@@ -1011,14 +1031,14 @@ impl App {
             } else if alt || self.tool == Tool::Eyedropper {
                 self.drag = Some(Drag::Pick { secondary });
             } else if self.tool == Tool::Slice {
-                self.playback = None;
+                self.project.playback = None;
                 self.drag = Some(Drag::Slice(self.grab_slice(pos)));
             } else if self.tool == Tool::Fill {
-                self.playback = None;
-                self.doc.flood_fill(cell.0, cell.1, pixel);
-                self.doc.commit();
+                self.project.playback = None;
+                self.project.doc.flood_fill(cell.0, cell.1, pixel);
+                self.project.doc.commit();
             } else {
-                self.playback = None;
+                self.project.playback = None;
                 let pixel = if self.tool == Tool::Eraser {
                     TRANSPARENT
                 } else {
@@ -1033,14 +1053,14 @@ impl App {
         match &mut drag {
             Some(Drag::Pan) => {
                 if !started {
-                    self.canvas.pan_by(delta);
+                    self.project.canvas.pan_by(delta);
                 }
             }
             Some(Drag::Pick { secondary }) => {
                 self.pick(position, *secondary);
             }
             Some(Drag::Draw { pixel, last }) if started || *last != cell => {
-                self.doc.line(*last, cell, self.brush_size, *pixel);
+                self.project.doc.line(*last, cell, self.brush_size, *pixel);
                 *last = cell;
             }
             Some(Drag::Slice(slice)) => self.drag_slice(slice, position),
@@ -1054,12 +1074,12 @@ impl App {
 
     /// Takes the colour, or tile, at a position.
     fn pick(&mut self, (x, y): (i32, i32), secondary: bool) {
-        let (layer, frame) = (self.doc.active_layer(), self.doc.active_frame());
-        let sprite = self.doc.sprite();
-        if self.doc.places_tiles() {
+        let (layer, frame) = (self.project.doc.active_layer(), self.project.doc.active_frame());
+        let sprite = self.project.doc.sprite();
+        if self.project.doc.places_tiles() {
             let tile = sprite.tile_at(layer, frame, x, y);
             if let Some(tile) = tile.filter(|tile| *tile != Tile::EMPTY) {
-                self.tile = tile;
+                self.project.tile = tile;
             }
             return;
         }
@@ -1074,7 +1094,7 @@ impl App {
 
     fn end_drag(&mut self) {
         self.drag = None;
-        self.doc.commit();
+        self.project.doc.commit();
     }
 
     fn run(&mut self, command: Command, ctx: &egui::Context) {
@@ -1082,105 +1102,121 @@ impl App {
         self.rename = None;
         let center = self.canvas_rect.center();
         match command {
-            Command::New => self.guard(Pending::New, ctx),
-            Command::Open => self.guard(Pending::Open, ctx),
-            Command::Quit => self.guard(Pending::Quit, ctx),
+            Command::New => {
+                self.dialog = Some(Dialog::New {
+                    width: self.project.doc.sprite().width(),
+                    height: self.project.doc.sprite().height(),
+                });
+            }
+            Command::Open => {
+                let picked = rfd::FileDialog::new()
+                    .add_filter("Sprites and images", &["aseprite", "ase", "png"])
+                    .pick_files();
+                for path in picked.unwrap_or_default() {
+                    self.open(path);
+                }
+            }
+            Command::CloseTab => self.request_close(self.position),
+            Command::NextTab => self.step_project(true),
+            Command::PreviousTab => self.step_project(false),
+            Command::Quit => self.proceed(Pending::Quit { from: 0 }, ctx),
             Command::Save => {
-                self.save(self.path.clone());
+                self.save(self.project.path.clone());
             }
             Command::SaveAs => {
                 self.save(None);
             }
-            Command::Undo => self.doc.undo(),
-            Command::Redo => self.doc.redo(),
-            Command::ZoomIn => self.canvas.zoom_step(true, self.canvas_rect, center),
-            Command::ZoomOut => self.canvas.zoom_step(false, self.canvas_rect, center),
-            Command::Fit => self.canvas.fit(),
+            Command::Undo => self.project.doc.undo(),
+            Command::Redo => self.project.doc.redo(),
+            Command::ZoomIn => self.project.canvas.zoom_step(true, self.canvas_rect, center),
+            Command::ZoomOut => self.project.canvas.zoom_step(false, self.canvas_rect, center),
+            Command::Fit => self.project.canvas.fit(),
             Command::ExportFrame => {
-                let image = self.doc.sprite().flatten(self.doc.active_frame());
+                let image = self.project.doc.sprite().flatten(self.project.doc.active_frame());
                 self.export(&image, "");
             }
-            Command::ExportSheet => match self.doc.sprite().sheet() {
+            Command::ExportSheet => match self.project.doc.sprite().sheet() {
                 Some(image) => self.export(&image, "-sheet"),
                 None => {
                     let message = "This animation is too large for a single sprite sheet.";
-                    self.dialog = Some(Dialog::Message(message.into()));
+                    self.message(message.into());
                 }
             },
-            Command::NewLayer => self.doc.add_layer(),
+            Command::NewLayer => self.project.doc.add_layer(),
             Command::NewTilemap => self.new_tilemap(),
-            Command::Group => self.doc.group_layer(),
-            Command::Ungroup => self.doc.ungroup(),
-            Command::DeleteLayer => self.doc.remove_layer(),
-            Command::ConvertToIndexed => self.doc.convert_to_indexed(),
-            Command::ConvertToRgb => self.doc.convert_to_rgb(),
+            Command::Group => self.project.doc.group_layer(),
+            Command::Ungroup => self.project.doc.ungroup(),
+            Command::DeleteLayer => self.project.doc.remove_layer(),
+            Command::ConvertToIndexed => self.project.doc.convert_to_indexed(),
+            Command::ConvertToRgb => self.project.doc.convert_to_rgb(),
             Command::NewFrame => self.add_frame(true),
             Command::NewEmptyFrame => self.add_frame(false),
-            Command::DeleteFrame => self.doc.remove_frame(),
+            Command::DeleteFrame => self.project.doc.remove_frame(),
             Command::NewTag => self.new_tag(),
             Command::Play => self.toggle_playback(ctx),
-            Command::ToggleTimeline => self.show_timeline(!self.timeline_open),
+            Command::ToggleTimeline => {
+                self.show_timeline(!self.layout.is_open(Section::Timeline));
+            }
+            Command::ToggleSection(section) => {
+                self.layout.set_open(section, !self.layout.is_open(section));
+            }
+            Command::ResetLayout => self.layout = Layout::default(),
         }
         ctx.request_repaint();
     }
 
-    /// Runs `pending` now, or asks first if that would lose changes.
-    fn guard(&mut self, pending: Pending, ctx: &egui::Context) {
-        if self.doc.is_modified() {
-            self.dialog = Some(Dialog::Unsaved(pending));
-        } else {
-            self.proceed(pending, ctx);
-        }
-    }
-
+    /// Goes on after the showing sprite's changes have been dealt with.
     fn proceed(&mut self, pending: Pending, ctx: &egui::Context) {
         match pending {
-            Pending::New => {
-                self.dialog = Some(Dialog::New {
-                    width: self.doc.sprite().width(),
-                    height: self.doc.sprite().height(),
-                });
-            }
-            Pending::Open => {
-                let picked = rfd::FileDialog::new()
-                    .add_filter("Sprites and images", &["aseprite", "ase", "png"])
-                    .pick_file();
-                if let Some(path) = picked {
-                    self.open(path);
+            Pending::Close => self.close_project(),
+            Pending::Quit { from } => {
+                let mut left = from..self.project_count();
+                match left.find(|i| self.project_at(*i).doc.is_modified()) {
+                    Some(index) => {
+                        // Shows what the question is about.
+                        self.select_project(index);
+                        let from = index + 1;
+                        self.dialog = Some(Dialog::Unsaved(Pending::Quit { from }));
+                    }
+                    None => {
+                        self.quitting = true;
+                        ctx.send_viewport_cmd(ViewportCommand::Close);
+                    }
                 }
-            }
-            Pending::Quit => {
-                self.quitting = true;
-                ctx.send_viewport_cmd(ViewportCommand::Close);
             }
         }
     }
 
+    /// Opens a file in a new tab, or goes to the one that has it.
     pub fn open(&mut self, path: PathBuf) {
+        if let Some(index) = self.tab_of(&path) {
+            return self.select_project(index);
+        }
         let bytes = match std::fs::read(&path) {
             Ok(bytes) => bytes,
             Err(e) => return self.fail("open", &path, &e.to_string()),
         };
         if !is_aseprite(&bytes) {
             match decode_png(&bytes) {
-                Ok(image) => self.set_sprite(Sprite::from_image(image), Some(path)),
+                Ok(image) => self.add_project(Sprite::from_image(image), Some(path), None),
                 Err(e) => self.fail("open", &path, &e.to_string()),
             }
             return;
         }
         match decode_aseprite(&bytes) {
             Ok(loaded) if loaded.unsupported.is_empty() => {
-                self.set_sprite(loaded.sprite, Some(path));
+                self.add_project(loaded.sprite, Some(path), None);
             }
             Ok(loaded) => {
                 // Without a path, saving cannot overwrite the original.
-                self.set_sprite(loaded.sprite, None);
-                self.name = format!("{} copy.aseprite", stem(&path));
-                self.dialog = Some(Dialog::Message(format!(
-                    "Opened as a copy, so your original file stays safe.\n\n\
+                let name = format!("{} copy.aseprite", stem(&path));
+                self.message(format!(
+                    "{} was opened as a copy, so your original file stays safe.\n\n\
                      It uses features {APP_NAME} can't keep yet: {}.",
+                    path.file_name().unwrap_or_default().to_string_lossy(),
                     loaded.unsupported.join(", ")
-                )));
+                ));
+                self.add_project(loaded.sprite, None, Some(name));
             }
             Err(e) => self.fail("open", &path, &e.to_string()),
         }
@@ -1188,13 +1224,13 @@ impl App {
 
     /// Saves to `path`, or asks where if `None`. Returns whether it was saved.
     pub fn save(&mut self, path: Option<PathBuf>) -> bool {
-        let flat = self.doc.sprite().is_flat();
+        let flat = self.project.doc.sprite().is_flat();
         // A PNG that has gained layers or frames needs a new home.
         let path = path.filter(|path| flat || !has_extension(path, PNG));
         let path = path.or_else(|| {
-            let name = match &self.path {
+            let name = match &self.project.path {
                 Some(path) if !flat => format!("{}.aseprite", stem(path)),
-                _ => self.file_name(),
+                _ => self.project.file_name(),
             };
             let mut dialog = rfd::FileDialog::new()
                 .set_title("Save sprite")
@@ -1208,18 +1244,22 @@ impl App {
         let Some(path) = path else {
             return false;
         };
+        if self.tab_of(&path).is_some_and(|tab| tab != self.position) {
+            self.fail("save", &path, "It is open in another tab. Close that first.");
+            return false;
+        }
 
         let bytes = if !has_extension(&path, PNG) {
-            Ok(encode_aseprite(self.doc.sprite()))
+            Ok(encode_aseprite(self.project.doc.sprite()))
         } else if flat {
-            encode_png(&self.doc.sprite().flatten(0)).map_err(|e| e.to_string())
+            encode_png(&self.project.doc.sprite().flatten(0)).map_err(|e| e.to_string())
         } else {
             Err("PNG can't hold everything in this sprite. Save as .aseprite, or use Export.".into())
         };
         match bytes.and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string())) {
             Ok(()) => {
-                self.doc.mark_saved();
-                self.path = Some(path);
+                self.project.doc.mark_saved();
+                self.project.path = Some(path);
                 true
             }
             Err(e) => {
@@ -1231,7 +1271,7 @@ impl App {
 
     /// Writes a PNG next to the sprite's own file, which stays as it is.
     fn export(&mut self, image: &Image, suffix: &str) {
-        let name = stem(Path::new(&self.file_name()));
+        let name = stem(Path::new(&self.project.file_name()));
         let picked = rfd::FileDialog::new()
             .set_title("Export PNG")
             .set_file_name(format!("{name}{suffix}.png"))
@@ -1250,24 +1290,16 @@ impl App {
 
     fn fail(&mut self, action: &str, path: &Path, error: &str) {
         let message = format!("Could not {action} {}\n\n{error}", path.display());
-        self.dialog = Some(Dialog::Message(message));
+        self.message(message);
     }
 
-    fn set_sprite(&mut self, sprite: Sprite, path: Option<PathBuf>) {
-        self.doc = Document::from_sprite(sprite);
-        self.path = path;
-        self.name = UNTITLED.into();
-        self.drag = None;
-        self.rename = None;
-        self.playback = None;
-        self.slice = None;
-        self.slice_name = None;
-        self.primary.index = None;
-        self.secondary.index = None;
-        if self.doc.sprite().frames().len() > 1 {
-            self.timeline_open = true;
-        }
-        self.canvas.fit();
+    /// Shows a message, below any others from opening several files at once.
+    fn message(&mut self, text: String) {
+        let text = match self.dialog.take() {
+            Some(Dialog::Message(before)) => format!("{before}\n\n{text}"),
+            _ => text,
+        };
+        self.dialog = Some(Dialog::Message(text));
     }
 
     fn show_dialog(&mut self, ctx: &egui::Context) {
@@ -1323,7 +1355,7 @@ impl App {
 
         let (create, cancel) = dialog_buttons(ui, "Create", enter);
         if create {
-            self.set_sprite(Sprite::new(*width, *height), None);
+            self.add_project(Sprite::new(*width, *height), None, None);
         }
         create || cancel
     }
@@ -1331,11 +1363,11 @@ impl App {
     fn unsaved_dialog(&mut self, ui: &mut egui::Ui, pending: Pending) -> bool {
         ui.heading("Save changes?");
         ui.add_space(8.0);
-        ui.label(format!("{} has unsaved changes.", self.file_name()));
+        ui.label(format!("{} has unsaved changes.", self.project.file_name()));
         ui.add_space(12.0);
         ui.horizontal(|ui| {
             if primary_button(ui, "Save changes").clicked() {
-                if self.save(self.path.clone()) {
+                if self.save(self.project.path.clone()) {
                     self.proceed(pending, ui.ctx());
                 }
                 return true;
@@ -1349,14 +1381,9 @@ impl App {
         .inner
     }
 
-    fn file_name(&self) -> String {
-        let name = self.path.as_deref().and_then(Path::file_name);
-        name.map_or(self.name.clone(), |n| n.to_string_lossy().into_owned())
-    }
-
     fn update_title(&mut self, ctx: &egui::Context) {
-        let marker = if self.doc.is_modified() { "• " } else { "" };
-        let title = format!("{marker}{} — {APP_NAME}", self.file_name());
+        let marker = if self.project.doc.is_modified() { "• " } else { "" };
+        let title = format!("{marker}{} — {APP_NAME}", self.project.file_name());
         if title != self.title {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.title = title;
@@ -1369,6 +1396,15 @@ impl eframe::App for App {
         let bar = egui::Rangef::new(0.0, theme::BAR_HEIGHT);
         frame.set_traffic_lights_position(ui.ctx(), bar, 18.0);
         self.show(ui);
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        eframe::set_value(storage, LAYOUT_KEY, &self.layout);
+    }
+
+    /// Only the layout and the window are worth remembering.
+    fn persist_egui_memory(&self) -> bool {
+        false
     }
 }
 
@@ -1419,8 +1455,15 @@ fn dialog_buttons(ui: &mut egui::Ui, action: &str, enter: bool) -> (bool, bool) 
     .inner
 }
 
-/// Menu entries stay flat until hovered.
+/// The look of every menu.
 fn menu_style(ui: &mut egui::Ui) {
+    list_style(ui);
+    ui.set_min_width(200.0);
+}
+
+/// Rows in menus and drop-down lists. They stay flat until hovered.
+fn list_style(ui: &mut egui::Ui) {
+    ui.spacing_mut().button_padding = vec2(10.0, 4.0);
     ui.visuals_mut().widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
     ui.spacing_mut().item_spacing.y = 2.0;
 }
@@ -1435,17 +1478,56 @@ fn item(
 ) {
     let mut button = egui::Button::new(label);
     if let Some(shortcut) = shortcut.into() {
-        button = button.shortcut_text(ui.ctx().format_shortcut(&shortcut));
+        button = button.shortcut_text(shortcut_text(ui, &shortcut));
     }
     if ui.add_enabled(enabled, button).clicked() {
         *command = Some(value);
     }
 }
 
+/// An entry in a menu where some can be on or off. `checked` is `None` for
+/// those that cannot.
+fn check_item(
+    ui: &mut egui::Ui,
+    command: &mut Option<Command>,
+    label: &str,
+    shortcut: impl Into<Option<KeyboardShortcut>>,
+    checked: Option<bool>,
+    value: Command,
+) {
+    // Invisible rather than left out, to take up the same space.
+    let color = if checked == Some(true) {
+        theme::TEXT
+    } else {
+        egui::Color32::TRANSPARENT
+    };
+    let mark = egui::RichText::new(icon::CHECK).font(theme::icons(14.0));
+    let mut button = egui::Button::new((mark.color(color), label));
+    if let Some(shortcut) = shortcut.into() {
+        button = button.shortcut_text(shortcut_text(ui, &shortcut));
+    }
+    let response = ui.add(button);
+    response.widget_info(|| match checked {
+        Some(on) => {
+            egui::WidgetInfo::selected(egui::accesskit::Role::CheckBox, true, on, label)
+        }
+        None => egui::WidgetInfo::labeled(egui::accesskit::Role::Button, true, label),
+    });
+    if response.clicked() {
+        *command = Some(value);
+    }
+}
+
+const ZOOM_ITEMS: [(&str, KeyboardShortcut, Command); 3] = [
+    ("Zoom In", ZOOM_IN, Command::ZoomIn),
+    ("Zoom Out", ZOOM_OUT, Command::ZoomOut),
+    ("Fit to Window", FIT, Command::Fit),
+];
+
 fn zoom_items(ui: &mut egui::Ui, command: &mut Option<Command>) {
-    item(ui, command, "Zoom In", ZOOM_IN, true, Command::ZoomIn);
-    item(ui, command, "Zoom Out", ZOOM_OUT, true, Command::ZoomOut);
-    item(ui, command, "Fit to Window", FIT, true, Command::Fit);
+    for (label, shortcut, value) in ZOOM_ITEMS {
+        item(ui, command, label, shortcut, true, value);
+    }
 }
 
 /// The shape of a sprite that size, drawn as an empty canvas.
@@ -1503,4 +1585,11 @@ fn color_chip(
         egui::WidgetInfo::selected(role, true, selected, format!("{label} color"))
     });
     response
+}
+
+/// The text of a shortcut in a menu. Outside macOS, egui spells out the keys
+/// for `=` and `-`.
+fn shortcut_text(ui: &egui::Ui, shortcut: &KeyboardShortcut) -> String {
+    let text = ui.ctx().format_shortcut(shortcut);
+    text.replace("Equals", "=").replace("Minus", "-")
 }

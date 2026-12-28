@@ -22,6 +22,10 @@ pub struct Canvas {
     fit_next_frame: bool,
     /// Whether the view is still as [`Self::fit`] left it.
     fitted: bool,
+    /// Whether it is on its way to fitting a space that has changed.
+    gliding: bool,
+    /// Sizes of the viewport and its clear part when last shown.
+    space: [Vec2; 2],
     /// Sprite size in pixels.
     size: Vec2,
     sprite: TextureHandle,
@@ -37,6 +41,8 @@ impl Canvas {
             pan: Vec2::ZERO,
             fit_next_frame: true,
             fitted: true,
+            gliding: false,
+            space: [Vec2::ZERO; 2],
             size: size_of(sprite),
             sprite: ctx.load_texture(
                 "sprite",
@@ -69,21 +75,37 @@ impl Canvas {
         self.fit_next_frame = true;
     }
 
-    /// Panels opened or closed: fit again, unless the user chose their own view.
-    pub fn space_changed(&mut self) {
-        self.fit_next_frame |= self.fitted;
-    }
-
-    /// `clear` is the part of the viewport not covered by floating panels.
-    pub fn apply_pending_fit(&mut self, viewport: Rect, clear: Rect) {
-        if std::mem::take(&mut self.fit_next_frame) {
-            let room = clear.size() * 0.92 / self.size;
-            let max = room.x.min(room.y);
-            let fitting = LEVELS.iter().rev().find(|level| **level <= max);
-            self.zoom = *fitting.unwrap_or(&LEVELS[0]);
-            self.pan = clear.center() - viewport.center();
-            self.fitted = true;
+    /// Fits the sprite if asked to, or if the space for it has changed since
+    /// and the user did not choose their own view. In that case it waits until
+    /// things have `settled` and then glides there. Returns whether it still
+    /// moves. `clear` is the part of the viewport not covered by the tools.
+    pub fn apply_fit(&mut self, viewport: Rect, clear: Rect, settled: bool, dt: f32) -> bool {
+        let space = [viewport.size(), clear.size()];
+        let changed = std::mem::replace(&mut self.space, space) != space;
+        self.gliding |= changed;
+        self.gliding &= self.fitted;
+        let jump = std::mem::take(&mut self.fit_next_frame);
+        if !jump && !(self.gliding && settled) {
+            return false;
         }
+        let room = clear.size() * 0.92 / self.size;
+        let max = room.x.min(room.y);
+        let fitting = LEVELS.iter().rev().find(|level| **level <= max);
+        let zoom = *fitting.unwrap_or(&LEVELS[0]);
+        let pan = clear.center() - viewport.center();
+
+        let step = 1.0 - (-18.0 * dt.min(0.05)).exp();
+        let near = (self.zoom / zoom - 1.0).abs() < 0.005 && (self.pan - pan).length() < 0.5;
+        self.gliding = !jump && !near;
+        if self.gliding {
+            self.zoom += (zoom - self.zoom) * step;
+            self.pan += (pan - self.pan) * step;
+        } else {
+            self.zoom = zoom;
+            self.pan = pan;
+        }
+        self.fitted = true;
+        self.gliding
     }
 
     pub fn pan_by(&mut self, delta: Vec2) {

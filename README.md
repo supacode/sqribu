@@ -2,7 +2,7 @@
 
 A modern pixel-art editor for Windows, macOS and Linux, written in Rust.
 
-Early days: layers with groups and blend modes, tilemaps, animation frames with
+Early days: several sprites in tabs, an interface you can rearrange, layers with groups and blend modes, tilemaps, animation frames with
 tags and playback, slices, RGB and indexed color, pencil, eraser, fill,
 eyedropper and undo/redo.
 
@@ -18,6 +18,15 @@ original.
 
 ## Working with it
 
+- **Tabs**: every sprite opens in its own tab, with its own undo history. Drag
+  tabs to reorder them; the middle mouse button closes them. A dot marks unsaved
+  changes.
+- **Sections**: drag a section by its title. The highlight shows where it will
+  go: the middle of another section or its titles to stack them as tabs, near an
+  edge to put it next to that one, or the edge of the window to span all of it.
+  Escape cancels. Drag the gutters to resize. The ⋮ menu moves or hides a
+  section too, and the View menu brings it back. The layout is remembered;
+  View → Reset Layout brings back the original one.
 - **Groups**: Cmd G puts the active layer into a new group. Drag layers in and
   out; moving sideways while dragging chooses the group where there is a choice.
 - **Tilemaps**: a tilemap layer is drawn on in two ways. "Pixels" changes the
@@ -62,6 +71,8 @@ On Windows and Linux, use Ctrl for Cmd.
 | Brush size                 | `[` and `]`                            |
 | Zoom                       | Mouse wheel, pinch, Cmd + / −, Cmd 0 fits |
 | Pan                        | Trackpad scroll, middle-drag, Space-drag |
+| Close tab                  | Cmd W, middle-click                    |
+| Next / previous tab        | Ctrl Tab / Ctrl Shift Tab              |
 | Undo / Redo                | Cmd Z / Cmd Shift Z                    |
 | New layer                  | Shift N                                |
 | Group layer / ungroup      | Cmd G / Cmd Shift G                    |
