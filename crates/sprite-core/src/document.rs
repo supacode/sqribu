@@ -4,9 +4,9 @@ use std::{
 };
 
 use crate::{
-    BlendMode, Bounds, Color, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
+    BlendMode, Bounds, Brush, Color, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
     MAX_TILE_SIZE, MAX_TILES, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Tile, Tileset, clip::Floating, shape,
+    Symmetry, Tile, Tileset, brush::filled_ellipse, clip::Floating, shape, symmetry::Mirror,
 };
 
 struct PixelChange {
@@ -170,6 +170,8 @@ pub struct Document {
     pub(crate) merge: Option<Merge>,
     /// Whether drawing on a tilemap places tiles rather than changing them.
     pub(crate) tile_mode: bool,
+    brush: Brush,
+    symmetry: Symmetry,
     /// Size of the tileset before the current stroke started adding to it.
     pub(crate) old_tiles: usize,
     undo: Vec<Edit>,
@@ -205,6 +207,8 @@ impl Document {
             current: Vec::new(),
             merge: None,
             tile_mode: false,
+            brush: Brush::default(),
+            symmetry: Symmetry::default(),
             old_tiles: 0,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -250,6 +254,42 @@ impl Document {
     pub fn set_tile_mode(&mut self, tile_mode: bool) {
         self.commit();
         self.tile_mode = tile_mode;
+    }
+
+    pub fn set_brush(&mut self, brush: Brush) {
+        self.brush = brush;
+    }
+
+    pub fn symmetry(&self) -> Symmetry {
+        self.symmetry
+    }
+
+    pub fn set_symmetry(&mut self, symmetry: Symmetry) {
+        self.commit();
+        self.symmetry = symmetry;
+    }
+
+    /// Where the lines meet that drawing is mirrored at, in half pixels.
+    pub fn symmetry_center(&self) -> (i32, i32) {
+        let size = (self.sprite().width as i32, self.sprite().height as i32);
+        // The sprite may have become smaller since.
+        let within = |(x, y): (i32, i32)| (x.clamp(0, 2 * size.0), y.clamp(0, 2 * size.1));
+        self.symmetry.center.map_or(size, within)
+    }
+
+    /// How to get from what is drawn to all of its images, itself being last.
+    fn mirrors(&self) -> Vec<Mirror> {
+        let (center, size) = (self.symmetry_center(), self.cell_size());
+        self.symmetry.mirrors((center.0.div_euclid(size.0), center.1.div_euclid(size.1)))
+    }
+
+    /// What to draw at the image of a position. Tiles have to be turned over.
+    fn mirrored(&self, mirror: Mirror, pixel: Pixel) -> Pixel {
+        if !self.places_tiles() {
+            return pixel;
+        }
+        let (width, height) = self.cell_size();
+        mirror.tile(pixel, width == height)
     }
 
     pub fn take_changes(&mut self) -> Changes {
@@ -304,22 +344,28 @@ impl Document {
     // Drawing pixels on a tilemap changes its tiles, wherever they are used.
     // Empty cells get a new tile.
 
-    /// Writes a `size`×`size` square centred on (`x`, `y`), clipped to the
-    /// sprite and the selection. Replaces pixels; does not alpha-blend.
+    /// Puts the brush at (`x`, `y`), clipped to the sprite and the selection.
+    /// Replaces pixels; does not alpha-blend.
     pub fn stamp(&mut self, x: i32, y: i32, size: i32, pixel: Pixel) {
-        self.fill(square(x, y, size), pixel);
+        for part in self.brush.parts((x, y), size) {
+            self.fill(part, pixel);
+        }
     }
 
+    /// Also fills the images of `bounds`.
     fn fill(&mut self, bounds: Bounds, pixel: Pixel) {
-        let Bounds {
-            x,
-            y,
-            width,
-            height,
-        } = bounds.intersection(self.grid());
-        for y in y..y + height {
-            for x in x..x + width {
-                self.write(x, y, pixel);
+        for mirror in self.mirrors() {
+            let pixel = self.mirrored(mirror, pixel);
+            let Bounds {
+                x,
+                y,
+                width,
+                height,
+            } = mirror.bounds(bounds).intersection(self.grid());
+            for y in y..y + height {
+                for x in x..x + width {
+                    self.write(x, y, pixel);
+                }
             }
         }
     }
@@ -339,8 +385,16 @@ impl Document {
         match shape {
             Shape::Line => self.line(from, to, size, pixel),
             Shape::Rectangle if filled => self.fill(bounds, pixel),
+            Shape::Rectangle if self.brush != Brush::Square => {
+                let last = (bounds.x + bounds.width - 1, bounds.y + bounds.height - 1);
+                let corners =
+                    [(bounds.x, bounds.y), (last.0, bounds.y), last, (bounds.x, last.1)];
+                for i in 0..4 {
+                    self.line(corners[i], corners[(i + 1) % 4], size, pixel);
+                }
+            }
             Shape::Rectangle => {
-                let first = square(bounds.x, bounds.y, size);
+                let first = self.brush.parts((bounds.x, bounds.y), size)[0];
                 let (width, height) = (bounds.width - 1 + size, bounds.height - 1 + size);
                 let (right, bottom) = (first.x + bounds.width - 1, first.y + bounds.height - 1);
                 self.fill(Bounds { width, ..first }, pixel);
@@ -349,13 +403,8 @@ impl Document {
                 self.fill(Bounds { height, x: right, ..first }, pixel);
             }
             Shape::Ellipse if filled => {
-                let mut rows = vec![(i32::MAX, i32::MIN); bounds.height as usize];
-                for (x, y) in shape::ellipse(bounds) {
-                    let (start, end) = &mut rows[(y - bounds.y) as usize];
-                    (*start, *end) = ((*start).min(x), (*end).max(x));
-                }
-                for (y, (start, end)) in (bounds.y..).zip(rows) {
-                    self.fill(Bounds::around((start, y), (end, y)), pixel);
+                for row in filled_ellipse(bounds) {
+                    self.fill(row, pixel);
                 }
             }
             Shape::Ellipse => {
@@ -445,56 +494,79 @@ impl Document {
         // Each row is covered from its first to its last pixel.
         let mut rows: BTreeMap<i32, (i32, i32)> = BTreeMap::new();
         for (x, y) in shape::line(from, to) {
-            let brush = square(x, y, size);
-            for y in brush.y..brush.y + size {
-                let (start, end) = rows.entry(y).or_insert((brush.x, brush.x + size));
-                (*start, *end) = ((*start).min(brush.x), (*end).max(brush.x + size));
-            }
-        }
-        let grid = self.grid();
-        let mut parts = Vec::new();
-        for (y, (start, end)) in rows {
-            let row = Bounds {
-                x: start,
-                y,
-                width: end - start,
-                height: 1,
-            };
-            let row = row.intersection(grid);
-            let mut part: Option<Bounds> = None;
-            for x in row.x..row.x + if row.height > 0 { row.width } else { 0 } {
-                if self.is_selected(x, y) {
-                    let new = Bounds {
-                        x,
-                        y,
-                        width: 0,
-                        height: 1,
-                    };
-                    part.get_or_insert(new).width += 1;
-                } else {
-                    parts.extend(part.take());
+            for part in self.brush.parts((x, y), size) {
+                let right = part.x + part.width;
+                for y in part.y..part.y + part.height {
+                    let (start, end) = rows.entry(y).or_insert((part.x, right));
+                    (*start, *end) = ((*start).min(part.x), (*end).max(right));
                 }
             }
-            parts.extend(part);
         }
-        parts
+        let rows = rows.into_iter().map(|(y, (start, end))| Bounds {
+            x: start,
+            y,
+            width: end - start,
+            height: 1,
+        });
+        let grid = self.grid();
+        if !self.symmetry.is_on() {
+            let selected = |x, y| self.is_selected(x, y);
+            return rows.flat_map(|row| runs(row.intersection(grid), selected)).collect();
+        }
+        // The images may overlap, and some of the rows turn into columns.
+        let index = |x: i32, y: i32| (y * grid.width + x) as usize;
+        let mut covered = vec![false; index(0, grid.height)];
+        let mirrors = self.mirrors();
+        for row in rows {
+            for mirror in &mirrors {
+                let part = mirror.bounds(row).intersection(grid);
+                if part.is_empty() {
+                    continue;
+                }
+                for y in part.y..part.y + part.height {
+                    let start = index(part.x, y);
+                    covered[start..start + part.width as usize].fill(true);
+                }
+            }
+        }
+        runs(grid, |x, y| covered[index(x, y)] && self.is_selected(x, y))
     }
 
-    /// Replaces the 4-connected area of identical pixels around (`x`, `y`) on
-    /// the active layer.
+    /// The lines around what the brush would cover at a position, along with
+    /// its images. As pairs of corners of cells.
+    pub fn brush_outline(&self, at: (i32, i32), size: i32) -> Vec<[(i32, i32); 2]> {
+        let shape = self.brush.shape(at, size);
+        let lines = shape.map_or_else(Vec::new, |shape| shape.outline());
+        let mirrors = self.mirrors().into_iter();
+        let images = mirrors.map(|mirror| lines.iter().map(move |line| line.map(|at| mirror.corner(at))));
+        images.flatten().collect()
+    }
+
+    /// Replaces what is connected to a position and has exactly the same pixels.
     pub fn flood_fill(&mut self, x: i32, y: i32, pixel: Pixel) {
-        let Some(target) = self.read(x, y) else {
-            return;
-        };
-        if target == pixel || !self.can_draw() {
+        self.fill_similar((x, y), pixel, &FillOptions::default());
+    }
+
+    /// Replaces what looks like a position on the active layer.
+    pub fn fill_similar(&mut self, at: (i32, i32), pixel: Pixel, options: &FillOptions) {
+        if !self.can_draw() {
             return;
         }
-        let mut stack = vec![(x, y)];
-        while let Some((x, y)) = stack.pop() {
-            // Going on after a failed write would never end.
-            if self.read(x, y) == Some(target) && self.write(x, y, pixel) {
-                stack.extend([(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
+        let mut done: Vec<Selection> = Vec::new();
+        // What was asked for comes first, as the others may be part of it.
+        for mirror in self.mirrors().into_iter().rev() {
+            let at = mirror.position(at);
+            if done.iter().any(|cells| cells.contains(at.0, at.1)) {
+                continue;
             }
+            let Some(cells) = self.cells_to_fill(at, options) else {
+                continue;
+            };
+            let pixel = self.mirrored(mirror, pixel);
+            for (x, y) in cells.pixels() {
+                self.write(x, y, pixel);
+            }
+            done.push(cells);
         }
     }
 
@@ -1277,13 +1349,28 @@ fn is_corner(before: (i32, i32), at: (i32, i32), after: (i32, i32)) -> bool {
 }
 
 /// What a brush covers.
-fn square(x: i32, y: i32, size: i32) -> Bounds {
-    Bounds {
-        x: x - size / 2,
-        y: y - size / 2,
-        width: size,
-        height: size,
+/// The cells within `bounds` that are `wanted`, in pieces that are one row high
+/// and do not overlap.
+fn runs(bounds: Bounds, wanted: impl Fn(i32, i32) -> bool) -> Vec<Bounds> {
+    let mut parts = Vec::new();
+    for y in bounds.y..bounds.y + bounds.height {
+        let mut part: Option<Bounds> = None;
+        for x in bounds.x..bounds.x + bounds.width {
+            if wanted(x, y) {
+                let start = Bounds {
+                    x,
+                    y,
+                    width: 0,
+                    height: 1,
+                };
+                part.get_or_insert(start).width += 1;
+            } else {
+                parts.extend(part.take());
+            }
+        }
+        parts.extend(part);
     }
+    parts
 }
 
 /// Colours for telling tags and slices apart.
@@ -1465,18 +1552,165 @@ mod tests {
 
     #[test]
     fn line_previews_show_what_will_be_drawn() {
-        for (to, size) in [((7, 3), 1), ((1, 9), 3), ((-4, 2), 2)] {
+        let diagonal = Symmetry { falling: true, ..Default::default() };
+        let straight = Symmetry { left_right: true, center: Some((5, 8)), ..Default::default() };
+        let mut cases = Vec::new();
+        for end in [((7, 3), 1), ((1, 9), 3), ((-4, 2), 2), ((-3, 1), 6), ((3, -5), 5)] {
+            for symmetry in [Symmetry::default(), diagonal, straight] {
+                cases.extend([Brush::Square, Brush::Round].map(|brush| (end, brush, symmetry)));
+            }
+        }
+        for ((to, size), brush, symmetry) in cases {
             let mut doc = Document::new(8, 8);
+            doc.set_brush(brush);
+            doc.set_symmetry(symmetry);
             doc.select(doc.rectangle((1, 1), (5, 6)));
             let parts = doc.line_preview((4, 4), to, size);
             doc.line((4, 4), to, size, RED);
             for y in 0..8 {
                 for x in 0..8 {
-                    let shown = parts.iter().any(|part| part.contains(x, y));
-                    assert_eq!(doc.active_cel().get(x, y) == Some(RED), shown, "{x} {y}");
+                    let times = parts.iter().filter(|part| part.contains(x, y)).count();
+                    let drawn = doc.active_cel().get(x, y) == Some(RED);
+                    assert_eq!(times, usize::from(drawn), "{x} {y}");
                 }
             }
+            // Next to the canvas, on any side.
+            for (from, to) in [((20, 1), (25, 3)), ((-20, 1), (-15, 6)), ((2, 30), (5, 40))] {
+                assert!(doc.line_preview(from, to, size).is_empty());
+            }
         }
+    }
+
+    fn drawing(doc: &Document) -> Vec<String> {
+        let sprite = doc.sprite();
+        let dot = |x, y| match sprite.color_at(0, x, y) {
+            Some(RED) => '#',
+            Some(BLUE) => 'o',
+            _ => '.',
+        };
+        let row = |y| (0..sprite.width() as i32).map(|x| dot(x, y)).collect();
+        (0..sprite.height() as i32).map(row).collect()
+    }
+
+    #[test]
+    fn round_brushes() {
+        let stamp = |size| {
+            let mut doc = Document::new(6, 6);
+            doc.set_brush(Brush::Round);
+            doc.stamp(3, 3, size, RED);
+            drawing(&doc)
+        };
+        let (empty, all) = ("......", "######");
+        assert_eq!(stamp(1), [empty, empty, empty, "...#..", empty, empty]);
+        assert_eq!(stamp(2), [empty, empty, "..##..", "..##..", empty, empty]);
+        assert_eq!(stamp(3), [empty, empty, "...#..", "..###.", "...#..", empty]);
+        assert_eq!(stamp(6), ["..##..", ".####.", all, all, ".####.", "..##.."]);
+        // As wide as they say, all the way up.
+        for size in 1..=crate::MAX_BRUSH {
+            let mut doc = Document::new(70, 70);
+            doc.set_brush(Brush::Round);
+            doc.stamp(33, 33, size, RED);
+            let row = &drawing(&doc)[33];
+            assert_eq!(row.matches('#').count(), size as usize, "{row}");
+        }
+
+        let mut doc = Document::new(9, 9);
+        doc.set_brush(Brush::Round);
+        doc.draw_shape(Shape::Rectangle, (1, 1), (7, 7), 3, false, RED);
+        let (cap, full) = (".#######.", "#########");
+        let hollow = "###...###";
+        assert_eq!(drawing(&doc), [cap, full, full, hollow, hollow, hollow, full, full, cap]);
+    }
+
+    #[test]
+    fn everything_is_drawn_symmetrically() {
+        let mut doc = Document::new(8, 5);
+        let both = Symmetry { left_right: true, top_bottom: true, ..Default::default() };
+        doc.set_symmetry(both);
+        doc.line((0, 0), (2, 1), 1, RED);
+        // Something outside may have an image inside.
+        doc.set_symmetry(Symmetry { center: Some((10, 5)), ..both });
+        doc.stamp(9, 2, 1, BLUE);
+        assert_eq!(drawing(&doc), ["#......#", ".##..##.", "o.......", ".##..##.", "#......#"]);
+
+        // Corners of steps also go from the images.
+        let mut doc = Document::new(8, 4);
+        doc.set_symmetry(Symmetry { left_right: true, ..Default::default() });
+        for pair in [(0, 0), (1, 0), (1, 1), (2, 1), (2, 2)].windows(2) {
+            doc.pixel_perfect(pair[0], pair[1], 1, RED);
+        }
+        doc.commit();
+        assert_eq!(drawing(&doc), ["#......#", ".#....#.", "..#..#..", "........"]);
+        doc.undo();
+        assert!(doc.active_cel().is_blank());
+
+        // Filling starts from every image.
+        doc.line((3, 0), (3, 3), 1, RED);
+        doc.fill_similar((0, 0), BLUE, &FillOptions::default());
+        assert_eq!(drawing(&doc), ["ooo##ooo"; 4]);
+    }
+
+    #[test]
+    fn images_of_tiles_are_turned_over() {
+        let mut doc = Document::new(16, 16);
+        doc.add_tilemap(None, 4, 4);
+        doc.line((0, 0), (2, 0), 1, RED);
+        doc.stamp(0, 1, 1, BLUE);
+        doc.commit();
+        doc.set_tile_mode(true);
+        let all = Symmetry { left_right: true, rising: true, ..Default::default() };
+        doc.set_symmetry(all);
+        doc.stamp(0, 0, 1, Tile::EMPTY.to_pixel());
+        let tile = Tile { index: 1, ..Tile::EMPTY };
+        doc.stamp(1, 0, 1, tile.to_pixel());
+        let picture = drawing(&doc);
+        assert_eq!(picture.concat().matches('#').count(), 8 * 3, "{picture:?}");
+        let pixel = |x, y| doc.sprite().color_at(0, x, y);
+        for y in 0..16 {
+            for x in 0..16 {
+                assert_eq!(pixel(x, y), pixel(15 - x, y), "{picture:?}");
+                assert_eq!(pixel(x, y), pixel(y, x), "{picture:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn filling_what_is_similar() {
+        let near = [250, 5, 0, 255];
+        let new = || {
+            let mut doc = Document::new(5, 3);
+            doc.stamp(0, 0, 1, RED);
+            doc.stamp(1, 1, 1, RED);
+            doc.stamp(2, 1, 1, near);
+            doc.stamp(4, 2, 1, RED);
+            doc.commit();
+            doc
+        };
+        let fill = |doc: &mut Document, options: FillOptions| {
+            doc.fill_similar((0, 0), BLUE, &options);
+            drawing(doc)
+        };
+        let plain = FillOptions::default();
+        assert_eq!(fill(&mut new(), plain), ["o....", ".#...", "....#"]);
+        let corners = FillOptions { corners: true, ..plain };
+        assert_eq!(fill(&mut new(), corners), ["o....", ".o...", "....#"]);
+        let tolerant = FillOptions { tolerance: 5, ..corners };
+        assert_eq!(fill(&mut new(), tolerant), ["o....", ".oo..", "....#"]);
+        let anywhere = FillOptions { connected: false, ..plain };
+        assert_eq!(fill(&mut new(), anywhere), ["o....", ".o...", "....o"]);
+
+        // Lines on another layer keep it in, if asked to.
+        let mut doc = new();
+        doc.add_layer();
+        let all_layers = FillOptions { all_layers: true, ..plain };
+        assert_eq!(fill(&mut doc, all_layers), ["o....", ".#...", "....#"]);
+        assert_eq!(doc.active_cel().pixels().iter().filter(|pixel| pixel[3] != 0).count(), 1);
+        doc.undo();
+        assert_eq!(fill(&mut doc, plain), ["ooooo"; 3]);
+        // And so does the selection.
+        doc.undo();
+        doc.select(doc.rectangle((0, 0), (1, 2)));
+        assert_eq!(fill(&mut doc, plain), ["oo...", "oo...", "oo..#"]);
     }
 
     #[test]
@@ -1899,7 +2133,17 @@ mod tests {
         };
         let mut doc = Document::new(6, 5);
         let mut states = vec![doc.sprite().clone()];
-        for _ in 0..1500 {
+        for step in 0..1500 {
+            // In phases, so that the usual way gets its share.
+            let on = |bit: u32| (step / 40) >> bit & 1 == 1;
+            doc.set_symmetry(Symmetry {
+                left_right: on(0),
+                top_bottom: on(1),
+                rising: on(2) && on(3),
+                falling: on(4) && on(3),
+                center: on(1).then_some((7, 4)),
+            });
+            doc.set_brush(if on(2) { Brush::Round } else { Brush::Square });
             let depth = doc.undo.len();
             let layer = random(doc.sprite().layers.len());
             let frame = random(doc.sprite().frames.len());
@@ -1918,8 +2162,15 @@ mod tests {
                 11 => doc.rename_layer(layer, &random(99).to_string()),
                 12 | 13 => {
                     let pixel = doc.sprite().pixel_for(BLUE, None);
+                    let options = FillOptions {
+                        tolerance: random(3) as u8 * 60,
+                        connected: random(2) == 0,
+                        corners: random(2) == 0,
+                        all_layers: random(3) == 0,
+                    };
                     if !doc.places_tiles() {
-                        doc.flood_fill(random(6) as i32, random(5) as i32, pixel);
+                        let at = (random(6) as i32, random(5) as i32);
+                        doc.fill_similar(at, pixel, &options);
                     }
                 }
                 14 | 15 => doc.group_layer(),

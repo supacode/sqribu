@@ -4,7 +4,7 @@ A modern pixel-art editor for Windows, macOS and Linux, written in Rust.
 
 Early days: several sprites in tabs, an interface you can rearrange, layers with groups and blend modes, tilemaps, animation frames with
 tags and playback, slices, RGB and indexed color, pencil, eraser, fill,
-lines, rectangles, ellipses, eyedropper, marquee, magic wand and undo/redo.
+lines, rectangles, ellipses, symmetry, eyedropper, marquee, magic wand and undo/redo.
 
 ## Files
 
@@ -47,7 +47,17 @@ original.
   "Tiles" places tiles from the list; the right mouse button clears them.
 - **Drawing**: Shift-click with the pencil or eraser draws a line from where the
   last stroke ended; with Cmd too it has even steps. Pixel-perfect, in the bar
-  above, leaves out the corners of steps.
+  above, leaves out the corners of steps. Brushes are square or round, up to 64
+  pixels wide.
+- **Symmetry**: the butterfly at the bottom right, or the View menu, mirrors
+  everything you draw, erase and fill: left and right, top and bottom, and at both
+  diagonals. Drag the lines by their round handles, or type in where they meet. A
+  straight line together with a diagonal gives all four. Placed tiles are turned
+  over to match. The symmetry is not saved with the sprite.
+- **Filling**: the bar above has how different colors may be, and whether to fill
+  only what is connected. Behind the button next to that: going through corners,
+  and looking at all visible layers, for coloring below or above line art. Filling
+  stays inside the selection.
 - **Onion skin** (F3) shows the frames around the current one, the earlier ones
   in red and the later ones in blue. The arrow next to its button in the timeline
   has the settings.

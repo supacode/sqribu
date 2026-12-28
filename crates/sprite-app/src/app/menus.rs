@@ -12,6 +12,7 @@ use super::{
     commands::TRANSFORMS,
     menu::Menu,
     projects::TabAction,
+    symmetry::Axis,
     system_menu::Choice,
     theme,
 };
@@ -128,6 +129,11 @@ impl App {
                 };
                 self.check_item(menu, self.layout.is_open(*section), command);
             }
+        }
+        menu.separator();
+        let symmetry = self.project.doc.symmetry();
+        for axis in Axis::ALL {
+            self.check_item(menu, axis.is_on(symmetry), Command::ToggleMirror(axis));
         }
         menu.separator();
         self.check_item(menu, self.onion.on, Command::ToggleOnionSkin);

@@ -1290,6 +1290,98 @@ fn drawing_shapes() {
 }
 
 #[test]
+fn drawing_symmetrically() {
+    let mut harness = harness();
+    let painted = |harness: &Harness<'_, Option<App>>| {
+        let cel = app(harness).document().active_cel();
+        cel.pixels().iter().filter(|p| p[3] != 0).count()
+    };
+    menu_check(&mut harness, "Mirror Left and Right");
+    stroke(&mut harness, (2, 3), (5, 3));
+    let color = Some(app(&harness).primary());
+    let get = |harness: &Harness<'_, Option<App>>, x, y| app(harness).document().active_cel().get(x, y);
+    assert_eq!(painted(&harness), 8);
+    assert_eq!(get(&harness, 29, 3), color);
+
+    // The line is moved by its handle above the sprite.
+    let from = at(&harness, 16, 0) - Vec2::new(at(&harness, 1, 0).x - at(&harness, 0, 0).x, 0.0) / 2.0;
+    let from = Pos2::new(from.x, app(&harness).sprite_rect().top() - 16.0);
+    let to = Pos2::new(at(&harness, 10, 0).x, from.y);
+    drag_to(&mut harness, from, to);
+    assert_eq!(app(&harness).document().symmetry_center(), (21, 32));
+    assert_eq!(painted(&harness), 8);
+    stroke(&mut harness, (8, 20), (8, 20));
+    assert_eq!(get(&harness, 12, 20), color);
+
+    click(&mut harness, "Symmetry");
+    // Being on the canvas changes what the line at the bottom says.
+    let pos = at(&harness, 3, 3);
+    harness.event(Event::PointerMoved(pos));
+    harness.run();
+    click(&mut harness, "Back to the Middle");
+    assert_eq!(app(&harness).document().symmetry_center(), (32, 32));
+    click(&mut harness, "Falling diagonal");
+    type_into(&mut harness, Role::SpinButton, "Center Y", "12.5");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(app(&harness).document().symmetry_center(), (32, 25));
+    let symmetry = app(&harness).document().symmetry();
+    assert!(symmetry.left_right && symmetry.falling && !symmetry.rising);
+}
+
+#[test]
+fn round_brushes_and_fill_settings() {
+    let mut harness = harness();
+    let painted = |harness: &Harness<'_, Option<App>>| {
+        let cel = app(harness).document().active_cel();
+        cel.pixels().iter().filter(|p| p[3] != 0).count()
+    };
+    click(&mut harness, "Round brush");
+    for _ in 0..4 {
+        press(&mut harness, Modifiers::NONE, Key::CloseBracket);
+    }
+    stroke(&mut harness, (8, 8), (8, 8));
+    assert_eq!(painted(&harness), 21);
+    for _ in 0..80 {
+        press(&mut harness, Modifiers::NONE, Key::CloseBracket);
+    }
+    let field = harness.get_by_role_and_label(Role::SpinButton, "Size");
+    assert_eq!(field.value().as_deref(), Some("64 px"));
+
+    // Two pixels that touch at a corner, and another one far away.
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    for _ in 0..70 {
+        press(&mut harness, Modifiers::NONE, Key::OpenBracket);
+    }
+    for (x, y) in [(4, 4), (5, 5), (20, 20)] {
+        stroke(&mut harness, (x, y), (x, y));
+    }
+    press(&mut harness, Modifiers::NONE, Key::X);
+    press(&mut harness, Modifiers::NONE, Key::G);
+    let filled = |harness: &mut Harness<'_, Option<App>>| {
+        stroke(harness, (4, 4), (4, 4));
+        let color = app(harness).primary();
+        let cel = app(harness).document().active_cel();
+        let count = cel.pixels().iter().filter(|p| **p == color).count();
+        press(harness, Modifiers::COMMAND, Key::Z);
+        count
+    };
+    assert_eq!(filled(&mut harness), 1);
+    click(&mut harness, "More fill settings");
+    click(&mut harness, "Go through corners");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    assert_eq!(filled(&mut harness), 2);
+    click(&mut harness, "Connected");
+    assert_eq!(filled(&mut harness), 3);
+    // An empty layer is empty all over, unless the one below counts.
+    click(&mut harness, "New layer");
+    assert_eq!(filled(&mut harness), 32 * 32);
+    click(&mut harness, "More fill settings");
+    click(&mut harness, "Look at all layers");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    assert_eq!(filled(&mut harness), 3);
+}
+
+#[test]
 fn nudging_inverting_and_flipping() {
     let mut harness = harness();
     stroke(&mut harness, (4, 4), (6, 4));
@@ -1754,6 +1846,29 @@ fn screenshots() {
     press(&mut harness, Modifiers::NONE, Key::U);
     stroke(&mut harness, (18, 20), (29, 29));
     save(&mut harness, "shapes.png");
+    press(&mut harness, Modifiers::NONE, Key::G);
+    click(&mut harness, "More fill settings");
+    save(&mut harness, "fill.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press(&mut harness, Modifiers::NONE, Key::B);
+    menu_check(&mut harness, "Mirror Left and Right");
+    click(&mut harness, "Round brush");
+    for _ in 0..6 {
+        press(&mut harness, Modifiers::NONE, Key::CloseBracket);
+    }
+    harness.event(Event::PointerMoved(at(&harness, 9, 16)));
+    harness.run();
+    save(&mut harness, "symmetry.png");
+    menu_check(&mut harness, "Mirror at Rising Diagonal");
+    click(&mut harness, "Symmetry");
+    save(&mut harness, "symmetry-all.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    menu_check(&mut harness, "Mirror at Rising Diagonal");
+    menu_check(&mut harness, "Mirror Left and Right");
+    click(&mut harness, "Square brush");
+    for _ in 0..6 {
+        press(&mut harness, Modifiers::NONE, Key::OpenBracket);
+    }
     for _ in 0..2 {
         press(&mut harness, Modifiers::COMMAND, Key::Z);
     }

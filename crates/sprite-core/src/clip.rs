@@ -143,6 +143,30 @@ fn close(a: Color, b: Color, tolerance: u8) -> bool {
     (a[3] == 0 && b[3] == 0) || a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= tolerance)
 }
 
+/// What the paint bucket replaces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FillOptions {
+    /// How much each channel may differ.
+    pub tolerance: u8,
+    /// Whether to leave out what cannot be reached.
+    pub connected: bool,
+    /// Whether pixels that only touch at a corner are connected.
+    pub corners: bool,
+    /// Whether to go by what is visible, rather than by the active layer.
+    pub all_layers: bool,
+}
+
+impl Default for FillOptions {
+    fn default() -> Self {
+        Self {
+            tolerance: 0,
+            connected: true,
+            corners: false,
+            all_layers: false,
+        }
+    }
+}
+
 impl Document {
     /// Size of a cell, in pixels.
     pub fn cell_size(&self) -> (i32, i32) {
@@ -229,34 +253,64 @@ impl Document {
     /// up to `tolerance` difference in each channel. `connected` leaves out
     /// those that cannot be reached from there.
     pub fn similar(&self, at: (i32, i32), tolerance: u8, connected: bool) -> Option<Selection> {
+        let options = FillOptions {
+            tolerance,
+            connected,
+            ..FillOptions::default()
+        };
         let sprite = self.sprite();
-        if sprite.layers()[self.active_layer()].is_group() {
+        let look = |pixel| if self.places_tiles() { pixel } else { sprite.resolve(pixel) };
+        let cells = self.matching(at, &options, |x, y| self.read(x, y).map(look))?;
+        Some(cells.scaled(self.cell_size()))
+    }
+
+    /// The cells that filling replaces. The selection keeps it in.
+    pub(crate) fn cells_to_fill(&self, at: (i32, i32), options: &FillOptions) -> Option<Selection> {
+        let selected = |x, y| self.is_selected(x, y);
+        if options.all_layers && !self.places_tiles() {
+            let image = self.sprite().flatten(self.active_frame());
+            let look = |x, y| image.get(x, y).filter(|_| selected(x, y));
+            return self.matching(at, options, look);
+        }
+        // Entries of a palette can look the same without being the same.
+        let exact = self.places_tiles() || options.tolerance == 0;
+        self.matching(at, options, |x, y| {
+            let pixel = self.read(x, y).filter(|_| selected(x, y))?;
+            Some(if exact { pixel } else { self.sprite().resolve(pixel) })
+        })
+    }
+
+    /// The cells for which `look` has much the same to say as for the one at a
+    /// position.
+    fn matching(
+        &self,
+        at: (i32, i32),
+        options: &FillOptions,
+        look: impl Fn(i32, i32) -> Option<Pixel>,
+    ) -> Option<Selection> {
+        if self.sprite().layers()[self.active_layer()].is_group() {
             return None;
         }
-        let tiles = self.places_tiles();
-        let look = |x: i32, y: i32| {
-            let pixel = self.read(x, y)?;
-            Some(if tiles { pixel } else { sprite.resolve(pixel) })
-        };
         let target = look(at.0, at.1)?;
-        let tolerance = if tiles { 0 } else { tolerance };
+        let tolerance = if self.places_tiles() { 0 } else { options.tolerance };
         let matches = |x, y| look(x, y).is_some_and(|other| close(target, other, tolerance));
         let grid = self.grid();
-        let cells = if connected {
-            let index = |x: i32, y: i32| (y * grid.width + x) as usize;
-            let mut found = vec![false; index(0, grid.height)];
-            let mut stack = vec![at];
-            while let Some((x, y)) = stack.pop() {
-                if grid.contains(x, y) && !found[index(x, y)] && matches(x, y) {
-                    found[index(x, y)] = true;
-                    stack.extend([(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
+        if !options.connected {
+            return Selection::from_fn(grid, matches);
+        }
+        let index = |x: i32, y: i32| (y * grid.width + x) as usize;
+        let mut found = vec![false; index(0, grid.height)];
+        let mut stack = vec![at];
+        while let Some((x, y)) = stack.pop() {
+            if grid.contains(x, y) && !found[index(x, y)] && matches(x, y) {
+                found[index(x, y)] = true;
+                stack.extend([(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
+                if options.corners {
+                    stack.extend([(x + 1, y + 1), (x - 1, y + 1), (x + 1, y - 1), (x - 1, y - 1)]);
                 }
             }
-            Selection::from_fn(grid, |x, y| found[index(x, y)])
-        } else {
-            Selection::from_fn(grid, matches)
-        };
-        Some(cells?.scaled(self.cell_size()))
+        }
+        Selection::from_fn(grid, |x, y| found[index(x, y)])
     }
 
     /// Whether there is anything to copy or clear.

@@ -71,6 +71,19 @@ pub fn trash_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     .inner
 }
 
+/// How different colors may be to still count as the same.
+pub fn tolerance_field(ui: &mut Ui, tolerance: &mut u8) {
+    let label = ui.colored_label(theme::colors().muted, "Tolerance").id;
+    // Shorter if there is little room for it and what comes next.
+    ui.spacing_mut().slider_width = (ui.available_width() - 250.0).clamp(50.0, 100.0);
+    ui.add(egui::Slider::new(tolerance, 0..=255).show_value(false))
+        .labelled_by(label)
+        .on_hover_text("How different colors may be");
+    let value = egui::DragValue::new(tolerance).range(0..=255);
+    ui.add_sized([44.0, 28.0], value).labelled_by(label);
+    ui.add_space(4.0);
+}
+
 /// An icon button that stays pressed while `on`.
 pub fn toggle_button(
     ui: &mut Ui,
