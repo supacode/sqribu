@@ -197,7 +197,7 @@ impl App {
         }
         match command {
             Command::Undo | Command::Redo => self.step_files(command == Command::Undo),
-            Command::Paste => self.request_paste(),
+            Command::Paste => self.request_paste_for(command),
             Command::SelectAll => {
                 if let Some(Ok(listing)) = &self.files.listing {
                     let shown = listing.visible(&self.files.expanded, &self.files.filter);
@@ -221,6 +221,7 @@ impl App {
         if !self.files.has_keys {
             return false;
         }
+        self.pasting = None;
         let copied = as_text(&self.files.copied);
         if !copied.is_empty() && text.is_some_and(|text| text.lines().eq(copied.lines())) {
             let folder = self.paste_folder();

@@ -328,7 +328,10 @@ impl App {
             );
             entry.enabled = !blocked && (entry.enabled || (typing && for_text));
         }
+        // The system takes this key before the window gets it.
+        let quit = if self.waits_for_shortcut() { None } else { self.keymap.keys(Command::Quit).first().copied() };
         if let Some(system) = &mut self.system_menu {
+            system.set_quit_key(quit);
             system.update(menus);
         }
     }

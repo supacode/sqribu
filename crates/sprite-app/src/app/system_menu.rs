@@ -86,6 +86,8 @@ pub(super) struct SystemMenu {
     bar: Vec<(Menu, Retained<NSMenu>)>,
     /// The mode that the system was told about.
     light: Option<bool>,
+    quit: Retained<NSMenuItem>,
+    quit_key: Option<KeyboardShortcut>,
 }
 
 /// Something chosen from a system menu.
@@ -136,7 +138,7 @@ impl SystemMenu {
         first.addItem(&NSMenuItem::separatorItem(mtm));
         // Ours, as there may be something to save.
         let quit = format!("Quit {APP_NAME}");
-        let quit = system_item(&quit, sel!(choose:), "q", "xmark.rectangle", mtm);
+        let quit = system_item(&quit, sel!(choose:), "", "xmark.rectangle", mtm);
         quit.setTag(QUIT);
         // SAFETY: The target has a method for the action, and is kept in `self`.
         unsafe { quit.setTarget(Some(&target)) };
@@ -155,7 +157,7 @@ impl SystemMenu {
             menus.push((Menu::default(), menu));
         }
         app.setMainMenu(Some(&bar));
-        Some(Self { target, bar: menus, light: None })
+        Some(Self { target, bar: menus, light: None, quit, quit_key: None })
     }
 
     /// Makes the bar show these menus, in the order of the titles.
@@ -170,6 +172,19 @@ impl SystemMenu {
                 fill(native, &menu, index * PER_MENU, &self.target);
                 *shown = menu;
             }
+        }
+    }
+
+    /// This one is not only shown, as it is among the entries of the system.
+    /// Without Cmd it stays with the window, or it could not be typed.
+    pub(super) fn set_quit_key(&mut self, shortcut: Option<KeyboardShortcut>) {
+        let shortcut = shortcut.filter(|shortcut| shortcut.modifiers.command);
+        if self.quit_key != shortcut {
+            self.quit_key = shortcut;
+            let (key, modifiers) = shortcut.and_then(key_equivalent)
+                .unwrap_or((String::new(), NSEventModifierFlags::empty()));
+            self.quit.setKeyEquivalent(&NSString::from_str(&key));
+            self.quit.setKeyEquivalentModifierMask(modifiers);
         }
     }
 
@@ -369,14 +384,9 @@ fn key_equivalent(shortcut: KeyboardShortcut) -> Option<(String, NSEventModifier
         Key::ArrowRight => "\u{F703}".to_owned(),
         Key::Home => "\u{F729}".to_owned(),
         Key::End => "\u{F72B}".to_owned(),
-        Key::F1 => "\u{F704}".to_owned(),
-        Key::F2 => "\u{F705}".to_owned(),
-        Key::F3 => "\u{F706}".to_owned(),
-        Key::F7 => "\u{F70A}".to_owned(),
-        Key::F8 => "\u{F70B}".to_owned(),
-        Key::F9 => "\u{F70C}".to_owned(),
-        Key::F10 => "\u{F70D}".to_owned(),
-        Key::F11 => "\u{F70E}".to_owned(),
+        Key::PageUp => "\u{F72C}".to_owned(),
+        Key::PageDown => "\u{F72D}".to_owned(),
+        Key::Insert => "\u{F727}".to_owned(),
         Key::Space => " ".to_owned(),
         Key::Equals => "=".to_owned(),
         Key::Minus => "-".to_owned(),
@@ -386,7 +396,10 @@ fn key_equivalent(shortcut: KeyboardShortcut) -> Option<(String, NSEventModifier
         Key::CloseBracket => "]".to_owned(),
         // Capitals would mean Shift.
         key if key.name().len() == 1 => key.name().to_lowercase(),
-        _ => return None,
+        key => match key.name().strip_prefix('F').and_then(|number| number.parse::<u32>().ok()) {
+            Some(number) => char::from_u32(0xF703 + number)?.to_string(),
+            None => key.symbol_or_name().chars().next().filter(char::is_ascii_punctuation)?.to_string(),
+        },
     };
     let pressed = shortcut.modifiers;
     let mut modifiers = NSEventModifierFlags::empty();
@@ -574,5 +587,10 @@ mod tests {
         assert_eq!(shown, Some(("s".into(), Flags::Command | Flags::Shift)));
         let shown = key_equivalent(KeyboardShortcut::new(egui::Modifiers::ALT, Key::N));
         assert_eq!(shown, Some(("n".into(), Flags::Option)));
+        // Any key can be chosen for one.
+        for (key, text) in [(Key::F1, "\u{F704}"), (Key::F12, "\u{F70F}"), (Key::Comma, ","), (Key::Num7, "7")] {
+            let shown = key_equivalent(KeyboardShortcut::new(egui::Modifiers::NONE, key));
+            assert_eq!(shown, Some((text.into(), Flags::empty())));
+        }
     }
 }

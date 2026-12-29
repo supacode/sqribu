@@ -62,6 +62,11 @@ impl App {
         self.request_paste();
     }
 
+    /// Whether something was asked of the clipboard, which has not come yet.
+    pub(super) fn asked_to_paste(&self) -> bool {
+        self.pasting.is_some_and(|(_, time)| self.ctx.input(|i| i.time) - time < PASTE_WAIT)
+    }
+
     /// The command that something pasted now is for. Nothing comes back from an
     /// empty clipboard, so what was asked for a while ago does not count.
     pub(super) fn paste_command(&mut self) -> Command {

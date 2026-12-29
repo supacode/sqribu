@@ -27,6 +27,7 @@ mod history;
 mod images;
 mod import;
 mod inks;
+mod keymap;
 mod layer_selection;
 mod layers;
 mod layout;
@@ -54,6 +55,7 @@ mod selection_numbers;
 mod selection_settings;
 mod settings;
 mod shapes;
+mod shortcuts;
 mod slice_picks;
 mod slices;
 mod spray;
@@ -105,6 +107,7 @@ use gradient::{GradientDrag, GradientOptions};
 use grid::GridView;
 use handles::{HandleDrag, Turning};
 use references::ReferenceDrag;
+use keymap::Keymap;
 use layers::Rename;
 use layout::{Layout, Moving, Resizing, Section};
 use menus::Opening;
@@ -136,6 +139,7 @@ use select::{EdgeSettings, MoveDrag, SelectDrag};
 use selection_settings::SelectionSettings;
 use settings::UndoSettings;
 use shapes::{Held, RADIUS_WIDTH, ShapeDrag, shape_hint};
+use shortcuts::ShortcutsDialog;
 use slices::SliceDrag;
 use spray::SpraySettings;
 use text::TextTool;
@@ -191,6 +195,7 @@ const CONVERSION_KEY: &str = "conversion";
 const NEW_KEY: &str = "new sprite";
 const BACKUPS_KEY: &str = "backups";
 const UNDO_KEY: &str = "undo";
+const SHORTCUTS_KEY: &str = "shortcuts";
 /// The open folder and its tabs.
 const FOLDER_KEY: &str = "folder";
 
@@ -423,7 +428,7 @@ enum Dialog {
     Unsaved(Pending),
     /// The showing sprite's file was changed by something else.
     Outside(Outside),
-    Shortcuts,
+    Shortcuts(ShortcutsDialog),
     Settings,
     RunCommand(run_command::CommandSearch),
     /// What a run of the app has left that crashed.
@@ -636,6 +641,7 @@ pub struct App {
     dialog: Option<Dialog>,
     backups: Backups,
     undo_settings: UndoSettings,
+    keymap: Keymap,
     quitting: bool,
     title: String,
 }
@@ -740,6 +746,7 @@ impl App {
             dialog: None,
             backups: Backups::default(),
             undo_settings: UndoSettings::default(),
+            keymap: Keymap::default(),
             quitting: false,
             title: String::new(),
         }
@@ -832,6 +839,9 @@ impl App {
         }
         if let Some(settings) = eframe::get_value(storage, UNDO_KEY) {
             self.undo_settings = settings;
+        }
+        if let Some(changes) = eframe::get_value(storage, SHORTCUTS_KEY) {
+            self.restore_shortcuts(changes);
         }
         if let Some(session) = eframe::get_value(storage, FOLDER_KEY) {
             self.restore_folder(session);
@@ -2357,7 +2367,7 @@ impl App {
                 self.layout.set_open(Section::Files, self.files.folder().is_some());
             }
             Command::ToggleLightMode => theme::set_light(ctx, !theme::is_light()),
-            Command::Shortcuts => self.dialog = Some(Dialog::Shortcuts),
+            Command::Shortcuts => self.dialog = Some(Dialog::Shortcuts(self.open_shortcuts())),
             Command::RunByName => self.search_commands(),
             Command::Settings => self.dialog = Some(Dialog::Settings),
             Command::RecoverWork => self.offer_recovery(),
@@ -2534,7 +2544,7 @@ impl App {
             modal = modal.backdrop_color(egui::Color32::TRANSPARENT);
         }
         let modal = modal.show(ctx, |ui| {
-                let wide = matches!(dialog, Dialog::Shortcuts | Dialog::Sheet(_) | Dialog::ImportSheet(_));
+                let wide = matches!(dialog, Dialog::Shortcuts(_) | Dialog::Sheet(_) | Dialog::ImportSheet(_));
                 let list = matches!(dialog, Dialog::Palette(_) | Dialog::Recovery(_) | Dialog::RunCommand(_));
                 let data = matches!(dialog, Dialog::UserData(_) | Dialog::Sprite(_) | Dialog::Tileset(_) | Dialog::Tag { .. });
                 let width = if data { user_data::WIDTH } else { 300.0 };
@@ -2576,7 +2586,7 @@ impl App {
                     Dialog::Sprite(about) => self.sprite_properties_dialog(ui, about),
                     Dialog::Unsaved(pending) => self.unsaved_dialog(ui, *pending),
                     Dialog::Outside(about) => self.outside_dialog(ui, *about),
-                    Dialog::Shortcuts => self.shortcuts_dialog(ui),
+                    Dialog::Shortcuts(dialog) => self.shortcuts_dialog(ui, dialog),
                     Dialog::Settings => self.settings_dialog(ui),
                     Dialog::RunCommand(search) => self.run_command_dialog(ui, search),
                     Dialog::Recovery(recovery) => self.recovery_dialog(ui, recovery),
@@ -2704,6 +2714,7 @@ impl eframe::App for App {
         eframe::set_value(storage, MOVING_KEY, &self.moves_without_asking);
         eframe::set_value(storage, BACKUPS_KEY, &self.backups.settings);
         eframe::set_value(storage, UNDO_KEY, &self.undo_settings);
+        eframe::set_value(storage, SHORTCUTS_KEY, self.changed_shortcuts());
         eframe::set_value(storage, FOLDER_KEY, &self.session());
     }
 
