@@ -5000,6 +5000,115 @@ fn preset(name: &str) -> Vec<[u8; 4]> {
     found.unwrap().colors.to_vec()
 }
 
+/// Clicks a color of the palette by its position. The first one in a sprite with
+/// the usual palette is always there.
+fn click_color(harness: &mut Harness<'_, Option<App>>, place: usize, modifiers: Modifiers) {
+    let pos = color_at(harness, place);
+    harness.event(Event::ModifiersChanged(modifiers));
+    for pressed in [true, false] {
+        harness.event(Event::PointerMoved(pos));
+        harness.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers });
+        harness.run();
+    }
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    harness.run();
+}
+
+/// Where a color of the palette is on screen.
+fn color_at(harness: &Harness<'_, Option<App>>, place: usize) -> Pos2 {
+    let title = harness.query_by_role_and_label(Role::Tab, "Palette");
+    let title = title.unwrap_or_else(|| harness.get_by_role_and_label(Role::Tab, "Palette (indexed)")).rect();
+    let named = |node: &egui_kittest::Node<'_>| {
+        node.accesskit_node().label().is_some_and(|name| name == "Transparent" || (name.starts_with('#') && name.len() == 7))
+    };
+    let swatches = harness.query_all_by_role(Role::Button).filter(named).map(|node| node.rect());
+    let mut swatches: Vec<_> = swatches.filter(|rect| rect.top() > title.bottom() && rect.left() < 330.0).collect();
+    swatches.sort_by_key(|rect| (rect.top().round() as i32, rect.left().round() as i32));
+    swatches[place].center()
+}
+
+/// The same as [`drag_to`] from one color to another, with modifiers.
+fn drag_colors(harness: &mut Harness<'_, Option<App>>, from: Pos2, to: Pos2, modifiers: Modifiers) {
+    harness.event(Event::ModifiersChanged(modifiers));
+    drag_to(harness, from, to);
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    harness.run();
+}
+
+#[test]
+fn selecting_several_colors() {
+    let mut harness = harness();
+    let before = palette(&harness);
+    let chosen = |harness: &Harness<'_, Option<App>>| app(harness).selected_colors();
+    // A click is for drawing, and the first of several.
+    click_color(&mut harness, 3, Modifiers::NONE);
+    assert_eq!((app(&harness).primary(), chosen(&harness)), (before[3], vec![]));
+    click_color(&mut harness, 6, Modifiers::COMMAND);
+    assert_eq!((app(&harness).primary(), chosen(&harness)), (before[3], vec![3, 6]));
+    click_color(&mut harness, 3, Modifiers::COMMAND);
+    assert_eq!(chosen(&harness), [6]);
+    click_color(&mut harness, 4, Modifiers::COMMAND);
+    click_color(&mut harness, 9, Modifiers::SHIFT);
+    assert_eq!(chosen(&harness), [4, 5, 6, 7, 8, 9]);
+    click_color(&mut harness, 2, Modifiers::SHIFT);
+    assert_eq!(chosen(&harness), [2, 3, 4]);
+
+    // Dragging over them, and from the free space below.
+    let (from, to) = (color_at(&harness, 12), color_at(&harness, 9));
+    drag_colors(&mut harness, from, to, Modifiers::NONE);
+    assert_eq!(chosen(&harness), [9, 10, 11, 12]);
+    assert_eq!(app(&harness).primary(), before[3]);
+    let (from, to) = (color_at(&harness, 31), color_at(&harness, 30));
+    drag_colors(&mut harness, from + Vec2::new(0.0, 25.0), to, Modifiers::NONE);
+    assert_eq!(chosen(&harness), [30, 31]);
+    button(&mut harness, from + Vec2::new(0.0, 25.0), true);
+    button(&mut harness, from + Vec2::new(0.0, 25.0), false);
+    assert_eq!(chosen(&harness), []);
+
+    // The keys are for the colors, and for the artwork after drawing.
+    stroke(&mut harness, (3, 3), (5, 3));
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert_eq!(palette(&harness), before);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    click_color(&mut harness, 4, Modifiers::COMMAND);
+    click_color(&mut harness, 30, Modifiers::SHIFT);
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert_eq!(palette(&harness), [&before[..4], &before[31..]].concat()[..]);
+    // Not even the artwork, by pressing it once more.
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert!(!app(&harness).document().active_cel().is_blank());
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(palette(&harness), before);
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    assert_eq!(chosen(&harness).len(), 32);
+    // Something has to be left.
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert_eq!(palette(&harness), before);
+    press(&mut harness, Modifiers::COMMAND, Key::D);
+    assert_eq!(chosen(&harness), []);
+}
+
+#[test]
+fn unused_colors_can_be_selected_and_deleted() {
+    let mut harness = harness();
+    let before = palette(&harness);
+    stroke(&mut harness, (3, 3), (5, 3));
+    menu(&mut harness, "Palette", "Selected Colors");
+    entry(&mut harness, "Select Used Colors");
+    assert_eq!(app(&harness).selected_colors(), [10]);
+    menu(&mut harness, "Palette", "Selected Colors");
+    entry(&mut harness, "Select Unused Colors");
+    assert_eq!(app(&harness).selected_colors().len(), 31);
+    let pos = color_at(&harness, 0);
+    right_click(&mut harness, pos);
+    entry(&mut harness, "Delete 31 Colors");
+    assert_eq!(palette(&harness), [before[10]]);
+    // Nothing else is there.
+    menu(&mut harness, "Palette", "Selected Colors");
+    entry(&mut harness, "Select Unused Colors");
+    harness.get_by_label("The sprite uses all of the colors in the palette.");
+}
+
 #[test]
 fn palette_presets_and_sorting() {
     let mut harness = harness();

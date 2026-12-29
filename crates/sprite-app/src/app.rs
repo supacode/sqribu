@@ -94,6 +94,7 @@ use menus::Opening;
 use onion::Onion;
 use outside::{Known, Outside};
 use palettes::{OwnPreset, PaletteChoice};
+use swatches::Swatches;
 use playback::{FrameField, PlaybackSettings};
 use projects::{Closed, Preview, Project};
 use recent::Recent;
@@ -564,6 +565,7 @@ pub struct App {
     rename: Option<Rename>,
     /// Palettes that the user has kept.
     presets: Vec<OwnPreset>,
+    swatches: Swatches,
     dialog: Option<Dialog>,
     quitting: bool,
     title: String,
@@ -655,6 +657,7 @@ impl App {
             reorder: None,
             rename: None,
             presets: Vec::new(),
+            swatches: Swatches::default(),
             dialog: None,
             quitting: false,
             title: String::new(),
@@ -794,6 +797,7 @@ impl App {
 
         self.take_drops(&ctx);
         self.follow_file_keys(&ctx, popup_open);
+        self.follow_swatch_keys(&ctx, popup_open);
         let mut command = self.system_choice();
         if self.shows_only_preview() {
             if self.dialog.is_none() {
@@ -1872,7 +1876,7 @@ impl App {
     }
 
     fn run(&mut self, command: Command, ctx: &egui::Context) {
-        if self.run_for_files(command) {
+        if self.run_for_files(command) || self.run_for_swatches(command) {
             return;
         }
         if self.type_before(command) || self.bring_back_for(command) {
@@ -1987,6 +1991,8 @@ impl App {
                 self.layout.set_open(Section::Color, true);
             }
             Command::DeletePaletteColor(index) => self.remove_palette_color(index),
+            Command::DeleteColors => self.delete_colors(),
+            Command::SelectColors { used } => self.select_used_colors(used),
             Command::ZoomIn => self.project.canvas.zoom_step(true, self.canvas_rect, center),
             Command::ZoomOut => self.project.canvas.zoom_step(false, self.canvas_rect, center),
             Command::Fit => self.project.canvas.fit(),

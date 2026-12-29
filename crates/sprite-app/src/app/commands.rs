@@ -111,6 +111,10 @@ pub(super) enum Command {
     },
     EditPaletteColor(usize),
     DeletePaletteColor(usize),
+    /// All that are selected, or the one to draw with.
+    DeleteColors,
+    /// Those that the artwork has, or all others.
+    SelectColors { used: bool },
     /// Whether every layer has an ID that is saved with it.
     ToggleLayerIds,
     ConvertToIndexed,
@@ -541,7 +545,7 @@ const MOUSE: &[(&str, &str)] = &[
     ("Close a tab", "Middle-click"),
     ("Rename a layer", "Double-click"),
     ("Keep a file from the list open", "Double-click it or its tab"),
-    ("Select several layers or files", SEVERAL),
+    ("Select several layers, files or colors", SEVERAL),
     ("Show only one layer", "Alt click its eye"),
     ("Select the artwork of a layer", ARTWORK),
 ];
@@ -680,6 +684,9 @@ impl Command {
             }
             Self::EditPaletteColor(_) => "Edit Color",
             Self::DeletePaletteColor(_) => "Delete Color",
+            Self::DeleteColors => "Delete Colors",
+            Self::SelectColors { used: true } => "Select Used Colors",
+            Self::SelectColors { used: false } => "Select Unused Colors",
             Self::ToggleLayerIds => "Unique Layer IDs",
             Self::ConvertToIndexed => "Convert to Indexed Color…",
             Self::ConvertToRgb => "Convert to RGB Color",
@@ -909,6 +916,8 @@ impl Command {
             Self::LoadPalette => icon::FOLDER_OPEN,
             Self::SavePalette => icon::FLOPPY_DISK,
             Self::PaletteFromSprite => icon::IMAGE_SQUARE,
+            Self::SelectColors { used: true } => icon::SELECTION_ALL,
+            Self::SelectColors { used: false } => icon::SELECTION,
             Self::SortPalette(_) => icon::SORT_ASCENDING,
             Self::ReversePalette => icon::ARROWS_DOWN_UP,
             Self::Effect(kind) => kind.icon(),
@@ -983,6 +992,7 @@ impl Command {
             Self::FlipTileY => icon::FLIP_VERTICAL,
             Self::SwapTileAxes => icon::SWAP,
             Self::DeletePaletteColor(_)
+            | Self::DeleteColors
             | Self::DeleteLayer
             | Self::DeleteFrame
             | Self::DeleteTag(_)
@@ -1131,7 +1141,7 @@ impl App {
     /// Some keys depend on the tool. With the slice tool they are for the slices
     /// instead of the layers.
     fn in_context(&self, command: Command) -> Command {
-        if self.can_run_on_files(command).is_some() {
+        if self.can_run_on_files(command).or_else(|| self.can_run_on_swatches(command)).is_some() {
             return command;
         }
         let any_selected = self.project.doc.selection().is_some();
@@ -1184,7 +1194,7 @@ impl App {
 
     /// Whether a command would do anything.
     pub(super) fn can_run(&self, command: Command) -> bool {
-        if let Some(can) = self.can_run_on_files(command) {
+        if let Some(can) = self.can_run_on_files(command).or_else(|| self.can_run_on_swatches(command)) {
             return can;
         }
         let doc = &self.project.doc;
@@ -1226,6 +1236,7 @@ impl App {
             Command::AddToPalette(_) => doc.can_add_palette_color(),
             Command::EditPaletteColor(index) => !sprite.is_transparent_index(index),
             Command::DeletePaletteColor(index) => doc.can_remove_palette_color(index),
+            Command::DeleteColors => doc.can_remove_palette_colors(&self.colors_to_delete()),
             Command::DuplicateLayer => doc.can_duplicate_layers(&self.selected_layers()),
             Command::LayerFromSelection { cut } => doc.can_make_layer(&self.selected_layers(), cut),
             Command::MergeLayers => doc.can_merge_layers(&self.selected_layers()),

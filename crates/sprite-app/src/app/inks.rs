@@ -246,7 +246,7 @@ impl App {
                         continue;
                     }
                     let at = ink.shade.iter().position(|shade| shade == color);
-                    if swatch(ui, *color, SWATCH, at.is_some()).clicked() {
+                    if swatch(ui, *color, SWATCH, at.is_some(), Sense::click()).clicked() {
                         match at {
                             Some(at) => drop(ink.shade.remove(at)),
                             None if ink.shade.len() < MAX_SHADE => ink.shade.push(*color),

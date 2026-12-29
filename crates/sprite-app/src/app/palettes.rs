@@ -49,6 +49,7 @@ impl App {
         self.item(menu, Command::SavePalette);
         menu.separator();
         self.item(menu, Command::PaletteFromSprite);
+        menu.submenu(icon::SELECTION, "Selected Colors", self.selected_colors_menu());
         menu.separator();
         for order in PaletteOrder::ALL {
             self.item(menu, Command::SortPalette(order));
@@ -112,6 +113,7 @@ impl App {
     pub(super) fn palette_moved(&mut self) {
         self.primary.index = None;
         self.secondary.index = None;
+        self.deselect_swatches();
     }
 
     pub(super) fn ask_where_to_save_palette(&mut self) {

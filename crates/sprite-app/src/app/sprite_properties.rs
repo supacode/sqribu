@@ -1,6 +1,6 @@
 //! The dialog for what belongs to the sprite as a whole.
 
-use eframe::egui::{Grid, ScrollArea, Ui, Vec2};
+use eframe::egui::{Grid, ScrollArea, Sense, Ui, Vec2};
 use sprite_core::{MAX_INDEXED, PixelShape, SpriteProperties, TRANSPARENT};
 
 use super::{
@@ -81,7 +81,7 @@ impl App {
                         // The one that means it by now shows that as well.
                         let hidden = sprite.is_transparent_index(usize::from(*index));
                         let color = if hidden { TRANSPARENT } else { **color };
-                        let response = swatch(ui, color, size, index == chosen);
+                        let response = swatch(ui, color, size, index == chosen, Sense::click());
                         named(ui, &response, format!("Transparent color {index}"));
                         if response.clicked() {
                             *chosen = *index;

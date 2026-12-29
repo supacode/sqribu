@@ -348,8 +348,8 @@ pub fn primary_button_sized(ui: &mut Ui, label: &str, size: Vec2) -> Response {
     .inner
 }
 
-pub fn swatch(ui: &mut Ui, color: Color, size: f32, selected: bool) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+pub fn swatch(ui: &mut Ui, color: Color, size: f32, selected: bool, sense: Sense) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), sense);
     if color[3] == 0 {
         checker(ui.painter(), rect.shrink(1.0), size / 4.0);
     }
@@ -365,14 +365,14 @@ pub fn swatch(ui: &mut Ui, color: Color, size: f32, selected: bool) -> Response 
         ui.painter()
             .rect_stroke(rect, 4.0, ring, StrokeKind::Inside);
     }
-    let [r, g, b, _] = color;
-    let hex = if color[3] == 0 {
-        "Transparent".into()
-    } else {
-        format!("#{r:02X}{g:02X}{b:02X}")
-    };
+    let hex = hex_code(color);
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &hex));
     response.on_hover_text(hex)
+}
+
+/// What a color is called.
+pub fn hex_code([r, g, b, a]: Color) -> String {
+    if a == 0 { "Transparent".into() } else { format!("#{r:02X}{g:02X}{b:02X}") }
 }
 
 /// A checkerboard, for showing transparency behind small previews.
