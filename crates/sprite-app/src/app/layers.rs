@@ -9,7 +9,7 @@ use egui_phosphor::regular as icon;
 use sprite_core::{BlendMode, LayerKind};
 
 use super::{App, Command, Dialog, Reorder, Section, menu::Menu, theme, user_data::paint_label};
-use crate::widgets::{icon_button, paint_icon, small_icon, trash_button};
+use crate::widgets::{icon_button, paint_icon, slider, small_icon, trash_button};
 
 const ROW: f32 = 32.0;
 /// With less than this, everything scrolls instead of only the list.
@@ -410,7 +410,7 @@ fn opacity_row(ui: &mut Ui, label: &str, opacity: u8, enabled: bool) -> Option<u
             let label = label_column(ui, label);
             let value_width = 56.0;
             ui.spacing_mut().slider_width = ui.available_width() - value_width - 8.0;
-            ui.add(egui::Slider::new(&mut percent, 0.0..=100.0).show_value(false))
+            slider(ui, egui::Slider::new(&mut percent, 0.0..=100.0).show_value(false))
                 .labelled_by(label);
             let value = egui::DragValue::new(&mut percent)
                 .range(0.0..=100.0)

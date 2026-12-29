@@ -10,7 +10,7 @@ use sprite_core::{
 
 use super::{App, Command, theme};
 use crate::widgets::{
-    color32, divider, icon_button, stepper, switch_row, toggle_button,
+    color32, divider, icon_button, slider, stepper, switch_row, toggle_button,
 };
 
 const MAX_FRAMES: usize = 8;
@@ -125,8 +125,7 @@ impl App {
             let field = egui::DragValue::new(&mut onion.percent).range(5..=100).suffix("%");
             ui.add_sized([48.0, 28.0], field).labelled_by(label);
             ui.spacing_mut().slider_width = 100.0;
-            let slider = egui::Slider::new(&mut onion.percent, 5..=100).show_value(false);
-            ui.add(slider).labelled_by(label);
+            slider(ui, egui::Slider::new(&mut onion.percent, 5..=100).show_value(false)).labelled_by(label);
         });
         divider(ui);
         ui.add_space(-6.0);

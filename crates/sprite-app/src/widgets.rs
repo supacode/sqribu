@@ -78,12 +78,22 @@ pub fn trash_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     .inner
 }
 
+/// A slider without its value. Its thumb is as large as its height allows, which
+/// would be too much with that of other controls.
+pub fn slider(ui: &mut Ui, slider: egui::Slider<'_>) -> Response {
+    const HEIGHT: f32 = 18.0;
+    let usual = std::mem::replace(&mut ui.spacing_mut().interact_size.y, HEIGHT);
+    let response = ui.add(slider);
+    ui.spacing_mut().interact_size.y = usual;
+    response
+}
+
 /// How different colors may be to still count as the same.
 pub fn tolerance_field(ui: &mut Ui, tolerance: &mut u8) {
     let label = ui.colored_label(theme::colors().muted, "Tolerance").id;
     // Shorter if there is little room for it and what comes next.
     ui.spacing_mut().slider_width = (ui.available_width() - 250.0).clamp(50.0, 100.0);
-    ui.add(egui::Slider::new(tolerance, 0..=255).show_value(false))
+    slider(ui, egui::Slider::new(tolerance, 0..=255).show_value(false))
         .labelled_by(label)
         .on_hover_text("How different colors may be");
     let value = egui::DragValue::new(tolerance).range(0..=255);

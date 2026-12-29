@@ -58,7 +58,7 @@ use crate::{
     color_picker::ColorPicker,
     theme,
     widgets::{
-        checker, choices, color32, icon_button, primary_button, primary_button_sized, swatch, switch_row, toggle_button, tolerance_field, trash_button,
+        checker, choices, color32, icon_button, primary_button, primary_button_sized, slider, swatch, switch_row, toggle_button, tolerance_field, trash_button,
     },
 };
 use brushes::Brushes;
@@ -1058,7 +1058,7 @@ impl App {
         let room = ui.available_width() - f32::max(next + 10.0, 240.0);
         ui.spacing_mut().slider_width = room.clamp(60.0, 140.0);
         if ui.available_width() > next + 60.0 {
-            ui.add(egui::Slider::new(&mut width, range.clone()).show_value(false))
+            slider(ui, egui::Slider::new(&mut width, range.clone()).show_value(false))
                 .labelled_by(label)
                 .on_hover_text(hint);
         }

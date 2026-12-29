@@ -7,7 +7,7 @@ use egui_phosphor::regular as icon;
 use sprite_core::Steady;
 
 use super::{App, Drag, theme};
-use crate::widgets::{switch_row, toggle_button};
+use crate::widgets::{slider, switch_row, toggle_button};
 
 /// How far behind the pen is at full strength, in seconds.
 const LONGEST: f64 = 0.5;
@@ -89,8 +89,7 @@ impl App {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     let label = ui.colored_label(muted, "Strength").id;
                     ui.spacing_mut().slider_width = 110.0;
-                    let slider = egui::Slider::new(strength, 1..=100).show_value(false);
-                    let changed = ui.add(slider).labelled_by(label).changed();
+                    let changed = slider(ui, egui::Slider::new(strength, 1..=100).show_value(false)).labelled_by(label).changed();
                     let value = egui::DragValue::new(strength).range(1..=100).suffix("%");
                     let changed = ui.add_sized(vec2(48.0, 28.0), value).labelled_by(label).changed() || changed;
                     // Nobody would change it to leave it off.

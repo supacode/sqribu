@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use sprite_core::{Color, Ink};
 
 use super::{App, Tool, theme};
-use crate::widgets::{checker, choices, color32, icon_button, swatch, toggle_button};
+use crate::widgets::{checker, choices, color32, icon_button, slider, swatch, toggle_button};
 
 const WIDTH: f32 = 276.0;
 const SWATCH: f32 = 22.0;
@@ -186,8 +186,7 @@ impl App {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     let label = ui.colored_label(muted, "Ink opacity").id;
                     ui.spacing_mut().slider_width = ui.available_width() - 62.0;
-                    let slider = egui::Slider::new(&mut self.ink.opacity, 1..=100).show_value(false);
-                    ui.add(slider).labelled_by(label);
+                    slider(ui, egui::Slider::new(&mut self.ink.opacity, 1..=100).show_value(false)).labelled_by(label);
                     let value = egui::DragValue::new(&mut self.ink.opacity).range(1..=100).suffix("%");
                     ui.add_sized(vec2(54.0, 28.0), value).labelled_by(label);
                 });
