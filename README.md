@@ -438,6 +438,8 @@ often they are made, and turns them off.
   Sorting never changes the artwork. In an indexed sprite, another palette can
   give the artwork the closest colors, or those at the same positions. HEX, ACT and
   COL have no transparency, so transparent colors are left out there.
+- **Names of colors**: "Name Color…" in the right-click menu of a color in the palette gives it
+  a name, which shows when you point at it. Sprites, your own presets and GPL files keep names.
 - **Several colors**: Cmd-click, Shift-click or drag over the colors of the palette to
   select them. A click alone still chooses the color to draw with. Delete, Cmd A and Cmd D
   are for the colors then, until you click elsewhere. The Palette menu selects the colors

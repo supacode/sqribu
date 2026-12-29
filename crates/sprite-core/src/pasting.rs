@@ -9,8 +9,9 @@ impl Clip {
     pub fn to_sprite(&self) -> Sprite {
         let pixels = self.indexed.as_ref().unwrap_or(&self.colors);
         let mut sprite = Sprite::from_image(pixels.clone());
-        if let Some((palette, mode)) = &self.origin {
+        if let Some((palette, names, mode)) = &self.origin {
             sprite.palette = Arc::clone(palette);
+            sprite.color_names = names.clone();
             sprite.color_mode = *mode;
         }
         sprite
@@ -49,7 +50,7 @@ impl Document {
             colors: pixels.map(|pixel| sprite.resolve(pixel)),
             indexed: sprite.is_indexed().then_some(pixels),
             tiles: None,
-            origin: Some((Arc::clone(&sprite.palette), sprite.color_mode())),
+            origin: Some((Arc::clone(&sprite.palette), sprite.color_names.clone(), sprite.color_mode())),
             placed: true,
         })
     }

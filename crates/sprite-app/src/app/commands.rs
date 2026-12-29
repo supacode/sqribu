@@ -119,6 +119,8 @@ pub(super) enum Command {
         secondary: bool,
     },
     EditPaletteColor(usize),
+    /// Without a place, it is for the chosen one.
+    NameColor(Option<usize>),
     DeletePaletteColor(usize),
     /// All that are selected, or the one to draw with.
     DeleteColors,
@@ -751,6 +753,7 @@ impl Command {
                 }
             }
             Self::EditPaletteColor(_) => "Edit Color",
+            Self::NameColor(_) => "Name Color…",
             Self::DeletePaletteColor(_) => "Delete Color",
             Self::DeleteColors => "Delete Colors",
             Self::CutColors => "Cut Colors",
@@ -1026,6 +1029,7 @@ impl Command {
             Self::CopyHex(_) | Self::ToggleLayerIds => icon::HASH,
             Self::AddToPalette(_) => icon::PLUS,
             Self::EditPaletteColor(_) | Self::EditTag(_) => icon::PENCIL_SIMPLE,
+            Self::NameColor(_) => icon::TEXTBOX,
             Self::ConvertToIndexed => icon::PALETTE,
             Self::PalettePresets => icon::SWATCHES,
             Self::SavePreset => icon::BOOKMARK_SIMPLE,
@@ -1432,6 +1436,7 @@ impl App {
             // Both need any artwork at all.
             Command::Trim | Command::TrimToGrid | Command::PaletteFromSprite => doc.can_trim(),
             Command::AddToPalette(_) => doc.can_add_palette_color(),
+            Command::NameColor(place) => place.is_some() || self.chosen_colors().len() == 1,
             Command::EditPaletteColor(index) => !sprite.is_transparent_index(index),
             Command::DeletePaletteColor(index) => doc.can_remove_palette_color(index),
             Command::DeleteColors => doc.can_remove_palette_colors(&self.chosen_colors()),

@@ -121,7 +121,7 @@ fn joined(first: &Sprite, images: &[Sprite], (width, height): (u32, u32), durati
     if keeps_palette {
         sprite.color_mode = first.color_mode;
         let frames = images.iter().flat_map(|image| (0..image.frames.len()).map(|frame| image.shared_palette_of(frame)));
-        sprite.set_palettes(&frames.cloned().collect::<Vec<_>>());
+        sprite.set_palettes(&frames.map(|palette| (Arc::clone(palette), Default::default())).collect::<Vec<_>>());
     } else if first.is_gray() && alike {
         (sprite.color_mode, sprite.palette) = (first.color_mode, Arc::clone(&first.palette));
     }

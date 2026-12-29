@@ -7,7 +7,7 @@
 
 use std::{borrow::Cow, collections::HashMap, sync::Arc};
 
-use crate::{Color, ColorMode, Document, Frame, Image, LayerKind, MAX_INDEXED, MAX_TILES, Pixel, Sprite, TRANSPARENT, Tile};
+use crate::{Color, ColorMode, Document, Frame, Image, LayerKind, MAX_INDEXED, MAX_TILES, Pixel, Sprite, TRANSPARENT, Tile, color_names::ColorNames};
 
 /// A palette, with what belongs to it.
 #[derive(Clone, Debug)]
@@ -15,6 +15,14 @@ pub(crate) struct Colors {
     pub(crate) palette: Arc<[Color]>,
     /// See [`Sprite::former_colors`].
     pub(crate) former: Option<Arc<[Color]>>,
+    pub(crate) names: ColorNames,
+}
+
+impl Colors {
+    /// Whether files would see no difference.
+    fn is_like(&self, other: &Self) -> bool {
+        self.palette == other.palette && self.names == other.names
+    }
 }
 
 /// The palettes of a sprite with more than one.
@@ -30,18 +38,20 @@ impl PartialEq for Sprite {
     fn eq(&self, other: &Self) -> bool {
         // All that there is, so that nothing new gets forgotten.
         let Self {
-            width, height, layers, frames, palette, former_colors, palettes, color_mode, tilesets, tags, slices,
+            width, height, layers, frames, palette, former_colors, color_names, palettes, color_mode, tilesets, tags, slices,
             blend_groups, layer_ids, grid, user_data, pixel_shape,
         } = self;
         let durations = |frames: &[Frame]| frames.iter().map(|frame| frame.duration_ms).collect::<Vec<_>>();
         let same_palettes = if palettes.all.is_empty() && other.palettes.all.is_empty() {
-            *palette == other.palette && *former_colors == other.former_colors
+            *palette == other.palette && *former_colors == other.former_colors && *color_names == other.color_names
         } else {
             // It does not matter which one is in use.
             frames.len() == other.frames.len()
                 && std::iter::zip(frames, &other.frames).all(|(a, b)| {
                     let (a, b) = (self.colors(a.palette), other.colors(b.palette));
                     (Arc::ptr_eq(a.0, b.0) || a.0 == b.0) && a.1 == b.1
+                }) && std::iter::zip(frames, &other.frames).all(|(a, b)| {
+                    self.names_by_number(a.palette) == other.names_by_number(b.palette)
                 })
         };
         same_palettes
@@ -68,6 +78,25 @@ impl Sprite {
             let colors = &self.palettes.all[palette];
             (&colors.palette, colors.former.as_ref())
         }
+    }
+
+    fn names_by_number(&self, palette: usize) -> &ColorNames {
+        if palette == self.palettes.current { &self.color_names } else { &self.palettes.all[palette].names }
+    }
+
+    /// The names of the colors in [`Self::palette_of`].
+    pub fn color_names_of(&self, frame: usize) -> &ColorNames {
+        self.names_by_number(self.frames[frame].palette)
+    }
+
+    /// All about a palette, for keeping it.
+    fn copy_of(&self, palette: usize) -> Colors {
+        let (colors, former) = self.colors(palette);
+        Colors { palette: Arc::clone(colors), former: former.cloned(), names: self.names_by_number(palette).clone() }
+    }
+
+    fn put_in_use(&mut self, colors: Colors) {
+        (self.palette, self.former_colors, self.color_names) = (colors.palette, colors.former, colors.names);
     }
 
     /// The colors that a frame is shown with. [`Self::palette`] has those of the
@@ -109,11 +138,11 @@ impl Sprite {
     }
 
     /// Gives every frame a palette. None of them has former colors.
-    pub(crate) fn set_palettes(&mut self, palettes: &[Arc<[Color]>]) {
+    pub(crate) fn set_palettes(&mut self, palettes: &[(Arc<[Color]>, ColorNames)]) {
         let mut all: Vec<Colors> = Vec::new();
-        for (frame, palette) in std::iter::zip(&mut self.frames, palettes) {
-            if all.last().is_none_or(|last| last.palette != *palette) {
-                all.push(Colors { palette: Arc::clone(palette), former: None });
+        for (frame, (palette, names)) in std::iter::zip(&mut self.frames, palettes) {
+            if all.last().is_none_or(|last| last.palette != *palette || last.names != *names) {
+                all.push(Colors { palette: Arc::clone(palette), former: None, names: names.clone() });
             }
             frame.palette = all.len() - 1;
         }
@@ -122,18 +151,18 @@ impl Sprite {
 
     fn use_palettes(&mut self, mut all: Vec<Colors>, frame: usize) {
         let current = self.frames[frame].palette;
-        Colors { palette: self.palette, former: self.former_colors } = all[current].clone();
+        self.put_in_use(all[current].clone());
         if all.len() == 1 {
             all.clear();
         }
         self.palettes = FramePalettes { all, current };
     }
 
-    /// Gives all frames the same palette, without former colors.
+    /// Gives all frames the same palette, without former colors and names.
     pub(crate) fn use_one_palette(&mut self, palette: Arc<[Color]>) {
         self.palettes = FramePalettes::default();
         self.frames.iter_mut().for_each(|frame| frame.palette = 0);
-        (self.palette, self.former_colors) = (palette, None);
+        self.put_in_use(Colors { palette, former: None, names: ColorNames::default() });
     }
 
     /// Adds a color to the palette with a number.
@@ -143,12 +172,15 @@ impl Sprite {
         *palette = palette.iter().copied().chain([color]).collect();
     }
 
-    /// Exchanges the palette with a number, without its former colors.
+    /// Exchanges the palette with a number, without its former colors. Names stay
+    /// with their colors.
     pub(crate) fn put_palette(&mut self, number: usize, palette: Arc<[Color]>) {
+        let old = self.copy_of(number);
+        let new = Colors { names: old.names.follow(&old.palette, &palette), palette, former: None };
         if number == self.palettes.current {
-            (self.palette, self.former_colors) = (palette, None);
+            self.put_in_use(new);
         } else {
-            self.palettes.all[number] = Colors { palette, former: None };
+            self.palettes.all[number] = new;
         }
     }
 
@@ -156,11 +188,10 @@ impl Sprite {
     pub(crate) fn use_palette_of(&mut self, frame: usize) {
         let wanted = self.frames[frame].palette;
         if wanted != self.palettes.current {
-            let FramePalettes { all, current } = &mut self.palettes;
-            let old = Colors { palette: Arc::clone(&self.palette), former: self.former_colors.take() };
-            all[*current] = old;
-            Colors { palette: self.palette, former: self.former_colors } = all[wanted].clone();
-            *current = wanted;
+            let current = self.palettes.current;
+            self.palettes.all[current] = self.copy_of(current);
+            self.put_in_use(self.palettes.all[wanted].clone());
+            self.palettes.current = wanted;
         }
     }
 
@@ -178,8 +209,7 @@ impl Sprite {
         for frame in &mut frames {
             if last != Some(frame.palette) {
                 last = Some(frame.palette);
-                let (palette, former) = self.colors(frame.palette);
-                all.push(Colors { palette: Arc::clone(palette), former: former.cloned() });
+                all.push(self.copy_of(frame.palette));
             }
             frame.palette = all.len() - 1;
         }
@@ -365,7 +395,7 @@ impl Document {
                 let old = sprite.frames[*frame].palette;
                 let goes_on = index.checked_sub(1).map(|before| frames[before]).filter(|before| before + 1 == *frame);
                 match goes_on.map(|before| sprite.frames[before].palette) {
-                    Some(palette) if all[palette].palette == all[old].palette => sprite.frames[*frame].palette = palette,
+                    Some(palette) if all[palette].is_like(&all[old]) => sprite.frames[*frame].palette = palette,
                     _ => {
                         all.push(all[old].clone());
                         sprite.frames[*frame].palette = all.len() - 1;
@@ -395,7 +425,7 @@ impl Document {
             frames.iter().for_each(|frame| sprite.frames[*frame].palette = palette);
             // What comes next may have been the same before.
             let mut next = frames[frames.len() - 1] + 1;
-            while next < sprite.frames.len() && all[sprite.frames[next].palette].palette == all[palette].palette {
+            while next < sprite.frames.len() && all[sprite.frames[next].palette].is_like(&all[palette]) {
                 sprite.frames[next].palette = palette;
                 next += 1;
             }
@@ -408,11 +438,7 @@ impl Sprite {
     /// All palettes by their number, also if there is only one.
     fn all_colors(&self) -> Vec<Colors> {
         let count = self.palettes.all.len().max(1);
-        let copy = |index| {
-            let (palette, former) = self.colors(index);
-            Colors { palette: Arc::clone(palette), former: former.cloned() }
-        };
-        (0..count).map(copy).collect()
+        (0..count).map(|index| self.copy_of(index)).collect()
     }
 }
 

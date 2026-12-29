@@ -99,7 +99,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{
-    Bounds, Brush, Channels, Clip, Color, ColorMode, Combine, Dab, Document, Effect, FillOptions, MAX_BRUSH, MAX_INDEXED, Paint, PickSource, Picking, Pixel, Reshape, Selection, Shape, TRANSPARENT, Tag, Tile, TileFlips, TilesetMode, brand::APP_NAME,
+    Bounds, Brush, Channels, Clip, Color, ColorMode, ColorNames, Combine, Dab, Document, Effect, FillOptions, MAX_BRUSH, MAX_INDEXED, Paint, PickSource, Picking, Pixel, Reshape, Selection, Shape, TRANSPARENT, Tag, Tile, TileFlips, TilesetMode, brand::APP_NAME,
 };
 
 use crate::{
@@ -440,6 +440,8 @@ enum Dialog {
     SaveLayout(String),
     /// The current one.
     DeleteLayout,
+    /// Its place in the palette and the name so far.
+    ColorName(usize, String),
     /// How many colors to use at most.
     PaletteFromSprite(usize),
     /// How many colors the palette is to have.
@@ -2346,8 +2348,12 @@ impl App {
             Command::DeleteLayer => self.project.doc.remove_layers(&layers),
             Command::PalettePresets => self.choose_palette(),
             Command::SavePreset => self.save_preset(),
+            Command::NameColor(place) => self.ask_for_color_name(place),
             Command::SaveDefaultPalette => self.save_default_palette(),
-            Command::LoadDefaultPalette => self.offer_palette("Default palette".into(), self.default_palette.clone()),
+            Command::LoadDefaultPalette => {
+                let colors = self.default_palette.clone();
+                self.offer_palette("Default palette".into(), colors, &ColorNames::default());
+            },
             Command::LoadSelection => self.ask_for_selection(),
             Command::SaveSelection => self.ask_where_to_save_selection(),
             Command::LoadPalette => self.ask_for_palette(),
@@ -2711,6 +2717,7 @@ impl App {
                     Dialog::SavePreset(name) => self.save_preset_dialog(ui, name),
                     Dialog::SaveLayout(name) => self.save_layout_dialog(ui, name),
                     Dialog::DeleteLayout => self.delete_layout_dialog(ui),
+                    Dialog::ColorName(place, name) => self.color_name_dialog(ui, *place, name),
                     Dialog::PaletteFromSprite(limit) => self.palette_from_sprite_dialog(ui, limit),
                     Dialog::PaletteSize(count) => self.palette_size_dialog(ui, count),
                     Dialog::ReshapeSelection(reshape) => self.reshape_dialog(ui, *reshape),

@@ -8,7 +8,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{
-    Color, PaletteFormat, PaletteOrder, decode_aseprite, decode_still,
+    Color, ColorNames, PaletteFormat, PaletteOrder, decode_aseprite, decode_still,
     palette::PRESETS,
     palette_from_image,
 };
@@ -17,7 +17,7 @@ use super::{
     ASEPRITE, App, Command, Dialog, Project, dialog_buttons, enter_pressed, has_extension, images, menu::Menu,
     stem, theme,
 };
-use crate::widgets::{checker, choices, color32, small_icon};
+use crate::widgets::{checker, choices, color32, hex_code, small_icon};
 
 const ROW: f32 = 46.0;
 /// Most colours a sprite's palette can have.
@@ -28,6 +28,14 @@ const MOST: usize = sprite_core::MAX_INDEXED;
 pub(super) struct OwnPreset {
     name: String,
     colors: Vec<Color>,
+    /// The names of some of them, by their place.
+    #[serde(default)]
+    names: Vec<(usize, String)>,
+}
+
+/// To be kept in settings.
+fn listed(names: &ColorNames) -> Vec<(usize, String)> {
+    names.iter().map(|(place, name)| (place, name.to_owned())).collect()
 }
 
 /// The dialog for using another palette.
@@ -91,13 +99,13 @@ impl App {
     /// Uses the palette in a file, or the colours of an image.
     pub fn load_palette(&mut self, path: &Path) {
         match read_palette(path) {
-            Ok(colors) => self.offer_palette(stem(path), colors),
+            Ok((colors, names)) => self.offer_palette(stem(path), colors, &names),
             Err(e) => self.fail("load", path, &e),
         }
     }
 
     /// Uses a palette, after asking about the artwork if it is indexed.
-    pub(super) fn offer_palette(&mut self, name: String, mut colors: Vec<Color>) {
+    pub(super) fn offer_palette(&mut self, name: String, mut colors: Vec<Color>, names: &ColorNames) {
         let count = colors.len();
         colors.truncate(MOST);
         if self.project.doc.sprite().is_indexed() {
@@ -106,13 +114,14 @@ impl App {
                 loaded: Some(OwnPreset {
                     name,
                     colors,
+                    names: listed(names),
                 }),
                 selected: 0,
                 keep_positions: false,
             }));
             return;
         }
-        self.use_palette(&colors, false);
+        self.use_palette(&colors, names, false);
         if count > MOST {
             self.message(format!("The palette has {count} colors. The first {MOST} were loaded."));
         }
@@ -136,8 +145,8 @@ impl App {
         }
     }
 
-    fn use_palette(&mut self, colors: &[Color], keep_positions: bool) {
-        self.project.doc.set_palette(colors, keep_positions);
+    fn use_palette(&mut self, colors: &[Color], names: &ColorNames, keep_positions: bool) {
+        self.project.doc.set_named_palette(colors, names, keep_positions);
         self.palette_moved();
     }
 
@@ -165,7 +174,8 @@ impl App {
     pub fn save_palette(&mut self, path: PathBuf) {
         let written = match palette_format(&path) {
             Some(format) => {
-                let bytes = format.encode(self.project.doc.sprite().palette(), &stem(&path));
+                let sprite = self.project.doc.sprite();
+                let bytes = format.encode_named(sprite.palette(), sprite.color_names(), &stem(&path));
                 std::fs::write(&path, bytes).map_err(|e| e.to_string())
             }
             None => {
@@ -206,11 +216,11 @@ impl App {
         let (confirm, cancel) = dialog_buttons(ui, "Use Palette", enter);
         if confirm || accept {
             let own = choice.loaded.as_ref().or(self.presets.get(choice.selected));
-            let colors = match own {
-                Some(own) => own.colors.clone(),
-                None => PRESETS[choice.selected - self.presets.len()].colors.to_vec(),
+            let (colors, names) = match own {
+                Some(own) => (own.colors.clone(), own.names.iter().cloned().collect()),
+                None => (PRESETS[choice.selected - self.presets.len()].colors.to_vec(), ColorNames::default()),
             };
-            self.use_palette(&colors, choice.keep_positions);
+            self.use_palette(&colors, &names, choice.keep_positions);
         }
         confirm || accept || cancel
     }
@@ -289,6 +299,7 @@ impl App {
             let preset = OwnPreset {
                 name: trimmed.to_owned(),
                 colors: self.project.doc.sprite().palette().to_vec(),
+                names: listed(self.project.doc.sprite().color_names()),
             };
             match existing {
                 Some(index) => self.presets[index] = preset,
@@ -301,6 +312,43 @@ impl App {
     pub(super) fn save_preset(&mut self) {
         let name = stem(Path::new(&self.project.file_name()));
         self.dialog = Some(Dialog::SavePreset(name));
+    }
+
+    /// For a color of the palette, or the one that is chosen.
+    pub(super) fn ask_for_color_name(&mut self, place: Option<usize>) {
+        if let Some(place) = place.or(self.chosen_colors().first().copied()) {
+            let name = self.project.doc.sprite().color_names().get(place).unwrap_or_default().to_owned();
+            self.dialog = Some(Dialog::ColorName(place, name));
+        }
+    }
+
+    pub(super) fn color_name_dialog(&mut self, ui: &mut Ui, place: usize, name: &mut String) -> bool {
+        let enter = enter_pressed(ui.ctx());
+        ui.heading("Name color");
+        ui.add_space(8.0);
+        let palette = self.project.doc.sprite().palette();
+        let color = palette.get(place).copied().unwrap_or_default();
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::hover());
+            checker(ui.painter(), rect, 4.0);
+            ui.painter().rect_filled(rect, 0.0, color32(color));
+            ui.colored_label(theme::colors().muted, format!("{}, number {place}", hex_code(color)));
+        });
+        ui.add_space(8.0);
+        let label = ui.colored_label(theme::colors().muted, "Name").id;
+        let field = egui::TextEdit::singleline(name)
+            .char_limit(60)
+            .desired_width(f32::INFINITY);
+        let field = ui.add(field).labelled_by(label);
+        if ui.memory(|memory| memory.focused().is_none()) {
+            field.request_focus();
+        }
+        ui.add_space(12.0);
+        let (set, cancel) = dialog_buttons(ui, "Set", enter);
+        if set {
+            self.project.doc.set_color_name(place, name);
+        }
+        set || cancel
     }
 
     pub(super) fn palette_from_sprite_dialog(&mut self, ui: &mut Ui, limit: &mut usize) -> bool {
@@ -379,26 +427,27 @@ fn palette_format(path: &Path) -> Option<PaletteFormat> {
     PaletteFormat::from_extension(path.extension()?.to_str()?)
 }
 
-pub(crate) fn read_palette(path: &Path) -> Result<Vec<Color>, String> {
+pub(crate) fn read_palette(path: &Path) -> Result<(Vec<Color>, ColorNames), String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     if let Some(format) = palette_format(path) {
-        return format.decode(&bytes).map_err(|e| e.to_string());
+        return format.decode_named(&bytes).map_err(|e| e.to_string());
     }
     if has_extension(path, ASEPRITE) {
         let loaded = decode_aseprite(&bytes).map_err(|e| e.to_string())?;
-        return Ok(loaded.sprite.palette().to_vec());
+        return Ok((loaded.sprite.palette().to_vec(), loaded.sprite.color_names().clone()));
     }
     let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or_default();
     let sprite = decode_still(&bytes, extension).map_err(|e| e.to_string())?;
     if !sprite.is_indexed() {
-        return palette_from_image(&sprite.flatten(0)).map_err(|e| e.to_string());
+        let colors = palette_from_image(&sprite.flatten(0)).map_err(|e| e.to_string())?;
+        return Ok((colors, ColorNames::default()));
     }
     // Images have palettes too, where the last entry may only be there for what
     // is transparent.
     let colors = sprite.palette();
     let last = colors.len() - 1;
     let extra = last > 0 && sprite.is_transparent_index(last) && colors[last][3] == 0;
-    Ok(colors[..if extra { last } else { last + 1 }].to_vec())
+    Ok((colors[..if extra { last } else { last + 1 }].to_vec(), ColorNames::default()))
 }
 
 #[cfg(test)]

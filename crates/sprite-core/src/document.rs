@@ -2369,7 +2369,11 @@ mod tests {
                     continue;
                 }
             }
-            match random(72) {
+            match random(73) {
+                72 => {
+                    let place = random(doc.sprite().palette().len());
+                    doc.set_color_name(place, ["", "Skin", "Sky"][random(3)]);
+                }
                 71 if random(4) == 0 => doc.free_background(),
                 71 => doc.make_background(layer),
                 70 => {

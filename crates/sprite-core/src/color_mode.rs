@@ -336,9 +336,14 @@ impl Sprite {
                 colors.swap(index, place);
                 colors.into()
             };
+            let swapped = |at: usize| Some(if at == index { place } else if at == place { index } else { at });
+            if place < palette.len() {
+                self.color_names = self.color_names.moved(swapped);
+            }
             for other in self.other_palettes_mut() {
                 other.palette = traded(&other.palette);
                 other.former = other.former.as_ref().map(traded);
+                other.names = other.names.moved(swapped);
             }
             let new = if usize::from(old) < palette.len() {
                 palette.swap(index, old.into());

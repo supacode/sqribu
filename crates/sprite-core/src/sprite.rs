@@ -1,7 +1,7 @@
 use std::{cmp::Reverse, ops::Range, sync::Arc};
 
 use crate::{
-    BlendMode, Color, ColorMode, Grid, Image, Pixel, PixelShape, Region, Slice, TRANSPARENT, Tag, Tile, Tileset, Trial, UserData, Uuid,
+    BlendMode, Color, ColorMode, ColorNames, Grid, Image, Pixel, PixelShape, Region, Slice, TRANSPARENT, Tag, Tile, Tileset, Trial, UserData, Uuid,
     blend::{blend, scale_u8}, cels::Cels, frame_palettes::FramePalettes, palette,
 };
 
@@ -127,6 +127,8 @@ pub struct Sprite {
     /// palette entry, if the palette has changed under them since. It is not
     /// saved. See [`crate::Document::remap_artwork`].
     pub(crate) former_colors: Option<Arc<[Color]>>,
+    /// Of the palette in use.
+    pub(crate) color_names: ColorNames,
     /// Those of other frames, if they differ.
     pub(crate) palettes: FramePalettes,
     pub(crate) color_mode: ColorMode,
@@ -172,6 +174,7 @@ impl Sprite {
             frames: vec![Frame::default()],
             palette: palette::DEFAULT.into(),
             former_colors: None,
+            color_names: ColorNames::default(),
             palettes: FramePalettes::default(),
             color_mode: ColorMode::Rgb,
             tilesets: Vec::new(),

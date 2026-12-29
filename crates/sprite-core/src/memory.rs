@@ -52,10 +52,12 @@ impl Parts {
         let sprite = &state.sprite;
         parts.share(&sprite.palette, 0);
         sprite.former_colors.iter().for_each(|colors| parts.share(colors, 0));
+        sprite.color_names.count(&mut parts);
         for other in sprite.other_palettes() {
             parts.own += size_of_val(other);
             parts.share(&other.palette, 0);
             other.former.iter().for_each(|colors| parts.share(colors, 0));
+            other.names.count(&mut parts);
         }
         parts.list(&sprite.layers);
         for layer in &sprite.layers {
@@ -285,6 +287,17 @@ mod tests {
         assert!(more > 200 * size_of::<Color>(), "{more}");
         check(&doc);
         doc.undo();
+        check(&doc);
+    }
+
+    #[test]
+    fn names_of_colors_count() {
+        let mut doc = document();
+        doc.set_color_name(0, &"a".repeat(5000));
+        let before = doc.undo_memory().unwrap();
+        // From now on only the step has it.
+        doc.set_color_name(0, "b");
+        assert!(doc.undo_memory().unwrap() - before > 5000);
         check(&doc);
     }
 
