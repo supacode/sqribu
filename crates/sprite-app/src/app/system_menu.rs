@@ -462,6 +462,7 @@ fn symbol(icon: &str) -> &'static str {
         icon::MAGNIFYING_GLASS_MINUS => "minus.magnifyingglass",
         icon::CORNERS_OUT => "arrow.up.left.and.down.right.magnifyingglass",
         icon::LINK_SIMPLE => "link",
+        icon::PUSH_PIN => "pin",
         icon::LINK => "link.badge.plus",
         icon::LINK_SIMPLE_BREAK => "arrow.left.and.right",
         icon::COPY_SIMPLE => "plus.square.on.square",

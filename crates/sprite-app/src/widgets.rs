@@ -64,6 +64,12 @@ pub fn icon_button(ui: &mut Ui, icon: &str, label: &str, hint: &str, enabled: bo
     response.on_hover_text(format!("{label}  {hint}"))
 }
 
+/// Whether something was clicked twice in a row. After a quick click somewhere
+/// else, that counts as three.
+pub fn clicked_twice(response: &egui::Response) -> bool {
+    response.double_clicked() || response.triple_clicked()
+}
+
 /// The button for deleting, at the far end of a toolbar.
 pub fn trash_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

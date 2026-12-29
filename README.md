@@ -28,11 +28,13 @@ Reloading is an undo step, so nothing that was drawn is lost.
   changes.
 - **Folders**: File → Open Folder (Cmd Shift O) lists the sprites, PNG files and palettes
   of a project in the Files section, with small pictures. Any folder will do, and nothing
-  is added to it. Click a sprite to open it, or a palette to use its colors in the open
-  sprite. Right-click for new sprites and folders, to rename, or to move something to the
-  trash; open tabs follow. The filter also finds what is in closed folders. The folder and
-  its tabs come back in the next run. Changes made by other programs show up in the list
-  when you return to the window.
+  is added to it. Click a sprite to look at it, or a palette to use its colors in the open
+  sprite. A sprite you only look at has its name in italics, and the next one takes its
+  place. It stays once you change it, double-click it or its tab, or drag the tab.
+  Right-click for new sprites and folders, to rename, or to move something to the trash;
+  open tabs follow. The filter also finds what is in closed folders. The folder and its
+  tabs come back in the next run. Changes made by other programs show up in the list when
+  you return to the window.
 - **Where things are**: the tools are at the bottom of the canvas, and the
   settings of the current one in the bar above the canvas and the sections. The
   palette is on the left, with the color chosen from it, or the tiles, below. What the

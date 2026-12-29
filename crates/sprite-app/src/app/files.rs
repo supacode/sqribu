@@ -28,7 +28,7 @@ use super::{
     menus::{self, Opening},
     recent, theme,
 };
-use crate::widgets::{checker, color32, icon_button, paint_icon, primary_button};
+use crate::widgets::{checker, clicked_twice, color32, icon_button, paint_icon, primary_button};
 
 mod listing;
 mod thumbs;
@@ -108,13 +108,19 @@ pub(super) struct Session {
     folder: Option<PathBuf>,
     expanded: Vec<PathBuf>,
     tabs: Vec<PathBuf>,
+    /// The one of them that is a preview.
+    #[serde(default)]
+    preview: Option<PathBuf>,
     active: Option<PathBuf>,
 }
 
 /// What was chosen for something in the list.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum FileAction {
+    /// In a tab that stays.
     Open(PathBuf),
+    /// In the tab for looking at files.
+    Preview(PathBuf),
     UsePalette(PathBuf),
     Toggle(PathBuf),
     /// In a folder.
@@ -276,6 +282,7 @@ impl App {
             folder: Some(folder).filter(is_text),
             expanded: self.files.expanded.iter().filter(|p| is_text(p)).cloned().collect(),
             tabs: tabs.filter(is_text).collect(),
+            preview: self.preview_tab().and_then(|i| self.project_at(i).path.clone()).filter(is_text),
             active: self.project.path.clone().filter(is_text),
         }
     }
@@ -288,7 +295,12 @@ impl App {
         self.show_folder(folder);
         self.files.expanded = session.expanded.into_iter().collect();
         for path in session.tabs {
-            if path.is_file() {
+            if !path.is_file() {
+                continue;
+            }
+            if session.preview.as_ref() == Some(&path) {
+                self.preview(path);
+            } else {
                 self.open(path);
             }
         }
@@ -300,6 +312,7 @@ impl App {
     pub(super) fn run_on_file(&mut self, action: FileAction) {
         match action {
             FileAction::Open(path) => self.open(path),
+            FileAction::Preview(path) => self.preview(path),
             FileAction::UsePalette(path) => self.load_palette(&path),
             FileAction::Toggle(path) => {
                 if !self.files.expanded.remove(&path) {
@@ -563,7 +576,7 @@ impl App {
         }
         // The files with a tab, and whether they have unsaved changes.
         let tabs = (0..self.project_count()).map(|index| self.project_at(index));
-        let tabs = tabs.filter_map(|p| Some((p.path.clone()?, p.doc.is_modified())));
+        let tabs = tabs.filter_map(|p| Some((p.file()?.clone(), p.doc.is_modified())));
         let tabs: HashMap<PathBuf, bool> = tabs.collect();
 
         let size = vec2(ui.available_width(), ROW * shown.len() as f32);
@@ -607,7 +620,7 @@ impl App {
         let colors = theme::colors();
         let row = ui.interact(rect, Id::unique(("file", &item.path)), Sense::click());
         let is_folder = item.kind == Kind::Folder;
-        let selected = tab.is_some() && self.project.path.as_ref() == Some(&item.path);
+        let selected = tab.is_some() && self.project.file() == Some(&item.path);
         row.widget_info(|| WidgetInfo::selected(Role::TreeItem, true, selected, &item.name));
         paint_row(ui, rect, &row, selected);
 
@@ -646,11 +659,13 @@ impl App {
         let path = item.path.clone();
         let main = match item.kind {
             Kind::Folder => FileAction::Toggle(path),
-            Kind::Sprite => FileAction::Open(path),
+            Kind::Sprite => FileAction::Preview(path),
             Kind::Palette => FileAction::UsePalette(path),
         };
         if row.clicked() {
-            self.run_on_file(main.clone());
+            // The first click has opened it already.
+            let keep = item.kind == Kind::Sprite && clicked_twice(&row);
+            self.run_on_file(if keep { FileAction::Open(item.path.clone()) } else { main.clone() });
         }
         let mut menu = Menu::default();
         match item.kind {
@@ -659,7 +674,10 @@ impl App {
                 menu.add(new_sprite);
                 menu.add(new_folder);
             }
-            Kind::Sprite => menu.add(Entry::new(icon::FOLDER_OPEN, "Open", true, main)),
+            Kind::Sprite => {
+                let open = FileAction::Open(item.path.clone());
+                menu.add(Entry::new(icon::FOLDER_OPEN, "Open", true, open));
+            }
             Kind::Palette => menu.add(Entry::new(icon::PALETTE, "Use Palette", true, main)),
         }
         menu.separator();
@@ -842,6 +860,43 @@ mod tests {
         app.discard_file(&folder.join("hero.aseprite"));
         assert!(matches!(app.dialog, Some(Dialog::Message(_))));
         assert_eq!(app.project_count(), 2);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn previews_make_way_unless_they_are_changed() {
+        let folder = folder("previews");
+        // Its pixels are twice as wide as high, which is not supported.
+        let mut bytes = encode_aseprite(&Sprite::new(8, 8));
+        bytes[34] = 2;
+        std::fs::write(folder.join("wide.aseprite"), bytes).unwrap();
+        let mut app = App::new(&Context::default());
+        let (wide, hero) = (folder.join("wide.aseprite"), folder.join("hero.aseprite"));
+        // Copies are only explained when they stay.
+        app.preview(wide.clone());
+        app.preview(wide.clone());
+        assert!(app.dialog.is_none() && app.project.path.is_none());
+        assert_eq!((app.project_count(), app.project.file()), (1, Some(&wide)));
+        app.preview(hero.clone());
+        assert_eq!(paths(&app), [Some(hero.clone())]);
+        app.preview(wide.clone());
+        app.open(wide);
+        assert!(matches!(app.dialog.take(), Some(Dialog::Message(_))));
+        assert_eq!((app.preview_tab(), paths(&app)), (None, vec![None]));
+
+        // One that can't be read leaves the one before.
+        app.preview(hero.clone());
+        std::fs::write(folder.join("broken.aseprite"), "x").unwrap();
+        app.preview(folder.join("broken.aseprite"));
+        assert!(matches!(app.dialog.take(), Some(Dialog::Message(_))));
+        assert_eq!((app.preview_tab(), app.project.path.as_ref()), (Some(1), Some(&hero)));
+        app.rename_file(&hero, "Hero");
+        assert_eq!(app.project.file(), Some(&folder.join("Hero.aseprite")));
+
+        draw(&mut app);
+        app.preview(folder.join("enemies/bat.aseprite"));
+        assert_eq!((app.project_count(), app.preview_tab()), (3, Some(2)));
+        assert!(app.project_at(1).doc.is_modified());
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

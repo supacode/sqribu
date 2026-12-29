@@ -4097,6 +4097,12 @@ fn reference_screenshots() {
     save(&mut harness, "layer-properties.png");
     click(&mut harness, "Apply");
     save(&mut harness, "layer-colors.png");
+
+    let folder = art_folder("previewing");
+    open_folder(&mut harness, &folder);
+    click_file(&mut harness, "hero.aseprite");
+    save(&mut harness, "file-preview.png");
+    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 /// A folder with a few sprites and a palette in it.
@@ -4137,6 +4143,19 @@ fn click_file(harness: &mut Harness<'_, Option<App>>, name: &str) {
     harness.run();
 }
 
+/// Opens it in a tab that stays.
+fn double_click_file(harness: &mut Harness<'_, Option<App>>, name: &str) {
+    let pos = harness.get_by_role_and_label(Role::TreeItem, name).rect().center();
+    double_click(harness, pos);
+}
+
+fn double_click(harness: &mut Harness<'_, Option<App>>, pos: Pos2) {
+    for _ in 0..2 {
+        button(harness, pos, true);
+        button(harness, pos, false);
+    }
+}
+
 fn right_click_file(harness: &mut Harness<'_, Option<App>>, name: &str) {
     let pos = harness.get_by_role_and_label(Role::TreeItem, name).rect().center();
     right_click(harness, pos);
@@ -4155,7 +4174,7 @@ fn a_folder_shows_and_opens_its_files() {
     open_folder(&mut harness, &folder);
     assert!(section(&harness, "Files").is_some());
 
-    click_file(&mut harness, "hero.aseprite");
+    double_click_file(&mut harness, "hero.aseprite");
     click_file(&mut harness, "enemies");
     assert_eq!(files(&harness), ["enemies", "bat.aseprite", "dusk.hex", "hero.aseprite"]);
     click_file(&mut harness, "bat.aseprite");
@@ -4180,6 +4199,66 @@ fn a_folder_shows_and_opens_its_files() {
     menu(&mut harness, "File", "Close Folder");
     assert!(app(&harness).folder().is_none() && section(&harness, "Files").is_none());
     assert_eq!(app(&harness).project_count(), 2);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn looking_through_files_takes_one_tab() {
+    let folder = art_folder("previews");
+    for (name, size) in [("a", 8), ("b", 12), ("c", 20)] {
+        let bytes = sprite_core::encode_aseprite(&sprite_core::Sprite::new(size, size));
+        std::fs::write(folder.join(format!("{name}.aseprite")), bytes).unwrap();
+    }
+    let mut harness = harness();
+    harness.state_mut().as_mut().unwrap().open_folder(folder.clone());
+    let all = ["enemies", "a.aseprite", "b.aseprite", "c.aseprite", "dusk.hex", "hero.aseprite"];
+    wait_for_files(&mut harness, &all);
+    let state = |harness: &Harness<'_, Option<App>>| (tabs(harness), app(harness).preview_tab());
+    let names = |names: &[&str]| names.iter().map(|name| format!("{name}.aseprite")).collect::<Vec<_>>();
+
+    click_file(&mut harness, "a.aseprite");
+    click_file(&mut harness, "b.aseprite");
+    assert_eq!(state(&harness), (names(&["b"]), Some(0)));
+    assert_eq!(app(&harness).document().sprite().width(), 12);
+    // A click on its tab does nothing, two keep it.
+    let tab = |harness: &Harness<'_, Option<App>>, name: &str| {
+        harness.get_by_role_and_label(Role::Tab, name).rect().center()
+    };
+    let pos = tab(&harness, "b.aseprite");
+    button(&mut harness, pos, true);
+    button(&mut harness, pos, false);
+    assert_eq!(app(&harness).preview_tab(), Some(0));
+    double_click(&mut harness, pos);
+    assert_eq!(state(&harness), (names(&["b"]), None));
+
+    // Drawing on it keeps it as well, also after undoing that.
+    click_file(&mut harness, "a.aseprite");
+    assert_eq!(state(&harness), (names(&["b", "a"]), Some(1)));
+    stroke(&mut harness, (1, 1), (3, 3));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(state(&harness), (names(&["b", "a"]), None));
+
+    // The next one takes the same place, whichever tab is showing.
+    click_file(&mut harness, "c.aseprite");
+    click_file(&mut harness, "b.aseprite");
+    assert_eq!(state(&harness), (names(&["b", "a", "c"]), Some(2)));
+    assert_eq!(app(&harness).active_project(), 0);
+    click_file(&mut harness, "hero.aseprite");
+    assert_eq!(state(&harness), (names(&["b", "a", "hero"]), Some(2)));
+    assert_eq!(app(&harness).active_project(), 2);
+    // Dragging it somewhere keeps it there.
+    let (from, to) = (tab(&harness, "hero.aseprite"), tab(&harness, "b.aseprite"));
+    button(&mut harness, from, true);
+    for step in 1..=4 {
+        harness.event(Event::PointerMoved(from.lerp(to, step as f32 / 4.0)));
+        harness.run();
+    }
+    button(&mut harness, to, false);
+    assert_eq!(state(&harness), (names(&["hero", "b", "a"]), None));
+    // And so does the menu, for a file and for a tab.
+    right_click_file(&mut harness, "c.aseprite");
+    entry(&mut harness, "Open");
+    assert_eq!(state(&harness), (names(&["hero", "b", "a", "c"]), None));
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
@@ -4255,7 +4334,7 @@ fn the_folder_and_its_tabs_come_back() {
     let mut first = harness();
     open_folder(&mut first, &folder);
     click_file(&mut first, "enemies");
-    click_file(&mut first, "bat.aseprite");
+    double_click_file(&mut first, "bat.aseprite");
     click_file(&mut first, "hero.aseprite");
     click_file(&mut first, "bat.aseprite");
     eframe::App::save(first.state_mut().as_mut().unwrap(), &mut settings);
@@ -4270,6 +4349,7 @@ fn the_folder_and_its_tabs_come_back() {
     wait_for_files(&mut second, &["enemies", "bat.aseprite", "dusk.hex", "hero.aseprite"]);
     assert_eq!(tabs(&second), ["bat.aseprite", "hero.aseprite"]);
     assert_eq!(app(&second).active_project(), 0);
+    assert_eq!(app(&second).preview_tab(), Some(1));
 
     // The one that was showing may have had no file yet. Then it is the last one.
     let session = settings.0["folder"].clone();
@@ -4297,7 +4377,17 @@ fn recent_files_and_folders_are_in_the_menu() {
     press(&mut harness, Modifiers::NONE, Key::Escape);
 
     open_folder(&mut harness, &folder);
+    // Those that were only looked at are not in there.
     click_file(&mut harness, "hero.aseprite");
+    press(&mut harness, Modifiers::COMMAND, Key::W);
+    harness.get_by_role_and_label(Role::Button, "File").click();
+    harness.run();
+    harness.get_by_label_contains("Open Recent").hover();
+    harness.run();
+    assert!(harness.query_by_role_and_label(Role::Button, "hero.aseprite").is_none());
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    double_click_file(&mut harness, "hero.aseprite");
     press(&mut harness, Modifiers::COMMAND, Key::W);
     menu(&mut harness, "File", "Close Folder");
     let recent = |harness: &mut Harness<'_, Option<App>>, name: &str| {
