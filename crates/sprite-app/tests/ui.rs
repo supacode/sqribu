@@ -3291,6 +3291,87 @@ fn right_clicking_the_canvas_opens_a_menu_and_dragging_paints() {
     assert_eq!(app(&harness).document().active_cel(), &before);
 }
 
+/// Chooses what dragging with the right button does.
+fn choose_right_drag(harness: &mut Harness<'_, Option<App>>, name: &str) {
+    menu(harness, "File", "Settings…");
+    click(harness, "Mouse");
+    choose(harness, "Right drag");
+    // The last one is in the list, if it is the same as before.
+    harness.get_all_by_label(name).last().unwrap().click();
+    harness.run();
+    click(harness, "Done");
+}
+
+#[test]
+fn the_right_button_does_what_was_chosen() {
+    let mut harness = harness();
+    let pixel = |harness: &Harness<'_, Option<App>>, x, y| {
+        app(harness).document().active_cel().get(x, y).unwrap()
+    };
+    let right_stroke = |harness: &mut Harness<'_, Option<App>>, from: (i32, i32), to: (i32, i32)| {
+        let (from, to) = (at(harness, from.0, from.1), at(harness, to.0, to.1));
+        right_drag(harness, from, to);
+    };
+    stroke(&mut harness, (4, 10), (20, 10));
+    let red = pixel(&harness, 4, 10);
+    choose_right_drag(&mut harness, "Erase");
+    right_stroke(&mut harness, (8, 10), (12, 10));
+    assert_eq!([6, 8, 12, 14].map(|x| pixel(&harness, x, 10)), [red, TRANSPARENT, TRANSPARENT, red]);
+    // The tool is there again, and it was one step.
+    assert_eq!(app(&harness).tool(), Tool::Pencil);
+    assert_eq!(app(&harness).document().steps().last(), Some("Eraser"));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(pixel(&harness, 8, 10), red);
+    // Clicking still is for the menu.
+    let pos = at(&harness, 8, 10);
+    right_click(&mut harness, pos);
+    entry(&mut harness, "Erase with Right-Click Instead");
+    right_click(&mut harness, pos);
+    assert_eq!(pixel(&harness, 8, 10), TRANSPARENT);
+    // The eraser keeps its own use for the right button.
+    press(&mut harness, Modifiers::NONE, Key::E);
+    right_stroke(&mut harness, (14, 10), (16, 10));
+    assert!(![TRANSPARENT, red].contains(&pixel(&harness, 15, 10)));
+    assert_eq!(app(&harness).tool(), Tool::Eraser);
+    press(&mut harness, Modifiers::NONE, Key::B);
+
+    choose_right_drag(&mut harness, "Select");
+    right_stroke(&mut harness, (2, 2), (5, 6));
+    let bounds = app(&harness).document().selection().unwrap().bounds();
+    assert_eq!((bounds.x, bounds.y, bounds.width, bounds.height), (2, 2, 4, 5));
+    assert_eq!(app(&harness).tool(), Tool::Pencil);
+    press(&mut harness, Modifiers::COMMAND, Key::D);
+
+    // A layer below is found by its artwork.
+    press(&mut harness, Modifiers::SHIFT, Key::N);
+    choose_right_drag(&mut harness, "Move a layer");
+    right_stroke(&mut harness, (18, 10), (18, 13));
+    assert_eq!(app(&harness).document().active_layer(), 0);
+    assert_eq!([10, 13].map(|y| pixel(&harness, 18, y)), [TRANSPARENT, red]);
+
+    choose_right_drag(&mut harness, "Pan");
+    // With every tool, and it is kept between runs.
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut harness = self::harness();
+    harness.state_mut().as_mut().unwrap().restore(&storage);
+    for key in [Key::B, Key::M] {
+        press(&mut harness, Modifiers::NONE, key);
+        let before = app(&harness).sprite_rect().min;
+        right_stroke(&mut harness, (8, 8), (10, 8));
+        assert!(app(&harness).sprite_rect().min.x > before.x);
+    }
+    assert!(!app(&harness).document().is_modified());
+    choose_right_drag(&mut harness, "Pick a color");
+    press(&mut harness, Modifiers::NONE, Key::B);
+    let picked = app(&harness).primary();
+    stroke(&mut harness, (8, 8), (8, 8));
+    press(&mut harness, Modifiers::NONE, Key::X);
+    assert_ne!(app(&harness).primary(), picked);
+    right_stroke(&mut harness, (8, 8), (8, 8));
+    assert_eq!(app(&harness).primary(), picked);
+}
+
 #[test]
 fn layer_menu_is_about_the_clicked_layer() {
     let mut harness = harness();

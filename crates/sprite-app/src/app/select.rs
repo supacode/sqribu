@@ -146,7 +146,10 @@ impl App {
 
     /// Begins what a selection tool does at a screen position.
     pub(super) fn start_selecting(&mut self, pos: Pos2, modifiers: Modifiers) -> Option<Drag> {
-        if let Some(drag) = self.grab_handle(pos) {
+        // They are not in sight before a tool is borrowed.
+        if self.borrowed.is_none()
+            && let Some(drag) = self.grab_handle(pos)
+        {
             return Some(drag);
         }
         let from = self.cell_at(pos);

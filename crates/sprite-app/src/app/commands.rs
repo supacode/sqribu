@@ -578,7 +578,7 @@ const ARTWORK: &str = if cfg!(target_os = "macos") {
 
 /// What the mouse does, for the list of shortcuts.
 pub(super) const MOUSE: &[(&str, &str)] = &[
-    ("Paint with the left / right color", "Left / right drag"),
+    ("Paint with the left color", "Left drag"),
     ("Open a menu", "Right-click"),
     ("Pick a color while drawing", "Alt click"),
     ("Draw a line from the last point", "Shift click"),

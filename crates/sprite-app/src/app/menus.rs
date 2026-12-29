@@ -501,7 +501,7 @@ impl App {
         self.item(menu, Command::ExportFrame);
         menu.separator();
         let label = if self.right_click_menus {
-            "Paint with Right-Click Instead"
+            self.right_button.instead_of_menu()
         } else {
             "Open Menus with Right-Click"
         };

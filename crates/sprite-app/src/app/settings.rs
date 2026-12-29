@@ -92,6 +92,8 @@ impl App {
 
     fn mouse_settings(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.y = 4.0;
+        self.right_button_rows(ui);
+        ui.add_space(8.0);
         self.wheel_rows(ui);
     }
 
