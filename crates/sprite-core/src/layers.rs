@@ -43,7 +43,12 @@ impl Sprite {
             if *gone { removed.push(layer) } else { kept.push(layer) }
         }
         self.layers = kept;
-        let mut unused: Vec<usize> = removed.iter().filter_map(Layer::tileset).collect();
+        self.drop_tilesets(removed.iter().filter_map(Layer::tileset).collect());
+        removed
+    }
+
+    /// Removes those of the given tilesets that no layer uses.
+    pub(crate) fn drop_tilesets(&mut self, mut unused: Vec<usize>) {
         unused.sort_unstable();
         unused.dedup();
         unused.retain(|i| self.layers.iter().all(|l| l.tileset() != Some(*i)));
@@ -55,7 +60,6 @@ impl Sprite {
                 }
             }
         }
-        removed
     }
 
     /// Which layers have their own switch on.

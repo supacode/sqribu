@@ -980,6 +980,49 @@ fn tilemaps_from_pixels_and_tiles() {
 }
 
 #[test]
+fn layers_become_tilemaps_and_back() {
+    let mut harness = harness();
+    stroke(&mut harness, (1, 2), (3, 2));
+    stroke(&mut harness, (17, 2), (19, 2));
+    let picture = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().flatten(0);
+    let tiles = |harness: &Harness<'_, Option<App>>| -> Vec<usize> {
+        app(harness).document().sprite().tilesets().iter().map(|set| set.tiles().len()).collect()
+    };
+    let before = picture(&harness);
+    menu(&mut harness, "Layer", "Convert to Tilemap…");
+    click(&mut harness, "Cancel");
+    assert!(tiles(&harness).is_empty());
+    menu(&mut harness, "Layer", "Convert to Tilemap…");
+    click(&mut harness, "8");
+    click(&mut harness, "Convert");
+    assert_eq!((tiles(&harness), picture(&harness)), (vec![2], before.clone()));
+    assert_eq!(layer_names(&harness), ["Layer 1"]);
+
+    // Drawing on one of them now changes both.
+    stroke(&mut harness, (5, 5), (5, 5));
+    let color = app(&harness).primary();
+    assert_eq!(picture(&harness).get(21, 5), Some(color));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+
+    // Another layer can use the same tiles.
+    click(&mut harness, "New layer");
+    stroke(&mut harness, (9, 10), (11, 10));
+    menu(&mut harness, "Layer", "Convert to Tilemap…");
+    choose(&mut harness, "Tileset");
+    entry(&mut harness, "Tileset 1 (8 × 8)");
+    click(&mut harness, "Convert");
+    assert_eq!(tiles(&harness), [2]);
+
+    menu(&mut harness, "Layer", "Convert to Normal Layer");
+    assert_eq!(tiles(&harness), [2]);
+    click(&mut harness, "Layer 1");
+    menu(&mut harness, "Layer", "Convert to Normal Layer");
+    assert!(tiles(&harness).is_empty());
+    assert_eq!(picture(&harness).get(1, 2), before.get(1, 2));
+    assert_eq!(picture(&harness).get(9, 10), Some(color));
+}
+
+#[test]
 fn slices_with_the_slice_tool() {
     let mut harness = harness();
     press(&mut harness, Modifiers::NONE, Key::S);
@@ -1639,12 +1682,12 @@ fn inks_change_what_drawing_does() {
     click(&mut harness, "Ink");
     let hex = |i: usize| format!("#{:02X}{:02X}{:02X}", palette[i][0], palette[i][1], palette[i][2]);
     for i in [place - 2, 0, 4] {
-        // The other one is in the palette section.
+        // The other one is in the palette section, further left.
         let hex = hex(i);
         let all = harness.query_all_by_label(&hex).map(|swatch| swatch.rect().center());
-        let highest = all.min_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
-        button(&mut harness, highest, true);
-        button(&mut harness, highest, false);
+        let last = all.max_by(|a, b| a.x.total_cmp(&b.x)).unwrap();
+        button(&mut harness, last, true);
+        button(&mut harness, last, false);
     }
     click(&mut harness, "Reverse shades");
     click(&mut harness, "Save shades");
@@ -3820,4 +3863,9 @@ fn reference_screenshots() {
     click(&mut harness, "Background");
     click(&mut harness, "Hide Layer 1");
     save(&mut harness, "background.png");
+    menu(&mut harness, "Layer", "Convert to Tilemap…");
+    save(&mut harness, "convert-to-tilemap.png");
+    click(&mut harness, "8");
+    click(&mut harness, "Convert");
+    save(&mut harness, "converted.png");
 }

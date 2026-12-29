@@ -62,7 +62,7 @@ impl App {
         }
         let hint = self.hint(ui.ctx(), Command::NewTilemap);
         if icon_button(ui, icon::GRID_FOUR, "New tilemap layer", &hint, true).clicked() {
-            self.new_tilemap();
+            self.tilemap_settings(false);
         }
         let hint = self.hint(ui.ctx(), Command::Group);
         let groups = self.project.doc.can_group_layers(&self.selected_layers());
@@ -169,8 +169,10 @@ impl App {
         }
     }
 
-    pub(super) fn new_tilemap(&mut self) {
+    /// Asks for the tiles of a new layer, or of what the active one becomes.
+    pub(super) fn tilemap_settings(&mut self, convert: bool) {
         self.dialog = Some(Dialog::Tilemap {
+            convert,
             tileset: None,
             width: 16.min(self.project.doc.sprite().width()),
             height: 16.min(self.project.doc.sprite().height()),

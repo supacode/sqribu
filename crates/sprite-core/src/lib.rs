@@ -10,6 +10,7 @@ mod canvas;
 mod cels;
 mod clip;
 mod color_mode;
+mod converting;
 mod curve;
 mod document;
 mod dynamics;

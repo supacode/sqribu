@@ -21,9 +21,9 @@ and so on) open as a copy, which protects the original.
   tabs to reorder them; the middle mouse button closes them. A dot marks unsaved
   changes.
 - **Where things are**: the tools are at the bottom of the canvas, and the
-  settings of the current one in the bar above the canvas and the sections. Colors or tiles and the palette
-  are on the left. What the sprite consists of is on the right (layers or slices,
-  and the preview). Time runs below the canvas. The line at the bottom has the
+  settings of the current one in the bar above the canvas and the sections. The
+  palette is on the left, with the color chosen from it, or the tiles, below. What the
+  sprite consists of is on the right (layers or slices, and the preview). Time runs below the canvas. The line at the bottom has the
   size, the position of the pointer, the frame and the zoom.
 - **Sections**: drag a section by its title. The highlight shows where it will
   go: the middle of another section or its titles to stack them as tabs, near an
@@ -59,7 +59,9 @@ and so on) open as a copy, which protects the original.
   it is not exported. With the move tool, drag it to move it and its corners to scale it.
 - **Tilemaps**: a tilemap layer is drawn on in two ways. "Pixels" changes the
   tiles themselves, everywhere they are used, and makes new ones on empty cells.
-  "Tiles" places tiles from the list; the right mouse button clears them.
+  "Tiles" places tiles from the list; the right mouse button clears them. "Convert to
+  Tilemap…" in the Layer menu cuts a layer you have drawn into tiles, on all frames, with
+  a new tileset or one you already have. "Convert to Normal Layer" does the opposite.
 - **Drawing**: Shift-click with the pencil or eraser draws a line from where the
   last stroke ended; with Cmd too it has even steps. Pixel-perfect, in the bar
   above, leaves out the corners of steps. Brushes are square, round

@@ -110,8 +110,10 @@ pub(super) enum Command {
     FlattenLayers { visible_only: bool },
     SoloLayer,
     MakeBackground,
-    /// Makes the background a layer like the others.
-    FreeBackground,
+    /// Cuts the layer into tiles.
+    MakeTilemap,
+    /// Makes the background or a tilemap a layer like the others.
+    MakePlain,
     ToggleLayerVisible,
     ToggleLayerLocked,
     ToggleLayerContinuous,
@@ -562,7 +564,8 @@ impl Command {
             Self::FlattenLayers { visible_only: true } => "Flatten Visible Layers",
             Self::SoloLayer => "Show Only This Layer",
             Self::MakeBackground => "Convert to Background",
-            Self::FreeBackground => "Convert to Normal Layer",
+            Self::MakeTilemap => "Convert to Tilemap…",
+            Self::MakePlain => "Convert to Normal Layer",
             Self::ToggleLayerVisible => "Show / Hide Layer",
             Self::ToggleLayerLocked => "Lock / Unlock Layer",
             Self::ToggleLayerContinuous => "Link Cels in New Frames",
@@ -704,7 +707,8 @@ impl Command {
             Self::FlattenLayers { .. } => icon::STACK_SIMPLE,
             Self::SoloLayer => icon::EYEGLASSES,
             Self::MakeBackground => icon::SELECTION_BACKGROUND,
-            Self::FreeBackground => icon::STACK_PLUS,
+            Self::MakeTilemap => icon::GRID_FOUR,
+            Self::MakePlain => icon::STACK_PLUS,
             Self::ToggleLayerLocked => icon::LOCK_SIMPLE,
             Self::ToggleLayerContinuous | Self::LinkCels => icon::LINK_SIMPLE,
             Self::DuplicateCels { linked: false } => icon::COPY_SIMPLE,
@@ -957,8 +961,10 @@ impl App {
             Command::NewReference => doc.can_add_reference(),
             Command::FitReference => doc.reference_area().is_some(),
             Command::MakeBackground => doc.can_make_background(doc.active_layer()),
-            Command::FreeBackground => {
-                sprite.is_background(doc.active_layer()) && !sprite.is_locked(doc.active_layer())
+            Command::MakeTilemap => doc.can_convert_to_tilemap(doc.active_layer()),
+            Command::MakePlain => {
+                let layer = doc.active_layer();
+                doc.can_convert_to_plain(layer) || sprite.is_background(layer) && !sprite.is_locked(layer)
             }
             Command::Group => doc.can_group_layers(&self.selected_layers()),
             Command::Ungroup => doc.can_ungroup(),

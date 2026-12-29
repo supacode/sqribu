@@ -31,8 +31,7 @@ impl fmt::Display for CanvasError {
         f.write_str(match self {
             Self::TooLarge => "All layers and frames together would get too large.",
             Self::TooManyTiles => {
-                "The tilemaps would not line up with their tiles, and need more new ones than a \
-                 tileset can hold."
+                "The artwork would have to be cut into more different tiles than a tileset can hold."
             }
         })
     }
@@ -232,6 +231,66 @@ impl Sprite {
         Ok(Arc::new(cut))
     }
 
+    /// Turns all of a layer's artwork into that of one with the tileset `to`, or
+    /// none. Images that were shared stay shared. Fails if the tileset gets too
+    /// large, or without one, the artwork.
+    pub(crate) fn convert_layer(&mut self, layer: usize, to: Option<usize>) -> Result<(), CanvasError> {
+        let size = (self.width, self.height);
+        let from = self.layers[layer].tileset();
+        // This also keeps the images alive, so that telling them apart works.
+        let before = self.layers[layer].cels.clone();
+        if to.is_none() {
+            let mut seen = HashSet::new();
+            let images = before.iter().filter(|cel| !cel.is_blank() && seen.insert(Arc::as_ptr(cel)));
+            let more = images.count() as u64 * u64::from(size.0) * u64::from(size.1);
+            if self.weight() + more > MAX_PIXELS {
+                return Err(CanvasError::TooLarge);
+            }
+        }
+        let mut tiles = to.map(|to| Tiles {
+            old: self.tilesets[to].clone(),
+            new: self.tilesets[to].clone(),
+            known: HashMap::new(),
+        });
+        let mut done: HashMap<*const Image, Arc<Image>> = HashMap::new();
+        let mut cels = before.clone();
+        for cel in cels.iter_mut() {
+            let key = Arc::as_ptr(cel);
+            if let Some(new) = done.get(&key) {
+                *cel = Arc::clone(new);
+                continue;
+            }
+            let picture = match from {
+                Some(from) => Arc::new(picture_of(&self.tilesets[from], cel, size)),
+                None => Arc::clone(cel),
+            };
+            *cel = match &mut tiles {
+                Some(tiles) => Arc::new(tiles.cut(&picture)?),
+                None => picture,
+            };
+            done.insert(key, Arc::clone(cel));
+        }
+        if let (Some(to), Some(tiles)) = (to, tiles) {
+            self.tilesets[to] = tiles.new;
+        }
+        let layer = &mut self.layers[layer];
+        layer.cels = cels;
+        layer.kind = to.map_or(LayerKind::Image, |tileset| LayerKind::Tilemap { tileset });
+        Ok(())
+    }
+
+    /// How many pixels the plain layers and tilesets take up in memory.
+    fn weight(&self) -> u64 {
+        let mut seen = HashSet::new();
+        let area = u64::from(self.width) * u64::from(self.height);
+        let images = self.layers.iter().filter(|l| l.kind == LayerKind::Image).flat_map(|l| l.cels.iter());
+        let images = images.filter(|cel| !cel.is_blank() && seen.insert(Arc::as_ptr(cel)));
+        let tiles = self.tilesets.iter().map(|set| {
+            set.tiles.len() as u64 * u64::from(set.tile_width) * u64::from(set.tile_height)
+        });
+        images.map(|image| area + image.outside_size()).sum::<u64>() + tiles.sum::<u64>()
+    }
+
     fn map_slices(&mut self, change: impl Fn(SliceKey) -> SliceKey) {
         for key in self.slices.iter_mut().flat_map(|slice| &mut slice.keys) {
             *key = change(*key);
@@ -256,18 +315,14 @@ impl Sprite {
         let images = self.layers.iter().filter(|l| l.kind == LayerKind::Image);
         let images = images.flat_map(|layer| layer.cels.iter());
         let area = |size: Size| u64::from(size.0) * u64::from(size.1);
-        let (mut old, mut new) = (0, 0);
+        let mut new = 0;
         for image in images.filter(|cel| !cel.is_blank() && seen.insert(Arc::as_ptr(cel))) {
-            let outside = image.outside_size();
-            old += area((self.width, self.height)) + outside;
-            new += area(size) + (outside as f64 * stretched) as u64;
+            new += area(size) + (image.outside_size() as f64 * stretched) as u64;
         }
         for set in &self.tilesets {
-            let tiles = set.tiles.len() as u64;
-            old += tiles * area((set.tile_width, set.tile_height));
-            new += tiles * area(tile_size(set));
+            new += set.tiles.len() as u64 * area(tile_size(set));
         }
-        if new > MAX_PIXELS && new > old {
+        if new > MAX_PIXELS && new > self.weight() {
             return Err(CanvasError::TooLarge);
         }
         Ok(())

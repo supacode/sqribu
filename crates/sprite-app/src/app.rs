@@ -262,8 +262,10 @@ enum Dialog {
     /// How many colors to use at most.
     PaletteFromSprite(usize),
     ReshapeSelection(Reshape),
-    /// Settings for a tilemap layer. The size is for a new tileset.
+    /// Settings for a tilemap layer, a new one or the active layer turned into
+    /// one. The size is for a new tileset.
     Tilemap {
+        convert: bool,
         tileset: Option<usize>,
         width: u32,
         height: u32,
@@ -517,7 +519,7 @@ impl App {
     pub fn restore(&mut self, storage: &dyn eframe::Storage) {
         let layout: Option<Layout> = eframe::get_value(storage, LAYOUT_KEY);
         if let Some(layout) = layout.filter(Layout::is_complete) {
-            self.layout = layout;
+            self.layout = layout.updated();
         }
         if let Some(light) = eframe::get_value(storage, LIGHT_KEY) {
             theme::set_light(&self.ctx, light);
@@ -1819,7 +1821,7 @@ impl App {
             Command::ExportGif => self.ask_about_gif(),
             Command::ExportSheet => self.ask_about_sheet(),
             Command::NewLayer => self.project.doc.add_layer(),
-            Command::NewTilemap => self.new_tilemap(),
+            Command::NewTilemap => self.tilemap_settings(false),
             Command::NewReference => self.ask_for_reference(),
             Command::FitReference => self.project.doc.fit_reference(),
             Command::RenameLayer => self.rename_layer(),
@@ -1835,7 +1837,15 @@ impl App {
             Command::FlattenLayers { visible_only } => self.project.doc.flatten_layers(visible_only),
             Command::SoloLayer => self.project.doc.solo_layers(&layers),
             Command::MakeBackground => self.project.doc.make_background(layer),
-            Command::FreeBackground => self.project.doc.free_background(),
+            Command::MakeTilemap => self.tilemap_settings(true),
+            Command::MakePlain if self.project.doc.sprite().is_background(layer) => {
+                self.project.doc.free_background();
+            }
+            Command::MakePlain => {
+                if let Err(error) = self.project.doc.convert_to_plain(layer) {
+                    self.message(error.to_string());
+                }
+            }
             Command::ToggleLayerVisible => {
                 let visible = self.layers_are(|layer| layer.visible);
                 self.project.doc.set_layers_visible(&layers, !visible);
@@ -2117,10 +2127,11 @@ impl App {
                     Dialog::PaletteFromSprite(limit) => self.palette_from_sprite_dialog(ui, limit),
                     Dialog::ReshapeSelection(reshape) => self.reshape_dialog(ui, *reshape),
                     Dialog::Tilemap {
+                        convert,
                         tileset,
                         width,
                         height,
-                    } => self.tilemap_dialog(ui, tileset, width, height),
+                    } => self.tilemap_dialog(ui, *convert, tileset, width, height),
                     Dialog::Tag { index, tag } => self.tag_dialog(ui, *index, tag),
                     Dialog::Unsaved(pending) => self.unsaved_dialog(ui, *pending),
                     Dialog::Shortcuts => self.shortcuts_dialog(ui),

@@ -235,12 +235,13 @@ impl App {
     pub(super) fn tilemap_dialog(
         &mut self,
         ui: &mut Ui,
+        convert: bool,
         tileset: &mut Option<usize>,
         width: &mut u32,
         height: &mut u32,
     ) -> bool {
         let enter = enter_pressed(ui.ctx());
-        ui.heading("New tilemap layer");
+        ui.heading(if convert { "Convert to tilemap" } else { "New tilemap layer" });
         ui.add_space(8.0);
 
         let tilesets = self.project.doc.sprite().tilesets();
@@ -275,11 +276,22 @@ impl App {
             size_fields(ui, fields, MAX_TILE_SIZE);
         }
         ui.add_space(12.0);
-        let (create, cancel) = dialog_buttons(ui, "Create", enter);
+        let (create, cancel) = dialog_buttons(ui, if convert { "Convert" } else { "Create" }, enter);
         if create {
-            self.project.doc.add_tilemap(*tileset, *width, *height);
-            // A new tileset has nothing to place yet.
-            self.project.doc.set_tile_mode(tileset.is_some());
+            let doc = &mut self.project.doc;
+            if convert {
+                if let Err(error) = doc.convert_to_tilemap(doc.active_layer(), *tileset, *width, *height) {
+                    // In place of this dialog.
+                    self.message(error.to_string());
+                    return false;
+                }
+                // The artwork goes on being drawn as before.
+                doc.set_tile_mode(false);
+            } else {
+                doc.add_tilemap(*tileset, *width, *height);
+                // A new tileset has nothing to place yet.
+                doc.set_tile_mode(tileset.is_some());
+            }
             self.project.tile = Tile {
                 index: 1,
                 ..Tile::EMPTY

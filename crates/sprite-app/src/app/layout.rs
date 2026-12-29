@@ -34,6 +34,9 @@ const SIDE_WIDTH: f32 = 252.0;
 /// How close to the edge of the window makes a section span all of that edge.
 const WINDOW_EDGE: f32 = 6.0;
 
+/// Goes up when the original arrangement changes. See [`Layout::updated`].
+const VERSION: u32 = 1;
+
 const SIMPLIFICATION: SimplificationOptions = SimplificationOptions {
     prune_empty_tabs: true,
     prune_empty_containers: true,
@@ -72,7 +75,7 @@ impl Section {
 
     /// The ones that can be hidden, grouped by where they are at first.
     pub(super) const MENU: &[&[Self]] = &[
-        &[Self::Color, Self::Tileset, Self::Palette],
+        &[Self::Palette, Self::Color, Self::Tileset],
         &[Self::Layers, Self::Slices, Self::Preview],
         &[Self::Timeline],
     ];
@@ -171,6 +174,9 @@ pub(super) struct Resizing {
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Layout {
     tree: Tree<Section>,
+    /// Which arrangement it started from. The first one had no number.
+    #[serde(default)]
+    version: u32,
     /// Where every tile that takes up space is on screen.
     #[serde(skip)]
     rects: HashMap<TileId, Rect>,
@@ -185,10 +191,11 @@ impl Default for Layout {
         };
         // What to draw with is on the left, next to the tools. What the sprite
         // consists of is on the right, and time runs below the canvas. What
-        // cannot be needed at the same time shares a place.
+        // cannot be needed at the same time shares a place. Choosing from the
+        // palette changes the color, so that is below.
         let left = [
-            tabs(&[Section::Color, Section::Tileset]),
             tabs(&[Section::Palette]),
+            tabs(&[Section::Color, Section::Tileset]),
         ];
         let middle = [Section::Canvas, Section::Timeline].map(|s| tabs(&[s]));
         let right = [
@@ -201,6 +208,7 @@ impl Default for Layout {
         let root = tiles.insert_horizontal_tile(vec![left, middle, right]);
         let mut layout = Self {
             tree: Tree::new(Id::unique("sections"), root, tiles),
+            version: VERSION,
             rects: HashMap::new(),
         };
         // Drawing comes first; animating is one click away.
@@ -218,6 +226,23 @@ impl Layout {
             collect(&self.tree.tiles, root, &mut found);
         }
         found.len() == Section::ALL.len() && Section::ALL.iter().all(|s| found.contains(s))
+    }
+
+    /// A saved layout with what has changed in the original one since. The color
+    /// used to be right above the palette; now it is below, unless the user has
+    /// moved them elsewhere.
+    pub(super) fn updated(mut self) -> Self {
+        let before = std::mem::replace(&mut self.version, VERSION);
+        let stacks = (self.stack_of(Section::Color), self.stack_of(Section::Palette));
+        if let (0, (Some(color), Some(palette))) = (before, stacks)
+            && let Some(column) = self.tree.tiles.parent_of(color)
+            && let Some(Tile::Container(Container::Linear(linear))) = self.tree.tiles.get_mut(column)
+            && linear.dir == LinearDir::Vertical
+            && let Some(place) = linear.children.windows(2).position(|pair| pair == [color, palette])
+        {
+            linear.children.swap(place, place + 1);
+        }
+        self
     }
 
     pub(super) fn is_open(&self, section: Section) -> bool {
@@ -1197,9 +1222,37 @@ mod tests {
         for section in [Section::Layers, Section::Preview, Section::Slices] {
             assert!(rect(&layout, section).left() > canvas.right(), "{section:?}");
         }
+        assert!(rect(&layout, Section::Color).top() > rect(&layout, Section::Palette).bottom());
         let timeline = rect(&layout, Section::Timeline);
         assert!(timeline.top() > canvas.bottom());
         assert_eq!(timeline.x_range(), canvas.x_range());
+    }
+
+    #[test]
+    fn older_layouts_get_the_color_below_the_palette() {
+        let space = area(1000.0, 700.0);
+        let is_below = |layout: &mut Layout| {
+            layout.arrange(space);
+            rect(layout, Section::Color).top() > rect(layout, Section::Palette).top()
+        };
+        let mut old = Layout::default();
+        old.arrange(space);
+        let tile = old.stack_of(Section::Color).unwrap();
+        old.move_to(Section::Palette, Place::Beside { tile, side: Side::Bottom });
+        assert!(!is_below(&mut old));
+        // Whoever puts it back above now wants it there.
+        assert!(!is_below(&mut old.clone().updated()));
+        old.version = 0;
+        let mut new = old.updated();
+        assert!(is_below(&mut new) && new.is_complete());
+        // What is somewhere else stays there.
+        new.move_to(Section::Palette, Place::Beside { tile: new.stack_of(Section::Layers).unwrap(), side: Side::Top });
+        new.arrange(space);
+        new.version = 0;
+        let before = Section::ALL.map(|s| new.stack_of(s).map(|tile| new.rects.get(&tile).copied()));
+        let mut same = new.updated();
+        same.arrange(space);
+        assert_eq!(Section::ALL.map(|s| same.stack_of(s).map(|tile| same.rects.get(&tile).copied())), before);
     }
 
     #[test]

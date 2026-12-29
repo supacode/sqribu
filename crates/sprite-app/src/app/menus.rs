@@ -480,10 +480,16 @@ impl App {
         }
         if !several && layer.is_reference() {
             self.item(menu, Command::FitReference);
-        } else if !several && doc.sprite().is_background(doc.active_layer()) {
-            self.item(menu, Command::FreeBackground);
-        } else if !several && !doc.sprite().has_background() {
-            self.item(menu, Command::MakeBackground);
+        } else if !several && !layer.is_group() {
+            if !doc.sprite().has_background() {
+                self.item(menu, Command::MakeBackground);
+            }
+            if layer.tileset().is_none() {
+                self.item(menu, Command::MakeTilemap);
+            }
+            if layer.tileset().is_some() || doc.sprite().is_background(doc.active_layer()) {
+                self.item(menu, Command::MakePlain);
+            }
         }
         menu.separator();
         let single = if layer.is_group() { "Merge Group" } else { "Merge Down" };
