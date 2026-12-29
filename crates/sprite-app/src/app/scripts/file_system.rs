@@ -11,6 +11,11 @@ use super::{
     parts::error,
 };
 
+/// Functions with the name they have for scripts.
+type Place = (&'static str, fn() -> PathBuf);
+type NamePart = (&'static str, fn(&str) -> String);
+type Change = (&'static str, fn(&Path) -> std::io::Result<()>);
+
 struct FileSystem;
 
 /// Where the name begins, after the last separator.
@@ -103,7 +108,7 @@ impl UserData for FileSystem {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         fields.add_meta_field("__name", "AppFS");
         fields.add_field_method_get("pathSeparator", |_, _| Ok(String::from(MAIN_SEPARATOR)));
-        let places: [(&str, fn() -> PathBuf); 5] = [
+        let places: [Place; 5] = [
             ("currentPath", || std::env::current_dir().unwrap_or_default()),
             ("appPath", || std::env::current_exe().unwrap_or_default()),
             ("tempPath", std::env::temp_dir),
@@ -117,7 +122,7 @@ impl UserData for FileSystem {
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         super::lenient_with(methods, "AppFS");
-        let about_names: [(&str, fn(&str) -> String); 6] = [
+        let about_names: [NamePart; 6] = [
             ("filePath", folder),
             ("fileName", name),
             ("fileExtension", extension),
@@ -145,7 +150,7 @@ fn given(path: &Value) -> mlua::Result<PathBuf> {
 
 pub(super) fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
     host.set("fs", FileSystem)?;
-    let make: [(&str, fn(&Path) -> std::io::Result<()>); 2] = [
+    let make: [Change; 2] = [
         ("make_folder", |path| std::fs::create_dir(path)),
         ("make_folders", |path| std::fs::create_dir_all(path)),
     ];

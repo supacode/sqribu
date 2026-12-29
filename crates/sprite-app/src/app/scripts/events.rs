@@ -549,7 +549,7 @@ pub(super) fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
                 held.runs &= runs;
                 if held.left == 0 {
                     let held = events.held.remove(place);
-                    events.allowed.extend(Some(held.command).filter(|_| held.runs));
+                    events.allowed.extend(held.runs.then_some(held.command));
                 }
             }
             Ok(())
