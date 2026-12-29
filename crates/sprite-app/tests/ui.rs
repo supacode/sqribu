@@ -1456,6 +1456,21 @@ fn playing_once_and_at_other_speeds() {
 }
 
 #[test]
+fn frames_that_show_for_long_end_too() {
+    let mut harness = harness();
+    press(&mut harness, Modifiers::ALT, Key::N);
+    press(&mut harness, Modifiers::NONE, Key::Home);
+    type_into(&mut harness, Role::SpinButton, "Frame duration", "600");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(app(&harness).document().sprite().frames()[0].duration_ms, 600);
+    set_up_playback(&mut harness, "0.25× Speed");
+    harness.key_press(Key::Enter);
+    // That makes 2.4 seconds.
+    assert_eq!(watch(&mut harness, 135), [0]);
+    assert_eq!(watch(&mut harness, 25), [0, 1]);
+}
+
+#[test]
 fn repeats_of_tags_count_during_playback() {
     let mut harness = harness();
     for _ in 0..2 {

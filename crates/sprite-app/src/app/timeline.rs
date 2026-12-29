@@ -222,6 +222,7 @@ impl App {
             .range(1..=u16::MAX)
             .suffix(" ms");
         let response = ui.add_sized(vec2(68.0, 28.0), value);
+        ui.ctx().accesskit_node_builder(response.id, |node| node.set_label("Frame duration"));
         if response
             .on_hover_text("How long this frame shows")
             .changed()
