@@ -10,9 +10,11 @@ use super::{
     color::Color,
     geometry::{Rectangle, Size, whole},
     host,
+    images::ImageRef,
     looks::Theme,
     surface::{Covered, Mode, Paint, Surface},
     truth,
+    values::thing,
 };
 
 /// How large letters are, like those of the interface.
@@ -85,18 +87,9 @@ fn text(value: Option<&Value>) -> Option<String> {
     Some(text.chars().take(MOST_LETTERS).map(|letter| if letter.is_control() { ' ' } else { letter }).collect())
 }
 
-/// The pixels of an image, a cel or anything else that has some.
+/// The colors of an image. This looks at the sprite that it may be from.
 fn picture(value: Option<&Value>) -> mlua::Result<Option<Image>> {
-    let Some(data) = value.and_then(Value::as_userdata) else {
-        return Ok(None);
-    };
-    #[cfg(test)]
-    if let Ok(image) = data.borrow::<tests::Picture>() {
-        return Ok(Some(image.0.clone()));
-    }
-    // There is no other type with pixels yet.
-    let _: &AnyUserData = data;
-    Ok(None)
+    value.and_then(thing::<ImageRef>).map(|image| image.rgba()).transpose()
 }
 
 impl UserData for Context {
@@ -331,21 +324,15 @@ pub(super) mod tests {
     use super::*;
     use crate::app::{App, scripts::host::lend};
 
-    /// Stands for an image of a script.
-    pub(in crate::app::scripts) struct Picture(pub(in crate::app::scripts) Image);
-
-    impl UserData for Picture {}
-
     /// What a script leaves on a canvas of 10 by 8, from above.
     fn drawn(source: &str) -> (mlua::Result<()>, Vec<String>) {
         let mut app = App::new(&eframe::egui::Context::default());
         app.scripts.headless = true;
         let lua = app.scripts.lua().unwrap();
         let surface = Rc::new(RefCell::new(Surface::new(10, 8, 1.0)));
-        let picture = Image::from_pixels(2, 1, vec![[255, 0, 0, 255], [0, 0, 255, 255]]);
         let result = lend(&mut app, || {
             lua.globals().set("gc", Context::new(&surface))?;
-            lua.globals().set("picture", Picture(picture))?;
+            lua.load("picture = Image(2, 1) picture:putPixel(0, 0, 0xFF0000FF) picture:putPixel(1, 0, 0xFFFF0000)").exec()?;
             lua.load(source).exec()
         });
         let surface = surface.borrow();

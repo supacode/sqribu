@@ -14,6 +14,8 @@ mod writing;
 
 use std::{ffi::OsString, fmt, io::Write, path::PathBuf};
 
+pub(crate) use writing::Target;
+
 use options::{Argument, Flag, OPTIONS};
 use sprite_core::brand::{APP_NAME, APP_SLUG};
 

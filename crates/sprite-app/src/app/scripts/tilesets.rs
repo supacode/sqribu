@@ -4,10 +4,11 @@ use mlua::{FromLua, Lua, MetaMethod, UserData, UserDataFields, UserDataMethods, 
 use sprite_core::{Bounds, Document, MAX_TILES, Tileset, TilesetProperties};
 
 use super::{
+    cels::pixels_for,
     geometry::{Point, Rectangle, Size, whole},
-    lists::{List, Listed},
+    images::ImageRef,
     parts::{SpriteRef, gone, is_same, or_nil},
-    stand_in::{given_image, tile_image},
+    values::{List, Listed, thing},
 };
 
 /// A tileset, by its key.
@@ -41,7 +42,7 @@ impl TilesetRef {
         Self { sprite, key: tileset.key.number() }
     }
 
-    fn find(self, doc: &Document) -> mlua::Result<usize> {
+    pub(super) fn find(self, doc: &Document) -> mlua::Result<usize> {
         doc.sprite().tilesets().iter().position(|set| set.key.number() == self.key).ok_or_else(|| gone("tileset"))
     }
 
@@ -57,7 +58,7 @@ impl TilesetRef {
     }
 
     fn change(self, change: impl FnOnce(&mut TilesetProperties)) -> mlua::Result<()> {
-        self.sprite.step(|doc| {
+        self.sprite.change(|doc| {
             let index = self.find(doc)?;
             let mut properties = doc.sprite().tilesets()[index].properties();
             change(&mut properties);
@@ -105,7 +106,7 @@ impl UserData for TilesetRef {
         });
         methods.add_method("getTile", |lua, this, index: Value| {
             let index = this.place(&index)?;
-            or_nil(lua, index.map(|index| tile_image(*this, index)).transpose()?.flatten())
+            or_nil(lua, index.map(|index| ImageRef::of_tile(TileRef { tileset: *this, index })))
         });
     }
 }
@@ -115,11 +116,16 @@ impl UserData for TileRef {
         fields.add_meta_field("__name", "Tile");
         super::notes::fields(fields);
         fields.add_field_method_get("index", |_, this| Ok(this.index));
-        fields.add_field_method_get("image", |lua, this| or_nil(lua, tile_image(this.tileset, this.index)?));
+        fields.add_field_method_get("image", |lua, this| {
+            let exists = this.tileset.read(|set| this.index < set.tiles().len())?;
+            or_nil(lua, exists.then(|| ImageRef::of_tile(*this)))
+        });
         fields.add_field_method_set("image", |_, this, image: Value| {
-            let image = given_image(&image)?;
-            this.tileset.sprite.step(|doc| {
+            let image = thing::<ImageRef>(&image).ok_or_else(|| error("An image is needed here."))?;
+            let (picture, palette) = (image.read()?, image.palette()?);
+            this.tileset.sprite.change(|doc| {
                 let tileset = this.tileset.find(doc)?;
+                let image = pixels_for(doc.sprite(), &picture, &palette)?;
                 doc.set_tile_image(tileset, this.index, &image);
                 Ok(())
             })
@@ -197,7 +203,7 @@ fn wanted(sprite: SpriteRef, like: Value, count: &Value, lua: &Lua) -> mlua::Res
 pub(super) fn sprite_methods<M: UserDataMethods<SpriteRef>>(methods: &mut M) {
     methods.add_method("newTileset", |lua, this, (like, count): (Value, Value)| {
         let tileset = wanted(*this, like, &count, lua)?;
-        this.step(|doc| {
+        this.change(|doc| {
             doc.add_tileset(tileset);
             let sets = doc.sprite().tilesets();
             Ok(TilesetRef::new(*this, &sets[sets.len() - 1]))
@@ -208,7 +214,7 @@ pub(super) fn sprite_methods<M: UserDataMethods<SpriteRef>>(methods: &mut M) {
         if tileset.is_some_and(|tileset| tileset.sprite != *this) {
             return Err(error("the tileset belongs to another sprite"));
         }
-        this.step(|doc| {
+        this.change(|doc| {
             let index = match tileset {
                 Some(tileset) => tileset.find(doc)?,
                 None => {
@@ -228,7 +234,7 @@ pub(super) fn sprite_methods<M: UserDataMethods<SpriteRef>>(methods: &mut M) {
             Value::Nil => None,
             index => Some(whole(&index).and_then(|index| usize::try_from(index).ok()).filter(|index| *index > 0).ok_or_else(|| error("index must be equal to or greater than 1"))?),
         };
-        this.step(|doc| {
+        this.change(|doc| {
             let set = tileset.find(doc)?;
             let count = doc.sprite().tilesets()[set].tiles().len();
             if count >= MAX_TILES {
@@ -252,7 +258,7 @@ pub(super) fn sprite_methods<M: UserDataMethods<SpriteRef>>(methods: &mut M) {
         if index == Some(0) {
             return Err(error("tile index = 0 cannot be removed"));
         }
-        this.step(|doc| {
+        this.change(|doc| {
             let set = tileset.find(doc)?;
             let count = doc.sprite().tilesets()[set].tiles().len();
             let index = index.filter(|index| *index < count).ok_or_else(|| error("index out of bounds"))?;
@@ -340,5 +346,26 @@ mod tests {
         assert_eq!(run(&mut app, "app.sprite:deleteTileset(0) print(#app.sprite.tilesets)"), "0");
         assert!(app.document().active_tileset().is_none() && app.document().sprite().flatten(0) == before);
         assert_eq!(app.project.tile, Tile::EMPTY);
+    }
+
+    #[test]
+    fn images_of_tiles_are_live() {
+        let mut app = with_frames(1);
+        app.project.doc.add_tilemap(None, 8, 8);
+        let text = run(
+            &mut app,
+            "local s, l = app.sprite, app.layer local set = l.tileset print(set == s.tilesets[1], s.layers[1].tileset)
+             s:newTile(set) local before = s.undoHistory.undoSteps local i = set:tile(1).image
+             for x = 0, 7 do i:putPixel(x, 0, 0xFF0000FF) end
+             print(set:getTile(1):getPixel(7, 0) == 0xFF0000FF, s.undoHistory.undoSteps - before, i.id == set:getTile(1).id, i.id == set:getTile(0).id)
+             i:clear(0) print(i:isEmpty()) app.undo() print(i:isEmpty()) app.undo() print(i:isEmpty())
+             set:getTile(0):putPixel(0, 0, 0xFFFFFFFF) print(set:getTile(0):isEmpty())
+             local other, large = s:newTileset(set), s:newTileset(Rectangle(0, 0, 16, 16))
+             l.tileset = other print(l.tileset == other) l.tileset = 0 print(l.tileset == set) app.undo() print(l.tileset == other)
+             print(pcall(function() l.tileset = large end)) s:deleteTile(set, 1) print(pcall(i.getPixel, i, 0, 0))",
+        );
+        let expected = "true\tnil\ntrue\t1\ttrue\tfalse\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\n\
+                        false\ttest:9: The tiles of the other tileset have another size.\nfalse\ttest:9: This tile is gone.";
+        assert_eq!(text, expected);
     }
 }

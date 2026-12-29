@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::{CanvasError, Document, Image, LayerKind, MAX_SIZE, MAX_TILES, TRANSPARENT, TileFlips, Tileset, UserData, document::copy_name};
+use crate::{CanvasError, Document, Image, LayerKind, MAX_SIZE, MAX_TILES, Pixel, TRANSPARENT, TileFlips, Tileset, UserData, document::copy_name};
 
 /// What a tileset is called, and how its tiles are counted.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,6 +86,34 @@ impl Document {
         let bounds = set.tiles[0].bounds_at((0, 0));
         let new = Arc::new(Image::from_fn(bounds, |x, y| image.get(x, y).unwrap_or(TRANSPARENT)));
         self.named("Change Tile").edit(None, |state| state.sprite.tilesets[tileset].tiles[tile] = new);
+    }
+
+    /// Draws a pixel of a tile. All of these are one undo step until the next commit,
+    /// together with those of [`Self::write_cel`].
+    pub fn write_tile(&mut self, tileset: usize, tile: usize, (x, y): (i32, i32), pixel: Pixel) {
+        let image = &self.sprite().tilesets[tileset].tiles[tile];
+        let Some(index) = image.index(x, y).filter(|_| tile != 0 && image.get(x, y) != Some(pixel)) else {
+            return;
+        };
+        self.start_writing();
+        Arc::make_mut(&mut self.state.sprite.tilesets[tileset].tiles[tile]).replace(index, pixel);
+        self.everything_changed();
+    }
+
+    /// Has a tilemap go on with other tiles, which need to have the same size. Where
+    /// there is no tile with the number that is there, nothing shows.
+    pub fn set_layer_tileset(&mut self, layer: usize, tileset: usize) -> Result<(), CanvasError> {
+        let sets = &self.sprite().tilesets;
+        let Some((old, new)) = self.sprite().layers[layer].tileset().and_then(|old| Some((&sets[old], sets.get(tileset)?))) else {
+            return Ok(());
+        };
+        if (old.tile_width, old.tile_height) != (new.tile_width, new.tile_height) {
+            return Err(CanvasError::OtherTileSize);
+        }
+        if self.sprite().layers[layer].tileset() != Some(tileset) {
+            self.named("Change Tileset").edit(None, |state| state.sprite.layers[layer].kind = LayerKind::Tilemap { tileset });
+        }
+        Ok(())
     }
 
     /// Not if a locked layer uses it.

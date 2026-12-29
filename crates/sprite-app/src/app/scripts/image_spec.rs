@@ -44,6 +44,15 @@ impl Mode {
             ColorMode::Indexed { .. } => Self::Indexed,
         }
     }
+
+    /// How many bytes a pixel has.
+    pub(super) fn bytes(self) -> usize {
+        match self {
+            Self::Rgb | Self::Tilemap => 4,
+            Self::Gray => 2,
+            Self::Indexed => 1,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -62,7 +71,25 @@ impl Default for ImageSpec {
     }
 }
 
+/// The palette entry that means transparent, or 0.
+pub(super) fn mask_of(sprite: &Sprite) -> u32 {
+    match sprite.color_mode() {
+        ColorMode::Indexed { transparent } => transparent.into(),
+        _ => 0,
+    }
+}
+
 impl ImageSpec {
+    pub(super) fn of_sprite(sprite: &Sprite) -> Self {
+        Self {
+            mode: Mode::of_sprite(sprite),
+            width: sprite.width() as i32,
+            height: sprite.height() as i32,
+            mask: mask_of(sprite),
+            profile: sprite.color_profile().clone(),
+        }
+    }
+
     pub(super) fn of(value: &Value) -> mlua::Result<Self> {
         if let Some(other) = thing::<Self>(value) {
             return Ok(other);

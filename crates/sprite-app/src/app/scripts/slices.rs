@@ -5,7 +5,7 @@ use sprite_core::{Bounds, Document, Slice, SliceKey};
 
 use super::{
     geometry::{Point, Rectangle, text},
-    lists::{List, Listed},
+    values::{List, Listed},
     parts::{SpriteRef, gone, is_same, or_nil},
 };
 
@@ -34,7 +34,7 @@ impl SliceRef {
     }
 
     fn change(self, change: impl FnOnce(&mut Slice)) -> mlua::Result<()> {
-        self.sprite.step(|doc| {
+        self.sprite.change(|doc| {
             let index = self.find(doc)?;
             let mut slice = doc.sprite().slices()[index].clone();
             change(&mut slice);
@@ -98,7 +98,7 @@ pub(super) fn sprite_fields<F: UserDataFields<SpriteRef>>(fields: &mut F) {
 pub(super) fn sprite_methods<M: UserDataMethods<SpriteRef>>(methods: &mut M) {
     methods.add_method("newSlice", |lua, this, bounds: MultiValue| {
         let Rectangle(bounds) = Rectangle::of(&bounds, lua)?;
-        this.step(|doc| {
+        this.change(|doc| {
             let index = doc.put_slice(Slice::new("Slice".into(), [0, 0, 255, 255], bounds));
             Ok(SliceRef::new(*this, &doc.sprite().slices()[index]))
         })
@@ -108,7 +108,7 @@ pub(super) fn sprite_methods<M: UserDataMethods<SpriteRef>>(methods: &mut M) {
         if slice.is_some_and(|slice| slice.sprite != *this) {
             return Err(mlua::Error::runtime("the slice doesn't belong to the sprite"));
         }
-        this.step(|doc| {
+        this.change(|doc| {
             let index = match (slice, text(&which)) {
                 (Some(slice), _) => slice.find(doc)?,
                 (None, name) => {

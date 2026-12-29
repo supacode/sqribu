@@ -54,7 +54,7 @@ impl Pixels {
     fn set(&mut self, new: Option<Selection>) -> mlua::Result<()> {
         match self {
             Self::Own(selection) => *selection = new,
-            Self::Of(sprite) => sprite.step(|doc| {
+            Self::Of(sprite) => sprite.change(|doc| {
                 doc.select(new);
                 Ok(())
             })?,

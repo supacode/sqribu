@@ -635,8 +635,21 @@ often they are made, and turns them off.
 
 ## Scripts
 
-Scripts in Lua can use these parts of a sprite and of Sprite:
+Scripts are written in Lua. Names and constants are the ones that many
+scripts for pixel art use already, so those often run as they are.
 
+- **Colors**: `Color` takes red, green and blue, hue and saturation, a gray or a palette
+  entry, and turns one into the other. `app.pixelColor` does the same for the plain
+  numbers in images, and `ImageSpec` and `ColorSpace` say what an image is like.
+- **Sprites**: `Sprite(32, 32)` makes one, `app.open("hero.png")` opens one, and `app.sprites`
+  has all that are open. They can be resized, cropped, flattened, saved and closed.
+- **Layers and frames** can be added, moved, changed and deleted, with groups, tilemaps,
+  blend modes and durations.
+- **Cels and images**: a cel has a place, an opacity and an image, which may be smaller than
+  the sprite. Images can also be made on their own. They have single pixels to read and set,
+  and can be drawn into each other, resized, flipped and saved.
+- `app.sprite`, `app.layer`, `app.frame`, `app.cel` and `app.image` are the active ones, and
+  can be set to others. `app.fgColor` and `app.bgColor` are what is drawn with.
 - **Versions**: `app.version` is what scripts compare with `Version("1.3")`, and
   `app.apiVersion` is a number that goes up. `Uuid()` makes unique IDs.
 - **Palettes**: `sprite.palettes` has one for each frame where the palette changes, and
@@ -659,6 +672,17 @@ Scripts in Lua can use these parts of a sprite and of Sprite:
   in `data`, and `properties`, which take numbers, texts, tables, points and so on.
   `properties("me/my-script")` are those of an extension. Changing properties is only an undo step
   within `app.transaction`, so scripts can remember things without getting in the way.
+- Every change can be undone. All pixels that a script draws in a row are one step, and so is
+  everything in `app.transaction`.
+
+  ```lua
+  local sprite = Sprite(16, 16)
+  local image = app.image
+  for x = 0, 15 do
+    image:drawPixel(x, x, Color{ h=x * 20, s=1, v=1 })
+  end
+  sprite:saveAs("rainbow.png")
+  ```
 
 Scripts can put together dialogs of their own: `Dialog("Title")` with labels, fields for text
 and numbers, sliders, lists, colors, shades, files, boxes to check, buttons, separators and tabs.
@@ -743,15 +767,6 @@ sprite --help                      # all options
 - Options can start with one or two dashes, and have their value behind a space or a `=`.
   What comes after `--` is always a file.
 - On macOS, the program is in the app: `Sprite.app/Contents/MacOS/sprite`.
-
-## Scripts
-
-Scripts are written in Lua. Names and constants are the ones that many
-scripts for pixel art use already, so those often run as they are.
-
-- **Colors**: `Color` takes red, green and blue, hue and saturation, a gray or a palette
-  entry, and turns one into the other. `app.pixelColor` does the same for the plain
-  numbers in images, and `ImageSpec` and `ColorSpace` say what an image is like.
 
 ## Build and run
 

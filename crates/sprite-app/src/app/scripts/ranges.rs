@@ -6,11 +6,13 @@ use sprite_core::Document;
 
 use super::{
     super::App,
+    frames::FrameRef,
     geometry::whole,
     host,
+    images::ImageRef,
     parts::{CelRef, LayerRef, SpriteRef, gone, is_same, or_nil},
     slices::SliceRef,
-    stand_in::{cel_image, frame, frame_number, has_cel},
+    values::frame_place,
 };
 
 /// What was selected, by the number that scripts know it as.
@@ -127,12 +129,12 @@ impl Range {
         let doc = app.document();
         let (kind, layers, frames) = app.script_range();
         let places = layers.iter().flat_map(|layer| frames.iter().map(|frame| (*layer, *frame)));
-        let cels = places.filter(|(layer, frame)| has_cel(doc, *layer, *frame));
+        let cels = places.filter_map(|(layer, frame)| CelRef::at(sprite, doc.sprite(), layer, frame));
         let colors = doc.sprite().palette().len();
         Self {
             sprite: Some(sprite),
             kind,
-            cels: cels.map(|(layer, frame)| CelRef::new(sprite, doc, layer, frame)).collect(),
+            cels: cels.collect(),
             layers: layers.iter().map(|layer| LayerRef::new(sprite, doc, *layer)).collect(),
             colors: app.selected_colors().into_iter().filter(|place| *place < colors).collect(),
             tiles: app.selected_tiles(),
@@ -156,13 +158,13 @@ impl Range {
         Ok(())
     }
 
-    /// Pictures of the cels, once for linked ones.
+    /// The images of the cels, once for linked ones.
     fn images(&self, lua: &Lua, wanted: impl Fn(&Document, usize) -> bool) -> mlua::Result<Table> {
         let mut known = std::collections::HashSet::new();
         let table = lua.create_table()?;
         for cel in self.cels.iter().filter(|cel| known.insert(cel.key)) {
             if cel.doc(|doc, layer, _| Ok(wanted(doc, layer)))? {
-                table.raw_push(cel_image(*cel)?)?;
+                table.raw_push(ImageRef::of_cel(*cel))?;
             }
         }
         Ok(table)
@@ -212,11 +214,11 @@ impl UserData for Range {
             })
         });
         fields.add_field_method_get("frames", |_, this| match this.sprite {
-            Some(sprite) => Ok(this.frames.iter().map(|place| frame(sprite, *place)).collect()),
+            Some(sprite) => Ok(this.frames.iter().map(|place| FrameRef::new(sprite, *place)).collect()),
             None => Ok(Vec::new()),
         });
         fields.add_field_method_set("frames", |_, this, value: Value| {
-            let frames = values(&value)?.iter().filter_map(|frame| usize::try_from(frame_number(frame)).ok()).collect();
+            let frames = values(&value)?.iter().filter_map(|frame| usize::try_from(frame_place(frame)).ok()).collect();
             this.change(|app| {
                 let count = app.document().sprite().frames().len();
                 let frames = sorted(frames).into_iter().filter(|frame| *frame < count).collect();
@@ -275,7 +277,7 @@ impl UserData for Range {
                 }
             }
             this.sprite()?;
-            Ok(usize::try_from(frame_number(&what)).is_ok_and(|frame| this.frames.contains(&frame)))
+            Ok(usize::try_from(frame_place(&what)).is_ok_and(|frame| this.frames.contains(&frame)))
         });
         let has = |places: &[usize], place: &Value| {
             whole(place).and_then(|place| usize::try_from(place).ok()).is_some_and(|place| places.contains(&place))

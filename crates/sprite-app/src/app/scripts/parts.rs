@@ -2,8 +2,8 @@
 //! as long as it likes, so they only have the number of what they are about, and
 //! look for it whenever they are used.
 
-use mlua::{IntoLua, Lua, MetaMethod, UserData, UserDataFields, UserDataMethods, Value};
-use sprite_core::Document;
+use mlua::{IntoLua, Lua, Value};
+use sprite_core::{Document, Sprite};
 
 use super::{
     super::{App, projects::Project},
@@ -29,7 +29,8 @@ pub(super) struct LayerRef {
     pub(super) key: u64,
 }
 
-/// A cel, by its key. Linked ones have the same, so there is the frame, too.
+/// A cel, by its key. Linked cels have the same one, so the frame says which of
+/// them it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct CelRef {
     pub(super) sprite: SpriteRef,
@@ -39,17 +40,54 @@ pub(super) struct CelRef {
 
 impl SpriteRef {
     /// The one that is showing. The empty one that is there while nothing is open
-    /// does not count.
+    /// does not count, and neither does one that a script has turned away from.
     pub(super) fn active(app: &App) -> Option<Self> {
-        (!app.project.is_unused()).then(|| Self(app.project.id()))
+        let id = app.project.id();
+        (!app.project.is_unused() && app.scripts.turned_from != Some(id)).then_some(Self(id))
     }
 
     pub(super) fn with<R>(self, use_it: impl FnOnce(&mut Project) -> mlua::Result<R>) -> mlua::Result<R> {
-        host::with(|app| use_it(app.project_with(self.0).ok_or_else(|| gone("sprite"))?))
+        host::with(|app| {
+            let background = app.secondary.color;
+            let project = app.project_with(self.0).ok_or_else(|| gone("sprite"))?;
+            project.doc.set_background_color(background);
+            use_it(project)
+        })
     }
 
     pub(super) fn doc<R>(self, use_it: impl FnOnce(&mut Document) -> mlua::Result<R>) -> mlua::Result<R> {
         self.with(|project| use_it(&mut project.doc))
+    }
+
+    /// Looks at the sprite, with everything that was drawn so far.
+    pub(super) fn look<R>(self, use_it: impl FnOnce(&Sprite) -> mlua::Result<R>) -> mlua::Result<R> {
+        self.doc(|doc| {
+            doc.settle_writing();
+            use_it(doc.sprite())
+        })
+    }
+
+    /// Changes the sprite, as an undo step of its own.
+    pub(super) fn change<R>(self, use_it: impl FnOnce(&mut Document) -> mlua::Result<R>) -> mlua::Result<R> {
+        self.doc(|doc| {
+            doc.commit();
+            let result = use_it(doc);
+            doc.commit();
+            result
+        })
+    }
+
+    /// Goes to the tab of the sprite.
+    pub(super) fn select(self) -> mlua::Result<()> {
+        host::with(|app| {
+            let place = (0..app.project_count()).find(|place| app.project_at(*place).id() == self.0);
+            let place = place.ok_or_else(|| gone("sprite"))?;
+            app.scripts.turned_from = None;
+            if place != app.active_project() {
+                app.select_project(place);
+            }
+            Ok(())
+        })
     }
 }
 
@@ -70,28 +108,67 @@ impl LayerRef {
             use_it(doc, layer)
         })
     }
+
+    /// Looks at the layer, with everything that was drawn so far.
+    pub(super) fn look<R>(self, use_it: impl FnOnce(&Sprite, usize) -> mlua::Result<R>) -> mlua::Result<R> {
+        self.doc(|doc, layer| {
+            doc.settle_writing();
+            use_it(doc.sprite(), layer)
+        })
+    }
+
+    /// Changes the layer, as an undo step of its own.
+    pub(super) fn change<R>(self, use_it: impl FnOnce(&mut Document, usize) -> mlua::Result<R>) -> mlua::Result<R> {
+        self.sprite.change(|doc| {
+            let layer = self.find(doc)?;
+            use_it(doc, layer)
+        })
+    }
 }
 
 impl CelRef {
-    pub(super) fn new(sprite: SpriteRef, doc: &Document, layer: usize, frame: usize) -> Self {
-        Self { sprite, key: doc.sprite().layers()[layer].cel_key(frame).number(), frame }
+    /// The cel of a layer on a frame, if there is one.
+    pub(super) fn at(sprite: SpriteRef, of: &Sprite, layer: usize, frame: usize) -> Option<Self> {
+        (frame < of.frames().len() && of.has_cel(layer, frame))
+            .then(|| Self { sprite, key: of.layers()[layer].cel_key(frame).number(), frame })
     }
 
-    /// The layer and the frame where the cel is now. Of linked ones, that is the
-    /// one on the same frame, or else the first.
+    /// The layer and the frame where the cel is now.
     pub(super) fn find(self, doc: &Document) -> mlua::Result<(usize, usize)> {
-        let frames = doc.sprite().frames().len();
-        let mut layers = doc.sprite().layers().iter().enumerate();
-        let found = layers.find_map(|(index, layer)| {
-            let is_here = |frame: &usize| layer.cel_key(*frame).number() == self.key;
-            let same = Some(self.frame).filter(|frame| *frame < frames).filter(is_here);
-            Some((index, same.or_else(|| (0..frames).find(is_here))?))
-        });
-        found.ok_or_else(|| gone("cel"))
+        let sprite = doc.sprite();
+        let is_it = |layer: usize, frame: usize| {
+            let layer = &sprite.layers()[layer];
+            !layer.is_group() && layer.cel_key(frame).number() == self.key
+        };
+        let layers = 0..sprite.layers().len();
+        let here = layers.clone().find(|layer| self.frame < sprite.frames().len() && is_it(*layer, self.frame));
+        let here = here.map(|layer| (layer, self.frame));
+        // It may have moved, or frames before it have.
+        let anywhere = || {
+            layers.flat_map(|layer| (0..sprite.frames().len()).map(move |frame| (layer, frame)))
+                .filter(|(layer, frame)| is_it(*layer, *frame))
+                .min_by_key(|(_, frame)| frame.abs_diff(self.frame))
+        };
+        here.or_else(anywhere).filter(|(layer, frame)| sprite.has_cel(*layer, *frame)).ok_or_else(|| gone("cel"))
     }
 
     pub(super) fn doc<R>(self, use_it: impl FnOnce(&mut Document, usize, usize) -> mlua::Result<R>) -> mlua::Result<R> {
         self.sprite.doc(|doc| {
+            let (layer, frame) = self.find(doc)?;
+            use_it(doc, layer, frame)
+        })
+    }
+
+    pub(super) fn look<R>(self, use_it: impl FnOnce(&Sprite, usize, usize) -> mlua::Result<R>) -> mlua::Result<R> {
+        self.doc(|doc, layer, frame| {
+            doc.settle_writing();
+            use_it(doc.sprite(), layer, frame)
+        })
+    }
+
+    /// Changes the cel, as an undo step of its own.
+    pub(super) fn change<R>(self, use_it: impl FnOnce(&mut Document, usize, usize) -> mlua::Result<R>) -> mlua::Result<R> {
+        self.sprite.change(|doc| {
             let (layer, frame) = self.find(doc)?;
             use_it(doc, layer, frame)
         })
@@ -101,44 +178,6 @@ impl CelRef {
 /// Whether something in Lua is the same thing as this.
 pub(super) fn is_same<T: PartialEq + 'static>(this: &T, other: &Value) -> bool {
     other.as_userdata().is_some_and(|data| data.borrow::<T>().is_ok_and(|other| *other == *this))
-}
-
-impl UserData for SpriteRef {
-    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
-        fields.add_meta_field("__name", "Sprite");
-        fields.add_field_method_get("width", |_, this| this.doc(|doc| Ok(doc.sprite().width())));
-        fields.add_field_method_get("height", |_, this| this.doc(|doc| Ok(doc.sprite().height())));
-        super::sprite_parts::fields(fields);
-        super::notes::fields(fields);
-    }
-
-    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        super::lenient(methods);
-        methods.add_meta_method(MetaMethod::Eq, |_, this, other: Value| Ok(is_same(this, &other)));
-        super::sprite_parts::methods(methods);
-        super::notes::methods(methods);
-    }
-}
-
-impl UserData for LayerRef {
-    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
-        fields.add_meta_field("__name", "Layer");
-        super::notes::fields(fields);
-        fields.add_field_method_get("sprite", |_, this| Ok(this.sprite));
-        fields.add_field_method_get("name", |_, this| this.doc(|doc, layer| Ok(doc.sprite().layers()[layer].name.clone())));
-        fields.add_field_method_set("name", |_, this, name: String| {
-            this.doc(|doc, layer| {
-                doc.rename_layer(layer, &name);
-                Ok(())
-            })
-        });
-    }
-
-    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        super::lenient(methods);
-        methods.add_meta_method(MetaMethod::Eq, |_, this, other: Value| Ok(is_same(this, &other)));
-        super::notes::methods(methods);
-    }
 }
 
 /// Something in Lua, or nil.
