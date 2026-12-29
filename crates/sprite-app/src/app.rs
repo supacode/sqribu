@@ -2007,7 +2007,11 @@ impl App {
             Command::ToggleSection(section) => {
                 self.layout.set_open(section, !self.layout.is_open(section));
             }
-            Command::ResetLayout => self.layout = Layout::default(),
+            Command::ResetLayout => {
+                self.layout = Layout::default();
+                // It is hidden there, as there may be nothing to show.
+                self.layout.set_open(Section::Files, self.files.folder().is_some());
+            }
             Command::ToggleLightMode => theme::set_light(ctx, !theme::is_light()),
             Command::Shortcuts => self.dialog = Some(Dialog::Shortcuts),
         }

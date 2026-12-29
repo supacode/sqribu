@@ -4386,6 +4386,30 @@ fn a_folder_shows_and_opens_its_files() {
 }
 
 #[test]
+fn resetting_the_layout_keeps_an_open_folder_in_view() {
+    let folder = art_folder("reset");
+    let mut harness = harness();
+    menu(&mut harness, "View", "Reset Layout");
+    assert!(section(&harness, "Files").is_none());
+
+    open_folder(&mut harness, &folder);
+    let before = section(&harness, "Files");
+    menu(&mut harness, "View", "Reset Layout");
+    assert_eq!(section(&harness, "Files"), before);
+    assert!(files(&harness).contains(&"hero.aseprite".to_owned()));
+    // Also if it was hidden.
+    menu_check(&mut harness, "Files");
+    assert!(section(&harness, "Files").is_none());
+    menu(&mut harness, "View", "Reset Layout");
+    assert_eq!(section(&harness, "Files"), before);
+
+    menu(&mut harness, "File", "Close Folder");
+    menu(&mut harness, "View", "Reset Layout");
+    assert!(section(&harness, "Files").is_none());
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn all_folders_collapse_at_once() {
     let folder = art_folder("collapse");
     std::fs::create_dir_all(folder.join("enemies/bosses")).unwrap();
