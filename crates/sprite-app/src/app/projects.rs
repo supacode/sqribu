@@ -19,7 +19,7 @@ use super::{
     corners::Corners,
     frame_selection::FrameSelection,
     display::ArtworkEdges,
-    second_view::SecondView,
+    second_view::Views,
     text::Typing,
     export::{GifSettings, LastExport, SheetSettings, StillSettings},
     menu::{Entry, Menu},
@@ -69,7 +69,7 @@ pub(super) struct Project {
     /// Until it is kept open.
     pub(super) preview: Option<Preview>,
     pub(super) canvas: Canvas,
-    pub(super) second: Option<SecondView>,
+    pub(super) views: Views,
     pub(super) flash: Option<super::flash::Flash>,
     pub(super) cel_pictures: super::cel_pictures::CelPictures,
     pub(super) thumbnails: Thumbnails,
@@ -119,7 +119,7 @@ impl Project {
         Self {
             id,
             canvas: Canvas::new(ctx, doc.sprite()),
-            second: None,
+            views: Views::default(),
             doc,
             path,
             known: None,
@@ -211,13 +211,14 @@ pub(super) struct Closed {
 /// What was done with the tabs.
 #[derive(Clone)]
 pub(super) enum TabAction {
-    Select(usize),
+    /// A view of a sprite.
+    Select(usize, usize),
     KeepOpen(usize),
-    Close(usize),
-    CloseOthers(usize),
-    CloseAfter(usize),
+    Close(usize, usize),
+    CloseOthers(usize, usize),
+    CloseAfter(usize, usize),
     /// Selects the tab first.
-    Run(usize, Command),
+    Run(usize, usize, Command),
     CopyPath(PathBuf),
     Reveal(PathBuf),
 }
@@ -382,11 +383,41 @@ impl App {
         self.show_tab();
     }
 
+    /// Goes to a view of a sprite, which has a tab of its own.
+    fn select_view(&mut self, index: usize, view: usize) {
+        self.select_project(index);
+        if view != self.project.views.selected() {
+            self.end_drag();
+            self.project.select_view(view);
+        }
+    }
+
+    /// Closes the tab of a view. The sprite goes with the last one.
+    pub(super) fn close_view(&mut self, index: usize, view: usize) {
+        if self.project_at(index).views.count() == 1 {
+            return self.close_tabs([index]);
+        }
+        if index == self.position {
+            self.end_drag();
+        }
+        let id = self.project_at(index).id;
+        if let Some(project) = self.project_with(id) {
+            project.close_view(view);
+        }
+    }
+
     /// Goes to the next or previous tab, wrapping around.
     pub(super) fn step_project(&mut self, forward: bool) {
+        let view = self.project.views.selected();
+        let next = if forward { Some(view + 1) } else { view.checked_sub(1) };
+        if let Some(next) = next.filter(|next| *next < self.project.views.count()) {
+            return self.select_view(self.position, next);
+        }
         let count = self.project_count();
         let step = if forward { 1 } else { count - 1 };
-        self.select_project((self.position + step) % count);
+        let index = (self.position + step) % count;
+        let last = self.project_at(index).views.count() - 1;
+        self.select_view(index, if forward { 0 } else { last });
     }
 
     /// Closes tabs, asking about each one that has unsaved changes. Cancelling
@@ -591,7 +622,10 @@ impl App {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     let mut rects = Vec::new();
                     for index in 0..self.project_count() {
-                        rects.push(self.tab(ui, index, &mut action));
+                        // The views of a sprite stay together.
+                        let views = 0..self.project_at(index).views.count();
+                        let tabs = views.map(|view| self.tab(ui, index, view, &mut action));
+                        rects.push(tabs.reduce(Rect::union).unwrap_or(Rect::NOTHING));
                     }
                     self.drag_tab(ui, &rects);
                     self.tab_places = rects;
@@ -612,20 +646,23 @@ impl App {
     /// Returns the command that is left to run, if any.
     pub(super) fn run_on_tab(&mut self, action: TabAction) -> Option<Command> {
         match action {
-            TabAction::Select(index) => self.select_project(index),
+            TabAction::Select(index, view) => self.select_view(index, view),
             TabAction::KeepOpen(index) => {
                 self.select_project(index);
                 self.keep_open();
             }
-            TabAction::Close(index) => self.close_tabs([index]),
-            TabAction::CloseOthers(index) => {
+            TabAction::Close(index, view) => self.close_view(index, view),
+            TabAction::CloseOthers(index, view) => {
+                self.select_view(index, view);
+                self.project.keep_only_view(view);
                 self.close_tabs((0..self.project_count()).filter(|tab| *tab != index));
             }
-            TabAction::CloseAfter(index) => {
+            TabAction::CloseAfter(index, view) => {
+                (view + 1..self.project_at(index).views.count()).rev().for_each(|view| self.close_view(index, view));
                 self.close_tabs(index + 1..self.project_count());
             }
-            TabAction::Run(index, chosen) => {
-                self.select_project(index);
+            TabAction::Run(index, view, chosen) => {
+                self.select_view(index, view);
                 return Some(chosen);
             }
             TabAction::CopyPath(path) => self.ctx.copy_text(path.display().to_string()),
@@ -638,14 +675,18 @@ impl App {
         None
     }
 
-    fn tab(&mut self, ui: &mut Ui, index: usize, action: &mut Option<TabAction>) -> Rect {
+    fn tab(&mut self, ui: &mut Ui, index: usize, view: usize, action: &mut Option<TabAction>) -> Rect {
         let project = self.project_at(index);
-        let selected = index == self.position;
-        let name = project.file_name();
+        let selected = index == self.position && view == project.views.selected();
+        let mut name = project.file_name();
+        if view > 0 {
+            name += &format!(":{}", view + 1);
+        }
         let modified = project.doc.is_modified();
         let path = project.path.clone();
         let preview = project.preview.is_some();
-        let id = Id::unique(("project", project.id));
+        let project_id = Id::unique(("project", project.id));
+        let id = if view == 0 { project_id } else { project_id.with(view) };
 
         let color = if selected { theme::colors().text } else { theme::colors().muted };
         let mut job = LayoutJob::simple_singleline(name.clone(), FontId::proportional(13.0), color);
@@ -687,15 +728,15 @@ impl App {
         }
 
         if close.clicked() || response.middle_clicked() {
-            *action = Some(TabAction::Close(index));
+            *action = Some(TabAction::Close(index, view));
         } else if preview && clicked_twice(&response) {
             *action = Some(TabAction::KeepOpen(index));
         } else if response.clicked() {
-            *action = Some(TabAction::Select(index));
+            *action = Some(TabAction::Select(index, view));
         }
         if response.drag_started_by(egui::PointerButton::Primary) {
-            *action = Some(TabAction::Select(index));
-            self.dragged_tab = Some(id);
+            *action = Some(TabAction::Select(index, view));
+            self.dragged_tab = Some(project_id);
         }
         if selected && std::mem::take(&mut self.scroll_to_tab) {
             ui.scroll_to_rect(rect, None);
@@ -703,12 +744,12 @@ impl App {
         let whole = response.union(close);
         if self.has_system_menus() {
             if whole.secondary_clicked() {
-                let menu = self.tab_menu(index, path.as_deref());
+                let menu = self.tab_menu(index, view, path.as_deref());
                 self.open_system_menu(menus::Opening::Tab(menu), None);
             }
         } else {
             whole.context_menu(|ui| {
-                if let Some(chosen) = self.tab_menu(index, path.as_deref()).show(ui) {
+                if let Some(chosen) = self.tab_menu(index, view, path.as_deref()).show(ui) {
                     *action = Some(chosen);
                 }
             });
@@ -723,12 +764,13 @@ impl App {
         rect
     }
 
-    fn tab_menu(&self, index: usize, path: Option<&Path>) -> Menu<TabAction> {
+    fn tab_menu(&self, index: usize, view: usize, path: Option<&Path>) -> Menu<TabAction> {
         let mut menu = Menu::default();
-        let run = |command| self.entry(command).map(|command| TabAction::Run(index, command));
+        let run = |command| self.entry(command).map(|command| TabAction::Run(index, view, command));
         menu.add(run(Command::Save));
         menu.add(run(Command::SaveAs));
         menu.add(run(Command::DuplicateSprite { merged: false }));
+        menu.add(run(Command::DuplicateView));
         menu.separator();
         // Only for sprites that have a file.
         let (saved, path) = (path.is_some(), path.unwrap_or(Path::new("")).to_owned());
@@ -740,12 +782,12 @@ impl App {
         if self.project_at(index).preview.is_some() {
             menu.add(Entry::new(icon::PUSH_PIN, "Keep Open", true, TabAction::KeepOpen(index)));
         }
-        let count = self.project_count();
-        menu.add(self.entry(Command::CloseTab).map(|_| TabAction::Close(index)));
-        let others = TabAction::CloseOthers(index);
-        menu.add(Entry::new(icon::X_CIRCLE, "Close Others", count > 1, others));
-        let (label, after) = ("Close Tabs to the Right", TabAction::CloseAfter(index));
-        menu.add(Entry::new(icon::ARROW_LINE_RIGHT, label, index + 1 < count, after));
+        let (count, views) = (self.project_count(), self.project_at(index).views.count());
+        menu.add(self.entry(Command::CloseTab).map(|_| TabAction::Close(index, view)));
+        let others = TabAction::CloseOthers(index, view);
+        menu.add(Entry::new(icon::X_CIRCLE, "Close Others", count > 1 || views > 1, others));
+        let (label, after) = ("Close Tabs to the Right", TabAction::CloseAfter(index, view));
+        menu.add(Entry::new(icon::ARROW_LINE_RIGHT, label, index + 1 < count || view + 1 < views, after));
         menu.add(run(Command::CloseAllTabs));
         menu
     }
@@ -805,17 +847,22 @@ impl App {
         let Some(dragged) = self.dragged_tab else {
             return;
         };
+        let is_showing = Id::unique(("project", self.project.id)) == dragged;
+        let pointer = ui.input(|i| i.pointer.interact_pos());
         if !ui.input(|i| i.pointer.any_down()) {
             self.dragged_tab = None;
+            if let Some(pos) = pointer.filter(|_| is_showing) {
+                self.drag_view(ui, pos, true);
+            }
             return;
         }
         // Selecting it happens after the tabs have been drawn.
-        if Id::unique(("project", self.project.id)) != dragged {
+        if !is_showing {
             return;
         }
         self.reorder = Some(Reorder::Project);
         ui.set_cursor_icon(CursorIcon::Grabbing);
-        let Some(pos) = ui.input(|i| i.pointer.interact_pos()) else {
+        let Some(pos) = pointer.filter(|pos| !self.drag_view(ui, *pos, false)) else {
             return;
         };
         // Only as far that it still is under the pointer afterwards.

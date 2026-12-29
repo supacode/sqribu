@@ -554,6 +554,7 @@ fn symbol(icon: &str) -> &'static str {
         icon::RULER => "ruler",
         icon::COLUMNS => "rectangle.split.2x1",
         icon::ROWS => "rectangle.split.1x2",
+        icon::BROWSERS => "rectangle.on.rectangle",
         icon::LIFEBUOY => "lifepreserver",
         _ => "",
     }

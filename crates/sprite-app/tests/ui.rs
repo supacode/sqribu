@@ -6253,6 +6253,65 @@ fn a_second_view_of_the_same_sprite() {
     assert!(harness.query_by_label("Size of the views").is_none());
 }
 
+#[test]
+fn views_have_tabs() {
+    let mut harness = harness();
+    let rect = |harness: &Harness<'_, Option<App>>| app(harness).sprite_rect();
+    let selected = |harness: &Harness<'_, Option<App>>| {
+        let mut tabs = harness.query_all_by_role(Role::Tab).map(|tab| tab.accesskit_node());
+        tabs.find(|tab| tab.toggled() == Some(Toggled::True) && tab.label().unwrap_or_default().contains(".ase")).unwrap().label().unwrap()
+    };
+    stroke(&mut harness, (3, 4), (3, 4));
+    press(&mut harness, Modifiers::COMMAND, Key::Equals);
+    let zoomed = rect(&harness);
+    menu(&mut harness, "View", "Show on Canvas");
+    click(&mut harness, "Duplicate View");
+    assert_eq!(tabs(&harness), ["Untitled.aseprite", "Untitled.aseprite:2"]);
+    assert_eq!((selected(&harness), rect(&harness), app(&harness).project_count()), ("Untitled.aseprite:2".into(), zoomed, 1));
+    // Each has its own zoom, and all show the same sprite.
+    press(&mut harness, Modifiers::COMMAND, Key::Equals);
+    let larger = rect(&harness);
+    assert!(larger.width() > zoomed.width());
+    stroke(&mut harness, (16, 16), (16, 16));
+    click(&mut harness, "Untitled.aseprite");
+    assert_eq!((rect(&harness), colored(&harness).len()), (zoomed, 2));
+    press(&mut harness, Modifiers::CTRL, Key::Tab);
+    assert_eq!((selected(&harness), rect(&harness)), ("Untitled.aseprite:2".into(), larger));
+
+    // Held over an edge of the canvas, a tab goes to that side.
+    let tab = harness.get_by_label("Untitled.aseprite:2").rect().center();
+    let canvas = harness.get_by_label("New sprite").rect().center().x;
+    button(&mut harness, tab, true);
+    harness.event(Event::PointerMoved(Pos2::new(canvas, 300.0)));
+    harness.run_steps(2);
+    let left = harness.get_by_label("Untitled.aseprite").rect().left() + 20.0;
+    harness.event(Event::PointerMoved(Pos2::new(left, 300.0)));
+    harness.run_steps(2);
+    button(&mut harness, Pos2::new(left, 300.0), false);
+    harness.run();
+    let divider = harness.get_by_label("Size of the views").rect();
+    assert!(divider.height() > divider.width());
+    harness.event(Event::PointerMoved(Pos2::new(left, 300.0)));
+    harness.run();
+    assert_eq!(selected(&harness), "Untitled.aseprite:2");
+    // Clicking in the other one selects its tab.
+    let other = divider.center() + Vec2::new(100.0, 0.0);
+    button(&mut harness, other, true);
+    button(&mut harness, other, false);
+    harness.run();
+    assert_eq!(selected(&harness), "Untitled.aseprite");
+
+    // Closing a view asks nothing and leaves the sprite, until it is the last.
+    press(&mut harness, Modifiers::COMMAND, Key::W);
+    assert!(harness.query_by_label("Save changes?").is_none() && harness.query_by_label("Size of the views").is_none());
+    assert_eq!(tabs(&harness), ["Untitled.aseprite"]);
+    assert!(colored(&harness).len() >= 2);
+    press(&mut harness, Modifiers::COMMAND, Key::W);
+    harness.get_by_label("Save changes?");
+    click(&mut harness, "Cancel");
+    assert_eq!(tabs(&harness), ["Untitled.aseprite"]);
+}
+
 /// The line at the bottom: what is under the pointer and what is measured.
 #[test]
 fn facts_about_the_pointer_and_what_is_dragged() {

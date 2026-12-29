@@ -81,6 +81,7 @@ impl App {
         for side in [ViewSide::Beside, ViewSide::Below] {
             self.check_item(&mut show, self.has_second_view(side), Command::ToggleSecondView(side));
         }
+        self.item(&mut show, Command::DuplicateView);
         menu.submenu(icon::EYE, "Show on Canvas", show);
     }
 

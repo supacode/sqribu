@@ -292,6 +292,11 @@ often they are made, and turns them off.
   draw on a detail and see all of it. Everything works in both, and what you do in one shows in
   the other. The blue line on top marks the one that the zoom buttons are about. Drag the
   line between them, or double-click it for equal halves. Choose the entry again to close it.
+- **Several views**: Duplicate View, in the same place and in the menu of a tab, opens another
+  tab for the same sprite, with the same zoom at first. Each goes on with its own zoom, position
+  and frame. Drag such a tab to an edge of the canvas to see it next to the one before.
+  Closing one leaves the sprite open and asks nothing, until it is the last. If the tabs of
+  a folder are kept for the next time, so are the views of its saved sprites.
 - **Only the preview**: F8 fills the window with the sprite and nothing else, or the screen
   together with full screen. Enter plays it, the arrow keys go through the frames, and it
   zooms and pans like the canvas. A click or Escape goes back.
