@@ -21,6 +21,11 @@ use crate::{
 
 const GIF: &[&str] = &["gif"];
 const JSON: &str = "json";
+/// What tags are called unless told otherwise.
+const TAG_NAME: &str = "{tag}";
+/// What names of frames can have in them.
+const MARKS: &str = "Can have {title}, {layer}, {group}, {tag}, {frame}, {tagframe}, {duration} \
+                     and {extension}. {frame001} counts from 1 with three digits.";
 /// Most times that a GIF can be enlarged.
 const MAX_SCALE: u32 = 20;
 /// Longest side of the picture of a sheet in the dialog, in pixels.
@@ -51,6 +56,8 @@ pub(super) struct SheetSettings {
     data: Option<SheetData>,
     /// What frames are called in the data. Empty for the usual.
     pattern: String,
+    /// The same for tags.
+    tag_pattern: String,
 }
 
 /// An animation playing in the dialog.
@@ -406,6 +413,11 @@ impl App {
         if let Some(chosen) = self.list_field(ui, whole, "Trim", &names, chosen) {
             options.trim = trims[chosen];
         }
+        if options.trim != SheetTrim::None {
+            ui.add_space(4.0);
+            check_box(ui, &mut options.trim_to_grid, "Only whole cells of the grid")
+                .on_hover_text("Trims by the grid of the sprite, instead of pixel by pixel");
+        }
     }
 
     /// So many that rows and columns get about equally long.
@@ -481,16 +493,18 @@ impl App {
         }
         if settings.data.is_some() {
             ui.add_space(4.0);
-            let label = ui.colored_label(theme::colors().muted, "Names of frames").id;
             let usual = Sheet::name_pattern(self.project.doc.sprite(), &settings.options);
-            let field = egui::TextEdit::singleline(&mut settings.pattern)
-                .hint_text(usual)
-                .char_limit(200)
-                .desired_width(f32::INFINITY);
-            ui.add(field).labelled_by(label).on_hover_text(
-                "Can have {title}, {layer}, {group}, {tag}, {frame}, {tagframe}, {duration} \
-                 and {extension}. {frame001} counts from 1 with three digits.",
-            );
+            let whole = ui.available_width();
+            let tagged = !self.project.doc.sprite().tags().is_empty();
+            let column = if tagged { (whole - DIALOG_GAP) / 2.0 } else { whole };
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = DIALOG_GAP;
+                pattern_field(ui, column, "Names of frames", &mut settings.pattern, &usual).on_hover_text(MARKS);
+                if tagged {
+                    pattern_field(ui, column, "Names of tags", &mut settings.tag_pattern, TAG_NAME)
+                        .on_hover_text("Can have {tag}, {title} and {extension}");
+                }
+            });
         }
     }
 
@@ -504,7 +518,7 @@ impl App {
 
     fn try_write_sheet(&self, path: &Path) -> Result<(), (PathBuf, String)> {
         let sprite = self.project.doc.sprite();
-        let SheetSettings { options, data, pattern } = &self.project.sheet;
+        let SheetSettings { options, data, pattern, tag_pattern } = &self.project.sheet;
         let failed = |path: &Path, error: &dyn ToString| (path.to_owned(), error.to_string());
         let sheet = sprite.sheet(options).map_err(|e| failed(path, &e))?;
         let bytes = encode_png(&sheet.image()).map_err(|e| failed(path, &e))?;
@@ -524,6 +538,7 @@ impl App {
             image: &path.file_name().unwrap_or_default().to_string_lossy(),
             sprite: &self.project.file_name(),
             pattern: if pattern.trim().is_empty() { &usual } else { pattern },
+            tags: if tag_pattern.trim().is_empty() { TAG_NAME } else { tag_pattern },
         };
         let text = sheet.data(sprite, options, *format, names);
         std::fs::write(path, bytes).map_err(|e| failed(path, &e))?;
@@ -599,6 +614,18 @@ fn number_field(ui: &mut Ui, width: f32, label: &str, field: egui::DragValue<'_>
         ui.spacing_mut().item_spacing.y = 4.0;
         let label = ui.colored_label(theme::colors().muted, label).id;
         ui.add_sized(vec2(width, 28.0), field).labelled_by(label)
+    })
+    .inner
+}
+
+/// For a name with marks in it. While it is empty, it shows the usual one.
+fn pattern_field(ui: &mut Ui, width: f32, label: &str, pattern: &mut String, usual: &str) -> egui::Response {
+    ui.vertical(|ui| {
+        ui.set_width(width);
+        ui.spacing_mut().item_spacing.y = 4.0;
+        let label = ui.colored_label(theme::colors().muted, label).id;
+        let field = egui::TextEdit::singleline(pattern).hint_text(usual).char_limit(200);
+        ui.add(field.desired_width(f32::INFINITY)).labelled_by(label)
     })
     .inner
 }

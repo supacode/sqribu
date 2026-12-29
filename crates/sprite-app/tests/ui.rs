@@ -5559,6 +5559,16 @@ fn exporting_a_sprite_sheet() {
     assert!(text.contains("\"Walk-2\": {"));
     assert!(harness.query_by_label_contains("Could not export").is_none());
 
+    // Tags can have other names there, too.
+    assert!(text.contains("\"name\": \"Walk\""));
+    type_into(&mut harness, Role::TextInput, "Names of tags", "{title}/{tag}");
+    write(&mut harness);
+    let text = std::fs::read_to_string(&data).unwrap();
+    assert!(text.contains("\"name\": \"Untitled/Walk\""));
+    // The first cell of the grid, which is 16 pixels wide.
+    click(&mut harness, "Only whole cells of the grid");
+    harness.get_by_label("Preview, 20 × 54 px, 3 frames");
+
     // But nothing else.
     std::fs::write(&data, "{ \"frames\": 3 }").unwrap();
     write(&mut harness);
