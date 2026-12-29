@@ -139,7 +139,8 @@ Reloading is an undo step, so nothing that was drawn is lost.
   tilesets and sprites, and Delete removes them. A picture from elsewhere is cut into tiles.
   "Select Unused Tiles" in the menu of the section finds those that no tilemap has.
   Drag selected tiles to put them somewhere else, or with Alt to copy them. The artwork
-  looks the same after that.
+  looks the same after that. View → Show on Canvas → Tile Numbers has the tiles of the
+  active layer say which ones they are, and how they are flipped: X, Y or D for diagonally.
 - **Drawing**: Shift-click with the pencil or eraser draws a line from where the
   last stroke ended; with Cmd too it has even steps. Three buttons in the bar above say
   how strokes go on: connected, pixel-perfect, which leaves out the corners of steps, or

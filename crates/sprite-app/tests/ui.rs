@@ -1706,6 +1706,32 @@ fn duplicating_and_deleting_tilesets() {
 }
 
 #[test]
+fn tile_numbers_on_the_canvas() {
+    let mut harness = harness();
+    tiles_to_arrange(&mut harness, 2);
+    let middle = at(&harness, 12, 4) - (at(&harness, 1, 1) - at(&harness, 0, 0)) / 2.0;
+    let empty = at(&harness, 20, 4);
+    let places = [middle - Vec2::new(5.0, 6.0), empty];
+    let before = colors_at(&mut harness, &places);
+    menu(&mut harness, "View", "Show on Canvas");
+    click(&mut harness, "Tile Numbers");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    let shown = colors_at(&mut harness, &places);
+    assert!(shown[0] != before[0] && shown[1] == before[1], "{before:?} {shown:?}");
+    // They are for the layer that is being worked on.
+    click(&mut harness, "Layer 1");
+    assert_eq!(colors_at(&mut harness, &places), before);
+
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut second = self::harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    menu(&mut second, "View", "Show on Canvas");
+    let entry = second.get_by_role_and_label(Role::CheckBox, "Tile Numbers");
+    assert_eq!(entry.accesskit_node().toggled(), Some(Toggled::True));
+}
+
+#[test]
 fn exporting_a_tileset() {
     let folder = Folder::new("tileset");
     let mut harness = harness();

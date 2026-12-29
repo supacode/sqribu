@@ -1514,6 +1514,7 @@ impl App {
         if self.tool == Tool::Slice || self.display.slices {
             self.paint_slices(&painter);
         }
+        self.paint_tile_numbers(&painter);
         self.paint_artwork_edges(&painter);
         self.paint_flash(&painter);
         self.paint_symmetry(&painter);
@@ -2297,6 +2298,7 @@ impl App {
             Command::ToggleArtworkEdges => self.display.artwork = !self.display.artwork,
             Command::ToggleSelectionEdges => self.display.selection = !self.display.selection,
             Command::ToggleSlices => self.display.slices = !self.display.slices,
+            Command::ToggleTileNumbers => self.display.tile_numbers = !self.display.tile_numbers,
             Command::Checkerboard => self.set_up_checkerboard(),
             Command::ToggleFlash => self.display.flash = !self.display.flash,
             Command::ToggleSmooth => self.display.smooth = !self.display.smooth,
