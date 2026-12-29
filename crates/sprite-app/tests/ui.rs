@@ -3572,8 +3572,10 @@ fn shortcuts_work_everywhere_but_in_text() {
     assert!(harness.query_by_label("Keyboard shortcuts").is_none());
 }
 
-/// The rows of the undo history: name, middle, and whether it is the current one.
-fn steps(harness: &Harness<'_, Option<App>>) -> Vec<(String, Pos2, bool)> {
+/// A row of the undo history: name, middle, and whether it is the current one.
+type StepRow = (String, Pos2, bool);
+
+fn steps(harness: &Harness<'_, Option<App>>) -> Vec<StepRow> {
     let corner = section(harness, "History").unwrap() + Vec2::new(-60.0, 12.0);
     let rows = harness.query_all_by_role(Role::Button).filter_map(|node| {
         let middle = node.rect().center();
@@ -7389,6 +7391,69 @@ impl Drop for Folder {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+/// Backups as a run that crashed leaves them, one with a long name.
+fn left_backups(folder: &Folder) {
+    let run = folder.0.join("run-1-1-0");
+    std::fs::create_dir(&run).unwrap();
+    let names = ["knight.aseprite", "a name that is far too long for a single line in a small window.aseprite", "tree.aseprite"];
+    for (id, name) in names.iter().enumerate() {
+        let sprite = sprite_core::Sprite::new(10 + id as u32, 8);
+        std::fs::write(run.join(format!("{id}.aseprite")), sprite_core::encode_aseprite(&sprite)).unwrap();
+        std::fs::write(run.join(format!("{id}.txt")), format!("name={name}\n")).unwrap();
+    }
+}
+
+#[test]
+fn unsaved_work_is_offered_after_a_crash() {
+    let folder = Folder::new("recovery");
+    left_backups(&folder);
+    let mut harness = harness();
+    harness.state_mut().as_mut().unwrap().use_backups(folder.0.clone());
+    harness.run();
+    harness.get_by_label("Recover unsaved work?");
+    // Putting it off keeps them.
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    menu(&mut harness, "File", "Recover Unsaved Work");
+    click(&mut harness, "tree.aseprite, just now");
+    click(&mut harness, "a name that is far too long …indow.aseprite, just now");
+    click(&mut harness, "Open");
+    assert_eq!(tabs(&harness), ["knight.aseprite"]);
+    assert!(app(&harness).document().is_modified() && app(&harness).document().sprite().width() == 10);
+
+    // Discarding is asked about once more.
+    menu(&mut harness, "File", "Recover Unsaved Work");
+    click(&mut harness, "tree.aseprite, just now");
+    click(&mut harness, "Discard…");
+    harness.get_by_label("This backup will be deleted for good.");
+    click(&mut harness, "Cancel");
+    click(&mut harness, "Discard…");
+    click(&mut harness, "Discard");
+    harness.get_by_label("tree.aseprite, just now");
+    click(&mut harness, "Discard…");
+    click(&mut harness, "Discard");
+    harness.get_by_role_and_label(Role::Button, "File").click();
+    harness.run();
+    assert!(harness.query_by_label_contains("Recover Unsaved Work").is_none());
+}
+
+#[test]
+fn settings_are_kept_between_runs() {
+    let mut first = harness();
+    menu(&mut first, "File", "Settings…");
+    click(&mut first, "More back up every");
+    click(&mut first, "Done");
+    let mut storage = Memory::default();
+    eframe::App::save(first.state_mut().as_mut().unwrap(), &mut storage);
+
+    let mut second = harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    menu(&mut second, "File", "Settings…");
+    let minutes = second.get_by_role_and_label(Role::SpinButton, "Back up every");
+    assert_eq!(minutes.accesskit_node().numeric_value(), Some(3.0));
+    click(&mut second, "Back up unsaved changes");
+    assert!(second.query_by_role_and_label(Role::SpinButton, "Back up every").is_none());
 }
 
 /// Three frames, with a tag for the last two.

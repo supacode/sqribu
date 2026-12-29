@@ -35,6 +35,13 @@ When another program changes the file of an open sprite, Sprite asks whether to 
 once you return to the window or go to its tab, and before saving over such changes.
 Reloading is an undo step, so nothing that was drawn is lost.
 
+Sprites with unsaved changes are backed up every two minutes. After a crash, the next start
+offers to open or discard them, and those you put off are under File → Recover Unsaved Work.
+Your own files stay as they are until you save. Backups are Aseprite files, so they have
+everything in the sprite, but not the steps to undo, what was selected, or the colors that
+Remap Artwork goes by. They are deleted once you save or close a sprite. File → Settings has how
+often they are made, and turns them off.
+
 ## Working with it
 
 - **Tabs**: every sprite opens in its own tab, with its own undo history. Drag
