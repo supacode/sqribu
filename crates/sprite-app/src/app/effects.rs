@@ -392,7 +392,7 @@ fn two_colors(ui: &mut Ui, colors: [(&str, &str, Color); 2], second: &mut bool) 
 }
 
 /// A setting with a slider, and a number next to it.
-fn amount(
+pub(super) fn amount(
     ui: &mut Ui,
     label: &str,
     value: &mut i32,

@@ -227,6 +227,10 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Changing a selection**: the Edit menu expands or contracts it, or selects only
   its border, with round or square corners. It also selects again what was selected
   last.
+- **Selecting by color**: Edit → Select Color Range selects all pixels close to a
+  color, on the active layer or in everything visible. Click the canvas to pick the color,
+  and see what would be selected while you change the tolerance. It can replace the
+  selection, add to it, take away from it, or keep what overlaps.
 - **Moving and turning**: with a selection tool, the arrow keys move what is
   selected. The Edit menu flips and rotates it, or everything on the layer if
   nothing is selected.

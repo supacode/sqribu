@@ -49,6 +49,7 @@ pub(super) enum Command {
     Reselect,
     InvertSelection,
     ReshapeSelection(Reshape),
+    SelectColorRange,
     /// Moves what is selected, by pixels or tiles.
     Nudge {
         x: i32,
@@ -529,6 +530,7 @@ impl Command {
             Self::Cut => "Cut",
             Self::Copy => "Copy",
             Self::Paste => "Paste",
+            Self::SelectColorRange => "Select Color Range…",
             Self::Clear => "Clear Artwork",
             Self::SelectAll => "Select All",
             Self::Deselect => "Deselect",
@@ -724,6 +726,7 @@ impl Command {
             Self::Cut => icon::SCISSORS,
             Self::Copy => icon::COPY,
             Self::Paste => icon::CLIPBOARD,
+            Self::SelectColorRange => icon::EYEDROPPER,
             Self::Clear => icon::ERASER,
             Self::SelectAll => icon::SELECTION_ALL,
             Self::Deselect => icon::SELECTION_SLASH,

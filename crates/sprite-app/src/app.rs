@@ -1,5 +1,6 @@
 mod brushes;
 mod cels;
+mod color_range;
 mod commands;
 mod corners;
 mod dimming;
@@ -82,6 +83,7 @@ use palettes::{OwnPreset, PaletteChoice};
 use playback::{FrameField, PlaybackSettings};
 use projects::{Preview, Project};
 use recent::Recent;
+use color_range::{ColorRange, RangeSettings};
 use effects::{EffectDialog, EffectKind};
 use resize::{CanvasSize, SpriteSize};
 use corners::CORNERS_HINT;
@@ -322,6 +324,7 @@ enum Dialog {
     /// How many colors to use at most.
     PaletteFromSprite(usize),
     ReshapeSelection(Reshape),
+    ColorRange(Box<ColorRange>),
     /// Settings for a tilemap layer, a new one or the active layer turned into
     /// one. The size is for a new tileset.
     Tilemap {
@@ -488,6 +491,7 @@ pub struct App {
     /// What selecting does with the selection there is.
     combine: Combine,
     edge: EdgeSettings,
+    color_range: RangeSettings,
     /// How different colors the magic wand takes for the same.
     tolerance: u8,
     turning: Turning,
@@ -580,6 +584,7 @@ impl App {
             text: TextTool::default(),
             combine: Combine::Replace,
             edge: EdgeSettings::default(),
+            color_range: RangeSettings::default(),
             tolerance: 0,
             turning: Turning::default(),
             connected: true,
@@ -1932,6 +1937,7 @@ impl App {
             Command::ReshapeSelection(reshape) => {
                 self.dialog = Some(Dialog::ReshapeSelection(reshape));
             }
+            Command::SelectColorRange => self.start_color_range(),
             Command::Nudge { x, y } => {
                 self.project.playback = None;
                 if self.tool == Tool::Move {
@@ -2341,7 +2347,7 @@ impl App {
             return;
         };
         let mut modal = egui::Modal::new(egui::Id::unique("dialog")).frame(theme::floating(16, 20));
-        if matches!(dialog, Dialog::Effect(_)) {
+        if matches!(dialog, Dialog::Effect(_) | Dialog::ColorRange(_)) {
             // At the side, where the canvas can be seen.
             modal.area = modal.area.anchor(egui::Align2::RIGHT_CENTER, vec2(-GAP, 0.0));
             modal = modal.backdrop_color(egui::Color32::TRANSPARENT);
@@ -2366,6 +2372,7 @@ impl App {
                     Dialog::SavePreset(name) => self.save_preset_dialog(ui, name),
                     Dialog::PaletteFromSprite(limit) => self.palette_from_sprite_dialog(ui, limit),
                     Dialog::ReshapeSelection(reshape) => self.reshape_dialog(ui, *reshape),
+                    Dialog::ColorRange(range) => self.color_range_dialog(ui, range),
                     Dialog::Tilemap {
                         convert,
                         tileset,
@@ -2390,6 +2397,10 @@ impl App {
             // The canvas is there to be looked at, and clicked by accident.
             close &= !modal.backdrop_response.clicked();
             self.pick_for_effect(effect, &modal.backdrop_response);
+        }
+        if let Dialog::ColorRange(range) = &mut dialog {
+            close &= !modal.backdrop_response.clicked();
+            self.pick_for_range(range, &modal.backdrop_response);
         }
         // A button may have opened a follow-up dialog; that one wins.
         if !modal.inner && !close && self.dialog.is_none() {

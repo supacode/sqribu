@@ -1,7 +1,7 @@
 //! Making selections of other shapes than rectangles, and changing the edges
 //! of the one there is.
 
-use crate::{Bounds, Document, Selection, brush::filled_ellipse, shape};
+use crate::{Bounds, Color, Document, Selection, brush::filled_ellipse, clip::close, shape};
 
 /// What to do with the edge of a selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +67,35 @@ impl Document {
             self.select(self.previous_selection());
             self.commit();
         }
+    }
+
+    /// The cells that have a pixel which is `wanted`.
+    fn cells_with(&self, wanted: impl Fn(i32, i32) -> bool) -> Option<Selection> {
+        let size = self.cell_size();
+        let cells = Selection::from_fn(self.grid(), |x, y| {
+            let (left, top) = (x * size.0, y * size.1);
+            (top..top + size.1).any(|y| (left..left + size.0).any(|x| wanted(x, y)))
+        });
+        Some(cells?.scaled(size))
+    }
+
+    /// Everything of a color on the active layer, or in what is visible, with up
+    /// to `tolerance` difference in each channel. All that is transparent counts
+    /// as the same. While placing tiles, these are the tiles that have the color
+    /// anywhere.
+    pub fn color_range(&self, color: Color, tolerance: u8, all_layers: bool) -> Option<Selection> {
+        let (sprite, layer, frame) = (self.sprite(), self.active_layer(), self.active_frame());
+        if all_layers {
+            let image = sprite.flatten(frame);
+            return self.cells_with(|x, y| image.get(x, y).is_some_and(|other| close(color, other, tolerance)));
+        }
+        if !sprite.layers()[layer].is_artwork() {
+            return None;
+        }
+        self.cells_with(|x, y| {
+            let pixel = sprite.pixel_at(layer, frame, x, y);
+            pixel.is_some_and(|pixel| close(color, sprite.resolve(pixel), tolerance))
+        })
     }
 }
 
@@ -316,6 +345,29 @@ mod tests {
         let round = doc.ellipse((0, 0), (3, 3)).unwrap();
         assert!(!round.contains(7, 7) && round.contains(8, 7));
         assert_eq!(doc.polygon(&[(1, 1), (2, 1)]).unwrap().bounds(), Bounds::around((8, 8), (23, 15)));
+    }
+
+    #[test]
+    fn selecting_a_color() {
+        let mut doc = document(8);
+        doc.line((0, 0), (3, 0), 1, [200, 0, 0, 255]);
+        doc.stamp(6, 6, 1, [204, 0, 0, 255]);
+        doc.add_layer();
+        doc.line((3, 0), (4, 0), 1, [200, 0, 0, 255]);
+        doc.commit();
+        let count = |doc: &Document, color, tolerance, all| {
+            doc.color_range(color, tolerance, all).map_or(0, |found| found.pixels().count())
+        };
+        let red = [200, 0, 0, 255];
+        assert_eq!((count(&doc, red, 0, false), count(&doc, red, 0, true)), (2, 5));
+        assert_eq!((count(&doc, red, 3, true), count(&doc, red, 4, true)), (5, 6));
+        assert_eq!((count(&doc, [9, 9, 9, 0], 0, false), count(&doc, [9; 4], 0, true)), (62, 0));
+        // By the colors, not by the entries of the palette.
+        doc.convert_to_indexed();
+        assert_eq!((count(&doc, red, 0, true), count(&doc, red, 4, true)), (5, 6));
+        doc.group_layers(&[0]);
+        doc.select_layer(1);
+        assert_eq!((count(&doc, red, 0, false), count(&doc, red, 0, true)), (0, 5));
     }
 
     #[test]

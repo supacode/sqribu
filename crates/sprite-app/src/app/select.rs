@@ -9,7 +9,7 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 use sprite_core::{Bounds, Clip, Color, Combine, Image, MAX_RESHAPE, MAX_SIZE, Reshape, Selection, Shape};
 
-use super::{App, Command, Drag, Tool, corners::CORNERS_HINT, dialog_buttons, enter_pressed, moving::straight, theme};
+use super::{App, Command, Dialog, Drag, Tool, corners::CORNERS_HINT, dialog_buttons, enter_pressed, moving::straight, theme};
 use crate::widgets::{choices, color32, toggle_button, tolerance_field};
 
 /// Length of the dashes around the selection, in points.
@@ -306,7 +306,11 @@ impl App {
 
     /// Dashes that move along the edges of what is selected.
     pub(super) fn paint_selection(&mut self, ui: &Ui, painter: &Painter) {
-        let selection = self.project.doc.selection();
+        let trying = match &self.dialog {
+            Some(Dialog::ColorRange(dialog)) => dialog.preview(),
+            _ => None,
+        };
+        let selection = trying.unwrap_or_else(|| self.project.doc.selection());
         let outline = &mut self.project.outline;
         let same = match (&outline.selection, selection) {
             (Some(a), Some(b)) => Arc::ptr_eq(a, b),

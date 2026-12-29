@@ -111,6 +111,7 @@ impl App {
             Command::Deselect,
             Command::Reselect,
             Command::InvertSelection,
+            Command::SelectColorRange,
         ] {
             self.item(menu, command);
         }

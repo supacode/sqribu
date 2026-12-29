@@ -160,7 +160,7 @@ impl State {
     }
 }
 
-fn close(a: Color, b: Color, tolerance: u8) -> bool {
+pub(crate) fn close(a: Color, b: Color, tolerance: u8) -> bool {
     (a[3] == 0 && b[3] == 0) || a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= tolerance)
 }
 

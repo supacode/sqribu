@@ -2868,6 +2868,47 @@ fn expanding_and_selecting_again() {
 }
 
 #[test]
+fn selecting_a_color_range() {
+    let mut harness = harness();
+    let count = |harness: &Harness<'_, Option<App>>| selected(harness).map_or(0, |(_, _, count)| count);
+    let click_canvas = |harness: &mut Harness<'_, Option<App>>, x: i32, y: i32| {
+        let pos = at(harness, x, y);
+        button(harness, pos, true);
+        button(harness, pos, false);
+        harness.run();
+    };
+    stroke(&mut harness, (4, 4), (8, 4));
+    click(&mut harness, "New layer");
+    press(&mut harness, Modifiers::NONE, Key::X);
+    stroke(&mut harness, (6, 4), (6, 8));
+
+    // Nothing on this layer has the left color, which is the other one again.
+    press(&mut harness, Modifiers::NONE, Key::X);
+    menu(&mut harness, "Edit", "Select Color Range");
+    harness.get_by_label("Nothing would be selected.");
+    click_canvas(&mut harness, 6, 6);
+    assert!(harness.query_by_label("Nothing would be selected.").is_none());
+    // So far it is only shown.
+    assert!(selected(&harness).is_none());
+    click(&mut harness, "Select");
+    assert_eq!(selected(&harness), Some(((6, 4), (6, 8), 5)));
+
+    // The colors that show, together with what is selected.
+    menu(&mut harness, "Edit", "Select Color Range");
+    click(&mut harness, "Look at all visible layers");
+    click_canvas(&mut harness, 4, 4);
+    click(&mut harness, "Add");
+    click(&mut harness, "Select");
+    assert_eq!(count(&harness), 9);
+    menu(&mut harness, "Edit", "Select Color Range");
+    click(&mut harness, "Subtract");
+    click(&mut harness, "Cancel");
+    assert_eq!(count(&harness), 9);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(count(&harness), 5);
+}
+
+#[test]
 fn shift_clicking_draws_lines() {
     let mut harness = harness();
     let painted = |harness: &Harness<'_, Option<App>>| {
