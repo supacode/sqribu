@@ -62,6 +62,10 @@ impl CustomBrush {
         self.sized.size().0
     }
 
+    pub(super) fn size(&self) -> (i32, i32) {
+        self.sized.size()
+    }
+
     pub(super) fn max_width(&self) -> i32 {
         self.original.max_width()
     }

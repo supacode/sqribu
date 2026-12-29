@@ -135,6 +135,7 @@ impl App {
         menu.separator();
         self.item(menu, Command::CropToSelection);
         self.item(menu, Command::Trim);
+        self.item(menu, Command::TrimToGrid);
         menu.separator();
         for transform in TRANSFORMS {
             self.item(menu, Command::TransformSprite(transform));
@@ -143,6 +144,16 @@ impl App {
         let indexed = self.project.doc.sprite().is_indexed();
         self.item(menu, if indexed { Command::ConvertToRgb } else { Command::ConvertToIndexed });
         self.check_item(menu, self.project.doc.sprite().has_layer_ids(), Command::ToggleLayerIds);
+    }
+
+    fn grid_menu(&self) -> Menu {
+        let mut menu = Menu::default();
+        self.check_item(&mut menu, self.grid_view.grid.on, Command::ToggleGrid);
+        self.check_item(&mut menu, self.grid_view.pixels.on, Command::TogglePixelGrid);
+        self.check_item(&mut menu, self.grid_view.snap, Command::ToggleSnap);
+        menu.separator();
+        self.item(&mut menu, Command::SelectionAsGrid);
+        menu
     }
 
     fn view_menu(&self, menu: &mut Menu) {
@@ -166,6 +177,7 @@ impl App {
         let tiled = self.project.doc.tiled();
         self.check_item(menu, tiled.x, Command::ToggleTiled { across: true });
         self.check_item(menu, tiled.y, Command::ToggleTiled { across: false });
+        menu.submenu(icon::HASH_STRAIGHT, "Grid and Snapping", self.grid_menu());
         menu.separator();
         self.check_item(menu, self.dimming.on, Command::ToggleDimming);
         self.check_item(menu, self.onion.on, Command::ToggleOnionSkin);

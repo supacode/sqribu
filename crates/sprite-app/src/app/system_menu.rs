@@ -363,6 +363,7 @@ fn key_equivalent(shortcut: KeyboardShortcut) -> Option<(String, NSEventModifier
         Key::Equals => "=".to_owned(),
         Key::Minus => "-".to_owned(),
         Key::Slash => "/".to_owned(),
+        Key::Quote => "'".to_owned(),
         Key::OpenBracket => "[".to_owned(),
         Key::CloseBracket => "]".to_owned(),
         // Capitals would mean Shift.
@@ -433,6 +434,8 @@ fn symbol(icon: &str) -> &'static str {
         icon::PALETTE => "paintpalette",
         icon::DROP_HALF => "drop.halffull",
         icon::GRID_FOUR => "squareshape.split.2x2",
+        icon::HASH_STRAIGHT => "number",
+        icon::MAGNET_STRAIGHT => "scope",
         icon::GRID_NINE => "rectangle.split.3x3",
         icon::TEXTBOX => "character.cursor.ibeam",
         icon::EYE => "eye",

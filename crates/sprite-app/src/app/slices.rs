@@ -174,6 +174,7 @@ impl App {
     }
 
     pub(super) fn drag_slice(&mut self, drag: &mut SliceDrag, pixel: (i32, i32)) {
+        let grid = self.snap_grid();
         let sprite = self.project.doc.sprite();
         let inside = |(x, y): (i32, i32)| {
             (
@@ -181,7 +182,8 @@ impl App {
                 y.clamp(0, sprite.height() as i32 - 1),
             )
         };
-        let new = Bounds::around(inside(drag.start), inside(pixel));
+        let (from, to) = grid.map_or((drag.start, pixel), |grid| grid.snap_box(drag.start, pixel));
+        let new = Bounds::around(inside(from), inside(to));
         let Some((index, before)) = drag.slice else {
             if pixel != drag.start {
                 let index = self.project.doc.add_slice(new);
@@ -192,6 +194,18 @@ impl App {
             return;
         };
         let delta = (pixel.0 - drag.start.0, pixel.1 - drag.start.1);
+        // Brings the edge that is dragged onto the grid.
+        let delta = grid.map_or(delta, |grid| {
+            let Bounds { x, y, width, height } = before.bounds;
+            let edge = match drag.grab {
+                Grab::Resize(across, down) => {
+                    (if across > 0 { x + width } else { x }, if down > 0 { y + height } else { y })
+                }
+                _ => (x, y),
+            };
+            let to = grid.closest((edge.0 + delta.0, edge.1 + delta.1));
+            (to.0 - edge.0, to.1 - edge.1)
+        });
         let bounds = match drag.grab {
             Grab::Create => new,
             Grab::Move => Bounds {

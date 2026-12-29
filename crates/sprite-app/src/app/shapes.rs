@@ -2,7 +2,7 @@
 //! the way.
 
 use eframe::egui::{self, Event, Key, Modifiers, Ui, vec2};
-use sprite_core::{Figure, Pixel, Placement, Shape};
+use sprite_core::{Figure, Grid, Pixel, Placement, Shape};
 
 use super::{App, Drag, Tool, theme};
 
@@ -48,14 +48,17 @@ pub(super) struct Held {
     modifiers: Modifiers,
     space: bool,
     corners: bool,
+    /// What to keep to, if anything.
+    grid: Option<Grid>,
 }
 
 impl Held {
-    pub(super) fn now(ui: &Ui) -> Self {
+    pub(super) fn now(ui: &Ui, grid: Option<Grid>) -> Self {
         ui.input(|i| Self {
             modifiers: i.modifiers,
             space: i.key_down(Key::Space),
             corners: i.key_down(Key::C),
+            grid,
         })
     }
 }
@@ -81,7 +84,7 @@ impl ShapeDrag {
         if std::mem::discriminant(&wanted) != std::mem::discriminant(&self.handling) {
             let (Handling::Angle { from, .. } | Handling::Radius { from, .. }) = self.handling else {
                 self.handling = wanted;
-                return self.change(cell, held.modifiers);
+                return self.change(cell, held);
             };
             if from != self.last {
                 let corner = self.figure.corner();
@@ -89,13 +92,13 @@ impl ShapeDrag {
             }
             self.handling = wanted;
         }
-        self.change(cell, held.modifiers);
+        self.change(cell, held);
     }
 
-    fn change(&mut self, cell: (i32, i32), modifiers: Modifiers) {
+    fn change(&mut self, cell: (i32, i32), held: Held) {
         let moved = |from: (i32, i32)| (cell.0 - from.0, cell.1 - from.1);
         match self.handling {
-            Handling::Size => self.resize(cell, modifiers),
+            Handling::Size => self.resize(cell, held),
             Handling::Position => {
                 let by = moved(self.last);
                 for point in [&mut self.start, &mut self.figure.from, &mut self.figure.to] {
@@ -104,7 +107,7 @@ impl ShapeDrag {
             }
             Handling::Angle { from, angle } => {
                 if from != cell {
-                    self.turn(from, angle, cell, modifiers.shift);
+                    self.turn(from, angle, cell, held.modifiers.shift);
                 }
             }
             Handling::Radius { from, radius } => {
@@ -121,7 +124,7 @@ impl ShapeDrag {
         self.last = cell;
     }
 
-    fn resize(&mut self, cell: (i32, i32), modifiers: Modifiers) {
+    fn resize(&mut self, cell: (i32, i32), Held { modifiers, grid, .. }: Held) {
         let corner = (f64::from(cell.0) + self.grip.0, f64::from(cell.1) + self.grip.1);
         let figure = &mut self.figure;
         if self.turned {
@@ -134,6 +137,10 @@ impl ShapeDrag {
         } else {
             self.start
         };
+        // The ends of lines are on the grid already.
+        if let Some(grid) = grid.filter(|_| figure.shape != Shape::Line) {
+            (figure.from, figure.to) = grid.snap_box(figure.from, figure.to);
+        }
     }
 
     /// Turns it as far as the pointer has gone around its middle.

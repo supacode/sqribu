@@ -6,7 +6,7 @@ use std::{collections::BTreeSet, error::Error, fmt, io::Read as _, io::Write, sy
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 
 use crate::{
-    Area, BlendMode, Bounds, Color, ColorMode, Direction, Frame, Image, LABEL_COLORS, Layer, LayerKind,
+    Area, BlendMode, Bounds, Color, ColorMode, Direction, Frame, Grid, Image, LABEL_COLORS, Layer, LayerKind,
     MAX_INDEXED, MAX_SIZE, MAX_TILES, Pixel, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
     Tile, Tileset, UserData, Uuid, canvas::{picture_at, picture_of}, cels::Cels, color_mode::index_pixel, slice::MAX_EXTENT,
 };
@@ -195,6 +195,14 @@ pub fn decode_aseprite(bytes: &[u8]) -> Result<Loaded> {
     let transparent_index = header.u8()?;
     header.bytes(3 + 2)?;
     let pixel_ratio = (header.u8()?, header.u8()?);
+    let (x, y) = (i32::from(header.i16()?), i32::from(header.i16()?));
+    let (grid_width, grid_height) = (i32::from(header.u16()?), i32::from(header.u16()?));
+    // Files without a grid have no size for it.
+    let grid = if grid_width == 0 || grid_height == 0 {
+        Grid::default()
+    } else {
+        Grid { x, y, width: grid_width, height: grid_height }.checked()
+    };
 
     if frame_count == 0 || width == 0 || height == 0 {
         return Err(AsepriteError::Damaged);
@@ -217,6 +225,7 @@ pub fn decode_aseprite(bytes: &[u8]) -> Result<Loaded> {
             },
             blend_groups: flags & 2 != 0,
             layer_ids: flags & 4 != 0,
+            grid,
             ..Sprite::new(1, 1)
         },
         blank: Arc::new(Image::new(width, height)),
@@ -888,8 +897,12 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
     out.push(transparent.unwrap_or(0));
     out.extend([0; 3]);
     put16(&mut out, sprite.palette.len() as u16);
-    // Square pixels, then the default 16×16 grid at 0, 0.
-    out.extend([1, 1, 0, 0, 0, 0, 16, 0, 16, 0]);
+    // Square pixels.
+    out.extend([1, 1]);
+    let Grid { x, y, width, height } = sprite.grid;
+    for value in [x, y, width, height] {
+        put16(&mut out, value as u16);
+    }
     out.resize(HEADER_SIZE, 0);
 
     let order = sprite.groups_first();
@@ -1222,6 +1235,7 @@ mod tests {
         let mut doc = Document::new(20, 12);
         doc.line((3, 2), (15, 9), 2, [200, 40, 30, 255]);
         doc.rename_layer(0, "Körper");
+        doc.set_grid(Grid { x: -3, y: 5, width: 7, height: 300 });
         doc.add_layer();
         doc.add_frame(true);
         doc.stamp(19, 11, 1, [1, 2, 3, 77]);

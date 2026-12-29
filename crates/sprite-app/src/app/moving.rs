@@ -2,7 +2,7 @@
 //! with any other.
 
 use eframe::egui::{CursorIcon, Modifiers, Pos2, Ui};
-use sprite_core::Shift;
+use sprite_core::{Grid, Shift};
 
 use super::{App, Drag, GAP, Tool, tool_hint};
 use crate::widgets::check_box;
@@ -67,6 +67,9 @@ impl App {
     pub(super) fn drag_artwork(&mut self, drag: &mut ShiftDrag, to: (i32, i32), even: bool) {
         let by = (to.0 - drag.from.0, to.1 - drag.from.1);
         let by = if even { straight(by) } else { by };
+        // By whole cells, as what is moved need not have a corner on the grid.
+        let whole = |grid: Grid| Grid { x: 0, y: 0, ..grid }.closest(by);
+        let by = self.snap_grid().map_or(by, whole);
         if by != drag.wanted {
             drag.wanted = by;
             drag.by = self.project.doc.shift(&drag.shift, by);

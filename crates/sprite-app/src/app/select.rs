@@ -3,7 +3,7 @@
 use std::{sync::Arc, time::Duration};
 
 use eframe::egui::{
-    self, Color32, ColorImage, CursorIcon, Modifiers, Painter, Pos2, Stroke, Ui, ViewportCommand,
+    self, Color32, ColorImage, CursorIcon, Modifiers, Painter, PointerButton, Pos2, Stroke, Ui, ViewportCommand,
     pos2, vec2,
 };
 use egui_phosphor::regular as icon;
@@ -140,6 +140,13 @@ impl App {
         Some(Drag::Select(drag))
     }
 
+    /// Selects something in the way that is set in the bar.
+    pub(super) fn add_selection(&mut self, new: Option<Selection>) {
+        let doc = &mut self.project.doc;
+        doc.select(Selection::combine(doc.selection().map(Arc::as_ref), new, self.combine));
+        doc.commit();
+    }
+
     fn select_similar(&mut self, cell: (i32, i32), how: Combine) {
         let doc = &mut self.project.doc;
         let new = doc.similar(cell, self.tolerance, self.connected);
@@ -149,8 +156,10 @@ impl App {
 
     fn update_selection(&mut self, drag: &mut SelectDrag) {
         drag.moved = true;
+        let grid = self.snap_grid();
         let doc = &mut self.project.doc;
         let (from, to) = (drag.path[0], drag.path[drag.path.len() - 1]);
+        let (from, to) = grid.map_or((from, to), |grid| grid.snap_box(from, to));
         let new = match drag.tool {
             Tool::Lasso => doc.polygon(&drag.path),
             Tool::EllipseMarquee => doc.ellipse(from, to),
@@ -206,6 +215,7 @@ impl App {
     }
 
     pub(super) fn drag_selected(&mut self, drag: &mut MoveDrag, cell: (i32, i32), even: bool) {
+        let grid = self.snap_grid();
         let doc = &mut self.project.doc;
         // A key may have gone to another frame meanwhile.
         if drag.cel != (doc.active_layer(), doc.active_frame()) {
@@ -216,6 +226,7 @@ impl App {
             let by = (cell.0 - drag.from.0, cell.1 - drag.from.1);
             let by = if even { straight(by) } else { by };
             let corner = (drag.corner.0 + by.0, drag.corner.1 + by.1);
+            let corner = grid.map_or(corner, |grid| grid.closest(corner));
             if drag.copies {
                 drag.copies = !doc.move_copy(corner);
             } else {
@@ -225,7 +236,7 @@ impl App {
     }
 
     /// Does what a click is for, if the button was let go without moving.
-    pub(super) fn finish_selecting(&mut self) {
+    pub(super) fn finish_selecting(&mut self, ui: &Ui, pos: Pos2) {
         if let Some(Drag::Corner) = &self.drag {
             self.release_corner();
         }
@@ -236,6 +247,15 @@ impl App {
             Some(Drag::Move(MoveDrag { moved: false, .. }))
             | Some(Drag::Select(SelectDrag { moved: false, .. })) => {
                 self.project.doc.select(None);
+                // One more click in a row should not take it back.
+                let double = ui.input(|i| {
+                    let button = PointerButton::Primary;
+                    i.pointer.button_double_clicked(button) || i.pointer.button_triple_clicked(button)
+                });
+                let shapes = matches!(self.tool, Tool::Marquee | Tool::EllipseMarquee | Tool::Lasso);
+                if double && shapes {
+                    self.select_cell(pos);
+                }
             }
             _ => {}
         }
@@ -271,7 +291,7 @@ impl App {
                 Tool::Lasso => "Drag around what to select, or inside the selection to move it",
                 Tool::PolygonLasso if self.project.corners.is_some() => CORNERS_HINT,
                 Tool::PolygonLasso => "Click the corners of what to select",
-                _ => "Drag to select, or inside the selection to move it",
+                _ => "Drag to select, or inside the selection to move it. Double-click for a cell of the grid",
             };
             super::tool_hint(ui, hint);
             return;

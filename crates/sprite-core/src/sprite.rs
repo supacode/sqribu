@@ -1,7 +1,7 @@
 use std::{cmp::Reverse, ops::Range, sync::Arc};
 
 use crate::{
-    BlendMode, Color, ColorMode, Image, Pixel, Region, Slice, TRANSPARENT, Tag, Tile, Tileset, UserData, Uuid,
+    BlendMode, Color, ColorMode, Grid, Image, Pixel, Region, Slice, TRANSPARENT, Tag, Tile, Tileset, UserData, Uuid,
     blend::{blend, scale_u8}, cels::Cels, palette,
 };
 
@@ -130,6 +130,7 @@ pub struct Sprite {
     pub(crate) blend_groups: bool,
     /// See [`Self::has_layer_ids`]. Also a setting of the file.
     pub(crate) layer_ids: bool,
+    pub(crate) grid: Grid,
 }
 
 impl Sprite {
@@ -164,6 +165,7 @@ impl Sprite {
             slices: Vec::new(),
             blend_groups: false,
             layer_ids: false,
+            grid: Grid::default(),
         }
     }
 

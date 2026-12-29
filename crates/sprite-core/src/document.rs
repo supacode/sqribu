@@ -143,6 +143,7 @@ pub(crate) enum Merge {
     Shift,
     /// Moving or scaling a reference picture.
     Reference,
+    Grid,
 }
 
 /// The last point of a pixel-perfect stroke. It goes if it turns out to be the
@@ -2472,6 +2473,7 @@ mod tests {
                         connected: random(2) == 0,
                         corners: random(2) == 0,
                         all_layers: random(3) == 0,
+                        stop_at_grid: random(2) == 0,
                     };
                     if !doc.places_tiles() && random(3) == 0 {
                         let from = (random(6) as i32, random(5) as i32);
