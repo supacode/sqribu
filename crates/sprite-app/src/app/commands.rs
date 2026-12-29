@@ -132,6 +132,7 @@ pub(super) enum Command {
     LoadPalette,
     SavePalette,
     PaletteFromSprite,
+    PaletteSize,
     SortPalette(PaletteOrder),
     ReversePalette,
 
@@ -709,6 +710,7 @@ impl Command {
             Self::LoadPalette => "Load Palette…",
             Self::SavePalette => "Save Palette…",
             Self::PaletteFromSprite => "Palette from Sprite…",
+            Self::PaletteSize => "Number of Colors…",
             Self::SortPalette(order) => match order {
                 PaletteOrder::Hue => "Sort by Hue",
                 PaletteOrder::Saturation => "Sort by Saturation",
@@ -930,6 +932,7 @@ impl Command {
             Self::LoadPalette => icon::FOLDER_OPEN,
             Self::SavePalette => icon::FLOPPY_DISK,
             Self::PaletteFromSprite => icon::IMAGE_SQUARE,
+            Self::PaletteSize => icon::HASH_STRAIGHT,
             Self::CutColors => icon::SCISSORS,
             Self::CopyColors => icon::COPY,
             Self::PasteColors { .. } => icon::CLIPBOARD,

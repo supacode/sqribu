@@ -328,6 +328,8 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Remapping**: when the palette of an indexed sprite was changed or reordered and the
   artwork looks different, "Remap Artwork to Its Former Colors" in the Palette menu gives
   it the colors it had before, or the closest ones that are there now.
+- **Number of colors**: "Number of Colors" in the Palette menu adds black at the end of the
+  palette or removes the last colors.
 - **Frames as images** (File → Export): export the current frame as PNG, BMP, TGA or QOI, with
   everything visible or a single layer. It can be enlarged up to 20 times, or reduced to
   a half or less. Indexed sprites keep their palette where the format allows it, and the

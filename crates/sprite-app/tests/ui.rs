@@ -5248,6 +5248,69 @@ fn unused_colors_can_be_selected_and_deleted() {
 }
 
 #[test]
+fn palette_with_the_transparent_color_in_the_middle() {
+    let mut harness = harness();
+    stroke(&mut harness, (3, 3), (5, 3));
+    convert_to_indexed(&mut harness);
+    menu(&mut harness, "Sprite", "Sprite Properties");
+    click(&mut harness, "Transparent color 5");
+    click(&mut harness, "Apply");
+    let image = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().flatten(0);
+    let clear = |harness: &Harness<'_, Option<App>>| {
+        (0..palette(harness).len()).find(|i| app(harness).document().sprite().is_transparent_index(*i))
+    };
+    let (before, looks) = (palette(&harness), image(&harness));
+    assert_eq!(clear(&harness), Some(5));
+
+    click_color(&mut harness, 3, Modifiers::NONE);
+    click_color(&mut harness, 6, Modifiers::SHIFT);
+    assert_eq!(app(&harness).selected_colors(), [3, 4, 5, 6]);
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert_eq!(palette(&harness), [&before[..3], &before[5..6], &before[7..]].concat());
+    assert_eq!((clear(&harness), image(&harness)), (Some(3), looks.clone()));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+
+    // Past it, and taking it along.
+    for (from, to) in [((1, 2), 9), ((5, 6), 0)] {
+        click_color(&mut harness, from.0, Modifiers::NONE);
+        click_color(&mut harness, from.1, Modifiers::SHIFT);
+        let (start, end) = (color_at(&harness, from.0), color_at(&harness, to) - Vec2::new(12.0, 0.0));
+        drag_to(&mut harness, start, end);
+        assert_ne!(palette(&harness), before);
+        let place = clear(&harness).unwrap();
+        assert_eq!((palette(&harness)[place], image(&harness)), (before[5], looks.clone()));
+        press(&mut harness, Modifiers::COMMAND, Key::Z);
+        assert_eq!((clear(&harness), palette(&harness)), (Some(5), before.clone()));
+    }
+}
+
+#[test]
+fn setting_the_number_of_colors() {
+    let mut harness = harness();
+    let before = palette(&harness);
+    let set = |harness: &mut Harness<'_, Option<App>>, count: usize| {
+        menu(harness, "Palette", "Number of Colors");
+        let label = format!("Colors, {} now", palette(harness).len());
+        harness.get_by_role_and_label(Role::SpinButton, &label).click();
+        harness.run();
+        press(harness, Modifiers::COMMAND, Key::A);
+        harness.event(Event::Text(count.to_string()));
+        harness.run();
+        click(harness, "Set");
+    };
+    set(&mut harness, 34);
+    assert_eq!(palette(&harness), [&before[..], &[[0, 0, 0, 255]; 2]].concat());
+    set(&mut harness, 5);
+    assert_eq!(palette(&harness), before[..5]);
+    set(&mut harness, 999);
+    assert_eq!(palette(&harness).len(), 256);
+    for _ in 0..3 {
+        press(&mut harness, Modifiers::COMMAND, Key::Z);
+    }
+    assert_eq!(palette(&harness), before);
+}
+
+#[test]
 fn palette_presets_and_sorting() {
     let mut harness = harness();
     let color = app(&harness).primary();

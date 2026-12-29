@@ -456,6 +456,12 @@ impl App {
         self.select_swatches([]);
     }
 
+    pub(super) fn resize_palette(&mut self, count: usize) {
+        let moved = self.project.doc.resize_palette(count);
+        self.follow_colors(&moved);
+        self.deselect_swatches();
+    }
+
     /// Has the drawing colors refer to the same entries as before.
     fn follow_colors(&mut self, moved: &Rearranged) {
         for ink in [&mut self.primary, &mut self.secondary] {

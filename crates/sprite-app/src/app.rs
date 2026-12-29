@@ -352,6 +352,8 @@ enum Dialog {
     SavePreset(String),
     /// How many colors to use at most.
     PaletteFromSprite(usize),
+    /// How many colors the palette is to have.
+    PaletteSize(usize),
     ReshapeSelection(Reshape),
     ColorRange(Box<ColorRange>),
     Conversion(ConversionDialog),
@@ -2069,6 +2071,9 @@ impl App {
                 let most = MAX_INDEXED - usize::from(self.project.doc.sprite().is_indexed());
                 self.dialog = Some(Dialog::PaletteFromSprite(most));
             }
+            Command::PaletteSize => {
+                self.dialog = Some(Dialog::PaletteSize(self.project.doc.sprite().palette().len()));
+            }
             Command::SortPalette(order) => {
                 self.project.doc.sort_palette(order);
                 self.palette_moved();
@@ -2394,6 +2399,7 @@ impl App {
                     Dialog::Numbered(images) => self.numbered_dialog(ui, images),
                     Dialog::SavePreset(name) => self.save_preset_dialog(ui, name),
                     Dialog::PaletteFromSprite(limit) => self.palette_from_sprite_dialog(ui, limit),
+                    Dialog::PaletteSize(count) => self.palette_size_dialog(ui, count),
                     Dialog::ReshapeSelection(reshape) => self.reshape_dialog(ui, *reshape),
                     Dialog::ColorRange(range) => self.color_range_dialog(ui, range),
                     Dialog::Conversion(about) => self.conversion_dialog(ui, about),

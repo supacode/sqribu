@@ -49,6 +49,7 @@ impl App {
         self.item(menu, Command::SavePalette);
         menu.separator();
         self.item(menu, Command::PaletteFromSprite);
+        self.item(menu, Command::PaletteSize);
         menu.submenu(icon::SELECTION, "Selected Colors", self.selected_colors_menu());
         if self.project.doc.sprite().is_indexed() {
             self.check_item(menu, self.keeps_artwork, Command::ToggleKeepArtwork);
@@ -295,6 +296,28 @@ impl App {
             self.palette_moved();
         }
         create || cancel
+    }
+
+    pub(super) fn palette_size_dialog(&mut self, ui: &mut Ui, count: &mut usize) -> bool {
+        let enter = enter_pressed(ui.ctx());
+        let sprite = self.project.doc.sprite();
+        let (now, indexed) = (sprite.palette().len(), sprite.is_indexed());
+        ui.heading("Number of colors");
+        ui.add_space(8.0);
+        ui.label("New ones are black and go to the end, which is also where colors are removed.");
+        if indexed {
+            ui.label("Artwork with a removed color takes the closest one that is left.");
+        }
+        ui.add_space(8.0);
+        let label = ui.colored_label(theme::colors().muted, format!("Colors, {now} now")).id;
+        let field = egui::DragValue::new(count).range(self.project.doc.palette_sizes()).speed(0.5);
+        ui.add_sized(vec2(ui.available_width(), 32.0), field).labelled_by(label);
+        ui.add_space(12.0);
+        let (set, cancel) = dialog_buttons(ui, "Set", enter);
+        if set {
+            self.resize_palette(*count);
+        }
+        set || cancel
     }
 }
 
