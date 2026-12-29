@@ -7,9 +7,11 @@
 //! themselves, in `prelude.lua`.
 
 mod app_object;
+mod app_parts;
 mod color;
 mod geometry;
 mod host;
+mod ids;
 mod parts;
 
 use std::{
@@ -158,6 +160,7 @@ fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
     geometry::install(&lua)?;
     color::install(&lua)?;
     app_object::install(&lua)?;
+    ids::install(&lua)?;
 
     let host = lua.create_table()?;
     host.set("is_request", lua.create_function(|_, value: Value| Ok(value.as_userdata().is_some_and(|data| data.is::<Request>())))?)?;
@@ -414,14 +417,14 @@ mod tests {
     use super::*;
 
     /// An app without a window that has run a script, with what was printed.
-    fn ran(source: &str) -> (App, String) {
+    pub(super) fn ran(source: &str) -> (App, String) {
         let mut app = App::new(&Context::default());
         app.scripts.headless = true;
         let text = run(&mut app, source);
         (app, text)
     }
 
-    fn run(app: &mut App, source: &str) -> String {
+    pub(super) fn run(app: &mut App, source: &str) -> String {
         app.scripts.lines.clear();
         app.run_script("Test", source, "=test", &[("size".into(), "3".into())]);
         app.finish_scripts();

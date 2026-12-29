@@ -633,6 +633,13 @@ often they are made, and turns them off.
   It counts wherever colors go to a palette: when converting, drawing, pasting, using
   effects or another palette. "Treat Similar Colors Alike" compares them with fewer bits.
 
+## Scripts
+
+Scripts in Lua can use these parts of a sprite and of Sprite:
+
+- **Versions**: `app.version` is what scripts compare with `Version("1.3")`, and
+  `app.apiVersion` is a number that goes up. `Uuid()` makes unique IDs.
+
 ## Command line
 
 ```sh
