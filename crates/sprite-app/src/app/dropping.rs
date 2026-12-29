@@ -23,13 +23,9 @@ impl App {
         let palettes = PaletteFormat::ALL.map(PaletteFormat::extension);
         let paths = dropped.iter().map(|file| file.path().to_owned());
         let (palettes, others): (Vec<PathBuf>, Vec<PathBuf>) = paths.partition(|path| has_extension(path, &palettes));
-        for path in others {
-            if path.is_dir() {
-                self.open_folder(path);
-            } else {
-                self.open(path);
-            }
-        }
+        let (folders, files): (Vec<PathBuf>, Vec<PathBuf>) = others.into_iter().partition(|path| path.is_dir());
+        folders.into_iter().for_each(|path| self.open_folder(path));
+        self.open_files(files);
         // Each would replace the one before.
         if let Some(path) = palettes.last() {
             self.load_palette(path);

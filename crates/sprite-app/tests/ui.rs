@@ -1031,6 +1031,60 @@ fn dropped_files_are_opened() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+#[test]
+fn numbered_images_can_be_an_animation() {
+    let folder = Folder::new("numbered");
+    let mut harness = harness();
+    let file = |name: &str| folder.0.join(name);
+    for (width, name) in [(8, "walk_01.png"), (8, "walk_02.png"), (12, "walk_03.png"), (8, "walk_05.png")] {
+        let image = sprite_core::Image::from_pixels(width, 8, vec![[width as u8, 0, 0, 255]; 8 * width as usize]);
+        std::fs::write(file(name), sprite_core::encode_png(&image).unwrap()).unwrap();
+    }
+    let frames = |harness: &Harness<'_, Option<App>>| {
+        let sprite = app(harness).document().sprite();
+        (sprite.width(), sprite.frames().len(), sprite.frames()[0].duration_ms)
+    };
+    drop_files(&mut harness, &[file("walk_02.png")]);
+    harness.get_by_label("3 images, from walk_01.png to walk_03.png, have numbers that follow each other.");
+    type_into(&mut harness, Role::SpinButton, "Duration of each frame", "80");
+    click(&mut harness, "Open Animation");
+    assert_eq!(tabs(&harness), ["walk.aseprite"]);
+    assert_eq!(frames(&harness), (12, 3, 80));
+    assert_eq!(app(&harness).document().sprite().flatten(2).get(11, 7), Some([12, 0, 0, 255]));
+
+    // Or just the one, with its own file. Then there is nothing to ask.
+    drop_files(&mut harness, &[file("walk_02.png")]);
+    click(&mut harness, "Only This One");
+    assert_eq!(tabs(&harness), ["walk.aseprite", "walk_02.png"]);
+    drop_files(&mut harness, &[file("walk_02.png"), file("walk_05.png")]);
+    assert_eq!(tabs(&harness), ["walk.aseprite", "walk_02.png", "walk_05.png"]);
+    press(&mut harness, Modifiers::COMMAND, Key::W);
+    click(&mut harness, "Close walk_02.png");
+
+    // Of several, it is about those, and asks once.
+    drop_files(&mut harness, &[file("walk_03.png"), file("walk_02.png")]);
+    harness.get_by_label("2 images, from walk_02.png to walk_03.png, have numbers that follow each other.");
+    click(&mut harness, "Separately");
+    assert_eq!(tabs(&harness), ["walk.aseprite", "walk_03.png", "walk_02.png"]);
+    for name in ["walk_02.png", "walk_03.png"] {
+        click(&mut harness, &format!("Close {name}"));
+    }
+
+    // A broken one says which it is, and nothing opens.
+    std::fs::write(file("walk_03.png"), "half").unwrap();
+    drop_files(&mut harness, &[file("walk_01.png")]);
+    click(&mut harness, "Open Animation");
+    harness.get_by_label_contains("walk_03.png");
+    click(&mut harness, "OK");
+    assert_eq!(app(&harness).project_count(), 1);
+    // The range can leave it out.
+    drop_files(&mut harness, &[file("walk_01.png")]);
+    type_into(&mut harness, Role::SpinButton, "To number", "2");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(tabs(&harness), ["walk.aseprite", "walk 2.aseprite"]);
+    assert_eq!(frames(&harness), (8, 2, 100));
+}
+
 fn menu(harness: &mut Harness<'_, Option<App>>, menu: &str, entry: &str) {
     harness.get_by_role_and_label(Role::Button, menu).click();
     harness.run();
