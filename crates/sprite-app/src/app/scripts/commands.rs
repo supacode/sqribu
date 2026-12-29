@@ -16,6 +16,7 @@ use sprite_core::Bounds;
 use super::{
     super::{App, Command, Dialog, Ink, effects::EffectKind, layout::Section},
     Request,
+    access::guard,
     color::Color,
     geometry::{Point, Rectangle, Size},
     host,
@@ -526,8 +527,22 @@ pub(super) fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
     host.set("can_command", lua.create_function(|_, name: String| host::with(|app| Ok(app.can_do(&name))))?)?;
     host.set("run_command", lua.create_function(|lua, (name, params): (String, Value)| {
         let params = Params::of(params)?;
-        let (worked, request) = host::with(|app| Ok(app.do_for_script(&name, &params)))?;
-        let request = request.map_or(Ok(Value::Nil), |request| lua.create_userdata(request).map(Value::UserData))?;
-        Ok(MultiValue::from_vec(vec![Value::Boolean(worked), request]))
+        let need = host::with(|app| {
+            // Without a window all is allowed.
+            if app.scripts.headless || !app.can_do(&name) {
+                return Ok(None);
+            }
+            app.project.doc.commit();
+            files::reach(app, &name, &params)
+        })?;
+        let run = || {
+            let (worked, request) = host::with(|app| Ok(app.do_for_script(&name, &params)))?;
+            let request = request.map_or(Ok(Value::Nil), |request| lua.create_userdata(request).map(Value::UserData))?;
+            Ok(MultiValue::from_vec(vec![Value::Boolean(worked), request]))
+        };
+        match need {
+            Some(need) => guard(lua, need, run),
+            None => run(),
+        }
     })?)
 }

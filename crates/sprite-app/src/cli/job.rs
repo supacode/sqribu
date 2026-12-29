@@ -74,6 +74,8 @@ pub(super) struct Job<'a> {
     pub(super) scripts: super::scripts::Scripts,
     /// Nothing is written then.
     pub(super) preview: bool,
+    /// All files that were written, or would be.
+    pub(super) written: Vec<PathBuf>,
 }
 
 /// The same for all ways to write a path. Files that are not there have none.
@@ -96,6 +98,7 @@ impl<'a> Job<'a> {
             verbose: has(Flag::Verbose),
             scripts: Default::default(),
             preview: has(Flag::Preview),
+            written: Vec::new(),
         }
     }
 

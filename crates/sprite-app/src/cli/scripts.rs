@@ -110,6 +110,20 @@ mod tests {
     }
 
     #[test]
+    fn nobody_is_asked_about_files_and_programs() {
+        let folder = Folder::new("script-files");
+        write(&folder, "part.lua", "return { name='part' }");
+        write(
+            &folder,
+            "main.lua",
+            "local part, here = require 'part', app.fs.filePath(app.params.here)
+             io.open(app.fs.joinPath(here, 'a.txt'), 'w'):write(part.name):close()
+             print(io.open(app.fs.joinPath(here, 'a.txt')):read('a'), io.popen('echo hi'):read('l'))",
+        );
+        assert_eq!(folder.batch("--script-param here=@main.lua --script @main.lua"), "part\thi\n");
+    }
+
+    #[test]
     fn what_scripts_do_is_saved_after_them() {
         let folder = Folder::new("script-changes");
         folder.add_image("a.png", (4, 6), RED);

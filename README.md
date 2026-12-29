@@ -745,7 +745,8 @@ it, which it can't get around. The answers are kept for the script's file with j
 it: when it changes, or code that it uses, it asks again. File → Settings… can take all of them
 back. Scripts without a file ask every time. While there is a window, each script file has its
 own global variables, so that no script can change what another one uses. Without a window
-nobody is asked: whoever starts a script there can do all of it anyway.
+nobody is asked: whoever starts a script there can do all of it anyway. Commands ask in the
+same way when a script gives them the file, but not when you choose it in their dialog.
 
 Scripts can put together dialogs of their own: `Dialog("Title")` with labels, fields for text
 and numbers, sliders, lists, colors, shades, files, boxes to check, buttons, separators and tabs.

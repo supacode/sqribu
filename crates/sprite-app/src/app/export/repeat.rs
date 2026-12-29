@@ -32,6 +32,12 @@ pub(in crate::app) struct LastExport {
     files: Vec<(PathBuf, Known)>,
 }
 
+impl LastExport {
+    pub(in crate::app) fn place(&self) -> &Path {
+        &self.place
+    }
+}
+
 /// Those of what an export is about, as far as it has them.
 #[derive(Default)]
 struct Names {

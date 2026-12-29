@@ -4,9 +4,12 @@ use std::path::{Path, PathBuf};
 
 use sprite_core::{Bounds, Direction, MAX_SIZE, SheetCells, CellOrder, Sprite, Document, ToGray};
 
-use super::{App, Command, Dialog, Given, Params};
+use super::{
+    App, Command, Dialog, Given, Params,
+    super::access::{Need, PASTE, READ, WRITE, real},
+};
 use crate::{
-    app::{images, palettes::{keep_places, read_palette}, projects::TabAction},
+    app::{images, numbered, palettes::{keep_places, read_palette}, projects::TabAction},
     cli::from_scripts::export,
 };
 
@@ -55,21 +58,36 @@ pub(super) fn new(app: &mut App, params: &Params) -> bool {
     true
 }
 
+/// What to do with images whose numbers go on.
+#[derive(PartialEq)]
+enum Opens {
+    Alone,
+    Series,
+    Asks,
+}
+
+fn opens(params: &Params) -> Opens {
+    match params.text("sequence").as_deref() {
+        _ if params.is_on("oneframe") => Opens::Alone,
+        Some("skip" | "no") => Opens::Alone,
+        Some("agree" | "yes") => Opens::Series,
+        _ if params.window => Opens::Asks,
+        _ => Opens::Series,
+    }
+}
+
 pub(super) fn open(app: &mut App, params: &Params) -> bool {
     let Some(path) = file(params) else {
         return params.asks() && app.try_command(Command::Open);
     };
     let path = std::path::absolute(&path).unwrap_or(path);
-    let sequence = params.text("sequence");
-    let alone = params.is_on("oneframe") || matches!(sequence.as_deref(), Some("skip" | "no"));
-    let all = matches!(sequence.as_deref(), Some("agree" | "yes")) || !params.window;
-    if alone {
-        app.open(path);
-    } else if all {
-        app.open_series(path);
-    } else {
-        app.open_files(vec![path]);
-        app.ask_about_numbered();
+    match opens(params) {
+        Opens::Alone => app.open(path),
+        Opens::Series => app.open_series(path),
+        Opens::Asks => {
+            app.open_files(vec![path]);
+            app.ask_about_numbered();
+        }
     }
     !went_wrong(app)
 }
@@ -150,19 +168,23 @@ const PARTS: [&str; 11] = [
     "filenameFormat", "filename-format", "tag", "frame-tag", "aniDir", "slice", "fromFrame", "toFrame", "ignoreEmpty", "scale", "bounds",
 ];
 
+/// Whether the sprite can be saved just as it is.
+fn is_plain(app: &App, path: &Path, params: &Params, moves: bool) -> bool {
+    moves && !PARTS.iter().any(|name| params.has(name)) && images::fits(app.project.doc.sprite(), path)
+}
+
 /// Writes the sprite. It `moves` to the new file unless that is just a copy.
 fn save_to(app: &mut App, path: &Path, params: &Params, moves: bool) -> bool {
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
     app.project.doc.commit();
-    let only_parts = PARTS.iter().any(|name| params.has(name));
-    if moves && !only_parts && images::fits(app.project.doc.sprite(), &path) {
+    if is_plain(app, &path, params, moves) {
         return app.save(Some(path));
     }
     if moves && app.tab_of(&path).is_some_and(|tab| tab != app.position) {
         app.fail("save", &path, "It is open in another tab. Close that first.");
         return false;
     }
-    if let Err(error) = write(app, &path, params) {
+    if let Err(error) = write(app, &path, params, false) {
         app.message(error);
         return false;
     }
@@ -187,7 +209,8 @@ fn switches<const N: usize>(params: &Params, switches: [(&str, &str); N]) -> imp
     switches.into_iter().filter(|(name, _)| params.is_on(name)).map(|(_, option)| format!("--{option}"))
 }
 
-fn write(app: &App, path: &Path, params: &Params) -> Result<(), String> {
+/// Returns the files, which are not written if it is a `preview`.
+fn write(app: &App, path: &Path, params: &Params, preview: bool) -> Result<Vec<PathBuf>, String> {
     let mut sprite = app.project.doc.sprite().clone();
     let mut tag = params.text("tag").or_else(|| params.text("frame-tag"));
     let direction = params.choice("aniDir", &["forward", "reverse", "ping-pong", "ping-pong-reverse"]);
@@ -217,7 +240,7 @@ fn write(app: &App, path: &Path, params: &Params) -> Result<(), String> {
     ]);
     let after = after.chain(switches(params, [("ignoreEmpty", "ignore-empty"), ("playSubtags", "play-subtags")]));
     let after: Vec<String> = after.chain([format!("--save-as={}", path.display())]).collect();
-    export(sprite, &app.usual_path(), &[], &after)
+    export(sprite, &app.usual_path(), &[], &after, preview)
 }
 
 impl App {
@@ -230,9 +253,13 @@ impl App {
 /// The types of sheets, by number and by name.
 const SHEETS: [&str; 6] = ["none", "horizontal", "vertical", "rows", "columns", "packed"];
 
+/// Whether the user chooses what to export.
+fn sheet_asks(params: &Params) -> bool {
+    params.window && params.flag("ui").unwrap_or(!params.has("type") && !params.has("textureFilename"))
+}
+
 pub(super) fn export_sheet(app: &mut App, params: &Params) -> bool {
-    let wants_dialog = params.flag("ui").unwrap_or(!params.has("type") && !params.has("textureFilename"));
-    if params.window && wants_dialog {
+    if sheet_asks(params) {
         return app.try_command(if params.is_on("fromTilesets") { Command::ExportTileset } else { Command::ExportSheet });
     }
     app.project.doc.commit();
@@ -289,7 +316,7 @@ pub(super) fn export_sheet(app: &mut App, params: &Params) -> bool {
     ];
     let more = more.into_iter().filter(|(on, _)| *on).map(|(_, option)| option.to_owned());
     let before: Vec<String> = before.chain(flags).chain(more).collect();
-    if let Err(error) = export(app.project.doc.sprite().clone(), &app.usual_path(), &before, &[]) {
+    if let Err(error) = export(app.project.doc.sprite().clone(), &app.usual_path(), &before, &[], false) {
         app.message(error);
         return false;
     }
@@ -297,8 +324,12 @@ pub(super) fn export_sheet(app: &mut App, params: &Params) -> bool {
     true
 }
 
+fn tileset_asks(params: &Params) -> bool {
+    params.asks() && !params.has("type")
+}
+
 pub(super) fn export_tileset(app: &mut App, params: &Params) -> bool {
-    if params.asks() && !params.has("type") {
+    if tileset_asks(params) {
         return app.try_command(Command::ExportTileset);
     }
     let mut given = params.given.clone();
@@ -403,4 +434,63 @@ pub(super) fn save_palette(app: &mut App, params: &Params) -> bool {
         None => return params.asks() && app.try_command(Command::SavePalette),
     }
     !went_wrong(app)
+}
+
+// What they reach outside of the app, for the user to allow. If a dialog of the app
+// asks for a file, that is enough.
+
+/// All files that saving would write.
+fn saved(app: &App, path: &Path, params: &Params, moves: bool) -> mlua::Result<Option<Need>> {
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+    if is_plain(app, &path, params, moves) {
+        return Need::files(WRITE, [path]).map(Some);
+    }
+    // If that does not work, neither will saving.
+    let files = write(app, &path, params, true).unwrap_or_default();
+    Need::files(WRITE, if files.is_empty() { vec![path] } else { files }).map(Some)
+}
+
+/// What a command is about to do, unless it does nothing or asks itself.
+pub(super) fn reach(app: &App, name: &str, params: &Params) -> mlua::Result<Option<Need>> {
+    let file = file(params);
+    let one = |kind: u8, file: Option<PathBuf>| file.map(|file| Need::files(kind, [file])).transpose();
+    match name {
+        "OpenFile" => {
+            let Some(path) = file.map(|path| std::path::absolute(&path).unwrap_or(path)) else {
+                return Ok(None);
+            };
+            if app.tab_of(&path).is_some() {
+                return Ok(None);
+            }
+            // The rest is only read if it asks for that or the user wants it.
+            let series = if opens(params) == Opens::Series { numbered::series_of(&path) } else { None };
+            let others = series.into_iter().flatten().map(|(_, file)| file).filter(|file| *file != path);
+            Need::files(READ, std::iter::once(path.clone()).chain(others)).map(Some)
+        }
+        "SaveFile" => app.project.path.clone().or(file).map_or(Ok(None), |path| saved(app, &path, params, true)),
+        "SaveFileAs" => file.map_or(Ok(None), |path| saved(app, &path, params, true)),
+        "SaveFileCopyAs" => file.map_or(Ok(None), |path| saved(app, &path, params, false)),
+        "ExportSpriteSheet" if sheet_asks(params) => Ok(None),
+        "ExportTileset" if tileset_asks(params) => Ok(None),
+        "ExportSpriteSheet" | "ExportTileset" => {
+            let files: Vec<String> = [params.text("textureFilename"), params.text("dataFilename")].into_iter().flatten().collect();
+            if files.is_empty() { Ok(None) } else { Need::files(WRITE, files).map(Some) }
+        }
+        "RepeatLastExport" => one(WRITE, app.project.last_export.as_ref().map(|last| last.place().to_owned())),
+        "LoadMask" => one(READ, file),
+        "LoadPalette" if params.text("preset").is_none() => one(READ, file),
+        "SaveMask" => one(WRITE, file),
+        "SavePalette" if params.text("preset").is_none() || !params.is_on("saveAsPreset") => one(WRITE, file),
+        "RunScript" => {
+            let Some(path) = file else {
+                return Ok(None);
+            };
+            let path = real(&path)?;
+            Ok(std::fs::read(&path).ok().map(|content| Need::code(&path, &content)))
+        }
+        // What the user has copied, here or elsewhere.
+        "Paste" if !app.scripts.copied && !app.timeline_clipboard.has_copied() => Ok(Some(Need::clipboard(PASTE))),
+        "NewFile" | "NewLayer" if !app.scripts.copied && params.is_on("fromClipboard") => Ok(Some(Need::clipboard(PASTE))),
+        _ => Ok(None),
+    }
 }

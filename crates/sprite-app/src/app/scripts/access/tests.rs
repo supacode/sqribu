@@ -137,6 +137,72 @@ fn everything_that_uses_files_asks() {
 }
 
 #[test]
+fn commands_ask_as_well() {
+    let mut place = Place::new("commands");
+    place.run("Sprite(2, 2) app.sprite:newEmptyFrame() app.sprite:newTag(1, 1).name = 'a'");
+    std::fs::write(place.path("run.lua"), "print('ran')").unwrap();
+    for (source, asked) in [
+        ("SaveFileAs{ filename='HERE/a.aseprite' }", "write to this file: HERE/a.aseprite"),
+        ("SaveFile()", "write to this file: HERE/a.aseprite"),
+        ("SaveFileCopyAs{ filename='HERE/x/../b.gif' }", "write to this file: HERE/b.gif"),
+        // Just the files that there will be.
+        ("SaveFileCopyAs{ filename='HERE/f.png' }", "write to these files: HERE/f1.png, HERE/f2.png"),
+        ("SaveFileCopyAs{ filename='HERE/f.png', filenameFormat='{path}/up/{tag}-{frame}.{extension}', tag='a' }", "write to this file: HERE/up/a-0.png"),
+        ("ExportSpriteSheet{ ui=false, textureFilename='HERE/s.png', dataFilename='HERE/s.json' }", "write to these files: HERE/s.png, HERE/s.json"),
+        ("SavePalette{ ui=false, filename='HERE/p.gpl' }", "write to this file: HERE/p.gpl"),
+        ("LoadPalette{ ui=false, filename='HERE/p.gpl' }", "read this file: HERE/p.gpl"),
+        ("LoadPalette{ ui=false, preset='default' }", ""),
+        ("MaskAll()", ""),
+        ("SaveMask{ filename='HERE/m.msk' }", "write to this file: HERE/m.msk"),
+        ("LoadMask{ filename='HERE/m.msk' }", "read this file: HERE/m.msk"),
+        ("OpenFile{ filename='HERE/b.gif' }", "read this file: HERE/b.gif"),
+        ("OpenFile{ filename='HERE/f1.png', sequence='yes' }", "read these files: HERE/f1.png, HERE/f2.png"),
+        ("OpenFile{ filename='HERE/f2.png', oneframe=true }", "read this file: HERE/f2.png"),
+        ("RunScript{ filename='HERE/run.lua' }", "run the code in this file: HERE/run.lua"),
+        // This is what the user has copied.
+        ("Paste()", "see what is on the clipboard"),
+        ("NewFile{ fromClipboard=true }", "see what is on the clipboard"),
+    ] {
+        let before = std::fs::read_dir(&place.folder).unwrap().count();
+        assert_eq!(place.run(&format!("app.command.{source}")).unwrap_or_default(), asked, "{source}");
+        if source.starts_with("Paste") || source.starts_with("New") {
+            place.stop();
+            continue;
+        }
+        if !asked.is_empty() {
+            // Nothing has happened yet.
+            assert_eq!(std::fs::read_dir(&place.folder).unwrap().count(), before, "{source}");
+            assert_eq!(place.allow(), None, "{source}");
+        }
+        assert!(!place.app.scripts.failed, "{source}: {}", place.text());
+        assert_eq!(place.text(), if source.starts_with("Run") { "ran" } else { "" }, "{source}");
+        if let Some((_, name)) = asked.split_once("write to this file: HERE/") {
+            assert!(place.path(name).exists(), "{source}");
+        }
+    }
+    assert_eq!(place.run("Sprite(2, 2) app.image:clear(Color(255, 0, 0)) app.command.MaskAll() app.command.Copy() app.command.Paste() print(app.sprite.width)"), None);
+    assert_eq!(place.text(), "2");
+}
+
+#[test]
+fn listeners_of_several_scripts_can_stop_a_command() {
+    let mut place = Place::new("listeners");
+    let listen = |name: &str, stops: &str| format!("app.events:on('beforecommand', function(ev) print('{name} ' .. ev.name) if {stops} then ev.stopPropagation() end end)");
+    place.run_file("a.lua", &listen("a", "false"));
+    place.run_file("b.lua", &listen("b", "ev.name == 'InvertMask'"));
+    place.app.scripts.lines.clear();
+    let ctx = place.app.ctx.clone();
+    for (command, runs) in [(crate::app::Command::SelectAll, true), (crate::app::Command::InvertSelection, false)] {
+        place.app.run_told(command, &ctx);
+        place.follow();
+        place.app.run_allowed(&ctx);
+        // Without anything selected the other one would have selected all.
+        assert_eq!(place.app.document().selection().is_some(), runs || command == crate::app::Command::InvertSelection);
+    }
+    assert_eq!(place.text(), "a MaskAll\nb MaskAll\na InvertMask\nb InvertMask");
+}
+
+#[test]
 fn allowed_once_is_only_once() {
     let mut place = Place::new("once");
     let source = "local p = Palette(3) p:saveAs('HERE/a.gpl') p:saveAs('HERE/a.gpl') print('done')";
