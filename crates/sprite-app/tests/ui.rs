@@ -4327,6 +4327,73 @@ fn zooming_with_the_buttons() {
 }
 
 #[test]
+fn the_size_and_colors_of_the_checkerboard() {
+    let mut harness = harness();
+    let open = |harness: &mut Harness<'_, Option<App>>| {
+        menu(harness, "View", "Show on Canvas");
+        click(harness, "Checkerboard…");
+    };
+    // How far it is to the next color from the corner of the canvas, along its top.
+    let cell = |harness: &mut Harness<'_, Option<App>>| {
+        let corner = app(harness).sprite_rect().min;
+        let places: Vec<_> = (0..120).map(|x| corner + Vec2::new(x as f32 + 0.5, 2.5)).collect();
+        let colors = colors_at(harness, &places);
+        // There is a line around the canvas.
+        (2..).find(|x| colors[*x] != colors[2]).unwrap()
+    };
+    // Without lines between the pixels.
+    press(&mut harness, Modifiers::COMMAND, Key::Minus);
+    assert_eq!(cell(&mut harness), 8);
+    open(&mut harness);
+    type_into(&mut harness, Role::SpinButton, "Cell size", "20");
+    assert_eq!(cell(&mut harness), 20);
+    type_into(&mut harness, Role::SpinButton, "Cell size", "4");
+    harness.get_by_role_and_label(Role::Switch, "Zoom with the sprite").click();
+    harness.run();
+    let zoom = |harness: &Harness<'_, Option<App>>| {
+        let app = app(harness);
+        (app.sprite_rect().width() / app.document().sprite().width() as f32) as usize
+    };
+    assert_eq!(cell(&mut harness), 4 * zoom(&harness));
+
+    // Every mode has its own colors.
+    let corner = |harness: &mut Harness<'_, Option<App>>| {
+        let corner = app(harness).sprite_rect().min + Vec2::splat(2.5);
+        colors_at(harness, &[corner])[0]
+    };
+    let dark = corner(&mut harness);
+    let fields: Vec<_> = harness.get_all_by_role_and_label(Role::ColorWell, "Hex color").collect();
+    // The other one is in the color section.
+    fields.last().unwrap().click();
+    harness.run();
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    harness.event(Event::Text("336699".into()));
+    press(&mut harness, Modifiers::NONE, Key::Tab);
+    assert_eq!(corner(&mut harness), [0x33, 0x66, 0x99]);
+    click(&mut harness, "Done");
+    press(&mut harness, Modifiers::COMMAND, Key::Minus);
+    assert_eq!(cell(&mut harness), 4 * zoom(&harness));
+    menu(&mut harness, "View", "Light Mode");
+    let light = corner(&mut harness);
+    assert!(light[0] > 200 && light != dark, "{light:?}");
+    menu(&mut harness, "View", "Light Mode");
+    assert_eq!(corner(&mut harness), [0x33, 0x66, 0x99]);
+    // The cells have the shape of the pixels.
+    use_wide_pixels(&mut harness);
+    let pixel = at(&harness, 1, 1) - at(&harness, 0, 0);
+    assert_eq!((cell(&mut harness), pixel.x), (4 * pixel.x as usize, 2.0 * pixel.y));
+
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    open(&mut harness);
+    click(&mut harness, "Reset");
+    assert_eq!((cell(&mut harness), corner(&mut harness)), (8, dark));
+    harness.state_mut().as_mut().unwrap().restore(&storage);
+    harness.run();
+    assert_eq!(corner(&mut harness), [0x33, 0x66, 0x99]);
+}
+
+#[test]
 fn thin_lines_stay_when_zoomed_out() {
     let mut harness = harness();
     new_sprite(&mut harness, "128");

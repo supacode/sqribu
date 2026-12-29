@@ -9,10 +9,7 @@ use std::{borrow::Cow, sync::Arc};
 use sprite_core::{Area, Bounds, Color, Grid, Image, Piece, Region, Sprite, Tiled};
 
 pub use crate::picture::to_texture;
-use crate::{
-    picture::{Picture, Quality},
-    theme,
-};
+use crate::picture::{Picture, Quality};
 
 const LEVELS: [f32; 15] = [
     0.125, 0.25, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0,
@@ -21,7 +18,6 @@ const LEVELS: [f32; 15] = [
 const GRID_FROM_ZOOM: f32 = 12.0;
 /// Smallest cell, in points, that still gets lines.
 const CELL_FROM: f32 = 6.0;
-const CHECKER_CELL: f32 = 8.0;
 /// Textures that can go on beyond their edges, for repeating the sprite.
 const SHARP: TextureOptions = TextureOptions::NEAREST_REPEAT;
 
@@ -34,6 +30,16 @@ const PICTURE: TextureOptions = TextureOptions { minification: TextureFilter::Li
 pub struct GridLines {
     pub grid: Grid,
     pub color: Color32,
+}
+
+/// What is behind the sprite.
+#[derive(Clone, Copy)]
+pub struct Checkerboard {
+    /// The size of a cell, in points.
+    pub cell: Vec2,
+    /// Whether that goes by the zoom.
+    pub zooms: bool,
+    pub colors: [Color32; 2],
 }
 
 enum Shown {
@@ -381,12 +387,22 @@ impl Canvas {
         painter.image(self.sprite.at(scale), rect, unit, Color32::WHITE);
     }
 
+    /// Fills an area with a checkerboard. A cell starts at `corner`.
+    pub fn paint_board(&self, painter: &egui::Painter, area: Rect, corner: Pos2, board: Checkerboard) {
+        let [even, odd] = board.colors;
+        painter.rect_filled(area, 0.0, even);
+        let position = |pos: Pos2| ((pos - corner) / (board.cell * 2.0)).to_pos2();
+        let part = Rect::from_min_max(position(area.min), position(area.max));
+        painter.image(self.checker.id(), area, part, odd);
+    }
+
     /// `pixels` is the color of lines between pixels, and `lines` are drawn on top
     /// of those. `tiled` says in which directions the sprite is repeated.
     pub fn paint(
         &self,
         painter: &egui::Painter,
         viewport: Rect,
+        board: Checkerboard,
         pixels: Option<Color32>,
         lines: Option<GridLines>,
         tiled: Tiled,
@@ -405,9 +421,7 @@ impl Canvas {
             Rect::from_min_max(position(area.min), position(area.max))
         };
         let unit = part_of(rect.size());
-        let [even, odd] = theme::colors().canvas_checker;
-        painter.rect_filled(area, 0.0, even);
-        painter.image(self.checker.id(), area, part_of(Vec2::splat(2.0 * CHECKER_CELL)), odd);
+        self.paint_board(painter, area, rect.min, board);
         let scale = painter.pixels_per_point() * self.zoom;
         let onion = |front: bool| {
             if let Some((picture, _)) = self.onion.as_ref().filter(|onion| onion.1 == front) {

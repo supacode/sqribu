@@ -64,6 +64,17 @@ impl ColorPicker {
         self.finish(ui, color, changed, false);
     }
 
+    /// The same for colours that cannot be seen through.
+    pub fn opaque_ui(&mut self, ui: &mut Ui, color: &mut Color) {
+        self.follow(*color);
+        if self.square(ui) | self.hue_strip(ui) {
+            color[..3].copy_from_slice(&self.shade.rgb());
+        }
+        self.shown = *color;
+        ui.horizontal(|ui| self.hex_field(ui, color, 84.0));
+        color[3] = 255;
+    }
+
     /// Notices when the colour was changed elsewhere.
     fn follow(&mut self, color: Color) {
         if color != self.shown {
@@ -157,28 +168,9 @@ impl ColorPicker {
             }
             // In a narrow section, the opacity still needs some room.
             let hex_width = (ui.available_width() - rest - 59.0).clamp(40.0, 84.0);
-            let [r, g, b, a] = *color;
-            let text = self
-                .hex
-                .get_or_insert_with(|| format!("{r:02X}{g:02X}{b:02X}"));
-            ui.colored_label(theme::colors().muted, "#");
-            let edit = egui::TextEdit::singleline(text)
-                .desired_width(hex_width)
-                .char_limit(7)
-                .align(egui::Align2::LEFT_CENTER);
-            let response = ui.add(edit);
-            name(&response, "Hex color");
-            if response.lost_focus()
-                && let Some([r, g, b]) = parse_hex(text)
-            {
-                *color = [r, g, b, a];
-            }
-            // While not being typed in, always show the current colour.
-            if !response.has_focus() {
-                self.hex = None;
-            }
+            self.hex_field(ui, color, hex_width);
 
-            let mut percent = (f32::from(a) / 2.55).round();
+            let mut percent = (f32::from(color[3]) / 2.55).round();
             let drag = egui::DragValue::new(&mut percent)
                 .range(0.0..=100.0)
                 .suffix("%");
@@ -190,6 +182,27 @@ impl ColorPicker {
                 self.view.button(ui);
             }
         });
+    }
+
+    fn hex_field(&mut self, ui: &mut Ui, color: &mut Color, width: f32) {
+        let [r, g, b, a] = *color;
+        let text = self.hex.get_or_insert_with(|| format!("{r:02X}{g:02X}{b:02X}"));
+        ui.colored_label(theme::colors().muted, "#");
+        let edit = egui::TextEdit::singleline(text)
+            .desired_width(width)
+            .char_limit(7)
+            .align(egui::Align2::LEFT_CENTER);
+        let response = ui.add(edit);
+        name(&response, "Hex color");
+        if response.lost_focus()
+            && let Some([r, g, b]) = parse_hex(text)
+        {
+            *color = [r, g, b, a];
+        }
+        // While not being typed in, always show the current colour.
+        if !response.has_focus() {
+            self.hex = None;
+        }
     }
 }
 

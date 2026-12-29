@@ -5,7 +5,7 @@ use egui_phosphor::regular as icon;
 use serde::{Deserialize, Serialize};
 use sprite_core::Area;
 
-use super::{App, Command, Dialog, Drag, menu::Menu, theme};
+use super::{App, Command, Dialog, Drag, checkerboard::Board, menu::Menu, theme};
 
 /// The settings, in a form that is kept between runs.
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -19,11 +19,21 @@ pub(super) struct Display {
     pub(super) selection: bool,
     /// Whether pixels are mixed when there are too many of them for the screen.
     pub(super) smooth: bool,
+    /// Behind the sprite, on the canvas and in the preview.
+    pub(super) canvas: Board,
+    pub(super) preview: Board,
 }
 
 impl Default for Display {
     fn default() -> Self {
-        Self { slices: false, artwork: false, selection: true, smooth: true }
+        Self {
+            slices: false,
+            artwork: false,
+            selection: true,
+            smooth: true,
+            canvas: Board::CANVAS,
+            preview: Board::PREVIEW,
+        }
     }
 }
 
@@ -42,6 +52,7 @@ impl App {
         self.check_item(&mut show, self.display.slices, Command::ToggleSlices);
         show.separator();
         self.check_item(&mut show, self.display.smooth, Command::ToggleSmooth);
+        self.item(&mut show, Command::Checkerboard);
         menu.submenu(icon::EYE, "Show on Canvas", show);
     }
 

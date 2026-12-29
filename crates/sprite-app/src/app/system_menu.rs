@@ -524,6 +524,7 @@ fn symbol(icon: &str) -> &'static str {
         icon::BROOM => "sparkles",
         icon::CHART_LINE => "chart.xyaxis.line",
         icon::MONITOR_PLAY => "play.rectangle",
+        icon::CHECKERBOARD => "checkerboard.rectangle",
         _ => "",
     }
 }

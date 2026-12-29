@@ -168,6 +168,9 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Zooming out** mixes the pixels that no longer fit on the screen, so that thin lines get
   fainter instead of vanishing. To leave some of them out instead, turn off View → Show on
   Canvas → Smooth When Zoomed Out.
+- **Checkerboard**: View → Show on Canvas → Checkerboard sets the size and the two colors of
+  what shows behind holes, for the canvas and for the preview. Dark and light mode have
+  their own colors. The size stays the same, or zooms with the sprite.
 - **Cels**: below the frames, the timeline shows what each layer has on them. A
   dot is artwork, a small ring is empty. Click one to go there; drag or Shift-click
   to select several, and right-click for what can be done with them.

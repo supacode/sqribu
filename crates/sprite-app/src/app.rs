@@ -1,5 +1,6 @@
 mod brushes;
 mod cels;
+mod checkerboard;
 mod color_range;
 mod commands;
 mod converting;
@@ -74,6 +75,7 @@ use crate::{
     },
 };
 use brushes::Brushes;
+use checkerboard::CheckerboardDialog;
 use commands::Command;
 use converting::{ConversionDialog, ConversionSettings};
 use export::{GifPreview, SheetPreview};
@@ -338,6 +340,7 @@ enum Dialog {
     ReshapeSelection(Reshape),
     ColorRange(Box<ColorRange>),
     Conversion(ConversionDialog),
+    Checkerboard(Box<CheckerboardDialog>),
     /// Settings for a tilemap layer, a new one or the active layer turned into
     /// one. The size is for a new tileset.
     Tilemap {
@@ -1400,11 +1403,13 @@ impl App {
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::CLICK);
         self.context_menu(&response, Self::preview_menu);
         let painter = ui.painter().with_clip_rect(rect);
-        checker(&painter, rect, 6.0);
         let target = self.project.canvas.preview_rect(rect.shrink(4.0));
         let (sprite, frame) = (self.project.doc.sprite(), self.project.doc.active_frame());
         let scale = target.width() / (sprite.width() as f32 * pixel_size(sprite).x) * painter.pixels_per_point();
         self.project.canvas.prepare(ui.ctx(), sprite, frame, scale);
+        let board = self.preview_board(pixel_size(sprite) * scale / painter.pixels_per_point());
+        let corner = if board.zooms { target.min } else { rect.min };
+        self.project.canvas.paint_board(&painter, rect, corner, board);
         self.project.canvas.paint_sprite(&painter, target);
         let border = egui::Stroke::new(3.0, theme::colors().panel);
         ui.painter()
@@ -1476,7 +1481,8 @@ impl App {
         let (sprite, frame) = (self.project.doc.sprite(), self.project.doc.active_frame());
         self.project.canvas.prepare(ui.ctx(), sprite, frame, scale);
         let (pixels, lines) = (self.pixel_lines(), self.grid_lines());
-        self.project.canvas.paint(&painter, rect, pixels, lines, self.project.doc.tiled());
+        let board = self.canvas_board(self.project.canvas.scale());
+        self.project.canvas.paint(&painter, rect, board, pixels, lines, self.project.doc.tiled());
         if self.tool == Tool::Slice || self.display.slices {
             self.paint_slices(&painter);
         }
@@ -2217,6 +2223,7 @@ impl App {
             Command::ToggleArtworkEdges => self.display.artwork = !self.display.artwork,
             Command::ToggleSelectionEdges => self.display.selection = !self.display.selection,
             Command::ToggleSlices => self.display.slices = !self.display.slices,
+            Command::Checkerboard => self.set_up_checkerboard(),
             Command::ToggleSmooth => self.display.smooth = !self.display.smooth,
             Command::ToggleSnap => self.grid_view.snap = !self.grid_view.snap,
             Command::SelectionAsGrid => self.use_selection_as_grid(),
@@ -2416,6 +2423,11 @@ impl App {
             modal.area = modal.area.anchor(egui::Align2::RIGHT_CENTER, vec2(-GAP, 0.0));
             modal = modal.backdrop_color(egui::Color32::TRANSPARENT);
         }
+        if matches!(dialog, Dialog::Checkerboard(_)) {
+            // On the other side, as it is about the preview too.
+            modal.area = modal.area.anchor(egui::Align2::LEFT_CENTER, vec2(GAP, 0.0));
+            modal = modal.backdrop_color(egui::Color32::TRANSPARENT);
+        }
         let modal = modal.show(ctx, |ui| {
                 let wide = matches!(dialog, Dialog::Shortcuts | Dialog::Sheet(_));
                 let list = matches!(dialog, Dialog::Palette(_));
@@ -2438,6 +2450,7 @@ impl App {
                     Dialog::ReshapeSelection(reshape) => self.reshape_dialog(ui, *reshape),
                     Dialog::ColorRange(range) => self.color_range_dialog(ui, range),
                     Dialog::Conversion(about) => self.conversion_dialog(ui, about),
+                    Dialog::Checkerboard(dialog) => self.checkerboard_dialog(ui, dialog),
                     Dialog::Tilemap {
                         convert,
                         tileset,
