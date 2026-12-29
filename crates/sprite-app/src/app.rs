@@ -12,6 +12,7 @@ mod corners;
 mod cursor;
 mod dimming;
 mod display;
+mod dither_patterns;
 mod dock;
 mod dropping;
 mod dynamics;
