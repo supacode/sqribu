@@ -1,9 +1,10 @@
-//! Finding any command by its name, and running it.
+//! Finding any command by its name, and running it. Formulas are worked out as well.
 
 use eframe::egui::{
     self, Align2, Id, Key, Modifiers, Rect, ScrollArea, Sense, Ui, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
+use sprite_core::{MathError, calculate, number_text};
 
 use super::{
     App, Command, Dialog, Tool,
@@ -66,6 +67,18 @@ impl CommandSearch {
     }
 }
 
+/// What a formula comes to, if that is what was typed. Names of commands have
+/// numbers in them too, so without a `=` in front it has to be a whole formula.
+fn result(text: &str) -> Option<Result<f64, MathError>> {
+    let text = text.trim();
+    if let Some(formula) = text.strip_prefix('=') {
+        return (!formula.trim().is_empty()).then(|| calculate(formula));
+    }
+    let formula = text.contains(|letter: char| letter.is_ascii_digit()) && text.parse::<f64>().is_err();
+    let found = formula.then(|| calculate(text));
+    found.filter(|found| !matches!(found, Err(MathError::NotMath | MathError::TooLong)))
+}
+
 /// Adds everything that is in a menu, with the way there.
 fn collect(menu: &Menu, path: &str, all: &mut Vec<Listed>) {
     for item in menu.items() {
@@ -122,7 +135,7 @@ impl App {
         let [up, down, page_up, page_down] = [Key::ArrowUp, Key::ArrowDown, Key::PageUp, Key::PageDown].map(pressed);
         let enter = pressed(Key::Enter) > 0;
 
-        let field = egui::TextEdit::singleline(&mut search.text).id(Id::unique("find a command")).hint_text("Find a command");
+        let field = egui::TextEdit::singleline(&mut search.text).id(Id::unique("find a command")).hint_text("Find a command, or calculate 12*(3+4)");
         let field = field.align(Align2::LEFT_CENTER);
         let field = ui.add_sized(vec2(ui.available_width(), 32.0), field);
         field.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, "Find a command"));
@@ -133,7 +146,11 @@ impl App {
             (search.selected, search.scroll) = (0, true);
         }
         let found = search.found();
-        let last = found.len().saturating_sub(1);
+        // The result of a formula is above the commands.
+        let result = result(&search.text);
+        let above = usize::from(result.is_some());
+        let rows = above + found.len();
+        let last = rows.saturating_sub(1);
         if up + down + page_up + page_down > 0 {
             const PAGE: usize = ROWS as usize - 1;
             let (back, on) = (up + PAGE * page_up, down + PAGE * page_down);
@@ -150,7 +167,7 @@ impl App {
         let room = (ui.ctx().content_rect().height() - 160.0) / ROW;
         let height = ROW * room.floor().clamp(3.0, ROWS);
         ui.spacing_mut().item_spacing.y = 0.0;
-        if found.is_empty() {
+        if rows == 0 {
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
             ui.put(rect.with_max_y(rect.top() + ROW), egui::Label::new("Nothing has that in its name."));
             return false;
@@ -161,16 +178,29 @@ impl App {
             let top = search.selected as f32 * ROW;
             list = list.vertical_scroll_offset(search.offset.clamp((top + ROW - height).max(0.0), top));
         }
-        let shown = list.id_salt("commands").show_rows(ui, ROW, found.len(), |ui, rows| {
+        let shown = list.id_salt("commands").show_rows(ui, ROW, rows, |ui, rows| {
             for place in rows {
                 let selected = place == search.selected;
-                if command_row(ui, &search.all[found[place]], selected) {
+                let clicked = match &result {
+                    Some(result) if place == 0 => result_row(ui, *result, selected),
+                    _ => {
+                        let listed = &search.all[found[place - above]];
+                        command_row(ui, &listed.entry, &listed.path, selected)
+                    }
+                };
+                if clicked {
                     chosen = Some(place);
                 }
             }
         });
         search.offset = shown.state.clamped_offset().y;
-        let entry = chosen.and_then(|place| Some(&search.all[*found.get(place)?].entry));
+        if let (Some(0), Some(result)) = (chosen, result) {
+            if let Ok(value) = result {
+                ui.ctx().copy_text(number_text(value));
+            }
+            return result.is_ok();
+        }
+        let entry = chosen.and_then(|place| Some(&search.all[*found.get(place - above)?].entry));
         if let Some(entry) = entry.filter(|entry| entry.enabled) {
             self.command = Some(entry.action);
             return true;
@@ -179,9 +209,17 @@ impl App {
     }
 }
 
+/// Choosing it copies the number.
+fn result_row(ui: &mut Ui, result: Result<f64, MathError>, selected: bool) -> bool {
+    let (label, what) = match result {
+        Ok(value) => (format!("= {}", number_text(value)), "Copy"),
+        Err(error) => (error.to_string(), ""),
+    };
+    command_row(ui, &Entry::new(icon::CALCULATOR, &label, result.is_ok(), ()), what, selected)
+}
+
 /// Returns whether it was clicked.
-fn command_row(ui: &mut Ui, listed: &Listed, selected: bool) -> bool {
-    let entry = &listed.entry;
+fn command_row<A>(ui: &mut Ui, entry: &Entry<A>, path: &str, selected: bool) -> bool {
     // Leaves room for the scroll bar.
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
     let rect = rect.with_max_x(rect.right() - 12.0);
@@ -211,7 +249,7 @@ fn command_row(ui: &mut Ui, listed: &Listed, selected: bool) -> bool {
     let painter = ui.painter().with_clip_rect(room.intersect(ui.clip_rect()));
     let color = colors.text.gamma_multiply(fade);
     let label = painter.text(room.left_center(), Align2::LEFT_CENTER, &entry.label, font.clone(), color);
-    painter.text(pos2(label.right() + 10.0, rect.center().y), Align2::LEFT_CENTER, &listed.path, font, muted);
+    painter.text(pos2(label.right() + 10.0, rect.center().y), Align2::LEFT_CENTER, path, font, muted);
     response.clicked()
 }
 
@@ -238,6 +276,18 @@ mod tests {
         assert_eq!(path(Command::ExportGif), "File › Export");
         assert_eq!(path(Command::Tool(Tool::Jumble)), "Tools");
         assert!(all.iter().all(|listed| !listed.entry.label.is_empty()));
+    }
+
+    #[test]
+    fn formulas_are_told_from_names() {
+        for text in ["", "=", "gif", "e", "pi", "8", "-8", "1.5", "8-bit", "rotate 90", "90°", "2 x"] {
+            assert_eq!(result(text), None, "{text}");
+        }
+        assert_eq!(result(" 12*(3+4)"), Some(Ok(84.0)));
+        assert_eq!(result("sqrt(16)"), Some(Ok(4.0)));
+        assert_eq!(result("1/0"), Some(Err(MathError::DividedByZero)));
+        assert_eq!(result("= 8"), Some(Ok(8.0)));
+        assert_eq!(result("=x"), Some(Err(MathError::NotMath)));
     }
 
     #[test]

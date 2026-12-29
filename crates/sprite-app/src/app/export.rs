@@ -21,7 +21,7 @@ use super::{
 };
 use crate::{
     canvas::to_texture,
-    widgets::{check_box, checker, choices, color32},
+    widgets::{check_box, checker, choices, color32, with_math},
 };
 
 pub(super) use repeat::{Export, LastExport, Replacing};
@@ -848,7 +848,7 @@ pub(super) fn number_field(ui: &mut Ui, width: f32, label: &str, field: egui::Dr
         ui.set_width(width);
         ui.spacing_mut().item_spacing.y = 4.0;
         let label = ui.colored_label(theme::colors().muted, label).id;
-        ui.add_sized(vec2(width, 28.0), field).labelled_by(label)
+        ui.add_sized(vec2(width, 28.0), with_math(field)).labelled_by(label)
     })
     .inner
 }
