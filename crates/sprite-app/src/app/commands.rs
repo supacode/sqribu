@@ -305,6 +305,7 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::Tool(Tool::Polygon), &[shift(Key::D)]),
             (Command::Tool(Tool::Fill), &[key(Key::G)]),
             (Command::Tool(Tool::Gradient), &[shift(Key::G)]),
+            (Command::Tool(Tool::Blur), &[key(Key::R)]),
             (Command::Tool(Tool::Eyedropper), &[key(Key::I)]),
             (Command::Tool(Tool::Marquee), &[key(Key::M)]),
             (Command::Tool(Tool::EllipseMarquee), &[shift(Key::M)]),

@@ -364,8 +364,8 @@ impl Document {
             return;
         }
         let alpha = image.colors.get(u, v).map_or(0, |color| color[3]);
-        let shades = matches!(self.ink(), Ink::Shade { .. });
-        if *own_colors && !shades {
+        let uses_color = self.ink().uses_color();
+        if *own_colors && uses_color {
             let own = painting.pixels.get(u, v).unwrap_or(TRANSPARENT);
             if own[3] != 0 || *self.ink() == Ink::Copy {
                 self.write_over(x, y, own, on_top);
@@ -375,7 +375,7 @@ impl Document {
         if alpha == 0 {
             return;
         }
-        if shades || alpha == 255 {
+        if !uses_color || alpha == 255 {
             self.write_over(x, y, pixel, on_top);
         } else if pixel[3] == 0 {
             if matches!(self.ink(), Ink::Copy | Ink::Simple) {

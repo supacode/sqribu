@@ -29,6 +29,9 @@ pub enum Ink {
     Shade { colors: Arc<[Color]>, back: bool },
     /// Replaces only what looks like a color.
     Replace { color: Color },
+    /// Mixes it with the pixels around it instead of using the color that is
+    /// drawn with. Tiles stay.
+    Blur { strength: u8 },
 }
 
 /// What there was when a stroke began, and what became of it.
@@ -70,7 +73,7 @@ impl Document {
 
     /// What is below something to be drawn: what was there before the stroke,
     /// or `on_top` of it, what is there by now.
-    fn under(&self, x: i32, y: i32, on_top: bool) -> Option<Pixel> {
+    pub(crate) fn under(&self, x: i32, y: i32, on_top: bool) -> Option<Pixel> {
         let before = self.inking.before.as_deref().filter(|_| !on_top);
         before.unwrap_or(&self.state).read(false, x, y)
     }
@@ -106,6 +109,9 @@ impl Document {
 
     /// What drawing a pixel somewhere turns into. `None` outside of the sprite.
     pub(crate) fn inked(&mut self, x: i32, y: i32, pixel: Pixel, on_top: bool) -> Option<Pixel> {
+        if let Ink::Blur { strength } = self.inking.ink {
+            return self.blur(x, y, strength);
+        }
         if !self.mixes(pixel) {
             return Some(pixel);
         }
@@ -123,6 +129,31 @@ impl Document {
         Some(*known.or_insert_with(|| ink.apply(sprite, before, pixel)))
     }
 
+    /// What blurring turns a pixel into.
+    fn blur(&mut self, x: i32, y: i32, strength: u8) -> Option<Pixel> {
+        if self.places_tiles() {
+            return None;
+        }
+        self.remember_before();
+        let before = self.under(x, y, false)?;
+        let color = self.blurred(x, y, strength)?;
+        let sprite = &self.state.sprite;
+        // Several entries of the palette may look the same.
+        if color == sprite.resolve(before) {
+            return Some(before);
+        }
+        if !sprite.is_indexed() {
+            return Some(color);
+        }
+        let known = self.inking.known.entry((before, color));
+        Some(*known.or_insert_with(|| {
+            let closest = sprite.pixel_for(color, None);
+            // Otherwise, everything would grow into what is next to it.
+            let faint = u32::from(color[3]) * 2 < u32::from(sprite.resolve(closest)[3]);
+            if faint { TRANSPARENT } else { closest }
+        }))
+    }
+
     /// Goes on with a stroke even though part of it has just been committed.
     pub(crate) fn keep_inking<T>(&mut self, change: impl FnOnce(&mut Self) -> T) -> T {
         let before = self.inking.before.take();
@@ -133,10 +164,17 @@ impl Document {
 }
 
 impl Ink {
+    /// Whether it matters which color is drawn with.
+    pub(crate) fn uses_color(&self) -> bool {
+        !matches!(self, Self::Shade { .. } | Self::Blur { .. })
+    }
+
     fn apply(&self, sprite: &Sprite, before: Pixel, pixel: Pixel) -> Pixel {
         let (under, color) = (sprite.resolve(before), sprite.resolve(pixel));
         let after = match self {
             Self::Copy => return pixel,
+            // Not without what is around it.
+            Self::Blur { .. } => return before,
             Self::Simple => blend(under, color, 255, BlendMode::Normal),
             Self::Compose { opacity } => blend(under, color, *opacity, BlendMode::Normal),
             Self::Replace { color } => {

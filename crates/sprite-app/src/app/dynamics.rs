@@ -60,8 +60,7 @@ impl Dynamics {
 impl App {
     /// Whether the tool and the brush can change with the speed.
     fn has_dynamics(&self) -> bool {
-        let freehand = matches!(self.tool, Tool::Pencil | Tool::Eraser);
-        freehand && !self.project.doc.places_tiles() && self.custom_brush().is_none()
+        self.tool.is_freehand() && !self.project.doc.places_tiles() && self.custom_brush().is_none()
     }
 
     /// The brush at some speed, from 0 to 1.
@@ -86,7 +85,7 @@ impl App {
 
     /// What a stroke with one of the buttons is drawn with.
     pub(super) fn paint(&self, pixel: Pixel, secondary: bool) -> Paint {
-        if self.tool == Tool::Eraser || !self.dynamics.color || !self.has_dynamics() {
+        if self.tool != Tool::Pencil || !self.dynamics.color || !self.has_dynamics() {
             return pixel.into();
         }
         Paint { pixels: [self.pixel(!secondary), pixel], dither: self.dynamics.dither }
@@ -94,7 +93,7 @@ impl App {
 
     pub(super) fn dynamics_button(&mut self, ui: &mut Ui) {
         let settings = &self.dynamics;
-        let color = settings.color && self.tool != Tool::Eraser;
+        let color = settings.color && self.tool == Tool::Pencil;
         let angle = settings.angle && self.brush != Brush::Round;
         let can = self.has_dynamics();
         let on = can && (settings.size || angle || color);
@@ -136,7 +135,7 @@ impl App {
                 ]);
             }
         }
-        if self.tool != Tool::Eraser {
+        if self.tool == Tool::Pencil {
             switch_row(ui, &mut settings.color, "Color")
                 .on_hover_text("From the color of the other button to that of the one you draw with");
             if settings.color {

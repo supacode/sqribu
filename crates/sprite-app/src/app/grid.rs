@@ -84,6 +84,7 @@ impl App {
             self.tool,
             Tool::Pencil
                 | Tool::Eraser
+                | Tool::Blur
                 | Tool::Line
                 | Tool::Curve
                 | Tool::Contour
