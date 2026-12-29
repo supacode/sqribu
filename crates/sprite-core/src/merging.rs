@@ -112,7 +112,12 @@ impl Sprite {
         let mut known: HashMap<(usize, Vec<(usize, i16)>), usize> = HashMap::new();
         for frame in (0..self.frames.len()).filter(|frame| wanted(*frame)) {
             let drawn = shown.iter().map(|layer| &self.layers[*layer]);
-            let look = |layer: &Layer| (layer.cels.first_link(frame), layer.cels.z_index(frame));
+            // Nothing looks the same in all frames.
+            let is_empty = |cels: &Cels| cels[frame].is_blank() && cels.user_data(frame).is_empty();
+            let look = |layer: &Layer| {
+                let first = if is_empty(&layer.cels) { usize::MAX } else { layer.cels.first_link(frame) };
+                (first, layer.cels.z_index(frame))
+            };
             let look: Vec<_> = drawn.map(look).collect();
             // In front of others as far as all of them are.
             let mut z_indexes = look.iter().map(|(_, z_index)| *z_index);
@@ -466,6 +471,24 @@ mod tests {
         assert_eq!(pictures(&doc), before);
         let layer = &doc.sprite().layers()[0];
         assert!(layer.are_linked(0, 1) && !layer.are_linked(1, 2) && !layer.are_linked(2, 3));
+    }
+
+    #[test]
+    fn links_stay_around_a_single_cel() {
+        let mut doc = Document::new(4, 1);
+        paint(&mut doc, 0, RED);
+        for _ in 0..3 {
+            doc.add_frame(true);
+        }
+        doc.link_cels(&CelRange::between((0, 0), (0, 3)));
+        doc.add_layer();
+        doc.select_frame(1);
+        paint(&mut doc, 1, BLUE);
+        let before = pictures(&doc);
+        doc.merge_layers(&[1]);
+        assert_eq!(pictures(&doc), before);
+        let layer = &doc.sprite().layers()[0];
+        assert!(!layer.are_linked(0, 1) && layer.are_linked(0, 2) && layer.are_linked(0, 3));
     }
 
     #[test]
