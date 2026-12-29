@@ -887,8 +887,8 @@ impl Document {
             self.named("New Tilemap").edit(None, |state| state.sprite.tilesets.push(new));
             // Adding the layer belongs to the same undo step.
             Self::insert(&mut self.state, kind, "Tilemap");
-            self.state.sprite.settle_layer_ids();
             self.state.sprite.settle_keys();
+            self.state.sprite.settle_layer_ids();
         } else {
             self.add(kind, "Tilemap");
         }
@@ -1230,8 +1230,8 @@ impl Document {
             self.state.sprite.settle_palettes(self.state.frame);
             self.state.sprite.settle_background(self.background, &known);
             self.state.sprite.settle_solid_index(&holes);
-            self.state.sprite.settle_layer_ids();
             self.state.sprite.settle_keys();
+            self.state.sprite.settle_layer_ids();
         }
         if merge.is_none() {
             self.drop_old_steps();

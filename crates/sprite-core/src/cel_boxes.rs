@@ -162,9 +162,7 @@ impl Document {
         if self.read_cel(layer, frame, (x, y)) == pixel {
             return;
         }
-        if self.merge != Some(Merge::Written) {
-            self.named("Draw").edit(Some(Merge::Written), |_| {});
-        }
+        self.start_writing();
         let image = &mut self.state.sprite.layers[layer].cels[frame];
         match image.index(x, y) {
             Some(index) => _ = Arc::make_mut(image).replace(index, pixel),
@@ -172,6 +170,12 @@ impl Document {
             None => _ = self.past_edges.entry((layer, frame)).or_default().insert((x, y), pixel),
         }
         self.everything_changed();
+    }
+
+    pub(crate) fn start_writing(&mut self) {
+        if self.merge != Some(Merge::Written) {
+            self.named("Draw").edit(Some(Merge::Written), |_| {});
+        }
     }
 
     /// Has the images show all that was written so far. The undo step goes on.

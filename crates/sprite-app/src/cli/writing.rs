@@ -9,7 +9,7 @@ use sprite_core::{
 use crate::app::images;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Target {
+pub(crate) enum Target {
     /// Everything in the sprite.
     Sprite,
     /// All frames, but only what they look like.
@@ -23,7 +23,7 @@ pub(super) enum Target {
 impl Target {
     /// By the extension. This is the one place that new formats have to be added
     /// to, unless they are images that can be written.
-    pub(super) fn of(path: &Path) -> Result<Self, String> {
+    pub(crate) fn of(path: &Path) -> Result<Self, String> {
         let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or_default().to_lowercase();
         match images::format(path) {
             _ if ["aseprite", "ase"].contains(&extension.as_str()) => Ok(Self::Sprite),
@@ -36,12 +36,12 @@ impl Target {
     }
 
     /// Whether each frame gets a file of its own.
-    pub(super) fn is_still(self) -> bool {
+    pub(crate) fn is_still(self) -> bool {
         matches!(self, Self::Image(_))
     }
 
     /// The contents of the file. Images are of the first frame.
-    pub(super) fn encode(self, sprite: &Sprite) -> Result<Vec<u8>, String> {
+    pub(crate) fn encode(self, sprite: &Sprite) -> Result<Vec<u8>, String> {
         match self {
             Self::Sprite => Ok(encode_aseprite(sprite)),
             Self::Gif => {

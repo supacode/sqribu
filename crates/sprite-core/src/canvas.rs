@@ -28,6 +28,7 @@ pub enum CanvasError {
     TooManyFrames,
     TooManyLayers,
     Locked,
+    OtherTileSize,
 }
 
 impl fmt::Display for CanvasError {
@@ -40,6 +41,7 @@ impl fmt::Display for CanvasError {
             Self::TooManyFrames => "A sprite cannot have that many frames.",
             Self::TooManyLayers => "A sprite cannot have that many layers.",
             Self::Locked => "The layer that this would go to is locked.",
+            Self::OtherTileSize => "The tiles of the other tileset have another size.",
         })
     }
 }

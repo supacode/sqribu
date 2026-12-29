@@ -154,6 +154,14 @@ impl Color {
         }
     }
 
+    /// The pixel that a function was given: its value, or any color from there on.
+    pub(super) fn pixel_from(values: &[Value], mode: Mode, lua: &Lua) -> mlua::Result<u32> {
+        match values {
+            [value @ (Value::Integer(_) | Value::Number(_)), ..] => Ok(raw(value)),
+            values => Self::of(&values.iter().cloned().collect(), lua)?.pixel(mode),
+        }
+    }
+
     fn of_table(table: &Table) -> mlua::Result<Self> {
         let given = |name: &str| -> mlua::Result<Option<Value>> { Ok(Some(table.get::<Value>(name)?).filter(|value| !value.is_nil())) };
         let any = |names: [&str; 3]| -> mlua::Result<bool> { Ok(given(names[0])?.is_some() || given(names[1])?.is_some() || given(names[2])?.is_some()) };
@@ -291,7 +299,7 @@ pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::ran;
+    use super::super::tests::{ran, run};
 
     #[test]
     fn colors_can_be_written_in_many_ways() {
@@ -306,5 +314,18 @@ mod tests {
                         255\t255\ttrue\ntrue\ttrue\ttrue\tfalse\n0.0\t1.0\t1.0\t0.5\t127\ttrue\t65407\n\
                         Color{ h=240, s=1, v=1, a=255 }\t255\n7\nColor{ h=240, s=1, l=1, a=7 }\n255\nColor{ gray=8, alpha=7 }\nColor{ index=2 }";
         assert_eq!(text, expected);
+    }
+
+    #[test]
+    fn both_buttons_have_a_color() {
+        let (mut app, text) = ran(
+            "local s = Sprite(4, 4, ColorMode.INDEXED) app.fgColor = Color{ h=120, s=1, v=1 } app.bgColor = 2
+             print(app.fgColor, app.bgColor, app.fgColor.green) app.bgColor = Color(1, 2, 3) print(app.bgColor)
+             print(Color(4), Color(4) == Color{ index=4 })",
+        );
+        assert_eq!(text, "Color{ h=120, s=1, v=1, a=255 }\tColor{ index=2 }\t255\nColor{ r=1, g=2, b=3, a=255 }\nColor{ index=4 }\ttrue");
+        assert_eq!(app.primary(), [0, 255, 0, 255]);
+        app.primary.color = [5, 6, 7, 255];
+        assert_eq!(run(&mut app, "print(app.fgColor)"), "Color{ r=5, g=6, b=7, a=255 }");
     }
 }

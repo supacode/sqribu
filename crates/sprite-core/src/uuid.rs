@@ -1,9 +1,9 @@
 //! Unique IDs, by which other programs can tell layers apart whatever they are
 //! called and wherever they are.
 
-use std::{collections::HashSet, fmt};
+use std::{collections::HashSet, fmt, sync::OnceLock};
 
-use crate::{Document, Sprite};
+use crate::{Document, Key, Layer, Sprite};
 
 /// A number so large that random ones are never the same.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -16,10 +16,26 @@ impl Uuid {
     pub fn random() -> Self {
         let mut bytes = [0; 16];
         getrandom::fill(&mut bytes).expect("the system should have random numbers");
+        Self::marked(bytes)
+    }
+
+    fn marked(mut bytes: [u8; 16]) -> Self {
         // This says that it is random: version 4, variant 1.
         bytes[6] = bytes[6] & 0x0F | 0x40;
         bytes[8] = bytes[8] & 0x3F | 0x80;
         Self(bytes)
+    }
+
+    /// The one for a key, which is the same for as long as the app runs, and never
+    /// again after that.
+    fn of_key(key: Key) -> Self {
+        static BASE: OnceLock<Uuid> = OnceLock::new();
+        let mut bytes = BASE.get_or_init(Self::random).0;
+        // There won't be so many keys that the first byte of them matters.
+        for (byte, part) in bytes[9..].iter_mut().zip(&key.number().to_be_bytes()[1..]) {
+            *byte ^= part;
+        }
+        Self::marked(bytes)
     }
 }
 
@@ -46,10 +62,18 @@ impl Sprite {
         }
         let mut taken = HashSet::new();
         for layer in &mut self.layers {
+            layer.id = Some(layer.any_id());
             while !layer.id.is_some_and(|id| taken.insert(id)) {
                 layer.id = Some(Uuid::random());
             }
         }
+    }
+}
+
+impl Layer {
+    /// The unique ID, or the one that it would get if the sprite had them.
+    pub fn any_id(&self) -> Uuid {
+        self.id.unwrap_or_else(|| Uuid::of_key(self.key))
     }
 }
 
@@ -98,8 +122,10 @@ mod tests {
         let mut doc = Document::new(4, 4);
         doc.add_layer();
         assert_eq!(ids(&doc), [None, None]);
+        let coming = doc.sprite().layers().iter().map(|layer| Some(layer.any_id())).collect::<Vec<_>>();
         doc.set_layer_ids(true);
         check(&doc);
+        assert_eq!(ids(&doc), coming);
         let before = ids(&doc);
         doc.rename_layer(0, "Other");
         doc.move_layers(&[0], 1, 0);

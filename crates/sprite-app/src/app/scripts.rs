@@ -8,16 +8,19 @@
 
 mod app_object;
 mod app_parts;
+mod cels;
 mod color;
 mod color_space;
 mod constants;
 mod context;
 mod dialogs;
+mod frames;
 mod geometry;
 mod host;
 mod ids;
 mod image_spec;
-mod lists;
+mod images;
+mod layers;
 mod looks;
 mod notes;
 mod palettes;
@@ -25,10 +28,12 @@ mod parts;
 mod picture;
 mod pixel_color;
 mod ranges;
+mod saving;
 mod selections;
+mod site;
 mod slices;
 mod sprite_parts;
-mod stand_in;
+mod sprites;
 mod surface;
 mod tags;
 mod tilesets;
@@ -123,6 +128,10 @@ pub(super) struct Scripts {
     /// Whether there is no window, and so nobody to ask.
     pub(super) headless: bool,
     pub(super) lines: VecDeque<Line>,
+    /// A project that a script has said is not the active one, so that none is.
+    turned_from: Option<u64>,
+    /// The colors of both buttons that a script has set, and what they look like.
+    inks: [Option<(color::Color, sprite_core::Color)>; 2],
     /// What the last script returned, if that is a whole number, and whether one
     /// has failed.
     pub(super) result: i64,
@@ -209,6 +218,8 @@ fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
     color::install(&lua)?;
     color_space::install(&lua)?;
     image_spec::install(&lua)?;
+    images::install(&lua)?;
+    sprites::install(&lua)?;
     constants::install(&lua)?;
     app_object::install(&lua)?;
     ids::install(&lua)?;
@@ -326,6 +337,7 @@ impl App {
             let lua = self.scripts.lua()?;
             let params = lua.create_table_from(parameters.iter().map(|(name, value)| (name.as_str(), value.as_str())))?;
             lua.globals().get::<Value>("app")?.as_userdata().map_or(Ok(()), |app| mlua::ObjectLike::set(app, "params", params))?;
+            self.scripts.turned_from = None;
             // Some start with a line for the shell.
             let source = if source.starts_with('#') { format!("--{source}") } else { source.to_owned() };
             let script = lua.load(source).set_name(chunk).set_mode(mlua::chunk::ChunkMode::Text).into_function()?;
@@ -377,10 +389,16 @@ impl App {
         self.keep_script_range();
         let values = match result {
             Ok(values) => values,
-            Err(error) => return self.script_failed(&run.title, &error),
+            Err(error) => {
+                self.settle_scripted(true);
+                return self.script_failed(&run.title, &error);
+            }
         };
-        self.project.doc.commit();
-        if !run.thread.is_resumable() {
+        let is_done = !run.thread.is_resumable();
+        // What is drawn pixel by pixel stays one undo step during a break.
+        let goes_on = !is_done && signals.on_break.get();
+        self.settle_scripted(!goes_on);
+        if is_done {
             self.scripts.result = values.front().and_then(Value::as_integer).unwrap_or(0);
             return;
         }
@@ -391,6 +409,14 @@ impl App {
                 self.scripts.asking.push(run);
             }
             None => self.scripts.busy = Some(run),
+        }
+    }
+
+    /// Has all sprites show what a script has drawn. If it is `done` with that, it is
+    /// an undo step.
+    fn settle_scripted(&mut self, done: bool) {
+        for project in self.projects_mut() {
+            if done { project.doc.commit() } else { project.doc.settle_writing() }
         }
     }
 
@@ -647,6 +673,16 @@ mod tests {
         assert_eq!(ran("print(app.alert('x'))").1, "");
     }
 
+    #[test]
+    fn drawing_goes_on_after_a_break() {
+        let mut app = App::new(&Context::default());
+        let source = "sprite = Sprite(64, 64) local image = app.image
+            for round = 1, 60 do for y = 0, 63 do for x = 0, 63 do image:putPixel(x, y, 0xFF000000 + round) end end end";
+        app.run_script("Test", source, "=test", &[]);
+        assert!(follow(&mut app) > 1);
+        assert_eq!(run(&mut app, "print(sprite.undoHistory.undoSteps, sprite.cels[1].image:isPlain(0xFF00003C)) app.undo() print(app.image:isEmpty())"), "1\ttrue\ntrue");
+    }
+
     /// Runs every script in a folder that checks something with `assert`:
     /// `SPRITE_SCRIPTS=folder cargo test -p sprite-app scripts_in_a_folder -- --nocapture`
     #[test]
@@ -654,6 +690,8 @@ mod tests {
         let Some(folder) = std::env::var_os("SPRITE_SCRIPTS") else {
             return;
         };
+        // They find their files from the folder around theirs.
+        std::env::set_current_dir(std::path::Path::new(&folder).parent().unwrap()).unwrap();
         let mut paths: Vec<_> = std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()).collect();
         paths.sort();
         let mut failed = 0;

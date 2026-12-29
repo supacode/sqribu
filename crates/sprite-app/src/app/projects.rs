@@ -459,14 +459,30 @@ impl App {
             self.dialog = Some(Dialog::Unsaved(Pending::Close));
         } else if index == self.position {
             self.close_project();
-        } else if index < self.position {
-            let project = self.others.remove(index);
-            self.position -= 1;
-            self.keep_closed(project, index);
         } else {
-            let project = self.others.remove(index - 1);
-            self.keep_closed(project, index);
+            self.close_other(index);
         }
+    }
+
+    /// Closes a sprite even if it has unsaved changes. It can be opened again.
+    pub(super) fn close_without_asking(&mut self, id: u64) {
+        let mut tabs = 0..self.project_count();
+        let Some(index) = tabs.find(|tab| self.project_at(*tab).id == id) else {
+            return;
+        };
+        if index == self.position {
+            self.close_project();
+        } else {
+            self.close_other(index);
+        }
+    }
+
+    /// Closes a tab that is not showing.
+    fn close_other(&mut self, index: usize) {
+        let place = if index < self.position { index } else { index - 1 };
+        let project = self.others.remove(place);
+        self.position -= usize::from(index < self.position);
+        self.keep_closed(project, index);
     }
 
     fn keep_closed(&mut self, project: Project, place: usize) {
@@ -567,7 +583,7 @@ impl App {
         all.filter_map(|p| Some((p.id, inside(p.file()?)?))).collect()
     }
 
-    fn projects_mut(&mut self) -> impl Iterator<Item = &mut Project> {
+    pub(super) fn projects_mut(&mut self) -> impl Iterator<Item = &mut Project> {
         std::iter::once(&mut self.project).chain(&mut self.others)
     }
 

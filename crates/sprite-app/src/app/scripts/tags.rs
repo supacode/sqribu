@@ -4,10 +4,10 @@ use mlua::{MetaMethod, UserData, UserDataFields, UserDataMethods, Value};
 use sprite_core::{Direction, Document, Tag};
 
 use super::{
+    frames::FrameRef,
     geometry::{text, whole},
-    lists::{List, Listed},
+    values::{List, Listed, frame_place},
     parts::{SpriteRef, gone, is_same},
-    stand_in::{frame, frame_number},
 };
 
 /// A tag, by its key.
@@ -35,7 +35,7 @@ impl TagRef {
     }
 
     fn change(self, change: impl FnOnce(&mut Tag)) -> mlua::Result<()> {
-        self.sprite.step(|doc| {
+        self.sprite.change(|doc| {
             let index = self.find(doc)?;
             let mut tag = doc.sprite().tags()[index].clone();
             change(&mut tag);
@@ -53,7 +53,7 @@ pub(super) fn active(sprite: SpriteRef, doc: &Document) -> Option<TagRef> {
 
 /// A frame as a script gives it. What is out of range is moved into it later.
 fn given(value: &Value) -> usize {
-    frame_number(value).max(0) as usize
+    usize::try_from(frame_place(value)).unwrap_or(0)
 }
 
 impl UserData for TagRef {
@@ -61,11 +61,11 @@ impl UserData for TagRef {
         fields.add_meta_field("__name", "Tag");
         super::notes::fields(fields);
         fields.add_field_method_get("sprite", |_, this| Ok(this.sprite));
-        fields.add_field_method_get("fromFrame", |_, this| Ok(frame(this.sprite, this.read(|tag| tag.from)?)));
+        fields.add_field_method_get("fromFrame", |_, this| Ok(FrameRef::new(this.sprite, this.read(|tag| tag.from)?)));
         fields.add_field_method_set("fromFrame", |_, this, value: Value| {
             this.change(|tag| (tag.from, tag.to) = (given(&value), given(&value).max(tag.to)))
         });
-        fields.add_field_method_get("toFrame", |_, this| Ok(frame(this.sprite, this.read(|tag| tag.to)?)));
+        fields.add_field_method_get("toFrame", |_, this| Ok(FrameRef::new(this.sprite, this.read(|tag| tag.to)?)));
         fields.add_field_method_set("toFrame", |_, this, value: Value| {
             this.change(|tag| (tag.from, tag.to) = (given(&value).min(tag.from), given(&value)))
         });
@@ -107,7 +107,7 @@ pub(super) fn sprite_fields<F: UserDataFields<SpriteRef>>(fields: &mut F) {
 pub(super) fn sprite_methods<M: UserDataMethods<SpriteRef>>(methods: &mut M) {
     methods.add_method("newTag", |_, this, (from, to): (Value, Value)| {
         let (from, to) = (given(&from), given(&to));
-        this.step(|doc| {
+        this.change(|doc| {
             let tag = Tag {
                 name: "Tag".into(),
                 from: from.min(to),
@@ -130,7 +130,7 @@ pub(super) fn sprite_methods<M: UserDataMethods<SpriteRef>>(methods: &mut M) {
         if tag.is_some_and(|tag| tag.sprite != *this) {
             return Err(mlua::Error::runtime("the tag doesn't belong to the sprite"));
         }
-        this.step(|doc| {
+        this.change(|doc| {
             let index = match (tag, text(&which)) {
                 (Some(tag), _) => tag.find(doc)?,
                 (None, name) => {

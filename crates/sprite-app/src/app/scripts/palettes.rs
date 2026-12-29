@@ -6,12 +6,12 @@ use mlua::{Lua, MetaMethod, MultiValue, Table, UserData, UserDataFields, UserDat
 use sprite_core::{Color, ColorNames, MAX_INDEXED, palette::PRESETS};
 
 use super::{
+    frames::FrameRef,
     super::palettes::{read_palette, write_palette},
     color,
     geometry::whole,
-    lists::{List, Listed},
+    values::{List, Listed},
     parts::{SpriteRef, gone, or_nil},
-    stand_in,
 };
 
 const BLACK: Color = [0, 0, 0, 255];
@@ -84,7 +84,7 @@ impl Palette {
                 let (sprite, frame) = (*sprite, *frame);
                 let (mut colors, names) = self.colors()?;
                 change(&mut colors);
-                sprite.step(|doc| {
+                sprite.change(|doc| {
                     doc.put_palette(frame, &colors, &names);
                     Ok(())
                 })?;
@@ -141,7 +141,7 @@ impl UserData for Palette {
         fields.add_field_method_get("frame", |lua, this| {
             let frame = match this {
                 Self::Own(..) => None,
-                Self::Of(sprite, frame) => Some(stand_in::frame(*sprite, *frame)),
+                Self::Of(sprite, frame) => Some(FrameRef::new(*sprite, *frame)),
             };
             or_nil(lua, frame)
         });
@@ -196,7 +196,7 @@ pub(super) fn sprite_fields<F: UserDataFields<SpriteRef>>(fields: &mut F) {
 pub(super) fn sprite_methods<M: UserDataMethods<SpriteRef>>(methods: &mut M) {
     methods.add_method("setPalette", |_, this, palette: Value| {
         let (colors, names) = Palette::given(&palette)?.colors()?;
-        this.step(|doc| {
+        this.change(|doc| {
             doc.put_palette(0, &colors, &names);
             Ok(())
         })
@@ -205,7 +205,7 @@ pub(super) fn sprite_methods<M: UserDataMethods<SpriteRef>>(methods: &mut M) {
         let Some((colors, names)) = read(&path) else {
             return Ok(());
         };
-        this.step(|doc| {
+        this.change(|doc| {
             doc.put_palette(0, &colors, &names);
             Ok(())
         })

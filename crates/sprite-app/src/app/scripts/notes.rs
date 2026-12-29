@@ -102,7 +102,7 @@ impl Owner {
         let mut notes = self.read(Notes::clone)?;
         change(&mut notes);
         let (sprite, part, _) = self.place();
-        sprite.step(|doc| {
+        sprite.change(|doc| {
             doc.set_notes(part, notes);
             Ok(())
         })
@@ -121,7 +121,7 @@ impl Owner {
         }
         let (sprite, part, _) = self.place();
         let in_transaction = host::with(|app| Ok(app.scripts.is_in_transaction(sprite.0)))?;
-        sprite.step(|doc| {
+        sprite.change(|doc| {
             match in_transaction {
                 true => doc.set_notes(part, notes),
                 false => doc.set_properties_quietly(part, notes),
