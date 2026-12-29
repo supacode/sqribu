@@ -79,11 +79,11 @@ mod tests {
     fn only_some_files_can_be_saved_over() {
         let mut doc = Document::new(4, 4);
         let fit = |doc: &Document| {
-            let names = ["a.png", "a.gif", "a.aseprite", "a"];
+            let names = ["a.png", "a.TGA", "a.gif", "a.aseprite", "a"];
             names.into_iter().filter(|name| fits(doc.sprite(), Path::new(name))).collect::<Vec<_>>()
         };
-        assert_eq!(fit(&doc), ["a.png", "a.aseprite", "a"]);
-        assert_eq!(formats_for(doc.sprite()).count(), 1);
+        assert_eq!(fit(&doc), ["a.png", "a.TGA", "a.aseprite", "a"]);
+        assert_eq!(formats_for(doc.sprite()).count(), 4);
         doc.add_layer();
         assert_eq!(fit(&doc), ["a.aseprite", "a"]);
         assert_eq!(formats_for(doc.sprite()).count(), 0);
