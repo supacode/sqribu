@@ -293,6 +293,9 @@ Reloading is an undo step, so nothing that was drawn is lost.
   into place right away.
   Cmd Shift C copies what all visible layers show together.
   Edit → Paste Special makes a new sprite or a new layer of what was copied.
+- **Copies of a sprite**: the Sprite menu opens a copy of the sprite in a new tab, with all
+  its layers or with everything visible merged into one. It also makes a new sprite of
+  what is selected. They are not saved until you do.
 - **Tags** name a run of frames. Click a tag above the frames to change it. Playing
   loops the shortest tag around the current frame that repeats forever, or else all
   frames. Tags on the way play in their own direction and as often as they say.
@@ -370,6 +373,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Outline / blur, sharpen and more  | Shift O / F9                              |
 | Cut, copy, paste                  | Cmd X, Cmd C, Cmd V                       |
 | Copy merged / paste as new sprite | Cmd Shift C / Cmd Shift V                 |
+| New sprite from the selection     | Cmd Alt N                                 |
 | Slice                             | S                                         |
 | Paint with the left / right color | Left / right drag, X swaps them           |
 | Open a menu                       | Right-click, also Ctrl-click on macOS     |

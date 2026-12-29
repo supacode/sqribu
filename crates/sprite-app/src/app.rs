@@ -2071,6 +2071,8 @@ impl App {
                 self.project.doc.reverse_palette();
                 self.palette_moved();
             }
+            Command::DuplicateSprite { merged } => self.duplicate_sprite(merged),
+            Command::SpriteFromSelection => self.sprite_from_selection(),
             Command::ResizeSprite => self.resize_sprite(),
             Command::ResizeCanvas => self.resize_canvas(),
             Command::Effect(kind) => self.start_effect(kind),

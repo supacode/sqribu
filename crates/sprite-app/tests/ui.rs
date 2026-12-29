@@ -4428,6 +4428,38 @@ fn copying_merged_and_pasting_as_something_new() {
     assert_eq!(layer_names(&harness), ["Layer 1"]);
 }
 
+#[test]
+fn sprites_from_the_selection_and_as_copies() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 4), (6, 4));
+    click(&mut harness, "New layer");
+    stroke(&mut harness, (4, 6), (6, 6));
+    click(&mut harness, "Layer 1");
+    menu(&mut harness, "Sprite", "Duplicate Sprite");
+    menu(&mut harness, "Sprite", "Duplicate Merged");
+    let names = ["Untitled.aseprite", "Untitled copy.aseprite", "Untitled copy 2.aseprite"];
+    assert_eq!(tabs(&harness), names);
+    assert_eq!(layer_names(&harness), ["Flattened"]);
+    click(&mut harness, "Untitled copy.aseprite");
+    assert_eq!(layer_names(&harness), ["Layer 1", "Layer 2"]);
+    let doc = app(&harness).document();
+    assert!(doc.active_layer() == 0 && doc.is_modified() && !doc.can_undo());
+
+    // Drawing on it leaves the original alone.
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    press(&mut harness, Modifiers::NONE, Key::F);
+    press(&mut harness, Modifiers::NONE, Key::M);
+    click(&mut harness, "Untitled.aseprite");
+    assert_eq!(colored(&harness), [(4, 4), (5, 4), (6, 4)]);
+    stroke(&mut harness, (5, 3), (9, 8));
+    press(&mut harness, Modifiers::COMMAND | Modifiers::ALT, Key::N);
+    assert_eq!(tabs(&harness)[3], "Untitled selection.aseprite");
+    let cel = app(&harness).document().active_cel();
+    assert_eq!((cel.width(), cel.height()), (5, 6));
+    let painted = Bounds::from(cel.painted_region().unwrap());
+    assert_eq!(painted, Bounds::around((0, 1), (1, 1)));
+}
+
 /// A folder for the files of a test, which goes away afterwards.
 struct Folder(std::path::PathBuf);
 

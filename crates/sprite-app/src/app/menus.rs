@@ -146,6 +146,11 @@ impl App {
     }
 
     fn sprite_menu(&self, menu: &mut Menu) {
+        for merged in [false, true] {
+            self.item(menu, Command::DuplicateSprite { merged });
+        }
+        self.item(menu, Command::SpriteFromSelection);
+        menu.separator();
         for command in [Command::ResizeSprite, Command::ResizeCanvas] {
             self.item(menu, command);
         }

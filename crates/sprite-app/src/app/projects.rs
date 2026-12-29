@@ -263,15 +263,17 @@ impl App {
 
     /// A name for a new sprite that no open one has.
     fn untitled(&self) -> String {
-        let taken = |name: &String| {
-            let mut all = self.others.iter().chain([&self.project]);
-            all.any(|p| !p.is_unused() && p.file_name() == *name)
-        };
         let numbered = (2..).map(|n| format!("{UNTITLED} {n}.aseprite"));
         std::iter::once(format!("{UNTITLED}.aseprite"))
             .chain(numbered)
-            .find(|name| !taken(name))
+            .find(|name| !self.is_name_taken(name))
             .unwrap_or_default()
+    }
+
+    /// Whether an open sprite has that name.
+    pub(super) fn is_name_taken(&self, name: &str) -> bool {
+        let mut all = self.others.iter().chain([&self.project]);
+        all.any(|p| !p.is_unused() && p.file_name() == name)
     }
 
     /// Opens a sprite in a new tab. Without a `name` it gets a free one.
@@ -614,6 +616,7 @@ impl App {
         let run = |command| self.entry(command).map(|command| TabAction::Run(index, command));
         menu.add(run(Command::Save));
         menu.add(run(Command::SaveAs));
+        menu.add(run(Command::DuplicateSprite { merged: false }));
         menu.separator();
         // Only for sprites that have a file.
         let (saved, path) = (path.is_some(), path.unwrap_or(Path::new("")).to_owned());
