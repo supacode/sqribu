@@ -114,6 +114,10 @@ impl Level {
         }
     }
 
+    pub(super) fn thread(&self) -> &Thread {
+        &self.thread
+    }
+
     pub(super) fn is_own(&self) -> bool {
         // SAFETY: It was filled in, and nobody has gone on with the coroutine since.
         unsafe { is_own(&self.place) }
@@ -146,6 +150,51 @@ impl Level {
                 }
             })
         }
+    }
+
+    /// A variable of a function of a script, by its number. What is more than it was
+    /// given has numbers below 0.
+    pub(super) fn local(&self, lua: &Lua, number: c_int) -> mlua::Result<Option<(String, Value)>> {
+        if self.is_scripts() { self.any_local(lua, number) } else { Ok(None) }
+    }
+
+    /// The same, but also for our functions.
+    fn any_local(&self, lua: &Lua, number: c_int) -> mlua::Result<Option<(String, Value)>> {
+        let (from, place) = (self.thread.state(), &raw const self.place);
+        let mut name = None;
+        // SAFETY: There is room for it, and it goes from the one stack to the other.
+        let value: Value = unsafe {
+            lua.exec_raw((), |state| {
+                ffi::luaL_checkstack(state, 2, std::ptr::null());
+                ffi::luaL_checkstack(from, 2, std::ptr::null());
+                name = text(ffi::lua_getlocal(from, place, number));
+                if name.is_some() && from != state {
+                    ffi::lua_xmove(from, state, 1);
+                }
+            })?
+        };
+        // Those are what Lua is in the middle of calculating.
+        Ok(name.filter(|name| name != "(temporary)").map(|name| (name, value)))
+    }
+
+    /// Changes a variable, and returns its name if there is such a one.
+    pub(super) fn set_local(&self, lua: &Lua, number: c_int, value: Value) -> mlua::Result<Option<String>> {
+        // Lua itself counts on what is in those of loops.
+        let Some((name, _)) = self.local(lua, number)?.filter(|(name, _)| !name.starts_with('(') || name == "(vararg)") else {
+            return Ok(None);
+        };
+        let (to, place) = (self.thread.state(), &raw const self.place);
+        // SAFETY: The variable is there, as was just seen, so the value is taken.
+        unsafe {
+            lua.exec_raw::<()>(value, |state| {
+                if to != state {
+                    ffi::luaL_checkstack(to, 2, std::ptr::null());
+                    ffi::lua_xmove(state, to, 1);
+                }
+                ffi::lua_setlocal(to, place, number);
+            })?;
+        }
+        Ok(Some(name))
     }
 }
 
@@ -217,4 +266,77 @@ pub(super) fn traceback(lua: &Lua, thread: &Thread, level: c_int) -> mlua::Resul
         }
     }
     Ok(kept)
+}
+
+/// How many functions are running in a coroutine, one in another, with ours.
+pub(super) fn depth(thread: &Thread) -> c_int {
+    let (mut low, mut high) = (0, 1);
+    while has_level(thread, high - 1) {
+        (low, high) = (high, high.saturating_mul(2));
+    }
+    // It has that of `low` and not that of `high`, counted from 1.
+    while high - low > 1 {
+        let middle = low + (high - low) / 2;
+        if has_level(thread, middle - 1) { low = middle } else { high = middle }
+    }
+    low
+}
+
+/// Whether so many functions are running, and one more.
+pub(super) fn has_level(thread: &Thread, level: c_int) -> bool {
+    // SAFETY: Like in `Level::any`.
+    unsafe {
+        let mut place: ffi::lua_Debug = mem::zeroed();
+        level >= 0 && ffi::lua_getstack(thread.state(), level, &raw mut place) != 0
+    }
+}
+
+/// Tells the source and the line of the function that runs, unless it is ours.
+pub(super) fn here<R>(thread: &Thread, look: impl FnOnce(&[u8], u32) -> R) -> Option<R> {
+    // SAFETY: Like in `Level::any`. The text is there while the function runs.
+    unsafe {
+        let mut place: ffi::lua_Debug = mem::zeroed();
+        if ffi::lua_getstack(thread.state(), 0, &raw mut place) == 0 {
+            return None;
+        }
+        ffi::lua_getinfo(thread.state(), c"Sl".as_ptr(), &raw mut place);
+        if place.source.is_null() || place.currentline <= 0 || is_own(&place) {
+            return None;
+        }
+        let source = std::slice::from_raw_parts(place.source.cast::<u8>(), place.srclen);
+        Some(look(source, place.currentline as u32))
+    }
+}
+
+/// The coroutine that this one goes on with, if it has a break because of that one.
+/// The prelude does that, in a function that knows it as `thread`.
+pub(super) fn inner(lua: &Lua, thread: &Thread) -> Option<Thread> {
+    let level = Level::any(thread, 1).filter(Level::is_own)?;
+    (1..=3).find_map(|number| match level.any_local(lua, number) {
+        Ok(Some((name, Value::Thread(inner)))) if name == "thread" => Some(inner),
+        _ => None,
+    })
+}
+
+/// A variable of the functions around a function of a script, by its number.
+pub(super) fn upvalue(lua: &Lua, function: &Function, number: c_int) -> mlua::Result<Option<(String, Value)>> {
+    let mut name = None;
+    // SAFETY: It takes the function and leaves the value.
+    let value: Value = unsafe {
+        lua.exec_raw(function, |state| {
+            name = text(ffi::lua_getupvalue(state, 1, number));
+            ffi::lua_remove(state, 1);
+        })?
+    };
+    Ok(name.map(|name| (name, value)))
+}
+
+pub(super) fn set_upvalue(lua: &Lua, function: &Function, number: c_int, value: &Value) -> mlua::Result<()> {
+    // SAFETY: It takes both the function and the value.
+    unsafe {
+        lua.exec_raw((function, value), |state| {
+            ffi::lua_setupvalue(state, 1, number);
+            ffi::lua_settop(state, 0);
+        })
+    }
 }

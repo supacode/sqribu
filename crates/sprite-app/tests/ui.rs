@@ -8091,6 +8091,116 @@ fn scripts_print_to_the_console() {
 }
 
 #[test]
+fn scripts_stop_for_the_debugger() {
+    let folder = std::env::temp_dir().join(format!("sprite-debugger-window-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let text = "-- Draws a line of dots.\nlocal colors = { Color(255, 0, 0), Color(0, 0, 255), name = \"two\" }\n\nlocal function dot(image, index)\n  local x = index * 2\n  local color = colors[index % 2 + 1]\n  image:drawPixel(x, 4, color)\n  return x\nend\n\nlocal sprite, last = app.sprite, 0\nfor index = 1, 9 do\n  last = dot(app.image, index)\nend\nprint(last)\n";
+    std::fs::write(folder.join("dots.lua"), text).unwrap();
+    std::fs::write(folder.join("other.lua"), "error('This one fails')").unwrap();
+    let mut harness = harness();
+    let save = |harness: &mut Harness<'_, Option<App>>, name: &str| {
+        if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+            harness.render().unwrap().save(std::path::Path::new(&folder).join(name)).unwrap();
+        }
+    };
+    let run = |harness: &mut Harness<'_, Option<App>>, name: &str| {
+        harness.state_mut().as_mut().unwrap().run_script_file(&folder.join(name));
+        harness.run();
+    };
+    // So that the image of the cel is as large as the sprite.
+    stroke(&mut harness, (0, 0), (31, 31));
+    harness.state_mut().as_mut().unwrap().use_scripts(folder.clone());
+    menu(&mut harness, "File", "Scripts");
+    save(&mut harness, "debugger-menu.png");
+    entry(&mut harness, "Debugger");
+    harness.get_by_label("The next script stops at its first line.");
+    run(&mut harness, "dots.lua");
+    harness.get_by_label("Stopped at dots.lua:2");
+    harness.get_by_label_contains("Stopped here: local colors");
+
+    // A breakpoint, and the sprite can be drawn on meanwhile.
+    click(&mut harness, "Breakpoint at line 7");
+    click(&mut harness, "Continue");
+    harness.get_by_label("Stopped at a breakpoint, dots.lua:7");
+    harness.get_by_label("Stopped here: image:drawPixel(x, 4, color)");
+    harness.get_by_label("x = 2");
+    harness.get_by_label("color = Color{ r=0, g=0, b=255, a=255 }");
+    let steps = app(&harness).document().step_count();
+    stroke(&mut harness, (9, 1), (9, 1));
+    assert_eq!(app(&harness).document().step_count(), steps + 1);
+    click(&mut harness, "colors = table, 3 entries");
+    harness.get_by_label("name = \"two\"");
+    harness.get_by_role_and_label(Role::TextInput, "Evaluate Lua").click();
+    harness.run();
+    for text in ["x, index", "x = 20"] {
+        harness.event(Event::Text(text.into()));
+        harness.run();
+        press(&mut harness, Modifiers::NONE, Key::Enter);
+    }
+    harness.get_by_label("2\t1");
+    harness.get_by_label("x = 20");
+    save(&mut harness, "debugger.png");
+    click(&mut harness, "main chunk dots.lua:13");
+    harness.get_by_label("Stopped here: last = dot(app.image, index)");
+    harness.get_by_label("last = 0");
+    save(&mut harness, "debugger-caller.png");
+    click(&mut harness, "Step Out");
+    harness.get_by_label("Stopped at dots.lua:12");
+    assert_ne!(app(&harness).document().active_cel().get(20, 4), Some(TRANSPARENT));
+    harness.get_by_label("last = 20");
+    click(&mut harness, "Breakpoint at line 7");
+    click(&mut harness, "Continue");
+    harness.get_by_label("18");
+    click(&mut harness, "Close Console");
+    harness.get_by_label("The next script stops at its first line.");
+
+    // An error, whose place stays until that is looked at.
+    run(&mut harness, "other.lua");
+    click(&mut harness, "Continue");
+    harness.get_by_label("Error: other.lua:1: This one fails");
+    click(&mut harness, "Close Console");
+    save(&mut harness, "debugger-error.png");
+    if std::env::var_os("SPRITE_SCREENSHOTS").is_some() {
+        menu(&mut harness, "View", "Light Mode");
+        save(&mut harness, "debugger-error-light.png");
+        menu(&mut harness, "View", "Light Mode");
+    }
+    click(&mut harness, "Continue");
+
+    // One that takes long.
+    harness.state_mut().as_mut().unwrap().run_lua("while true do local x = 1 end");
+    harness.run();
+    harness.get_by_label("Continue").click();
+    for _ in 0..5 {
+        harness.step();
+    }
+    save(&mut harness, "debugger-running.png");
+    // The window has one as well, but that is behind the dialog.
+    harness.get_all_by_label("Pause").last().unwrap().click();
+    harness.run();
+    harness.get_by_label("Paused at script:1");
+    click(&mut harness, "Stop Script");
+    click(&mut harness, "Close Console");
+
+    // While one waits for a dialog of its own, the functions of that can stop too.
+    harness.state_mut().as_mut().unwrap().run_lua("local d = Dialog('Mine')\nd:button{ text='Press', onclick=function()\n  d:close()\nend }\nd:show()\nprint('closed')");
+    harness.run();
+    click(&mut harness, "Breakpoint at line 3");
+    click(&mut harness, "Continue");
+    click(&mut harness, "Press");
+    harness.get_by_label("Stopped at a breakpoint, script:3");
+    if std::env::var_os("SPRITE_SCREENSHOTS").is_some() {
+        menu(&mut harness, "View", "Light Mode");
+        save(&mut harness, "debugger-light.png");
+    }
+    click(&mut harness, "Close Debugger");
+    harness.get_by_label("closed");
+    assert!(harness.query_by_label("Evaluate Lua").is_none() && harness.query_by_label("Press").is_none());
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn full_screen_from_the_menu() {
     let mut harness = harness();
     harness.get_by_label("View").click();

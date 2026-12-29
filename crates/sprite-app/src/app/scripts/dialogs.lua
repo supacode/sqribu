@@ -18,7 +18,7 @@ local function call(owner, name, event, key)
   if key then
     event.stopPropagation = function() stopped = true end
   end
-  local ok, problem = pcall(f, event)
+  local ok, problem = host.try(false, f, event)
   functions.is_ticking = nil
   if key and not stopped then host.pass_key(key) end
   if ok then return end

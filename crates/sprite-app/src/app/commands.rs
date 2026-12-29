@@ -59,6 +59,8 @@ pub(super) enum Command {
     Extensions,
     /// What scripts print, and a field to run a line.
     ToggleConsole,
+    /// Goes through scripts line by line.
+    ToggleDebugger,
     CloseTab,
     CloseAllTabs,
     NextTab,
@@ -704,6 +706,7 @@ impl Command {
             Self::RescanScripts => "Rescan Scripts Folder",
             Self::Extensions => "Extensions…",
             Self::ToggleConsole => "Console",
+            Self::ToggleDebugger => "Debugger",
             Self::CloseTab => "Close",
             Self::CloseAllTabs => "Close All",
             Self::NextTab => "Next Tab",
@@ -1015,6 +1018,7 @@ impl Command {
             Self::RescanScripts => icon::ARROWS_CLOCKWISE,
             Self::Extensions | Self::RunExtension(_) => icon::PUZZLE_PIECE,
             Self::ToggleConsole => icon::TERMINAL_WINDOW,
+            Self::ToggleDebugger => icon::BUG,
             Self::CloseTab => icon::X,
             Self::CloseAllTabs => icon::X_SQUARE,
             Self::Quit => icon::SIGN_OUT,

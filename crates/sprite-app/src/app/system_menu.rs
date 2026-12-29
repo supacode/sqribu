@@ -554,6 +554,7 @@ fn symbol(icon: &str) -> &'static str {
         icon::SCROLL => "scroll",
         icon::PUZZLE_PIECE => "puzzlepiece.extension",
         icon::TERMINAL_WINDOW => "terminal",
+        icon::BUG => "ant",
         icon::RULER => "ruler",
         icon::COLUMNS => "rectangle.split.2x1",
         icon::ROWS => "rectangle.split.1x2",

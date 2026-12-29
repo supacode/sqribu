@@ -15,6 +15,7 @@ mod converting;
 mod copies;
 mod corners;
 mod cursor;
+mod debugger;
 mod dimming;
 mod display;
 pub(crate) mod dither_patterns;
@@ -1175,6 +1176,7 @@ impl App {
         self.ask_about_profiles();
         self.show_script_windows(&ctx);
         self.console(&ctx);
+        self.debugger(&ctx);
         self.show_dialog(&ctx);
         self.show_script_tip(&ctx);
         self.paint_drop_hint(&ctx);
@@ -2313,6 +2315,7 @@ impl App {
             Command::RunExtension(place) => self.run_extension_command(place),
             Command::Extensions => self.dialog = Some(Dialog::Extensions(Box::default())),
             Command::ToggleConsole => self.scripts.console.open ^= true,
+            Command::ToggleDebugger => self.toggle_debugger(),
             Command::CloseTab => self.close_view(self.position, self.project.views.selected()),
             Command::CloseAllTabs => self.close_tabs(0..self.project_count()),
             Command::NextTab => self.step_project(true),

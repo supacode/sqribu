@@ -19,6 +19,7 @@ mod commands;
 mod constants;
 mod context;
 mod debug;
+mod debugging;
 mod dialogs;
 mod editor;
 mod events;
@@ -29,6 +30,7 @@ mod host;
 mod ids;
 mod image_spec;
 mod images;
+mod inspect;
 mod json;
 mod layers;
 mod looks;
@@ -67,10 +69,13 @@ use std::{
 };
 
 use eframe::egui::{Context, Id, Ui};
-use mlua::{AnyUserData, Function, HookTriggers, IntoLuaMulti, Lua, LuaOptions, MetaMethod, MultiValue, StdLib, Table, Thread, UserData, UserDataMethods, Value, VmState};
+use mlua::{AnyUserData, Function, debug::DebugEvent, HookTriggers, IntoLuaMulti, Lua, LuaOptions, MetaMethod, MultiValue, StdLib, Table, Thread, UserData, UserDataMethods, Value, VmState};
 use sprite_core::{StepGroup, step_name};
 
+pub(super) use debugging::{Next, Why, short_name};
+pub(super) use inspect::Row;
 pub(super) use plugin::preferences_text;
+
 use super::{App, Dialog, console::Console};
 use crate::widgets::primary_button;
 
@@ -128,6 +133,7 @@ struct Signals {
     /// Whether to do so as soon as possible, as something has happened that others
     /// want to hear of.
     tells: Cell<bool>,
+    watch: debugging::Watch,
 }
 
 struct Run {
@@ -141,11 +147,15 @@ struct Run {
     is_script: bool,
     /// The events that it was started for.
     chain: Vec<(events::About, events::Kind)>,
+    /// Where the debugger stops it next.
+    step: Option<debugging::Step>,
+    /// Whether it was typed into the debugger.
+    is_typed: bool,
 }
 
 impl Run {
     fn new(title: &str, thread: Thread, given: impl IntoLuaMulti, lua: &Lua) -> mlua::Result<Self> {
-        Ok(Self { title: title.to_owned(), thread, given: given.into_lua_multi(lua)?, waits: None, is_script: false, chain: Vec::new() })
+        Ok(Self { title: title.to_owned(), thread, given: given.into_lua_multi(lua)?, waits: None, is_script: false, chain: Vec::new(), step: None, is_typed: false })
     }
 
     fn lua(&self) -> Lua {
@@ -213,6 +223,7 @@ pub(super) struct Scripts {
     point: Option<editor::Asked>,
     /// Who listens to what happens.
     heard: events::Events,
+    pub(super) debugger: debugging::Debugger,
 }
 
 impl Scripts {
@@ -223,6 +234,7 @@ impl Scripts {
             return Ok(lua.clone());
         }
         let lua = new_lua(&self.signals, access::Owner { number: 0, script: None }, !self.headless)?;
+        self.prepare_debugging(&lua)?;
         self.lua = Some(lua.clone());
         Ok(lua)
     }
@@ -246,6 +258,7 @@ impl Scripts {
         }
         let owner = access::Owner { number: self.own_luas.len() as u64 + 1, script };
         let lua = new_lua(&self.signals, owner.clone(), true)?;
+        self.prepare_debugging(&lua)?;
         self.own_luas.push((owner, lua.clone()));
         Ok(lua)
     }
@@ -278,7 +291,7 @@ impl Scripts {
 
     /// Whether a script has begun and not ended.
     fn is_running(&self) -> bool {
-        self.busy.is_some() || !self.asking.is_empty()
+        self.busy.is_some() || !self.asking.is_empty() || self.debugger.stopped.is_some()
     }
 
     /// Whether there is nothing to go on with.
@@ -327,9 +340,12 @@ const HOST: &str = "sprite host";
 
 /// Has the time of the running script be looked at after that many steps.
 fn look_after(lua: &Lua, steps: u32) {
-    let thread = lua.current_thread();
+    count_steps(&lua.current_thread(), steps);
+}
+
+fn count_steps(thread: &Thread, steps: u32) {
     let state = thread.state();
-    // SAFETY: The thread is the running one, and its hook stays the same.
+    // SAFETY: The state is there as long as the thread, and its hook stays the same.
     unsafe {
         if mlua::ffi::lua_gethookcount(state) != steps as _
             && let Some(hook) = mlua::ffi::lua_gethook(state)
@@ -352,8 +368,14 @@ fn new_lua(signals: &Rc<Signals>, owner: access::Owner, has_window: bool) -> mlu
     }
 
     let own = Rc::clone(signals);
-    lua.set_global_hook(HookTriggers::new().every_nth_instruction(STEPS), move |lua, _| {
+    lua.set_global_hook(HookTriggers::new().every_nth_instruction(STEPS), move |lua, about| {
+        if about.event() == DebugEvent::Line {
+            return debugging::at_line(&own, lua);
+        }
         if own.stop.get() {
+            // What cleans up after this can go on.
+            look_after(lua, STEPS);
+            own.watch.ends.set(false);
             return Err(mlua::Error::runtime("Stopped"));
         }
         if own.end.get().is_some_and(|end| Instant::now() >= end) {
@@ -439,6 +461,7 @@ fn new_lua(signals: &Rc<Signals>, owner: access::Owner, has_window: bool) -> mlu
     clipboard::install(&lua, &host)?;
     web_socket::install(&lua, &host)?;
     host.set("alert", lua.create_function(|_, options: Value| alert(&options))?)?;
+    debugging::install(&lua, &host, signals)?;
     brushes::install(&lua)?;
     commands::install(&lua, &host)?;
     events::install(&lua, &host)?;
@@ -531,13 +554,15 @@ impl App {
             // Some start with a line for the shell.
             let source = if source.starts_with('#') { format!("--{source}") } else { source.to_owned() };
             let script = lua.load(source).set_name(chunk).set_mode(mlua::chunk::ChunkMode::Text).into_function()?;
-            Ok(Run { is_script: true, ..Run::new(title, lua.create_thread(script)?, (), &lua)? })
+            let script = self.scripts.watched(&lua, script)?;
+            Ok(Run { is_script: true, step: self.scripts.first_step(), ..Run::new(title, lua.create_thread(script)?, (), &lua)? })
         };
         let start = { start }();
+        self.keep_source(chunk, source);
         match start {
             Ok(run) => {
                 self.scripts.copied &= self.scripts.is_running();
-                self.scripts.ready.push_back(run);
+                self.scripts.queue(run);
             }
             Err(error) => self.script_failed(&error),
         }
@@ -552,9 +577,9 @@ impl App {
     pub(super) fn run_function(&mut self, title: &str, function: Function, given: impl IntoLuaMulti) {
         // Each function belongs to one Lua.
         let lua = function.weak_lua().upgrade();
-        let start = lua.create_thread(function).and_then(|thread| Run::new(title, thread, given, &lua));
+        let start = self.scripts.watched(&lua, function).and_then(|function| Run::new(title, lua.create_thread(function)?, given, &lua));
         match start {
-            Ok(run) => self.scripts.ready.push_back(run),
+            Ok(run) => self.scripts.queue(run),
             Err(error) => self.script_failed(&error),
         }
     }
@@ -591,10 +616,12 @@ impl App {
         signals.until.set(slice.map(|slice| Instant::now() + slice));
         let given = std::mem::take(&mut run.given);
         self.scripts.running_lua = Some(run.lua());
+        signals.watch.begin(&mut run);
         self.check_script_range();
         self.scripts.heard.chain.clone_from(&run.chain);
         let result = host::lend(self, || run.thread.resume::<MultiValue>(given));
         self.keep_script_range();
+        let stopped = signals.watch.end(&mut run);
         let is_over = result.is_err() || !run.thread.is_resumable();
         // What is drawn pixel by pixel stays one undo step during a break.
         let goes_on = !is_over && signals.on_break.get();
@@ -607,17 +634,31 @@ impl App {
         let values = match result {
             Ok(values) => values,
             Err(error) => {
-                self.script_failed(&error);
-                return self.queue_listeners();
+                match run.is_typed {
+                    true => self.evaluated(Some(&error)),
+                    false => self.script_failed(&error),
+                }
+                self.queue_listeners();
+                return self.hold_failure();
             }
         };
         if is_over {
             // It is not for the next one.
             signals.stop.set(false);
+            signals.watch.ends.set(false);
+            if run.is_typed {
+                self.evaluated(None);
+            }
             if run.is_script {
                 self.scripts.result = values.front().and_then(Value::as_integer).unwrap_or(0);
             }
-            return self.queue_listeners();
+            self.queue_listeners();
+            return self.hold_failure();
+        }
+        if let Some((thread, why)) = stopped {
+            let others = self.scripts.ready.len();
+            self.queue_listeners();
+            return self.hold(run, thread, why, self.scripts.ready.len() - others);
         }
         let request = values.front().and_then(Value::as_userdata).and_then(|data| data.take::<Request>().ok());
         match request {
@@ -643,18 +684,21 @@ impl App {
 
     /// Goes on with the scripts, once in every frame.
     pub(super) fn follow_scripts(&mut self, ctx: &Context) {
-        self.follow_timers(ctx);
+        // Everything but what is typed waits for one that the debugger has stopped.
+        if self.scripts.debugger.stopped.is_none() {
+            self.follow_timers(ctx);
+            self.follow_sockets(ctx);
+        }
         self.follow_script_clipboard(ctx);
-        self.follow_sockets(ctx);
         self.end_own_dialog();
         let is_free = matches!(self.dialog, None | Some(Dialog::Script | Dialog::Extensions(_))) && self.drag.is_none();
-        if is_free {
+        if is_free && self.scripts.debugger.stopped.is_none() {
             self.tell_of_user();
         }
         let start = Instant::now();
         while is_free && start.elapsed() < SLICE {
             let Some(run) = self.scripts.busy.take().or_else(|| self.scripts.ready.pop_front()) else {
-                match self.follow_script_events() {
+                match self.scripts.debugger.stopped.is_none() && self.follow_script_events() {
                     true => continue,
                     false => break,
                 }
@@ -664,7 +708,7 @@ impl App {
             let slice = if run.is_script || self.dialog.is_some() { SLICE } else { QUIET };
             self.go_on(run, Some(slice));
         }
-        if self.scripts.busy.is_some() || !self.scripts.ready.is_empty() || !self.scripts.events.is_empty() {
+        if self.scripts.busy.is_some() || !self.scripts.ready.is_empty() || (!self.scripts.events.is_empty() && self.scripts.debugger.stopped.is_none()) {
             ctx.request_repaint();
         }
         if matches!(self.dialog, Some(Dialog::Script)) && !self.scripts.needs_dialog() {
@@ -716,7 +760,14 @@ impl App {
                 ui.label("The script is running…");
             });
             ui.add_space(12.0);
-            if ui.button("Stop").clicked() {
+            let mut stops = false;
+            ui.horizontal(|ui| {
+                stops = ui.button("Stop").clicked();
+                if self.is_debugging() && ui.button("Pause").clicked() {
+                    self.pause_script();
+                }
+            });
+            if stops {
                 self.scripts.signals.stop.set(true);
             }
             return false;

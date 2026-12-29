@@ -97,17 +97,23 @@ impl App {
         told.resizes = window.shown_size.replace(rect.size()) != Some(rect.size());
 
         let id = Id::unique(("script dialog", window.number));
-        let area = Area::new(id).order(Order::Foreground).fixed_pos(rect.min).constrain(false).fade_in(false).sense(Sense::hover());
-        let is_modal = opened.is_modal || is_waited_for;
+        // While a script has stopped, its dialogs are there to be looked at.
+        let holds = self.scripts.debugger.stopped.is_some();
+        let order = if holds { Order::Middle } else { Order::Foreground };
+        let area = Area::new(id).order(order).fixed_pos(rect.min).constrain(false).fade_in(false).sense(Sense::hover());
+        let is_modal = (opened.is_modal || is_waited_for) && !holds;
         if is_modal {
             ctx.memory_mut(|memory| memory.set_modal_layer(area.layer()));
         }
         let any_popup = Popup::is_any_open(ctx);
         // Before anything in it takes that key itself.
-        let has_keys = is_waited_for || window.has_focus;
+        let has_keys = (is_waited_for || window.has_focus) && !holds;
         let enters = has_keys && !any_popup && !opened.is_menu && enter_pressed(ctx) || std::mem::take(&mut window.entered);
         area.show(ctx, |ui| {
             ui.set_clip_rect(ctx.content_rect());
+            if holds {
+                ui.disable();
+            }
             if is_modal {
                 self.behind_window(ui, opened.moves_canvas, opened.is_menu, told);
             }
@@ -125,7 +131,7 @@ impl App {
         let focused = ctx.memory(|memory| memory.focused());
         window.has_focus = focused.is_some_and(|focused| (0..window.widgets.len()).any(|index| window.widget_id(index) == focused));
         if let Some(index) = window.wants_focus.take() {
-            let is_shown = ctx.memory(|memory| memory.areas().visible_last_frame(&egui::LayerId::new(Order::Foreground, id)));
+            let is_shown = ctx.memory(|memory| memory.areas().visible_last_frame(&egui::LayerId::new(order, id)));
             match is_shown {
                 true => ctx.memory_mut(|memory| memory.request_focus(window.widget_id(index))),
                 // It can't have it before it is there.
