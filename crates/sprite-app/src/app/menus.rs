@@ -103,6 +103,7 @@ impl App {
         export.separator();
         self.item(&mut export, Command::RepeatExport);
         menu.submenu(icon::EXPORT, "Export", export);
+        self.screenshot_menu(menu);
         menu.separator();
         self.item(menu, Command::CloseTab);
         self.item(menu, Command::CloseAllTabs);

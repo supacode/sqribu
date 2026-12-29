@@ -56,6 +56,7 @@ mod references;
 mod resize;
 mod screen;
 mod scrolling;
+mod screenshot;
 mod select;
 mod selection_numbers;
 mod selection_settings;
@@ -699,6 +700,7 @@ pub struct App {
     scale_of_window: f32,
     wheel: WheelSettings,
     value_drags: DragSettings,
+    screenshot: Option<screenshot::Wanted>,
     /// What two fingers have moved since the last step.
     wheel_rest: f32,
     quitting: bool,
@@ -816,6 +818,7 @@ impl App {
             scale_of_window: 1.0,
             wheel: WheelSettings::default(),
             value_drags: DragSettings::default(),
+            screenshot: None,
             wheel_rest: 0.0,
             quitting: false,
             title: String::new(),
@@ -1000,6 +1003,7 @@ impl App {
         self.settle_step_name();
         self.limit_undo();
         self.follow_scale(&ctx);
+        self.follow_screenshot(&ctx);
 
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
             // Asking about unsaved changes may lead to closing after all.
@@ -2468,6 +2472,7 @@ impl App {
             Command::ToggleFullScreen => self.toggle_full_screen(ctx),
             Command::ToggleOnlyCanvas => self.toggle_only_canvas(ctx),
             Command::ToggleOnlyPreview => self.toggle_only_preview(ctx),
+            Command::Screenshot(purpose) => self.ask_for_screenshot(purpose),
             Command::ToggleTimeline => {
                 self.show_timeline(!self.layout.is_open(Section::Timeline));
             }
