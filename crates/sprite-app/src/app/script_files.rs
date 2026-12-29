@@ -120,6 +120,7 @@ impl App {
         menu.separator();
         self.item(&mut menu, Command::RunScriptFile);
         self.item(&mut menu, Command::RunLastScript);
+        self.check_item(&mut menu, self.scripts.console.open, Command::ToggleConsole);
         menu.separator();
         self.item(&mut menu, Command::OpenScriptsFolder);
         self.item(&mut menu, Command::RescanScripts);

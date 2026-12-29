@@ -94,7 +94,7 @@ impl App {
             };
             match self.scripts.lua().and_then(|lua| given(&lua)) {
                 Ok((function, given)) => self.run_function("Script", function, given),
-                Err(error) => self.script_failed("Script", &error),
+                Err(error) => self.script_failed(&error),
             }
             return true;
         }

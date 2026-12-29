@@ -79,6 +79,11 @@ fn result(text: &str) -> Option<Result<f64, MathError>> {
     found.filter(|found| !matches!(found, Err(MathError::NotMath | MathError::TooLong)))
 }
 
+/// The line of Lua, if that is what was typed.
+fn lua(text: &str) -> Option<&str> {
+    text.trim().strip_prefix('@').map(str::trim)
+}
+
 /// Adds everything that is in a menu, with the way there.
 fn collect(menu: &Menu, path: &str, all: &mut Vec<Listed>) {
     for item in menu.items() {
@@ -135,7 +140,7 @@ impl App {
         let [up, down, page_up, page_down] = [Key::ArrowUp, Key::ArrowDown, Key::PageUp, Key::PageDown].map(pressed);
         let enter = pressed(Key::Enter) > 0;
 
-        let field = egui::TextEdit::singleline(&mut search.text).id(Id::unique("find a command")).hint_text("Find a command, or calculate 12*(3+4)");
+        let field = egui::TextEdit::singleline(&mut search.text).id(Id::unique("find a command")).hint_text("Find a command, calculate 12*(3+4), or @ and Lua");
         let field = field.align(Align2::LEFT_CENTER);
         let field = ui.add_sized(vec2(ui.available_width(), 32.0), field);
         field.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, "Find a command"));
@@ -144,6 +149,16 @@ impl App {
         }
         if field.changed() {
             (search.selected, search.scroll) = (0, true);
+        }
+        // Nothing else is meant then.
+        if let Some(line) = lua(&search.text) {
+            let label = if line.is_empty() { "Type a line of Lua" } else { line };
+            let clicked = command_row(ui, &Entry::new(icon::SCROLL, label, !line.is_empty(), ()), "Run as Lua", true);
+            let runs = (enter || clicked) && !line.is_empty();
+            if runs {
+                self.run_line(line, true);
+            }
+            return runs;
         }
         let found = search.found();
         // The result of a formula is above the commands.
@@ -288,6 +303,16 @@ mod tests {
         assert_eq!(result("1/0"), Some(Err(MathError::DividedByZero)));
         assert_eq!(result("= 8"), Some(Ok(8.0)));
         assert_eq!(result("=x"), Some(Err(MathError::NotMath)));
+    }
+
+    #[test]
+    fn lua_is_told_from_names_and_formulas() {
+        assert_eq!(lua(" @app.sprite.width "), Some("app.sprite.width"));
+        assert_eq!(lua("@"), Some(""));
+        for text in ["", "app.sprite", "12*(3+4)", "=1+1", "a@b"] {
+            assert_eq!(lua(text), None, "{text}");
+        }
+        assert_eq!(result("@1+1"), None);
     }
 
     #[test]
