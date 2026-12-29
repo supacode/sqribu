@@ -39,12 +39,14 @@ impl Parts {
     fn user_data(&mut self, data: &UserData) {
         self.own += data.text.len();
         self.list(&data.properties);
+        data.extensions.count(self);
     }
 
     /// Of the tiles of a tileset.
     pub(crate) fn notes(&mut self, notes: &TileNotes) {
         let text: usize = notes.values().map(|data| data.text.len() + size_of_val(&data.properties[..])).sum();
         self.share(notes, text + notes.len() * size_of::<(usize, UserData)>());
+        notes.values().for_each(|data| data.extensions.count(self));
     }
 
     fn of_state(state: &State) -> Self {
@@ -65,6 +67,7 @@ impl Parts {
             parts.own += layer.name.len() + layer.cels.bytes();
             parts.user_data(&layer.user_data);
             layer.cels.images().for_each(|image| parts.image(image));
+            layer.cels.all_user_data().for_each(|data| data.extensions.count(&mut parts));
         }
         parts.list(&sprite.frames);
         parts.list(&sprite.tilesets);
@@ -76,13 +79,16 @@ impl Parts {
             parts.notes(&tileset.notes);
         }
         parts.list(&sprite.tags);
+        sprite.tags.iter().for_each(|tag| tag.extensions.count(&mut parts));
         parts.list(&sprite.slices);
         for slice in &sprite.slices {
             parts.own += slice.name.len() + slice.text.len();
             parts.list(&slice.keys);
             parts.list(&slice.properties);
+            slice.extensions.count(&mut parts);
         }
         parts.user_data(&sprite.user_data);
+        sprite.external_files.count(&mut parts);
         state.selection.iter().for_each(|selection| parts.share(selection, selection.bytes()));
         state.floating.iter().for_each(|floating| floating.share(&mut parts));
         parts
@@ -251,7 +257,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Color, Selection, Sprite};
+    use crate::{Color, ExtensionData, Selection, Sprite, Value};
 
     const RED: Color = [255, 0, 0, 255];
     /// What a cel of the sprites here takes.
@@ -335,6 +341,50 @@ mod tests {
         let more = doc.undo_memory().unwrap() - before;
         assert!(more > 5000 && more < 10_000, "{more}");
         check(&doc);
+    }
+
+    #[test]
+    fn properties_of_extensions_count() {
+        let long = |letter: &str| {
+            let list = Value::List(vec![Value::Map(vec![("in".into(), Value::Text(letter.repeat(5000)))])]);
+            let maps = [("maker/one".to_owned(), vec![("a".to_owned(), list)])].into();
+            UserData { extensions: ExtensionData::new(maps), ..UserData::default() }
+        };
+        let none = UserData::default();
+        let cel = crate::CelRange::between((0, 0), (0, 0));
+        type Change<'a> = &'a dyn Fn(&mut Document, &UserData, &UserData);
+        let changes: [Change<'_>; 7] = [
+            &|doc, from, to| doc.change_user_data(&[0], from, to),
+            &|doc, from, to| doc.change_cel_user_data(&cel, from, to),
+            &|doc, from, to| doc.change_tile_user_data(0, &[0], from, to),
+            &|doc, _, to| {
+                let set = doc.sprite().tilesets()[0].properties();
+                doc.set_tileset_properties(0, crate::TilesetProperties { user_data: to.clone(), ..set });
+            },
+            &|doc, _, to| doc.set_sprite_properties(crate::SpriteProperties { user_data: to.clone(), ..doc.sprite().properties() }),
+            &|doc, _, to| {
+                let mut tag = doc.sprite().tags()[0].clone();
+                tag.set_user_data(to.clone());
+                doc.set_tag(0, tag);
+            },
+            &|doc, _, to| doc.set_slice_user_data(0, to.clone()),
+        ];
+        for (index, change) in changes.into_iter().enumerate() {
+            let mut doc = document();
+            doc.add_tilemap(None, 8, 8);
+            doc.add_tag(doc.suggest_tag());
+            doc.add_slice(crate::Bounds { x: 0, y: 0, width: 2, height: 2 });
+            doc.commit();
+            change(&mut doc, &none, &long("a"));
+            // Copies share it with each other, and with what is showing.
+            doc.duplicate_layer();
+            let before = doc.undo_memory().unwrap();
+            change(&mut doc, &long("a"), &none);
+            doc.remove_layers(&[doc.active_layer()]);
+            let more = doc.undo_memory().unwrap() - before;
+            assert!((5000..20_000).contains(&more), "{index}: {more}");
+            check(&doc);
+        }
     }
 
     #[test]

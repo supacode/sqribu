@@ -144,6 +144,9 @@ often they are made, and turns them off.
   Properties…" and "Slice Properties…" are in their right-click menus, and for tags it is all
   in the dialog that a click on one opens. Linked cels share theirs. The data of exported
   sprite sheets has all of that, too.
+- **Properties of extensions** that other programs have put into an `.aseprite` file are kept.
+  They stay with their layer, cel, tag, slice, tileset, tile or sprite, also in copies, and
+  are in the data of sprite sheets, but there is nothing here to change them.
 - **Tilesets and tiles** can have them as well, for example to tell a game which tiles are
   solid. "Tile Properties…" is for all selected tiles, and in the right-click menu of the
   Tileset section. "Tileset Properties…" is in the menu of that section.

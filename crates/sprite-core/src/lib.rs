@@ -25,6 +25,8 @@ mod document;
 mod dynamics;
 mod effect;
 mod export_area;
+mod extension_data;
+mod external_files;
 mod figure;
 mod filling;
 mod floating;
@@ -118,6 +120,7 @@ pub use document::{Changes, Document, LABEL_COLORS, Tiled, copy_name as name_of_
 pub use dynamics::{Dab, Paint, Speed};
 pub use effect::{Adjustment, Channels, Effect};
 pub use export_area::ExportArea;
+pub use extension_data::ExtensionData;
 pub use figure::Figure;
 pub use floating::Opaque;
 pub use freeform::Spray;

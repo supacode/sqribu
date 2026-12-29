@@ -8,9 +8,10 @@ use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 use crate::{
     Area, BlendMode, Bounds, Color, ColorMode, ColorProfile, Direction, Frame, Grid, Image, LABEL_COLORS, Layer, LayerKind,
     MAX_INDEXED, MAX_SIZE, MAX_TILES, Pixel, PixelShape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Tile, TileFlips, Tileset, UserData, Uuid, canvas::{picture_at, picture_of}, cels::Cels, color_mode::index_pixel, color_names::ColorNames, progress::{counted, is_stopped}, slice::MAX_EXTENT,
+    Tile, TileFlips, Tileset, UserData, Uuid, canvas::{picture_at, picture_of}, cels::Cels, color_mode::index_pixel, color_names::ColorNames, progress::{counted, is_stopped}, slice::MAX_EXTENT, external_files::ExternalFiles,
 };
 
+mod external;
 mod user_data;
 
 const FILE_MAGIC: u16 = 0xA5E0;
@@ -23,6 +24,7 @@ const LAYER: u16 = 0x2004;
 const CEL: u16 = 0x2005;
 const CEL_EXTRA: u16 = 0x2006;
 const COLOR_PROFILE: u16 = 0x2007;
+const EXTERNAL_FILES: u16 = 0x2008;
 const TAGS: u16 = 0x2018;
 const PALETTE: u16 = 0x2019;
 const USER_DATA: u16 = 0x2020;
@@ -180,6 +182,7 @@ struct Loader {
     deepest: u16,
     /// For each tileset, its ID and whether tile 0 is the empty one.
     file_tilesets: Vec<(u32, bool)>,
+    external_files: external::Entries,
     owner: Owner,
     /// The layer and frame of the last cel.
     last_cel: Option<(usize, usize)>,
@@ -256,6 +259,7 @@ pub fn decode_aseprite(bytes: &[u8]) -> Result<Loaded> {
         file_layers: Vec::new(),
         deepest: 0,
         file_tilesets: Vec::new(),
+        external_files: external::Entries::new(),
         owner: Owner::Sprite,
         last_cel: None,
         palette: Vec::new(),
@@ -326,6 +330,7 @@ impl Loader {
             TAGS => self.tags(&mut data)?,
             SLICE => self.slice(&mut data)?,
             TILESET => self.tileset(&mut data)?,
+            EXTERNAL_FILES => external::read(&mut data, &mut self.external_files)?,
             USER_DATA => self.user_data(&mut data)?,
             _ => self.note("other extra data"),
         }
@@ -693,6 +698,7 @@ impl Loader {
                 name: data.string()?,
                 text: String::new(),
                 properties: Default::default(),
+                extensions: Default::default(),
             });
         }
         Ok(())
@@ -738,6 +744,7 @@ impl Loader {
                 color: LABEL_COLORS[0],
                 text: String::new(),
                 properties: Default::default(),
+                extensions: Default::default(),
                 keys,
             });
         }
@@ -746,7 +753,7 @@ impl Loader {
 
     /// Aseprite also writes empty ones, which carry nothing.
     fn user_data(&mut self, data: &mut Reader<'_>) -> Result<()> {
-        let (mut found, mut lost) = user_data::read(data)?;
+        let (mut found, mut lost) = user_data::read(data, &self.external_files)?;
         match self.owner {
             Owner::Sprite => {
                 self.owner = Owner::Other;
@@ -885,6 +892,10 @@ impl Loader {
             self.sprite.layers.push(layer);
         }
         self.sprite.settle_layer_ids();
+        // Those that saving comes up with anyway need not be kept.
+        if !external::Links::of(&self.sprite).are(&self.external_files) {
+            self.sprite.external_files = ExternalFiles::new(self.external_files);
+        }
         Loaded {
             has_profile: self.has_profile,
             sprite: self.sprite,
@@ -946,37 +957,40 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
     out.resize(HEADER_SIZE, 0);
 
     let order = sprite.groups_first();
+    let links = external::Links::of(sprite);
     for (index, frame) in sprite.frames.iter().enumerate() {
         let mut chunks = Vec::new();
         if index == 0 {
             chunks.push(color_profile_chunk(&sprite.color_profile));
             chunks.push(palette_chunk(sprite, 0));
+            // Before everything that refers to it.
+            chunks.extend(links.write());
             if !sprite.user_data.is_empty() {
-                chunks.push(user_data::write(&sprite.user_data));
+                chunks.push(user_data::write(&sprite.user_data, &links));
             }
             for (id, tileset) in sprite.tilesets.iter().enumerate() {
                 chunks.push(tileset_chunk(id, tileset, mode));
                 if !tileset.user_data.is_empty() || !tileset.notes.is_empty() {
-                    chunks.push(user_data::write(&tileset.user_data));
+                    chunks.push(user_data::write(&tileset.user_data, &links));
                 }
                 // All of them or none, as only their order says whose they are.
                 if !tileset.notes.is_empty() {
-                    chunks.extend((0..tileset.tiles.len()).map(|tile| user_data::write(tileset.tile_user_data(tile))));
+                    chunks.extend((0..tileset.tiles.len()).map(|tile| user_data::write(tileset.tile_user_data(tile), &links)));
                 }
             }
             if !sprite.tags.is_empty() {
                 chunks.push(tags_chunk(&sprite.tags));
-                chunks.extend(sprite.tags.iter().map(|tag| user_data::write(&tag.user_data())));
+                chunks.extend(sprite.tags.iter().map(|tag| user_data::write(&tag.user_data(), &links)));
             }
             for layer in order.iter().map(|i| &sprite.layers[*i]) {
                 chunks.push(layer_chunk(layer));
                 if !layer.user_data.is_empty() {
-                    chunks.push(user_data::write(&layer.user_data));
+                    chunks.push(user_data::write(&layer.user_data, &links));
                 }
             }
             for slice in &sprite.slices {
                 chunks.push(slice_chunk(slice));
-                chunks.push(user_data::write(&slice.user_data()));
+                chunks.push(user_data::write(&slice.user_data(), &links));
             }
         } else if sprite.palette_of(index) != sprite.palette_of(index - 1)
             || sprite.color_names_of(index) != sprite.color_names_of(index - 1)
@@ -996,7 +1010,7 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
             let data = layer.cels.user_data(index);
             let matters = opacity != 255 || z_index != 0 || layer.cels.is_linked(index) || !data.is_empty();
             // Linked ones share that of the first.
-            let data = (source == index && !data.is_empty()).then(|| user_data::write(data));
+            let data = (source == index && !data.is_empty()).then(|| user_data::write(data, &links));
             let tileset = layer.tileset().map(|i| &sprite.tilesets[i]);
             if layer.is_reference() && !cel.is_blank() {
                 let area = layer.cels.area(index);
@@ -1432,6 +1446,50 @@ mod tests {
         // Behind a layer, it is that of the layer.
         let loaded = decode_aseprite(&file_with(&[(0x2004, layer), (0x2020, notes("arm"))])).unwrap();
         assert!(loaded.sprite.user_data.is_empty());
+    }
+
+    /// An entry of the chunk with external files.
+    fn entry(id: u32, kind: u8, name: &str) -> Vec<u8> {
+        let mut out = id.to_le_bytes().to_vec();
+        out.push(kind);
+        out.extend([0; 7]);
+        put_string(&mut out, name);
+        out
+    }
+
+    fn entries(all: &[Vec<u8>]) -> (u16, Vec<u8>) {
+        let mut body = (all.len() as u32).to_le_bytes().to_vec();
+        body.extend([0; 8]);
+        body.extend(all.concat());
+        (0x2008, body)
+    }
+
+    #[test]
+    fn extensions_keep_their_names_and_numbers() {
+        let layer = vec![3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 1, 0, b'a'];
+        // Properties of extension 7: "b" is true.
+        let mut notes = vec![4, 0, 0, 0, 20, 0, 0, 0, 1, 0, 0, 0, 7, 0, 0, 0, 1, 0, 0, 0];
+        notes.extend([1, 0, b'b', 1, 0, 1]);
+        notes[4] = notes.len() as u8 - 4;
+        // Also some that nothing refers to, and one of a kind that does not exist yet.
+        let files = entries(&[entry(1, 2, "unused"), entry(7, 2, "maker/one"), entry(9, 0, "a.gpl"), entry(12, 200, "?")]);
+        let chunks = [files.clone(), (0x2004, layer), (0x2020, notes.clone())];
+        let loaded = decode_aseprite(&file_with(&chunks)).unwrap();
+        assert!(loaded.unsupported.is_empty(), "{:?}", loaded.unsupported);
+        let data = &loaded.sprite.layers[0].user_data;
+        assert_eq!(data.extensions.iter().map(|(name, map)| (name, map.len())).collect::<Vec<_>>(), [("maker/one", 1)]);
+        let written = encode_aseprite(&loaded.sprite);
+        for body in [&files.1, &notes] {
+            assert!(written.windows(body.len()).any(|part| part == body));
+        }
+
+        // Another extension gets the first number that is free.
+        let mut sprite = loaded.sprite;
+        let more = [("maker/two".to_owned(), vec![("c".to_owned(), crate::Value::Bool(true))])];
+        sprite.user_data.extensions = crate::ExtensionData::new(more.into());
+        let again = decode_aseprite(&encode_aseprite(&sprite)).unwrap().sprite;
+        assert_eq!(again.user_data, sprite.user_data);
+        assert_eq!(again.external_files.iter().map(|(id, _)| id).collect::<Vec<_>>(), [1, 2, 7, 9, 12]);
     }
 
     #[test]

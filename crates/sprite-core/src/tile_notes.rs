@@ -2,13 +2,13 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use crate::{Document, Tileset, UserData};
+use crate::{Document, ExtensionData, Tileset, UserData};
 
 /// Those of the tiles that have any, by index.
 pub(crate) type TileNotes = Arc<BTreeMap<usize, UserData>>;
 
 /// Of a tile without any.
-static NONE: UserData = UserData { color: None, text: String::new(), properties: Vec::new() };
+static NONE: UserData = UserData { color: None, text: String::new(), properties: Vec::new(), extensions: ExtensionData::NONE };
 
 impl Tileset {
     pub fn tile_user_data(&self, index: usize) -> &UserData {

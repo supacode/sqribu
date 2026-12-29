@@ -310,6 +310,7 @@ mod tests {
             color: RED,
             text: String::new(),
             properties: Default::default(),
+            extensions: Default::default(),
         });
         doc.set_layer_ids(true);
         let before = doc.sprite().clone();

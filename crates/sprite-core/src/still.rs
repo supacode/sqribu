@@ -383,6 +383,7 @@ mod tests {
             color: RED,
             text: String::new(),
             properties: crate::Properties::new(),
+            extensions: Default::default(),
         }];
         let names = |frames: StillFrames, pattern: &str| {
             frames.names(&sprite, Some(0), pattern, "he.ro", ImageFormat::Tga)

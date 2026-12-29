@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use crate::{CelRange, Color, Document, Sprite, Uuid};
+use crate::{CelRange, Color, Document, ExtensionData, Sprite, Uuid};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UserData {
@@ -11,6 +11,8 @@ pub struct UserData {
     pub color: Option<Color>,
     pub text: String,
     pub properties: Properties,
+    /// Other properties, which are not the user's.
+    pub extensions: ExtensionData,
 }
 
 /// Values with their names, which are all different.
@@ -128,6 +130,9 @@ impl UserData {
         if before.text != after.text {
             self.text.clone_from(&after.text);
         }
+        if before.extensions != after.extensions {
+            self.extensions = after.extensions.clone();
+        }
         let gone = |name: &String| {
             let has = |data: &Self| data.properties.iter().any(|(other, _)| other == name);
             has(before) && !has(after)
@@ -182,7 +187,7 @@ mod tests {
 
     fn data(text: &str, properties: &[(&str, i128)]) -> UserData {
         let properties = properties.iter().map(|(name, value)| ((*name).to_owned(), Value::Whole(*value)));
-        UserData { color: None, text: text.into(), properties: properties.collect() }
+        UserData { color: None, text: text.into(), properties: properties.collect(), ..UserData::default() }
     }
 
     #[test]

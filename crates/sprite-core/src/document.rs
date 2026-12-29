@@ -1026,6 +1026,7 @@ impl Document {
             color: LABEL_COLORS[tags.len() % LABEL_COLORS.len()],
             text: String::new(),
             properties: Default::default(),
+            extensions: Default::default(),
         }
     }
 
@@ -1067,6 +1068,7 @@ impl Document {
             color: LABEL_COLORS[index % LABEL_COLORS.len()],
             text: String::new(),
             properties: Default::default(),
+            extensions: Default::default(),
             keys: vec![SliceKey {
                 frame: 0,
                 bounds,

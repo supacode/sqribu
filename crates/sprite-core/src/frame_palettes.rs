@@ -39,7 +39,7 @@ impl PartialEq for Sprite {
         // All that there is, so that nothing new gets forgotten.
         let Self {
             width, height, layers, frames, palette, former_colors, color_names, palettes, color_mode, color_profile, tilesets, tags, slices,
-            blend_groups, layer_ids, grid, user_data, pixel_shape,
+            blend_groups, layer_ids, grid, user_data, pixel_shape, external_files,
         } = self;
         let durations = |frames: &[Frame]| frames.iter().map(|frame| frame.duration_ms).collect::<Vec<_>>();
         let same_palettes = if palettes.all.is_empty() && other.palettes.all.is_empty() {
@@ -65,6 +65,7 @@ impl PartialEq for Sprite {
             && *tags == other.tags
             && *slices == other.slices
             && *user_data == other.user_data
+            && *external_files == other.external_files
     }
 }
 

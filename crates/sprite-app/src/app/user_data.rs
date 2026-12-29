@@ -169,7 +169,8 @@ impl Notes {
     /// Everything as it is now, unless something is wrong with it.
     pub(super) fn data(&self) -> Option<UserData> {
         let properties = self.properties().ok()?;
-        Some(UserData { color: self.color, text: self.text.clone(), properties })
+        let extensions = self.before.extensions.clone();
+        Some(UserData { color: self.color, text: self.text.clone(), properties, extensions })
     }
 
     /// The properties, or what is wrong with them.
@@ -501,6 +502,8 @@ pub(super) fn paint_label(ui: &Ui, row: Rect, own: Option<Color>, any: Option<Co
 
 #[cfg(test)]
 mod tests {
+    use sprite_core::ExtensionData;
+
     use super::*;
 
     #[test]
@@ -521,8 +524,12 @@ mod tests {
         let list = Value::List(vec![Value::Whole(1)]);
         let properties = vec![("list".to_owned(), list), ("lines".to_owned(), Value::Text("a\nb".into()))];
         let data = UserData { properties: properties.clone(), ..UserData::default() };
-        let mut notes = Notes::new(data);
+        let mut notes = Notes::new(data.clone());
         assert_eq!(notes.properties(), Ok(properties));
+        // Those of extensions do not even show.
+        let extensions = ExtensionData::new([("maker/one".to_owned(), data.properties.clone())].into());
+        let more = UserData { extensions, ..data };
+        assert_eq!(Notes::new(more.clone()).data(), Some(more));
         notes.rows[1].name = "list ".into();
         assert!(notes.properties().is_err());
         notes.rows[1].name = " ".into();

@@ -883,8 +883,15 @@ fn user_data(data: &UserData) -> Vec<String> {
     if !data.text.is_empty() {
         fields.push(format!("\"data\": {}", text(&data.text)));
     }
-    if !data.properties.is_empty() {
-        fields.push(format!("\"properties\": {}", properties(&data.properties)));
+    let mut all = data.properties.clone();
+    for (name, properties) in data.extensions.iter() {
+        // Under the name of the extension, unless a property is already called that.
+        if data.properties.iter().all(|(other, _)| other != name) {
+            all.push((name.to_owned(), Value::Map(properties.clone())));
+        }
+    }
+    if !all.is_empty() {
+        fields.push(format!("\"properties\": {}", properties(&all)));
     }
     fields
 }
@@ -1058,6 +1065,7 @@ mod tests {
             color: [1, 2, 3, 255],
             text: String::new(),
             properties: Properties::new(),
+            extensions: Default::default(),
         }
     }
 
@@ -1404,8 +1412,11 @@ mod tests {
             ("at", Value::List(vec![Value::Point([1, 2]), Value::Text("a\"b".into())])),
         ];
         let properties = values.map(|(name, value)| (name.to_owned(), value)).to_vec();
-        let expected = r#""properties": { "on": true, "half": 0.5, "never": null, "at": [{ "x": 1, "y": 2 }, "a\"b"] }"#;
-        let note = UserData { color: Some(RED), text: "hi".into(), properties };
+        let expected = r#""properties": { "on": true, "half": 0.5, "never": null, "at": [{ "x": 1, "y": 2 }, "a\"b"], "maker/one": { "a": 5 } }"#;
+        // What an extension has goes by its name.
+        let extension = |name: &str, value| (name.to_owned(), vec![("a".to_owned(), Value::Whole(value))]);
+        let extensions = crate::ExtensionData::new([extension("maker/one", 5), extension("on", 6)].into());
+        let note = UserData { color: Some(RED), text: "hi".into(), properties, extensions };
         doc.change_user_data(&[0], &UserData::default(), &note);
         doc.change_cel_user_data(&CelRange::between((0, 2), (0, 2)), &UserData::default(), &note);
         let mut tag = tag("Walk", 1, 3);

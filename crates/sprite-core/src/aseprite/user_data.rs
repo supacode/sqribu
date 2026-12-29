@@ -1,9 +1,11 @@
 //! User data chunks: colors, texts and properties.
 
-use super::{AsepriteError, Reader, Result, USER_DATA, chunk, put_string, put16, put32};
+use std::collections::{BTreeMap, HashMap, hash_map::Entry};
+
+use super::{AsepriteError, Reader, Result, USER_DATA, chunk, external::{Entries, Links, extension_name}, put_string, put16, put32};
 use crate::{
-    Color, UserData, Uuid, Value,
-    user_data::{Decimal, Precision, Properties, set_property},
+    Color, ExtensionData, UserData, Uuid, Value,
+    user_data::{Decimal, Precision, Properties},
 };
 
 /// How many lists and maps can be inside of each other. That is Aseprite's limit.
@@ -35,21 +37,25 @@ mod kind {
 }
 
 /// What a chunk holds, and whether something in it had to be left out.
-pub(super) fn read(data: &mut Reader<'_>) -> Result<(UserData, bool)> {
+pub(super) fn read(data: &mut Reader<'_>, external_files: &Entries) -> Result<(UserData, bool)> {
     let flags = data.u32()?;
     let mut lost = flags & !7 != 0;
     let text = if flags & 1 != 0 { data.string()? } else { String::new() };
     let color: Option<Color> = if flags & 2 != 0 { Some(data.array()?) } else { None };
     let mut properties = Properties::new();
+    let mut extensions = BTreeMap::new();
     if flags & 4 != 0 {
         let size = data.u32()? as usize;
         let mut maps = Reader(data.bytes(size.checked_sub(4).ok_or(AsepriteError::Damaged)?)?);
         for _ in 0..maps.u32()? {
-            // Others belong to extensions.
-            let own = maps.u32()? == 0;
+            let key = maps.u32()?;
             match read_map(&mut maps, 0) {
-                Ok(map) if own => properties = map,
-                Ok(map) => lost |= !map.is_empty(),
+                // The user's own.
+                Ok(map) if key == 0 => properties = map,
+                Ok(map) if map.is_empty() => {}
+                Ok(map) => {
+                    extensions.insert(extension_name(external_files, key), map);
+                }
                 // The rest of the file is fine even if this is in some newer form.
                 Err(_) => {
                     lost = true;
@@ -58,22 +64,25 @@ pub(super) fn read(data: &mut Reader<'_>) -> Result<(UserData, bool)> {
             }
         }
     }
-    Ok((UserData { color: color.filter(|color| color[3] != 0), text, properties }, lost))
+    let extensions = ExtensionData::new(extensions);
+    Ok((UserData { color: color.filter(|color| color[3] != 0), text, properties, extensions }, lost))
 }
 
 fn read_map(data: &mut Reader<'_>, depth: usize) -> Result<Properties> {
     let mut properties = Properties::new();
     let count = data.u32()?;
     // Looking for the same name every time would take too long with very many.
-    let mut names = std::collections::HashSet::new();
+    let mut places = HashMap::new();
     for _ in 0..count {
         let name = data.string()?;
         let kind = data.u16()?;
         let value = read_value(data, kind, depth)?;
-        if names.insert(name.clone()) {
-            properties.push((name, value));
-        } else {
-            set_property(&mut properties, &name, value);
+        match places.entry(name.clone()) {
+            Entry::Vacant(place) => {
+                place.insert(properties.len());
+                properties.push((name, value));
+            }
+            Entry::Occupied(place) => properties[*place.get()].1 = value,
         }
     }
     Ok(properties)
@@ -118,9 +127,10 @@ fn read_value(data: &mut Reader<'_>, kind: u16, depth: usize) -> Result<Value> {
     })
 }
 
-pub(super) fn write(data: &UserData) -> Vec<u8> {
+pub(super) fn write(data: &UserData, links: &Links<'_>) -> Vec<u8> {
     let mut body = Vec::new();
-    let has_properties = !data.properties.is_empty();
+    let own = !data.properties.is_empty();
+    let has_properties = own || !data.extensions.is_empty();
     let flags = u32::from(!data.text.is_empty())
         | u32::from(data.color.is_some()) << 1
         | u32::from(has_properties) << 2;
@@ -133,10 +143,15 @@ pub(super) fn write(data: &UserData) -> Vec<u8> {
     }
     if has_properties {
         let mut maps = Vec::new();
-        // Just the user's own.
-        put32(&mut maps, 1);
-        put32(&mut maps, 0);
-        write_map(&mut maps, &data.properties);
+        put32(&mut maps, u32::from(own) + data.extensions.len() as u32);
+        if own {
+            put32(&mut maps, 0);
+            write_map(&mut maps, &data.properties);
+        }
+        for (name, properties) in data.extensions.iter() {
+            put32(&mut maps, links.extension(name));
+            write_map(&mut maps, properties);
+        }
         put32(&mut body, maps.len() as u32 + 4);
         body.extend(maps);
     }
@@ -223,6 +238,7 @@ fn write_value(out: &mut Vec<u8>, value: &Value) {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use crate::{Sprite, external_files::ExternalFile};
 
     /// Something of every type.
     pub fn sample() -> UserData {
@@ -243,21 +259,32 @@ pub(super) mod tests {
             ("same", Value::List(vec![Value::Bool(false), Value::Bool(true)])),
             ("map", Value::Map(vec![("deep".into(), Value::List(vec![Value::Map(Vec::new()), Value::Uuid(Uuid([7; 16]))]))])),
         ];
+        let properties: Properties = properties.map(|(name, value)| (name.to_owned(), value)).into();
+        let few = vec![("on".to_owned(), Value::Bool(true))];
+        let extensions = [("maker/tiles".to_owned(), properties.clone()), ("maker/other".to_owned(), few)];
         UserData {
             color: Some([10, 20, 30, 200]),
             text: "A note\nwith two lines".into(),
-            properties: properties.map(|(name, value)| (name.to_owned(), value)).into(),
+            properties,
+            extensions: ExtensionData::new(extensions.into()),
         }
     }
 
     /// The chunk without its header.
     fn body(data: &UserData) -> Vec<u8> {
-        write(data)[6..].to_vec()
+        // The extensions of the sample have the numbers 1 and 2.
+        let mut sprite = Sprite::new(1, 1);
+        sprite.user_data = data.clone().into();
+        write(data, &Links::of(&sprite))[6..].to_vec()
+    }
+
+    fn named(names: &[(u32, &str)]) -> Entries {
+        names.iter().map(|(id, name)| (*id, ExternalFile { kind: 2, name: (*name).to_owned() })).collect()
     }
 
     #[test]
     fn every_type_survives() {
-        let (read, lost) = read(&mut Reader(&body(&sample()))).unwrap();
+        let (read, lost) = read(&mut Reader(&body(&sample())), &named(&[(1, "maker/other"), (2, "maker/tiles")])).unwrap();
         assert_eq!((read, lost), (sample(), false));
     }
 
@@ -268,6 +295,7 @@ pub(super) mod tests {
             color: Some([1, 2, 3, 4]),
             text: "hi".into(),
             properties: vec![("a".into(), Value::List(vec![Value::Whole(5), Value::Whole(6)]))],
+            ..UserData::default()
         };
         let expected = [
             &[7, 0, 0, 0][..],
@@ -283,22 +311,32 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn extensions_go_by_their_names() {
+        let own = UserData { properties: vec![("a".into(), Value::Bool(true))], ..UserData::default() };
+        let mut bytes = body(&own);
+        // The key of the map.
+        bytes[12] = 3;
+        for (known, name) in [(named(&[(1, "x"), (3, "maker/tiles")]), "maker/tiles"), (Entries::new(), "__missed__3")] {
+            let extensions = ExtensionData::new([(name.to_owned(), own.properties.clone())].into());
+            let expected = UserData { extensions, ..UserData::default() };
+            assert_eq!(read(&mut Reader(&bytes), &known).unwrap(), (expected, false));
+        }
+    }
+
+    #[test]
     fn what_cannot_be_kept_is_noticed() {
         let own = UserData { properties: vec![("a".into(), Value::Bool(true))], ..UserData::default() };
-        let mut extension = body(&own);
-        // The key of the map.
-        extension[12] = 3;
-        assert_eq!(read(&mut Reader(&extension)).unwrap(), (UserData::default(), true));
+        let known = Entries::new();
         let mut unknown = body(&own);
         let kind = unknown.len() - 3;
         unknown[kind] = 99;
-        assert_eq!(read(&mut Reader(&unknown)).unwrap(), (UserData::default(), true));
+        assert_eq!(read(&mut Reader(&unknown), &known).unwrap(), (UserData::default(), true));
         // Lists in lists in lists.
         let mut deep = Value::Bool(true);
         for _ in 0..1000 {
             deep = Value::List(vec![deep]);
         }
         let deep = UserData { properties: vec![("a".into(), deep)], ..UserData::default() };
-        assert_eq!(read(&mut Reader(&body(&deep))).unwrap(), (UserData::default(), true));
+        assert_eq!(read(&mut Reader(&body(&deep)), &known).unwrap(), (UserData::default(), true));
     }
 }
