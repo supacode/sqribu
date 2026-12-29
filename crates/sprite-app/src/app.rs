@@ -6,6 +6,7 @@ mod copies;
 mod corners;
 mod dimming;
 mod dock;
+mod dropping;
 mod dynamics;
 mod effects;
 mod export;
@@ -733,6 +734,7 @@ impl App {
             self.proceed(Pending::Quit { from: 0 }, &ctx);
         }
 
+        self.take_drops(&ctx);
         self.follow_file_keys(&ctx, popup_open);
         let mut command = self.system_choice();
         if self.dialog.is_none() && command.is_none() {
@@ -785,6 +787,7 @@ impl App {
             self.run(command, &ctx);
         }
         self.show_dialog(&ctx);
+        self.paint_drop_hint(&ctx);
         self.tidy_layer_selection();
         self.follow_tool();
         if !ctx.input(|i| i.pointer.any_down()) {

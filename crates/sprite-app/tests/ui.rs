@@ -1,7 +1,7 @@
 //! Drives the real interface headlessly.
 
 use eframe::egui::{
-    ColorImage, Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, TouchPhase, Vec2,
+    ColorImage, Color32, DroppedFile, Event, HoveredFile, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, TouchPhase, Vec2,
     accesskit::{Role, Toggled},
 };
 use egui_kittest::{
@@ -888,6 +888,69 @@ fn images_of_other_formats() {
     harness.get_by_label_contains("damaged or cut off");
     click(&mut harness, "OK");
     assert_eq!(app(&harness).project_count(), count);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// A file that is dropped on the window.
+#[derive(Debug)]
+struct Dropped(std::path::PathBuf);
+
+impl DroppedFile for Dropped {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|error| error.to_string())
+    }
+}
+
+/// Drops files on the window.
+fn drop_files(harness: &mut Harness<'_, Option<App>>, paths: &[std::path::PathBuf]) {
+    let hovered = |path: &std::path::PathBuf| HoveredFile { path: Some(path.clone()), ..Default::default() };
+    harness.input_mut().hovered_files = paths.iter().map(hovered).collect();
+    // It keeps painting while something is held over it.
+    harness.run_steps(2);
+    let input = harness.input_mut();
+    input.hovered_files.clear();
+    input.dropped_files.clear();
+    for path in paths {
+        input.dropped_files.push(std::sync::Arc::new(Dropped(path.clone())));
+    }
+    harness.run();
+}
+
+#[test]
+fn dropped_files_are_opened() {
+    let folder = art_folder("drop-files");
+    let file = |name: &str| folder.join(name);
+    let png = sprite_core::encode_png(&sprite_core::Image::new(20, 10)).unwrap();
+    std::fs::write(file("sky.png"), png).unwrap();
+    let mut harness = harness();
+    drop_files(&mut harness, &[file("dusk.hex"), file("hero.aseprite"), file("sky.png")]);
+    assert_eq!(tabs(&harness), ["hero.aseprite", "sky.png"]);
+    assert!(app(&harness).preview_tab().is_none());
+    // The colors go to the last one.
+    let colors = [[0x10, 0x20, 0x30, 0xff], [0xff, 0x80, 0x40, 0xff]];
+    assert_eq!(palette(&harness), colors);
+    click(&mut harness, "hero.aseprite");
+    assert_ne!(palette(&harness), colors);
+
+    // Those that are open already have their tab. Others say what is wrong.
+    drop_files(&mut harness, &[file("notes.txt"), file("sky.png")]);
+    harness.get_by_label_contains("not a sprite or an image");
+    click(&mut harness, "OK");
+    assert_eq!((app(&harness).project_count(), app(&harness).active_project()), (2, 1));
+
+    // Dialogs come first.
+    press(&mut harness, Modifiers::COMMAND, Key::N);
+    drop_files(&mut harness, &[file("enemies/bat.aseprite")]);
+    assert_eq!(app(&harness).project_count(), 2);
+    click(&mut harness, "Cancel");
+
+    drop_files(&mut harness, std::slice::from_ref(&folder));
+    assert_eq!(app(&harness).folder(), Some(folder.as_path()));
+    wait_for_files(&mut harness, &["enemies", "dusk.hex", "hero.aseprite", "sky.png"]);
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
