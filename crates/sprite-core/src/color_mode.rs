@@ -16,6 +16,8 @@ pub const MAX_INDEXED: usize = 256;
 pub enum ColorMode {
     #[default]
     Rgb,
+    /// Only grays, see [`crate::gray`].
+    Gray,
     Indexed {
         /// The palette entry that stands for "nothing here". Pixels never use
         /// it: empty ones are [`TRANSPARENT`].
@@ -34,7 +36,7 @@ impl Sprite {
     }
 
     pub fn is_indexed(&self) -> bool {
-        self.color_mode != ColorMode::Rgb
+        matches!(self.color_mode, ColorMode::Indexed { .. })
     }
 
     /// Whether a palette entry is the one that means transparent.
@@ -51,7 +53,7 @@ impl Sprite {
     /// The same with the palette of another frame.
     pub fn resolve_in(&self, palette: &[Color], pixel: Pixel) -> Color {
         match self.color_mode {
-            ColorMode::Rgb => pixel,
+            ColorMode::Rgb | ColorMode::Gray => pixel,
             ColorMode::Indexed { .. } if pixel[3] == 0 => TRANSPARENT,
             ColorMode::Indexed { .. } => {
                 let color = palette.get(usize::from(pixel[0]));
@@ -61,7 +63,7 @@ impl Sprite {
     }
 
     /// The pixel that draws `color`: the closest palette entry in an indexed
-    /// sprite. `index` settles which one when several look the same.
+    /// sprite, or a gray that is as light in a grayscale one. `index` settles which one when several look the same.
     pub fn pixel_for(&self, color: Color, index: Option<usize>) -> Pixel {
         self.pixel_in(&self.palette, color, index)
     }
@@ -69,7 +71,7 @@ impl Sprite {
     /// The same with the palette of another frame.
     pub(crate) fn pixel_in(&self, palette: &[Color], color: Color, index: Option<usize>) -> Pixel {
         let ColorMode::Indexed { transparent } = self.color_mode else {
-            return color;
+            return self.as_shown(color);
         };
         if color[3] == 0 {
             return TRANSPARENT;
@@ -126,7 +128,7 @@ impl Sprite {
 
     /// The same for whole images, with whether each is a picture to go by. Maybe
     /// only those that are on one frame.
-    fn map_images(&mut self, frame: Option<usize>, mut map: impl FnMut(&Image, bool) -> Image) {
+    pub(crate) fn map_images(&mut self, frame: Option<usize>, mut map: impl FnMut(&Image, bool) -> Image) {
         // The keys stay valid because the old images are kept alive here.
         let mut done: HashMap<*const Image, (Arc<Image>, Arc<Image>)> = HashMap::new();
         let layers = self.layers.iter_mut();
@@ -344,6 +346,9 @@ impl Sprite {
 
     /// Switches to plain colours, which changes nothing visible.
     pub(crate) fn make_rgb(&mut self) {
+        if self.is_gray() {
+            self.color_mode = ColorMode::Rgb;
+        }
         if self.is_indexed() {
             let old = self.clone();
             let palettes: HashMap<usize, &[Color]> =

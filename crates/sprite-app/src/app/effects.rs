@@ -193,6 +193,7 @@ impl App {
     }
 
     fn effect_settings(&mut self, ui: &mut Ui, dialog: &mut EffectDialog) {
+        let gray = self.project.doc.sprite().is_gray();
         match &mut dialog.effect {
             Effect::Invert => {}
             Effect::Replace { from, to, tolerance } => {
@@ -253,8 +254,10 @@ impl App {
                 }
                 ui.add_space(4.0);
                 let light = if *model == HueModel::Hsl { "Lightness" } else { "Value" };
-                amount(ui, "Hue", hue, -180..=180, "°");
-                amount(ui, "Saturation", saturation, -100..=100, " %");
+                if !gray {
+                    amount(ui, "Hue", hue, -180..=180, "°");
+                    amount(ui, "Saturation", saturation, -100..=100, " %");
+                }
                 amount(ui, light, lightness, -100..=100, " %");
                 amount(ui, "Alpha", alpha, -100..=100, " %");
                 ui.add_space(4.0);
@@ -269,6 +272,15 @@ impl App {
         if dialog.kind != EffectKind::Outline {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
+                if gray {
+                    let [red, green, blue, alpha] = &mut dialog.channels;
+                    check_box(ui, red, "Gray");
+                    (*green, *blue) = (*red, *red);
+                    if dialog.kind != EffectKind::BrightnessContrast {
+                        check_box(ui, alpha, "Alpha");
+                    }
+                    return;
+                }
                 let labels = ["Red", "Green", "Blue", "Alpha"];
                 // Brightness has nothing to do with how opaque something is.
                 let count = if dialog.kind == EffectKind::BrightnessContrast { 3 } else { 4 };

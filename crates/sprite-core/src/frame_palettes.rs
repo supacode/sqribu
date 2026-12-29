@@ -129,6 +129,13 @@ impl Sprite {
         self.palettes = FramePalettes { all, current };
     }
 
+    /// Gives all frames the same palette, without former colors.
+    pub(crate) fn use_one_palette(&mut self, palette: Arc<[Color]>) {
+        self.palettes = FramePalettes::default();
+        self.frames.iter_mut().for_each(|frame| frame.palette = 0);
+        (self.palette, self.former_colors) = (palette, None);
+    }
+
     /// Exchanges the palette with a number, without its former colors.
     pub(crate) fn put_palette(&mut self, number: usize, palette: Arc<[Color]>) {
         if number == self.palettes.current {

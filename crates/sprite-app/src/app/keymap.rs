@@ -36,7 +36,7 @@ impl Default for Keymap {
 const MORE: &[(&str, &[Command])] = &[
     ("File", &[Command::ClearRecent, Command::RecoverWork, Command::Quit]),
     ("Edit", &[Command::SelectArtwork, Command::SelectionAsGrid]),
-    ("Sprite", &[Command::ConvertToRgb, Command::ConvertToIndexed]),
+    ("Sprite", &[Command::ConvertToRgb, Command::ConvertToGray, Command::ConvertToIndexed]),
     (
         "Tools",
         &[

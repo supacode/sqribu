@@ -100,7 +100,8 @@ impl ImageSeries {
 
 fn joined(first: &Sprite, images: &[Sprite], (width, height): (u32, u32), duration_ms: u16) -> Sprite {
     let alike = |image: &Sprite| image.color_mode == first.color_mode;
-    let keeps_palette = first.is_indexed() && images.iter().all(alike);
+    let alike = images.iter().all(alike);
+    let keeps_palette = first.is_indexed() && alike;
     let whole = Bounds { x: 0, y: 0, width: width as i32, height: height as i32 };
     let mut cels = Vec::new();
     for image in images {
@@ -121,6 +122,8 @@ fn joined(first: &Sprite, images: &[Sprite], (width, height): (u32, u32), durati
         sprite.color_mode = first.color_mode;
         let frames = images.iter().flat_map(|image| (0..image.frames.len()).map(|frame| image.shared_palette_of(frame)));
         sprite.set_palettes(&frames.cloned().collect::<Vec<_>>());
+    } else if first.is_gray() && alike {
+        (sprite.color_mode, sprite.palette) = (first.color_mode, Arc::clone(&first.palette));
     }
     sprite
 }

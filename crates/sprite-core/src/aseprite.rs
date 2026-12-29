@@ -230,7 +230,8 @@ pub fn decode_aseprite(bytes: &[u8]) -> Result<Loaded> {
                 Depth::Indexed => ColorMode::Indexed {
                     transparent: transparent_index,
                 },
-                _ => ColorMode::Rgb,
+                Depth::Grey => ColorMode::Gray,
+                Depth::Rgba => ColorMode::Rgb,
             },
             blend_groups: flags & 2 != 0,
             layer_ids: flags & 4 != 0,
@@ -252,9 +253,6 @@ pub fn decode_aseprite(bytes: &[u8]) -> Result<Loaded> {
         new_palette_seen: false,
         unsupported: BTreeSet::new(),
     };
-    if depth == Depth::Grey {
-        loader.note("grayscale color");
-    }
     for frame in 0..frame_count {
         loader.frame(frame, &mut file)?;
     }
@@ -914,16 +912,18 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
     put16(&mut out, sprite.frames.len() as u16);
     put16(&mut out, sprite.width as u16);
     put16(&mut out, sprite.height as u16);
-    let transparent = match sprite.color_mode {
-        ColorMode::Rgb => None,
-        ColorMode::Indexed { transparent } => Some(transparent),
+    let mode = sprite.color_mode;
+    let (depth, transparent) = match mode {
+        ColorMode::Rgb => (32, 0),
+        ColorMode::Gray => (16, 0),
+        ColorMode::Indexed { transparent } => (8, transparent),
     };
-    put16(&mut out, if transparent.is_some() { 8 } else { 32 });
+    put16(&mut out, depth);
     // Layer opacity is valid, and maybe that of groups. Layers may have IDs.
     put32(&mut out, 1 | u32::from(sprite.blend_groups) << 1 | u32::from(sprite.layer_ids) << 2);
     put16(&mut out, sprite.frames[0].duration_ms);
     out.extend([0; 4 + 4]);
-    out.push(transparent.unwrap_or(0));
+    out.push(transparent);
     out.extend([0; 3]);
     put16(&mut out, sprite.palette_of(0).len() as u16);
     let (pixel_width, pixel_height) = sprite.pixel_shape.size();
@@ -944,7 +944,7 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
                 chunks.push(user_data::write(&sprite.user_data));
             }
             for (id, tileset) in sprite.tilesets.iter().enumerate() {
-                chunks.push(tileset_chunk(id, tileset, transparent));
+                chunks.push(tileset_chunk(id, tileset, mode));
                 if !tileset.user_data.is_empty() || !tileset.notes.is_empty() {
                     chunks.push(user_data::write(&tileset.user_data));
                 }
@@ -990,7 +990,7 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
                 let corner = (area.x.floor().max(f64::from(i16::MIN)) as i32, area.y.floor().max(f64::from(i16::MIN)) as i32);
                 let link = (source != index).then_some(source);
                 let place = CelPlace { layer: position, corner, opacity, z_index, link };
-                chunks.push(cel_chunk(place, cel, None, transparent));
+                chunks.push(cel_chunk(place, cel, None, mode));
                 chunks.push(cel_extra_chunk(area));
                 chunks.extend(data);
                 continue;
@@ -999,7 +999,7 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
             if let Some((corner, image)) = whole {
                 let link = (source != index).then_some(source);
                 let place = CelPlace { layer: position, corner, opacity, z_index, link };
-                chunks.push(cel_chunk(place, &image, tileset, transparent));
+                chunks.push(cel_chunk(place, &image, tileset, mode));
                 chunks.extend(data);
             }
         }
@@ -1092,11 +1092,14 @@ fn layer_chunk(layer: &Layer) -> Vec<u8> {
     chunk(LAYER, &body)
 }
 
-/// `transparent` is the transparent index of an indexed sprite.
-fn put_pixels(out: &mut impl Write, pixels: &[Pixel], transparent: Option<u8>) {
-    let written = match transparent {
-        None => out.write_all(pixels.as_flattened()),
-        Some(transparent) => {
+fn put_pixels(out: &mut impl Write, pixels: &[Pixel], mode: ColorMode) {
+    let written = match mode {
+        ColorMode::Rgb => out.write_all(pixels.as_flattened()),
+        ColorMode::Gray => {
+            let bytes: Vec<u8> = pixels.iter().flat_map(|pixel| [pixel[0], pixel[3]]).collect();
+            out.write_all(&bytes)
+        }
+        ColorMode::Indexed { transparent } => {
             let index = |pixel: &Pixel| if pixel[3] == 0 { transparent } else { pixel[0] };
             let bytes: Vec<u8> = pixels.iter().map(index).collect();
             out.write_all(&bytes)
@@ -1156,7 +1159,7 @@ fn cel_chunk(
     place: CelPlace,
     image: &Image,
     tileset: Option<&Tileset>,
-    transparent: Option<u8>,
+    mode: ColorMode,
 ) -> Vec<u8> {
     let mut body = Vec::new();
     put16(&mut body, place.layer as u16);
@@ -1189,7 +1192,7 @@ fn cel_chunk(
     if tileset.is_some() {
         put_tiles(&mut zlib, image.pixels());
     } else {
-        put_pixels(&mut zlib, image.pixels(), transparent);
+        put_pixels(&mut zlib, image.pixels(), mode);
     }
     let body = zlib.finish().expect("writing to memory cannot fail");
     chunk(CEL, &body)
@@ -1204,7 +1207,7 @@ fn cel_extra_chunk(area: Area) -> Vec<u8> {
     chunk(CEL_EXTRA, &body)
 }
 
-fn tileset_chunk(id: usize, tileset: &Tileset, transparent: Option<u8>) -> Vec<u8> {
+fn tileset_chunk(id: usize, tileset: &Tileset, mode: ColorMode) -> Vec<u8> {
     let mut body = Vec::new();
     put32(&mut body, id as u32);
     // The tiles are in this file, and tile 0 is the empty one.
@@ -1219,7 +1222,7 @@ fn tileset_chunk(id: usize, tileset: &Tileset, transparent: Option<u8>) -> Vec<u
     put_string(&mut body, &tileset.name);
     let mut zlib = ZlibEncoder::new(Vec::new(), Compression::default());
     for tile in &tileset.tiles {
-        put_pixels(&mut zlib, tile.pixels(), transparent);
+        put_pixels(&mut zlib, tile.pixels(), mode);
     }
     let pixels = zlib.finish().expect("writing to memory cannot fail");
     put32(&mut body, pixels.len() as u32);

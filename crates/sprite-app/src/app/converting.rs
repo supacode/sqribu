@@ -1,8 +1,9 @@
-//! The dialog for converting to indexed color. The canvas shows what comes out.
+//! The dialogs for converting to indexed color and to grays. The canvas shows what
+//! comes out.
 
 use eframe::egui::Ui;
 use serde::{Deserialize, Serialize};
-use sprite_core::{Conversion, DITHER_SIZES, Dithering, Matching};
+use sprite_core::{Conversion, DITHER_SIZES, Dithering, Matching, ToGray};
 
 use super::{App, Dialog, dialog_buttons, effects::amount, enter_pressed, theme};
 use crate::widgets::{check_box, choices};
@@ -24,6 +25,14 @@ enum Closest {
     Lab,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+enum Gray {
+    #[default]
+    Luminance,
+    Value,
+    Lightness,
+}
+
 /// What stays the same until the next time.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -35,6 +44,7 @@ pub(super) struct ConversionSettings {
     amount: u8,
     closest: Closest,
     add_colors: bool,
+    gray: Gray,
     /// Whether the canvas shows it.
     preview: bool,
 }
@@ -47,6 +57,7 @@ impl Default for ConversionSettings {
             amount: 100,
             closest: Closest::Weighted,
             add_colors: true,
+            gray: Gray::Luminance,
             preview: true,
         }
     }
@@ -67,13 +78,30 @@ impl ConversionSettings {
         };
         Conversion { dithering, matching, add_colors: self.add_colors }
     }
+
+    fn grays(&self) -> ToGray {
+        match self.gray {
+            Gray::Luminance => ToGray::Luminance,
+            Gray::Value => ToGray::Value,
+            Gray::Lightness => ToGray::Lightness,
+        }
+    }
+}
+
+/// What a conversion would do.
+#[derive(Clone, Copy, PartialEq)]
+enum Change {
+    Indexed(Conversion),
+    Gray(ToGray),
 }
 
 pub(super) struct ConversionDialog {
+    /// Whether it is about grays, not palette entries.
+    gray: bool,
     /// Whether the palette has room for all colors.
     fits: bool,
     /// What the canvas shows by now.
-    shown: Option<Conversion>,
+    shown: Option<Change>,
 }
 
 impl App {
@@ -84,31 +112,67 @@ impl App {
             self.conversion.size = ConversionSettings::default().size;
         }
         let fits = self.project.doc.fits_palette();
-        self.dialog = Some(Dialog::Conversion(ConversionDialog { fits, shown: None }));
+        self.dialog = Some(Dialog::Conversion(ConversionDialog { gray: false, fits, shown: None }));
+    }
+
+    pub(super) fn start_gray_conversion(&mut self) {
+        self.project.playback = None;
+        self.dialog = Some(Dialog::Conversion(ConversionDialog { gray: true, fits: true, shown: None }));
     }
 
     pub(super) fn conversion_dialog(&mut self, ui: &mut Ui, dialog: &mut ConversionDialog) -> bool {
         let enter = enter_pressed(ui.ctx());
-        ui.heading("Convert to indexed color");
+        ui.heading(if dialog.gray { "Convert to grayscale" } else { "Convert to indexed color" });
         ui.add_space(8.0);
-        self.conversion_settings(ui, dialog.fits);
+        if dialog.gray {
+            self.gray_settings(ui);
+        } else {
+            self.conversion_settings(ui, dialog.fits);
+        }
+        ui.add_space(8.0);
+        check_box(ui, &mut self.conversion.preview, "Show on canvas");
         ui.add_space(12.0);
 
         let (convert, cancel) = dialog_buttons(ui, "Convert", enter);
-        let how = self.conversion.conversion();
+        let settings = &self.conversion;
+        let how = if dialog.gray { Change::Gray(settings.grays()) } else { Change::Indexed(settings.conversion()) };
         if convert {
-            self.project.doc.convert_to_indexed_with(&how);
+            match &how {
+                Change::Indexed(how) => self.project.doc.convert_to_indexed_with(how),
+                Change::Gray(how) => self.project.doc.convert_to_gray(*how),
+            }
         } else if !cancel {
             let wanted = self.conversion.preview.then_some(how);
             if wanted != dialog.shown {
                 match &wanted {
-                    Some(how) => self.project.doc.preview_indexed(how),
+                    Some(Change::Indexed(how)) => self.project.doc.preview_indexed(how),
+                    Some(Change::Gray(how)) => self.project.doc.preview_gray(*how),
                     None => self.project.doc.end_preview(),
                 }
                 dialog.shown = wanted;
             }
         }
         convert || cancel
+    }
+
+    fn gray_settings(&mut self, ui: &mut Ui) {
+        let muted = theme::colors().muted;
+        ui.colored_label(muted, "Each gray is as light as");
+        let kinds = [Gray::Luminance, Gray::Value, Gray::Lightness];
+        let settings = &mut self.conversion;
+        let selected = kinds.iter().position(|kind| *kind == settings.gray);
+        if let Some(choice) = choices(ui, &["Luminance", "HSV Value", "HSL Lightness"], selected, 6.0) {
+            settings.gray = kinds[choice];
+        }
+        let note = match settings.gray {
+            Gray::Luminance => "The way people see it: green looks lighter than red, and red lighter than blue.",
+            Gray::Value => "The strongest of red, green and blue. Pure colors turn white.",
+            Gray::Lightness => "Halfway between the strongest and the weakest of red, green and blue.",
+        };
+        ui.colored_label(muted, note);
+        if self.project.doc.without_preview().has_several_palettes() {
+            ui.colored_label(muted, "All frames get the same palette.");
+        }
     }
 
     fn conversion_settings(&mut self, ui: &mut Ui, fits: bool) {
@@ -162,7 +226,5 @@ impl App {
                 }
             }
         });
-        ui.add_space(8.0);
-        check_box(ui, &mut settings.preview, "Show on canvas");
     }
 }

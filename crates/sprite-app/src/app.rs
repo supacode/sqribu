@@ -99,7 +99,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{
-    Bounds, Brush, Channels, Clip, Color, Combine, Dab, Document, Effect, FillOptions, MAX_BRUSH, MAX_INDEXED, Paint, PickSource, Picking, Pixel, Reshape, Selection, Shape, TRANSPARENT, Tag, Tile, TileFlips, TilesetMode, brand::APP_NAME,
+    Bounds, Brush, Channels, Clip, Color, ColorMode, Combine, Dab, Document, Effect, FillOptions, MAX_BRUSH, MAX_INDEXED, Paint, PickSource, Picking, Pixel, Reshape, Selection, Shape, TRANSPARENT, Tag, Tile, TileFlips, TilesetMode, brand::APP_NAME,
 };
 
 use crate::{
@@ -1477,7 +1477,11 @@ impl App {
         let doc = &self.project.doc;
         let sprite = doc.sprite();
         ui.spacing_mut().item_spacing.x = 20.0;
-        let color = if sprite.is_indexed() { "Indexed" } else { "RGB" };
+        let color = match sprite.color_mode() {
+            ColorMode::Rgb => "RGB",
+            ColorMode::Gray => "Grayscale",
+            ColorMode::Indexed { .. } => "Indexed",
+        };
         let mut facts = vec![
             Fact::new(2, format!("{} × {} px", sprite.width(), sprite.height())),
             Fact::new(1, color.to_owned()),
@@ -2391,6 +2395,7 @@ impl App {
             }
             Command::ConvertToIndexed => self.start_conversion(),
             Command::ConvertToRgb => self.project.doc.convert_to_rgb(),
+            Command::ConvertToGray => self.start_gray_conversion(),
             Command::NewFrame => self.add_frame(true),
             Command::NewEmptyFrame => self.add_frame(false),
             Command::DeleteFrame => self.delete_frames(),

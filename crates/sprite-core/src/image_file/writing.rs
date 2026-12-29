@@ -96,6 +96,7 @@ impl ImageFormat {
             Self::WebP => webp_writer::encode(&image, options),
             Self::Svg => web::svg(&image, options),
             Self::Css => web::css(&web::Shadows::Colors(&image), options),
+            _ if sprite.is_gray() => self.encode(&Sprite::from_grays(image)),
             _ => self.encode(&Sprite::from_image(image)),
         }
     }

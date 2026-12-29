@@ -256,6 +256,7 @@ pub(super) fn decode_icon(bytes: &[u8]) -> Result<Picture> {
     };
     Ok(match picture {
         Picture::Colors(image) => Picture::Colors(cut(&image)),
+        Picture::Grays(image) => Picture::Grays(cut(&image)),
         Picture::Indexed { image, palette, clear } => Picture::Indexed { image: cut(&image), palette, clear },
     })
 }

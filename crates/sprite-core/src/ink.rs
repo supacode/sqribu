@@ -186,7 +186,7 @@ impl Ink {
             Self::Simple => blend(under, color, 255, BlendMode::Normal),
             Self::Compose { opacity } => blend(under, color, *opacity, BlendMode::Normal),
             Self::Replace { color } => {
-                let same = under == *color || (under[3] == 0 && color[3] == 0);
+                let same = under == sprite.as_shown(*color) || (under[3] == 0 && color[3] == 0);
                 return if same { pixel } else { before };
             }
             Self::LockAlpha { .. } if under[3] == 0 => under,
@@ -195,7 +195,7 @@ impl Ink {
                 [r, g, b, under[3]]
             }
             Self::Shade { colors, back } => {
-                let Some(at) = colors.iter().position(|color| *color == under) else {
+                let Some(at) = colors.iter().position(|color| sprite.as_shown(*color) == under) else {
                     return before;
                 };
                 let next = if *back { at.checked_sub(1) } else { Some(at + 1) };

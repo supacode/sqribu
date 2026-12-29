@@ -462,7 +462,7 @@ impl Sprite {
                 {
                     let target = pictures[level].get_or_insert_with(empty);
                     for (target, source) in target.iter_mut().zip(content) {
-                        *target = blend(*target, source, layer.opacity, layer.blend);
+                        *target = blend(*target, source, layer.opacity, self.blend_of(index));
                     }
                 }
                 continue;
@@ -476,10 +476,10 @@ impl Sprite {
                 pictures.resize_with(level + 1, || None);
             }
             let target = pictures[level].get_or_insert_with(empty);
-            let opacity = scale_u8(layer.opacity, layer.cels.opacity(frame));
+            let (opacity, mode) = (scale_u8(layer.opacity, layer.cels.opacity(frame)), self.blend_of(index));
             let draw = |target: &mut Color, pixel: Pixel| {
                 if pixel[3] != 0 {
-                    *target = blend(*target, self.resolve_in(palette, pixel), opacity, layer.blend);
+                    *target = blend(*target, self.resolve_in(palette, pixel), opacity, mode);
                 }
             };
             for (y, target) in ys.iter().zip(target.chunks_exact_mut(xs.len())) {

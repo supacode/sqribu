@@ -5,7 +5,7 @@ use std::path::Path;
 
 use eframe::egui::{Event, Id, Key, Modifiers, Popup, Pos2, Response, ScrollArea, Ui};
 use egui_phosphor::regular as icon;
-use sprite_core::{Color, Tile, Reshape, Transform};
+use sprite_core::{Color, ColorMode, Tile, Reshape, Transform};
 
 use super::{
     App, Command, Section, Tool,
@@ -186,8 +186,16 @@ impl App {
             self.item(menu, Command::TransformSprite(transform));
         }
         menu.separator();
-        let indexed = self.project.doc.sprite().is_indexed();
-        self.item(menu, if indexed { Command::ConvertToRgb } else { Command::ConvertToIndexed });
+        let mode = self.project.doc.sprite().color_mode();
+        if mode != ColorMode::Rgb {
+            self.item(menu, Command::ConvertToRgb);
+        }
+        if mode != ColorMode::Gray {
+            self.item(menu, Command::ConvertToGray);
+        }
+        if !matches!(mode, ColorMode::Indexed { .. }) {
+            self.item(menu, Command::ConvertToIndexed);
+        }
         self.check_item(menu, self.project.doc.sprite().has_layer_ids(), Command::ToggleLayerIds);
         menu.separator();
         self.item(menu, Command::Tilesets);

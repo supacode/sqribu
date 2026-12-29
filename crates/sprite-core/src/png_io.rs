@@ -62,8 +62,12 @@ pub(crate) fn read(bytes: &[u8]) -> Result<(Picture, bool), PngError> {
     let mut reader = decoder.read_info().map_err(PngError::Decode)?;
     let info = reader.info();
     let animated = info.animation_control().is_some_and(|control| control.num_frames > 1);
-    if info.color_type != png::ColorType::Indexed {
-        return Ok((Picture::Colors(decode_png(bytes)?), animated));
+    match info.color_type {
+        png::ColorType::Indexed => {}
+        png::ColorType::Grayscale | png::ColorType::GrayscaleAlpha => {
+            return Ok((Picture::Grays(decode_png(bytes)?), animated));
+        }
+        _ => return Ok((Picture::Colors(decode_png(bytes)?), animated)),
     }
     let (width, height) = info.size();
     if width > MAX_SIZE || height > MAX_SIZE {
@@ -109,14 +113,26 @@ pub(crate) fn encode_numbers(picture: &Numbers) -> Result<Vec<u8>, PngError> {
 }
 
 pub fn encode_png(image: &Image) -> Result<Vec<u8>, PngError> {
+    encode(image, png::ColorType::Rgba, image.pixels().as_flattened())
+}
+
+/// The same for a picture of nothing but grays.
+pub(crate) fn encode_grays(image: &Image) -> Result<Vec<u8>, PngError> {
+    let pixels = image.pixels().iter();
+    if pixels.clone().all(|pixel| pixel[3] == 255) {
+        return encode(image, png::ColorType::Grayscale, &pixels.map(|pixel| pixel[0]).collect::<Vec<u8>>());
+    }
+    let pairs: Vec<u8> = pixels.flat_map(|pixel| [pixel[0], pixel[3]]).collect();
+    encode(image, png::ColorType::GrayscaleAlpha, &pairs)
+}
+
+fn encode(image: &Image, kind: png::ColorType, data: &[u8]) -> Result<Vec<u8>, PngError> {
     let mut out = Vec::new();
     let mut encoder = png::Encoder::new(&mut out, image.width(), image.height());
-    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_color(kind);
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().map_err(PngError::Encode)?;
-    writer
-        .write_image_data(image.pixels().as_flattened())
-        .map_err(PngError::Encode)?;
+    writer.write_image_data(data).map_err(PngError::Encode)?;
     writer.finish().map_err(PngError::Encode)?;
     Ok(out)
 }
