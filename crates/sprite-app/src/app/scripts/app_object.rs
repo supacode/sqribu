@@ -6,7 +6,7 @@ use super::{
     host,
     looks::{AppWindow, Theme},
     parts::{LayerRef, SpriteRef, or_nil},
-    tips,
+    pixel_color, tips,
 };
 
 /// What `app` is made of. Values that are not from here can be added to it, which
@@ -78,5 +78,6 @@ fn added(lua: &Lua) -> mlua::Result<mlua::Table> {
 }
 
 pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
+    added(lua)?.raw_set("pixelColor", pixel_color::table(lua)?)?;
     lua.globals().set("app", AppObject)
 }
