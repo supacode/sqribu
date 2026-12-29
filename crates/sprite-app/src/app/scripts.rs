@@ -19,6 +19,7 @@ mod slices;
 mod sprite_parts;
 mod stand_in;
 mod tags;
+mod tilesets;
 
 use std::{
     cell::Cell,
@@ -97,6 +98,8 @@ pub(super) struct Scripts {
     /// has failed.
     pub(super) result: i64,
     pub(super) failed: bool,
+    /// The other tile, which only scripts know about.
+    other_tile: sprite_core::Tile,
 }
 
 impl Scripts {
@@ -168,6 +171,7 @@ fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
     app_object::install(&lua)?;
     ids::install(&lua)?;
     palettes::install(&lua)?;
+    tilesets::install(&lua)?;
 
     let host = lua.create_table()?;
     host.set("is_request", lua.create_function(|_, value: Value| Ok(value.as_userdata().is_some_and(|data| data.is::<Request>())))?)?;

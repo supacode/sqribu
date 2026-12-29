@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use crate::{Sprite, Tileset};
+use crate::{Document, Sprite, Tileset};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ExternalFile {
@@ -20,6 +20,9 @@ pub(crate) struct ExternalTileset {
     /// Its number there.
     pub id: u32,
 }
+
+/// The kind of entry for the extension that takes care of the tiles.
+const TILE_PLUGIN: u8 = 3;
 
 impl Tileset {
     /// The name of the file that has the original of this tileset, if it is a link.
@@ -44,6 +47,28 @@ impl Sprite {
     }
 }
 
+impl Sprite {
+    /// The name of the extension that takes care of the tiles, if there is one.
+    pub fn tile_plugin(&self) -> Option<&str> {
+        self.external_files.iter().find(|(_, file)| file.kind == TILE_PLUGIN).map(|(_, file)| file.name.as_str())
+    }
+}
+
+impl Document {
+    /// An empty name is for none.
+    pub fn set_tile_plugin(&mut self, name: &str) {
+        if self.sprite().tile_plugin().unwrap_or_default() == name {
+            return;
+        }
+        let files = self.sprite().external_files.iter().filter(|(_, file)| file.kind != TILE_PLUGIN);
+        let mut files: BTreeMap<u32, ExternalFile> = files.map(|(id, file)| (id, file.clone())).collect();
+        if let Some(id) = (1..).find(|id| !files.contains_key(id)).filter(|_| !name.is_empty()) {
+            files.insert(id, ExternalFile { kind: TILE_PLUGIN, name: name.to_owned() });
+        }
+        self.named("Sprite Properties").edit(None, |state| state.sprite.external_files = ExternalFiles::new(files));
+    }
+}
+
 /// By their numbers. Copies of a sprite share them, as nothing changes them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ExternalFiles(Option<Arc<BTreeMap<u32, ExternalFile>>>);
@@ -61,5 +86,24 @@ impl ExternalFiles {
     pub(crate) fn count(&self, parts: &mut crate::memory::Parts) {
         let bytes = self.iter().map(|(_, file)| size_of::<(u32, ExternalFile)>() + file.name.len()).sum();
         self.0.iter().for_each(|files| parts.share(files, bytes));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Document;
+
+    #[test]
+    fn the_extension_for_the_tiles_is_kept_in_files() {
+        let mut doc = Document::new(1, 1);
+        doc.set_tile_plugin("someone/tiles");
+        doc.set_tile_plugin("someone/others");
+        let again = crate::decode_aseprite(&crate::encode_aseprite(doc.sprite())).unwrap().sprite;
+        assert_eq!(again.tile_plugin(), Some("someone/others"));
+        doc.set_tile_plugin("");
+        assert_eq!(doc.sprite().tile_plugin(), None);
+        doc.undo();
+        doc.undo();
+        assert_eq!(doc.sprite().tile_plugin(), Some("someone/tiles"));
     }
 }
