@@ -169,6 +169,11 @@ impl App {
         ui.add_space(4.0);
         let set = &self.project.doc.sprite().tilesets()[dialog.tileset];
         flip_boxes(ui, &mut properties.flips, set.tile_width() == set.tile_height());
+        if let Some(file) = set.external_file() {
+            ui.add_space(4.0);
+            ui.colored_label(theme::colors().muted, "Linked to");
+            ui.add(Label::new(shown_link(file)).truncate()).on_hover_text("The file that this tileset is from. It is not opened");
+        }
         ui.add_space(8.0);
         let enter = self.notes_fields(ui, &mut dialog.notes, Subject::Tileset, PROPERTIES_HEIGHT) && enter;
         let (confirm, cancel) = dialog_buttons(ui, "Apply", enter);
@@ -181,6 +186,15 @@ impl App {
         }
         cancel
     }
+}
+
+/// The name of a file as another one has it, which may be long or have line breaks.
+pub(super) fn shown_link(file: &str) -> String {
+    let mut shown: String = file.chars().filter(|letter| !letter.is_control()).take(200).collect();
+    if shown.len() < file.len() {
+        shown.push('…');
+    }
+    shown
 }
 
 /// Which flipped tiles count as the same one.

@@ -1,13 +1,47 @@
 //! Files and extensions that an `.aseprite` file refers to by numbers. They are only
-//! names here: nothing opens them.
+//! names here: nothing opens them, as a file may come from anyone.
 
 use std::{collections::BTreeMap, sync::Arc};
+
+use crate::{Sprite, Tileset};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ExternalFile {
     /// What it is for, as in the file.
     pub kind: u8,
     pub name: String,
+}
+
+/// The tileset of another file that one goes back to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ExternalTileset {
+    /// As it is written in the file. That may be anything.
+    pub file: String,
+    /// Its number there.
+    pub id: u32,
+}
+
+impl Tileset {
+    /// The name of the file that has the original of this tileset, if it is a link.
+    pub fn external_file(&self) -> Option<&str> {
+        self.external.as_ref().map(|external| external.file.as_str())
+    }
+
+    /// Whether its tiles are only in that other file, as far as anyone can tell.
+    pub(crate) fn lacks_tiles(&self) -> bool {
+        self.external.is_some() && self.tiles.iter().all(|tile| tile.is_blank())
+    }
+}
+
+impl Sprite {
+    /// The names of the files that have the tiles which this sprite lacks.
+    pub fn files_with_tiles(&self) -> Vec<&str> {
+        let lacking = self.tilesets.iter().filter(|set| set.lacks_tiles());
+        let mut files: Vec<&str> = lacking.filter_map(Tileset::external_file).collect();
+        files.sort_unstable();
+        files.dedup();
+        files
+    }
 }
 
 /// By their numbers. Copies of a sprite share them, as nothing changes them.

@@ -214,6 +214,9 @@ impl<'a> Job<'a> {
                     let missing = unsupported.join(", ");
                     self.note(&format!("{} has something that can't be kept: {missing}.", path.display()));
                 }
+                if !sprite.files_with_tiles().is_empty() {
+                    self.note(&format!("{} has tiles in another file, which look empty.", path.display()));
+                }
                 self.sources.extend(real(path));
                 has_palette = is_aseprite(&bytes) || sprite.is_indexed();
                 sprite

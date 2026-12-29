@@ -272,6 +272,7 @@ impl App {
         if !preview.unsupported.is_empty() {
             self.explain_copy(&preview.file, &preview.unsupported);
         }
+        self.explain_missing_tiles();
         if let Some(has_profile) = preview.asks {
             self.ask_about_profile(has_profile);
         }

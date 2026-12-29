@@ -24,7 +24,7 @@ are saved with their palette as PNG, or as BMP and TGA. BMP can't have transpare
 pixels then, and QOI has no palette, so saving asks for another file in those cases. PNG files
 with nothing but grays open as grayscale sprites, and those are saved the same way.
 
-Files using features Sprite does not have yet (external tilesets, animation in PNG files, and so on) open as a copy, which protects the original.
+Files using features Sprite does not have yet (tilemaps off the tile grid, animation in PNG files, and so on) open as a copy, which protects the original.
 Artwork very far outside of the canvas is kept, as long as that does not take too much memory.
 
 Sprites keep their color profile, which says what the numbers of the colors stand for: none,
@@ -189,6 +189,10 @@ often they are made, and turns them off.
   tileset. "Duplicate Tileset for This Layer" gives one of them its own. "Tilesets…" in the
   Sprite menu lists all of them, to change, copy and delete. When a tileset is deleted, its
   layers become normal ones that look the same.
+- **Tilesets from other files**: a tileset in an `.aseprite` file can be a link to one in
+  another file. The link is kept, and the tileset properties show it. The other file is never
+  opened, so its tiles look empty, which a message says. Drawing on them saves them in the
+  file as well.
 - **Tiles** in the Tileset section are selected like the colors of the palette: by dragging
   over them, or with Cmd or Shift when clicking. Cmd X, C and V work with them, also between
   tilesets and sprites, and Delete removes them. A picture from elsewhere is cut into tiles.

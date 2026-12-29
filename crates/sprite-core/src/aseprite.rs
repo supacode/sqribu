@@ -8,7 +8,7 @@ use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 use crate::{
     Area, BlendMode, Bounds, Color, ColorMode, ColorProfile, Direction, Frame, Grid, Image, LABEL_COLORS, Layer, LayerKind,
     MAX_INDEXED, MAX_SIZE, MAX_TILES, Pixel, PixelShape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Tile, TileFlips, Tileset, UserData, Uuid, canvas::{picture_at, picture_of}, cels::Cels, color_mode::index_pixel, color_names::ColorNames, progress::{counted, is_stopped}, slice::MAX_EXTENT, external_files::ExternalFiles,
+    Tile, TileFlips, Tileset, UserData, Uuid, canvas::{picture_at, picture_of}, cels::Cels, color_mode::index_pixel, color_names::ColorNames, progress::{counted, is_stopped}, slice::MAX_EXTENT, external_files::{ExternalFiles, ExternalTileset},
 };
 
 mod external;
@@ -654,13 +654,24 @@ impl Loader {
             flips: TileFlips { x: flags & 8 != 0, y: flags & 16 != 0, diagonal: flags & 32 != 0 },
             ..Tileset::new(name, width, height)
         };
+        let pixels = width as usize * height as usize;
         if flags & 1 != 0 {
-            data.bytes(8)?;
-            self.note("external tilesets");
+            let (file, id) = (data.u32()?, data.u32()?);
+            match self.external_files.get(&file) {
+                Some(file) => tileset.external = Some(ExternalTileset { file: file.name.clone(), id }),
+                None => self.note("external tilesets"),
+            }
+            if flags & 2 == 0 {
+                if pixels * count > MAX_CEL_PIXELS {
+                    return Err(AsepriteError::Damaged);
+                }
+                // The tiles are only in the other file. Tilemaps still have to know them.
+                let blank = Arc::clone(&tileset.tiles[0]);
+                tileset.tiles.resize((count + usize::from(!zero_is_empty)).max(1), blank);
+            }
         }
         if flags & 2 != 0 {
             data.u32()?;
-            let pixels = width as usize * height as usize;
             let raw = unpack(data.0, pixels * count, self.pixel_size(), true)?;
             let size = pixels * self.pixel_size();
             for tile in raw.chunks_exact(size).skip(usize::from(zero_is_empty)) {
@@ -969,7 +980,7 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
                 chunks.push(user_data::write(&sprite.user_data, &links));
             }
             for (id, tileset) in sprite.tilesets.iter().enumerate() {
-                chunks.push(tileset_chunk(id, tileset, mode));
+                chunks.push(tileset_chunk(id, tileset, mode, &links));
                 if !tileset.user_data.is_empty() || !tileset.notes.is_empty() {
                     chunks.push(user_data::write(&tileset.user_data, &links));
                 }
@@ -1250,19 +1261,28 @@ fn cel_extra_chunk(area: Area) -> Vec<u8> {
     chunk(CEL_EXTRA, &body)
 }
 
-fn tileset_chunk(id: usize, tileset: &Tileset, mode: ColorMode) -> Vec<u8> {
+fn tileset_chunk(id: usize, tileset: &Tileset, mode: ColorMode, links: &external::Links<'_>) -> Vec<u8> {
     let mut body = Vec::new();
     put32(&mut body, id as u32);
-    // The tiles are in this file, and tile 0 is the empty one.
+    // The tiles are in this file, unless they never were, and tile 0 is the empty one.
+    let embedded = !tileset.lacks_tiles();
+    let place = u32::from(tileset.external.is_some()) | u32::from(embedded) << 1;
     let TileFlips { x, y, diagonal } = tileset.flips;
     let flips = u32::from(x) << 3 | u32::from(y) << 4 | u32::from(diagonal) << 5;
-    put32(&mut body, 2 | 4 | flips);
+    put32(&mut body, place | 4 | flips);
     put32(&mut body, tileset.tiles.len() as u32);
     put16(&mut body, tileset.tile_width as u16);
     put16(&mut body, tileset.tile_height as u16);
     body.extend(tileset.base_index.to_le_bytes());
     body.extend([0; 14]);
     put_string(&mut body, &tileset.name);
+    if let Some(external) = &tileset.external {
+        put32(&mut body, links.tileset_file(&external.file));
+        put32(&mut body, external.id);
+    }
+    if !embedded {
+        return chunk(TILESET, &body);
+    }
     let mut zlib = ZlibEncoder::new(Vec::new(), Compression::default());
     for tile in &tileset.tiles {
         put_pixels(&mut zlib, tile.pixels(), mode);
@@ -1490,6 +1510,53 @@ mod tests {
         let again = decode_aseprite(&encode_aseprite(&sprite)).unwrap().sprite;
         assert_eq!(again.user_data, sprite.user_data);
         assert_eq!(again.external_files.iter().map(|(id, _)| id).collect::<Vec<_>>(), [1, 2, 7, 9, 12]);
+    }
+
+    #[test]
+    fn tilesets_keep_their_links_to_other_files() {
+        // Number 0, only a link and tile 0 is empty, three tiles of 2 x 1, the first number and
+        // no name. It is tileset 5 of file 8.
+        let mut tileset = vec![0, 0, 0, 0, 5, 0, 0, 0, 3, 0, 0, 0, 2, 0, 1, 0, 1, 0];
+        tileset.extend([0; 16]);
+        tileset.extend([8, 0, 0, 0, 5, 0, 0, 0]);
+        let layer = vec![3, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 1, 0, b'a', 0, 0, 0, 0];
+        // One tile, the second one.
+        let mut cel = vec![0, 0, 0, 0, 0, 0, 255, 3, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 32, 0];
+        [TILE_INDEX, TILE_FLIP_X, TILE_FLIP_Y, TILE_SWAP_AXES].into_iter().for_each(|mask| put32(&mut cel, mask));
+        cel.extend([0; 10]);
+        let mut zlib = ZlibEncoder::new(cel, Compression::default());
+        zlib.write_all(&[2, 0, 0, 0]).unwrap();
+        let cel = zlib.finish().unwrap();
+        // Something else may have the same name, and nothing looks for the file.
+        let files = entries(&[entry(3, 0, "../walls.aseprite"), entry(8, 1, "../walls.aseprite")]);
+        let chunks = [files.clone(), (0x2023, tileset.clone()), (0x2004, layer), (0x2005, cel.clone())];
+        let loaded = decode_aseprite(&file_with(&chunks)).unwrap();
+        assert!(loaded.unsupported.is_empty(), "{:?}", loaded.unsupported);
+        let sprite = &loaded.sprite;
+        assert_eq!((sprite.tilesets[0].tiles.len(), sprite.tilesets[0].external_file()), (3, Some("../walls.aseprite")));
+        assert_eq!(sprite.files_with_tiles(), ["../walls.aseprite"]);
+        assert_eq!(Tile::from_pixel(sprite.layers[0].cel(0).pixels()[0]).index, 2);
+        // They are written as they were.
+        let written = encode_aseprite(sprite);
+        for body in [&files.1, &tileset, &cel] {
+            assert!(written.windows(body.len()).any(|part| part == body));
+        }
+
+        // Tiles that were drawn here are saved here, and the link stays.
+        let mut doc = Document::from_sprite(sprite.clone());
+        doc.stamp(0, 0, 1, [9, 8, 7, 255]);
+        doc.commit();
+        doc.duplicate_tileset(0, None);
+        assert_eq!(doc.sprite().tilesets[1].external_file(), Some("../walls.aseprite"));
+        assert!(doc.sprite().files_with_tiles().is_empty());
+        let again = decode_aseprite(&encode_aseprite(doc.sprite())).unwrap();
+        assert!(again.unsupported.is_empty() && again.sprite == *doc.sprite());
+
+        // Without its entry the link leads nowhere, and there are no tiles without end.
+        let nowhere = decode_aseprite(&file_with(&[(0x2023, tileset.clone())])).unwrap();
+        assert_eq!(nowhere.unsupported, ["external tilesets"]);
+        tileset[8..16].copy_from_slice(&[0xFF, 0xFF, 0, 0, 0xFF, 0xFF, 0xFF, 0]);
+        assert!(decode_aseprite(&file_with(&[files, (0x2023, tileset)])).is_err());
     }
 
     #[test]

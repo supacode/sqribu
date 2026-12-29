@@ -74,7 +74,7 @@ impl Parts {
         for tileset in &sprite.tilesets {
             parts.list(&tileset.tiles);
             tileset.tiles.iter().for_each(|tile| parts.image(tile));
-            parts.own += tileset.name.len();
+            parts.own += tileset.name.len() + tileset.external_file().map_or(0, str::len);
             parts.user_data(&tileset.user_data);
             parts.notes(&tileset.notes);
         }
@@ -385,6 +385,24 @@ mod tests {
             assert!((5000..20_000).contains(&more), "{index}: {more}");
             check(&doc);
         }
+    }
+
+    #[test]
+    fn names_of_other_files_count() {
+        use crate::external_files::{ExternalFile, ExternalFiles, ExternalTileset};
+        let mut doc = document();
+        doc.add_tilemap(None, 8, 8);
+        let mut sprite = doc.sprite().clone();
+        sprite.tilesets[0].external = Some(ExternalTileset { file: "a".repeat(5000), id: 1 });
+        sprite.external_files = ExternalFiles::new([(1, ExternalFile { kind: 0, name: "b".repeat(9000) })].into());
+        let mut doc = Document::from_sprite(sprite);
+        doc.set_undo_limit(Some(usize::MAX));
+        // From now on only the step has the tileset, and then also the rest.
+        doc.remove_tileset(0).unwrap();
+        let first = doc.undo_memory().unwrap();
+        doc.replace_sprite(Sprite::new(1, 1));
+        assert!((5000..9000).contains(&first) && doc.undo_memory().unwrap() - first > 9000, "{first}");
+        check(&doc);
     }
 
     #[test]
