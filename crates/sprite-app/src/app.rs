@@ -42,6 +42,7 @@ mod references;
 mod resize;
 mod screen;
 mod select;
+mod selection_settings;
 mod shapes;
 mod slices;
 mod spray;
@@ -114,6 +115,7 @@ use moving::ShiftDrag;
 use new_sprite::NewSettings;
 use numbered::Numbered;
 use select::{EdgeSettings, MoveDrag, SelectDrag};
+use selection_settings::SelectionSettings;
 use shapes::{Held, RADIUS_WIDTH, ShapeDrag, shape_hint};
 use slices::SliceDrag;
 use spray::SpraySettings;
@@ -154,6 +156,7 @@ const KEEPS_ARTWORK_KEY: &str = "keep artwork when moving colors";
 /// The lists of colors for shading that the user has kept.
 const SHADES_KEY: &str = "shades";
 const BRUSHES_KEY: &str = "brushes";
+const SELECTION_KEY: &str = "moving what is selected";
 /// What was opened last.
 const RECENT_KEY: &str = "recent";
 const FOLDER_COLORS_KEY: &str = "folder colors";
@@ -543,6 +546,7 @@ pub struct App {
     /// How different colors the magic wand takes for the same.
     tolerance: u8,
     turning: Turning,
+    selection_settings: SelectionSettings,
     /// Whether it only takes what is connected.
     connected: bool,
     /// What the paint bucket fills.
@@ -651,6 +655,7 @@ impl App {
             new_sprite: NewSettings::default(),
             tolerance: 0,
             turning: Turning::default(),
+            selection_settings: SelectionSettings::default(),
             connected: true,
             fill: FillOptions::default(),
             gradient: GradientOptions::default(),
@@ -736,6 +741,9 @@ impl App {
         if let Some(shades) = eframe::get_value(storage, SHADES_KEY) {
             self.ink.saved = shades;
         }
+        if let Some(settings) = eframe::get_value(storage, SELECTION_KEY) {
+            self.selection_settings = settings;
+        }
         if let Some(brushes) = eframe::get_value(storage, BRUSHES_KEY) {
             self.brushes.saved = brushes;
         }
@@ -812,6 +820,7 @@ impl App {
         let popup_open = egui::Popup::is_any_open(&ctx);
         self.project.doc.set_background_color(self.secondary.color);
         self.project.doc.set_chosen_cels(self.selected_cels());
+        self.project.doc.set_opaque(self.selection_settings.opaque());
 
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
             // Asking about unsaved changes may lead to closing after all.
@@ -2554,6 +2563,7 @@ impl eframe::App for App {
         eframe::set_value(storage, KEEPS_ARTWORK_KEY, &self.keeps_artwork);
         eframe::set_value(storage, SHADES_KEY, &self.ink.saved);
         eframe::set_value(storage, BRUSHES_KEY, &self.brushes.saved);
+        eframe::set_value(storage, SELECTION_KEY, &self.selection_settings);
         eframe::set_value(storage, RECENT_KEY, &self.recent);
         eframe::set_value(storage, FOLDER_COLORS_KEY, &self.folder_colors);
         eframe::set_value(storage, MOVING_KEY, &self.moves_without_asking);

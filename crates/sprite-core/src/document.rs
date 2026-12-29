@@ -6,7 +6,7 @@ use std::{
 use crate::{
     BlendMode, Bounds, Brush, CelRange, Color, Conversion, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
     MAX_TILES, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Symmetry, Tile, UserData, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, picture::{ImageBrush, Painting}, cels::{self, Cels}, floating::Floating, layers::Solo, placement::Enlarged, shape, symmetry::Mirror,
+    Symmetry, Tile, UserData, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, picture::{ImageBrush, Painting}, cels::{self, Cels}, floating::{Floating, Opaque}, layers::Solo, placement::Enlarged, shape, symmetry::Mirror,
 };
 
 struct PixelChange {
@@ -201,6 +201,7 @@ pub struct Document {
     pub(crate) enlarged: Option<Enlarged>,
     /// The cels that go along with the active one, see [`Self::set_chosen_cels`].
     pub(crate) chosen: Option<CelRange>,
+    pub(crate) opaque: Opaque,
     /// What was moved, but not yet on other frames than the active one.
     pub(crate) trailing: Option<(Arc<Floating>, Selection)>,
     /// For showing other layers again, see [`Self::solo_layers`].
@@ -249,6 +250,7 @@ impl Document {
             changes,
             enlarged: None,
             chosen: None,
+            opaque: Opaque::default(),
             trailing: None,
             solo: None,
             background: [0, 0, 0, 255],
@@ -2369,6 +2371,14 @@ mod tests {
                 let active = (doc.state.layer, doc.state.frame);
                 let other = if random(2) == 0 { active } else { (layer, frame) };
                 doc.set_chosen_cels(CelRange::between(active, other));
+            }
+            if random(9) == 0 {
+                doc.set_opaque(Opaque { layers: random(2) == 0, background: random(2) == 0 });
+                doc.cover_again();
+                if doc.undo.len() > depth {
+                    states.push(doc.sprite().clone());
+                    continue;
+                }
             }
             match random(65) {
                 // More of them would only take longer.

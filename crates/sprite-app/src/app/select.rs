@@ -296,6 +296,9 @@ impl App {
             return self.placement_options(ui, &placement);
         }
         if self.tool != Tool::Wand {
+            if self.project.corners.is_none() {
+                self.selection_settings_button(ui);
+            }
             let hint = match self.tool {
                 Tool::Lasso => "Drag around what to select, or inside the selection to move it",
                 Tool::PolygonLasso if self.project.corners.is_some() => CORNERS_HINT,
@@ -311,6 +314,7 @@ impl App {
         }
         crate::widgets::check_box(ui, &mut self.connected, "Connected")
             .on_hover_text("Only what touches, instead of everything that looks the same");
+        self.selection_settings_button(ui);
     }
 
     /// Dashes that move along the edges of what is selected.

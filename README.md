@@ -273,7 +273,10 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Moving and turning**: with a selection tool, the arrow keys move what is
   selected. The Edit menu flips and rotates it, or everything on the layer if
   nothing is selected. Escape puts back what you are dragging. What goes over an edge
-  is still there, except on the background and for the pixels of tilemaps.
+  is still there, except on the background and for the pixels of tilemaps. Where it is
+  empty you see what is below, unless you turn on "Cover with empty pixels" in the settings
+  of the selection tools in the bar. On the background, the right color there can be
+  see-through as well.
 - **Changing several cels at once**: select them in the timeline, or several layers, and
   moving, scaling, turning, flipping and deleting what is selected goes for all of them,
   as one step. Other frames follow when you let go. Hidden and locked layers stay as they

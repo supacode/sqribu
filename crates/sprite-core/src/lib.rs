@@ -82,6 +82,7 @@ pub use document::{Changes, Document, LABEL_COLORS, Tiled, copy_name as name_of_
 pub use dynamics::{Dab, Paint, Speed};
 pub use effect::{Adjustment, Channels, Effect};
 pub use figure::Figure;
+pub use floating::Opaque;
 pub use freeform::Spray;
 pub use gif::{GifError, GifOptions, encode_gif, gif_frame};
 pub use gradient::{DITHER_SIZES, Gradient, GradientArea, GradientKind};

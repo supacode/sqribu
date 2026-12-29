@@ -311,6 +311,7 @@ impl App {
         if to != *placement || (changed && self.project.doc.is_floating()) {
             self.project.doc.set_placement(to, self.turning.how);
         }
+        self.selection_settings_button(ui);
         if responses.iter().any(|field| field.drag_stopped() || field.lost_focus()) {
             self.project.doc.commit();
         }

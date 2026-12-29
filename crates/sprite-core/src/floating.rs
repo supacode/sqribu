@@ -10,7 +10,7 @@ use std::{
 };
 
 use crate::{
-    BlendMode, Bounds, CelRange, Document, Image, MAX_TILES, Pixel, Selection, Sprite, TRANSPARENT, Tile, Transform,
+    BlendMode, Bounds, CelRange, Color, Document, Image, MAX_TILES, Pixel, Selection, Sprite, TRANSPARENT, Tile, Transform,
     blend::blend,
     document::{Merge, State},
     placement::Placed, wrapping,
@@ -47,6 +47,21 @@ pub(crate) struct Part {
     pub(crate) offset: (i32, i32),
     /// What is below.
     cel: Arc<Image>,
+}
+
+/// Whether what is moved covers what is below also where it is empty.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Opaque {
+    /// On all layers but the background.
+    pub layers: bool,
+    /// The background has its color where it is empty.
+    pub background: bool,
+}
+
+impl Default for Opaque {
+    fn default() -> Self {
+        Self { layers: false, background: true }
+    }
 }
 
 type Change = (i32, i32, Pixel);
@@ -142,6 +157,13 @@ impl Part {
     }
 }
 
+/// How to put it down.
+#[derive(Clone, Copy)]
+struct Look {
+    opaque: Opaque,
+    background: Color,
+}
+
 impl State {
     /// Puts back what is below.
     fn remove_floating(&mut self, floating: &Floating, live: bool) {
@@ -157,30 +179,37 @@ impl State {
 
     /// Shows either the parts that are live or the others where the selected
     /// `cells` are. `None` if there is no room for the tiles that would take.
-    fn place(&mut self, floating: &Floating, cells: &Selection, live: bool) -> Option<()> {
+    fn place(&mut self, floating: &Floating, cells: &Selection, look: Look, live: bool) -> Option<()> {
         self.remove_floating(floating, live);
-        let corner = (cells.bounds().x, cells.bounds().y);
         let mut known = Known::new();
         for part in floating.parts.iter().filter(|part| floating.is_live(part) == live) {
-            let changes = self.changes(part, corner);
+            let changes = self.changes(part, cells, look);
             self.change(part, &changes, floating.is_several(), &mut known)?;
         }
         Some(())
     }
 
-    /// What a part does to its cel, with the corner of the selection at a cell.
-    fn changes(&self, part: &Part, corner: (i32, i32)) -> Vec<Change> {
-        let left = corner.0 * part.unit.0 + part.offset.0;
-        let top = corner.1 * part.unit.1 + part.offset.1;
+    /// What a part does to its cel where the selected `cells` are.
+    fn changes(&self, part: &Part, cells: &Selection, look: Look) -> Vec<Change> {
+        let left = cells.bounds().x * part.unit.0 + part.offset.0;
+        let top = cells.bounds().y * part.unit.1 + part.offset.1;
         let mixes = !part.tiles && !self.sprite.is_indexed();
         let width = part.content.width() as usize;
+        let on_background = self.sprite.is_background(part.layer);
+        let covers = if on_background { look.opaque.background } else { look.opaque.layers };
         let mut changes = Vec::new();
+        if covers && !on_background {
+            // What it has comes after that.
+            changes.extend(cells.scaled(part.unit).pixels().map(|(x, y)| (x, y, TRANSPARENT)));
+        }
+        let selected = covers.then(|| cells.scaled(part.unit));
         for (i, pixel) in part.content.pixels().iter().enumerate() {
             let mut pixel = *pixel;
-            if pixel[3] == 0 {
+            if pixel[3] == 0 || (on_background && !covers && self.sprite.resolve(pixel) == look.background) {
                 continue;
             }
             let (x, y) = (left + (i % width) as i32, top + (i / width) as i32);
+            let mixes = mixes && !selected.as_ref().is_some_and(|selected| selected.contains(x, y));
             if mixes && pixel[3] != 255 {
                 let under = self.sprite.pixel_of(part, x, y).unwrap_or(TRANSPARENT);
                 pixel = blend(under, pixel, 255, BlendMode::Normal);
@@ -279,6 +308,29 @@ impl Document {
             }
             self.chosen = Some(range);
         }
+    }
+
+    /// How moving goes from now on.
+    pub fn set_opaque(&mut self, opaque: Opaque) {
+        if self.opaque != opaque {
+            if self.merge == Some(Merge::Float) {
+                self.commit();
+            }
+            self.opaque = opaque;
+        }
+    }
+
+    /// Has what was moved cover what is below as set by now, as one undo step.
+    pub fn cover_again(&mut self) {
+        self.commit();
+        if let (Some(floating), Some(cells)) = (self.floating(), self.selected_cells()) {
+            self.place(floating, &cells);
+            self.commit();
+        }
+    }
+
+    fn look(&self) -> Look {
+        Look { opaque: self.opaque, background: self.background }
     }
 
     /// The cels that what is selected can be moved on, the active one first and
@@ -455,7 +507,7 @@ impl Document {
     /// tiles that would take.
     pub(crate) fn place(&mut self, floating: Arc<Floating>, cells: &Selection) {
         let mut next = self.state.clone();
-        if next.place(&floating, cells, true).is_none() {
+        if next.place(&floating, cells, self.look(), true).is_none() {
             return;
         }
         next.selection = Some(Arc::new(cells.scaled(self.cell_size())));
@@ -480,10 +532,10 @@ impl Document {
         let Some((floating, cells)) = self.trailing.take() else {
             return;
         };
-        let complete = Arc::new(floating.completed());
+        let (complete, look) = (Arc::new(floating.completed()), self.look());
         let known = self.state.sprite.background_images();
         // Only tilemaps can run out of room, and those are never late.
-        let _ = self.state.place(&complete, &cells, false);
+        let _ = self.state.place(&complete, &cells, look, false);
         self.state.sprite.settle_background(self.background, &known);
         if self.state.floating.as_ref().is_some_and(|shown| Arc::ptr_eq(shown, &floating)) {
             self.state.floating = Some(complete);
@@ -504,7 +556,7 @@ mod tests {
     use std::f64::consts::PI;
 
     use super::*;
-    use crate::{Color, Scaling, Transform};
+    use crate::{Scaling, Transform};
 
     const RED: Color = [255, 0, 0, 255];
     const BLUE: Color = [0, 0, 255, 255];
@@ -747,6 +799,79 @@ mod tests {
         select(&mut doc, (0, 0), (0, 0));
         doc.nudge((1, 0));
         assert_eq!((painted(&doc, 0, 0), painted(&doc, 1, 0)), (vec![(4, 0, BLUE)], vec![(5, 1, RED), (5, 5, RED)]));
+    }
+
+    #[test]
+    fn covering_what_is_below() {
+        let mut doc = Document::new(8, 8);
+        doc.stamp(1, 1, 1, RED);
+        doc.stamp(5, 2, 1, BLUE);
+        doc.commit();
+        select(&mut doc, (0, 0), (2, 2));
+        doc.move_selected((4, 0));
+        assert_eq!(painted(&doc, 0, 0), [(5, 1, RED), (5, 2, BLUE)]);
+        doc.set_opaque(Opaque { layers: true, ..Opaque::default() });
+        doc.cover_again();
+        assert_eq!(painted(&doc, 0, 0), [(5, 1, RED)]);
+        // It comes back when it goes on.
+        doc.nudge((0, 3));
+        assert_eq!(painted(&doc, 0, 0), [(5, 2, BLUE), (5, 4, RED)]);
+        doc.nudge((0, -1));
+        assert_eq!(painted(&doc, 0, 0), [(5, 3, RED)]);
+        doc.clear();
+        assert_eq!(painted(&doc, 0, 0), [(5, 2, BLUE)]);
+        doc.undo();
+        doc.undo();
+        doc.undo();
+        doc.undo();
+        assert_eq!(painted(&doc, 0, 0), [(5, 1, RED), (5, 2, BLUE)]);
+
+        // What is half transparent is not mixed, and only the selection covers.
+        let mut doc = Document::new(8, 8);
+        doc.line((0, 4), (7, 4), 1, BLUE);
+        let half = [255, 0, 0, 100];
+        doc.stamp(1, 1, 1, half);
+        doc.commit();
+        doc.set_opaque(Opaque { layers: true, background: true });
+        doc.select(Selection::from_fn(Bounds::around((0, 0), (2, 2)), |x, y| (x, y) != (0, 1)));
+        doc.commit();
+        doc.nudge((3, 3));
+        assert_eq!([2, 3, 4, 5, 6].map(|x| doc.sprite().pixel_at(0, 0, x, 4)), [BLUE, BLUE, half, TRANSPARENT, BLUE].map(Some));
+
+        // Tiles as well.
+        doc.select(None);
+        doc.add_tilemap(None, 2, 2);
+        doc.stamp(0, 0, 1, RED);
+        doc.stamp(4, 0, 1, BLUE);
+        doc.commit();
+        doc.set_tile_mode(true);
+        select(&mut doc, (0, 0), (1, 0));
+        doc.nudge((1, 0));
+        assert_eq!(painted(&doc, 1, 0), [(2, 0, RED)]);
+    }
+
+    #[test]
+    fn the_background_color_can_be_see_through() {
+        for indexed in [false, true] {
+            let mut doc = Document::new(8, 8);
+            doc.stamp(1, 1, 1, RED);
+            doc.stamp(5, 2, 1, BLUE);
+            doc.commit();
+            doc.set_background_color(GREEN);
+            doc.make_background(0);
+            if indexed {
+                doc.convert_to_indexed();
+            }
+            let color = |doc: &Document, x, y| doc.sprite().color_at(0, x, y).unwrap();
+            let blue = color(&doc, 5, 2);
+            select(&mut doc, (0, 0), (2, 2));
+            doc.nudge((4, 0));
+            assert_eq!([color(&doc, 5, 1), color(&doc, 5, 2), color(&doc, 1, 1)], [RED, color(&doc, 0, 0), color(&doc, 0, 0)]);
+            doc.set_opaque(Opaque { layers: false, background: false });
+            doc.set_background_color(color(&doc, 0, 0));
+            doc.cover_again();
+            assert_eq!([color(&doc, 5, 1), color(&doc, 5, 2)], [RED, blue]);
+        }
     }
 
     #[test]
