@@ -75,7 +75,9 @@ often they are made, and turns them off.
   settings of the current one in the bar above the canvas and the sections. The
   palette is on the left, with the color chosen from it, or the tiles, below. What the
   sprite consists of is on the right (layers or slices, and the preview). Time runs below the canvas. The line at the bottom has the
-  size, the position of the pointer, the frame and buttons for the zoom.
+  size, the frame, and buttons for the zoom. It also tells what is under the pointer: the
+  position, the color or the tile, and the names of slices. While something is dragged it
+  measures it, like how far artwork has moved, or the length and the angle of a line.
 - **Sections**: drag a section by its title. The highlight shows where it will
   go: the middle of another section or its titles to stack them as tabs, near an
   edge to put it next to that one, or the edge of the window to span all of it.

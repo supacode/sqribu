@@ -66,6 +66,7 @@ mod slices;
 mod spray;
 mod sprite_properties;
 mod stabilizer;
+mod status;
 mod swatches;
 mod symmetry;
 #[cfg_attr(not(target_os = "macos"), path = "app/system_menu_none.rs")]
@@ -157,6 +158,7 @@ use text::TextTool;
 use tile_picks::TilePicks;
 use tilesets::TilesetDialog;
 use stabilizer::Stabilizer;
+use status::Fact;
 use symmetry::Axis;
 use system_menu::SystemMenu;
 use sprite_properties::SpriteDialog;
@@ -1431,30 +1433,12 @@ impl App {
         ui.spacing_mut().item_spacing.x = 20.0;
         let color = if sprite.is_indexed() { "Indexed" } else { "RGB" };
         let mut facts = vec![
-            format!("{} × {} px", sprite.width(), sprite.height()),
-            color.to_owned(),
-            format!("Frame {}", self.frame_of_all(" of ")),
+            Fact::new(2, format!("{} × {} px", sprite.width(), sprite.height())),
+            Fact::new(1, color.to_owned()),
+            Fact::new(3, format!("Frame {}", self.frame_of_all(" of "))),
         ];
-        // These come and go, so they are last.
-        if let Some(selection) = doc.selection() {
-            let bounds = selection.bounds();
-            facts.push(format!("Selected {} × {}", bounds.width, bounds.height));
-        }
-        if let Some(Drag::Artwork(drag)) = &self.drag {
-            facts.push(format!("Moved {}, {}", drag.by.0, drag.by.1));
-        }
-        if let Some(Drag::Shape(drag)) = &self.drag {
-            facts.push(drag.facts());
-        }
-        facts.extend(self.hover.map(|(x, y)| format!("X {x}  Y {y}")));
-        if let Some(at) = self.hover.filter(|_| self.grid_view.grid.on) {
-            let (column, row) = doc.layer_grid().cell(at);
-            facts.push(format!("Cell {column}, {row}"));
-        }
-        for fact in facts {
-            let text = egui::RichText::new(fact).size(12.0).color(theme::colors().muted);
-            ui.label(text);
-        }
+        self.more_facts(&mut facts);
+        Self::show_facts(ui, facts);
         // With an id of its own, or the popups would close whenever the number of
         // facts changes.
         let buttons = egui::UiBuilder::new()

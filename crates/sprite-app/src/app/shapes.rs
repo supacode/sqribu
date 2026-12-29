@@ -166,6 +166,11 @@ impl ShapeDrag {
         self.turned = true;
     }
 
+    /// From where to where a line goes.
+    pub(super) fn ends(&self) -> ((i32, i32), (i32, i32)) {
+        (self.figure.from, self.figure.to)
+    }
+
     /// What there is to know about it, for the line at the bottom.
     pub(super) fn facts(&self) -> String {
         let bounds = self.figure.bounds();

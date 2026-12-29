@@ -1370,6 +1370,12 @@ fn tilemaps_from_pixels_and_tiles() {
     click(&mut harness, "Flip tile horizontally");
     stroke(&mut harness, (31, 31), (31, 31));
     assert_eq!(shown(&harness, 30, 26), Some(color));
+    point(&mut harness, 30, 30);
+    harness.get_by_label("On tile 1 X");
+    point(&mut harness, 12, 12);
+    harness.get_by_label("On tile 1");
+    point(&mut harness, 28, 12);
+    harness.get_by_label("No tile");
     assert_eq!(shown(&harness, 25, 26), Some(TRANSPARENT));
 
     // Changing one changes them all.
@@ -5653,6 +5659,59 @@ fn dots_leave_gaps() {
     press(&mut harness, Modifiers::ALT, Key::Num1);
     draw(&mut harness);
     assert_eq!(colored(&harness).len(), 4);
+}
+
+/// The line at the bottom: what is under the pointer and what is measured.
+#[test]
+fn facts_about_the_pointer_and_what_is_dragged() {
+    let mut harness = harness();
+    let has = |harness: &Harness<'_, Option<App>>, text: &str| {
+        assert!(harness.query_by_label(text).is_some(), "{text} is missing");
+    };
+    point(&mut harness, 4, 4);
+    has(&harness, "X 4  Y 4");
+    has(&harness, "Transparent");
+    set_hex(&mut harness, "#FF8000");
+    stroke(&mut harness, (4, 4), (4, 4));
+    point(&mut harness, 4, 4);
+    has(&harness, "#FF8000");
+
+    // Starts a drag and leaves it where it is.
+    let pull = |harness: &mut Harness<'_, Option<App>>, from: (i32, i32), to: (i32, i32)| {
+        let start = at(harness, from.0, from.1);
+        button(harness, start, true);
+        point(harness, to.0, to.1);
+        at(harness, to.0, to.1)
+    };
+    press(&mut harness, Modifiers::NONE, Key::L);
+    let end = pull(&mut harness, (10, 10), (13, 6));
+    has(&harness, "Line 5.0 px  53°");
+    button(&mut harness, end, false);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::NONE, Key::M);
+    let end = pull(&mut harness, (2, 3), (9, 8));
+    has(&harness, "Selected 8 × 6");
+    has(&harness, "From 2, 3");
+    button(&mut harness, end, false);
+    let end = pull(&mut harness, (5, 5), (8, 4));
+    has(&harness, "Moved 3, -1");
+    button(&mut harness, end, false);
+    assert!(harness.query_by_label("Moved 3, -1").is_none());
+    press(&mut harness, Modifiers::COMMAND, Key::D);
+
+    // Colors of the palette have a number.
+    convert_to_indexed(&mut harness);
+    point(&mut harness, 7, 3);
+    let index = app(&harness).document().sprite().index_at(0, 0, 7, 3).unwrap();
+    has(&harness, &format!("#FF8000  Index {index}"));
+
+    // Slices are named where they are.
+    press(&mut harness, Modifiers::NONE, Key::S);
+    stroke(&mut harness, (2, 2), (12, 12));
+    point(&mut harness, 7, 3);
+    has(&harness, "In Slice 1");
+    point(&mut harness, 20, 3);
+    assert!(harness.query_by_label("In Slice 1").is_none());
 }
 
 #[test]
