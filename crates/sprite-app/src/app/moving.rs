@@ -2,7 +2,7 @@
 //! with any other.
 
 use eframe::egui::{CursorIcon, Modifiers, Pos2, Ui};
-use sprite_core::{Grid, Shift};
+use sprite_core::{Bounds, Grid, Shift};
 
 use super::{App, Drag, GAP, Tool, tool_hint};
 use crate::widgets::check_box;
@@ -17,6 +17,13 @@ pub(super) struct ShiftDrag {
     pub(super) by: (i32, i32),
     /// The layer that was pressed on, if it matters which one that is.
     layer: Option<usize>,
+}
+
+impl ShiftDrag {
+    /// Where the artwork is by now, if that is somewhere else.
+    pub(super) fn moved_bounds(&self) -> Option<Bounds> {
+        (self.by != (0, 0)).then(|| self.shift.bounds(self.by))
+    }
 }
 
 /// Keeps to the longer one of two directions.

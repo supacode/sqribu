@@ -24,6 +24,7 @@ mod frame_selection;
 mod freehand;
 mod gradient;
 mod grid;
+mod guides;
 mod handles;
 mod history;
 mod images;
@@ -138,6 +139,7 @@ use view_tools::ZoomDrag;
 use wheel::WheelSettings;
 use dock::Dock;
 use dynamics::Dynamics;
+use guides::Guides;
 use import::SheetImport;
 use inks::InkSettings;
 use mixing::Strengths;
@@ -646,6 +648,7 @@ pub struct App {
     picker: ColorPicker,
     /// The same for the crosshair.
     cursor_picker: ColorPicker,
+    guides: Guides,
     /// Whether the picker changes the selected palette entry too.
     editing_palette: bool,
     /// The sprite pixel under the pointer, if any.
@@ -764,6 +767,7 @@ impl App {
             editing_secondary: false,
             picker: ColorPicker::default(),
             cursor_picker: ColorPicker::default(),
+            guides: Guides::default(),
             editing_palette: false,
             hover: None,
             drag: None,
@@ -1066,6 +1070,7 @@ impl App {
         let (sprite, frame) = (self.project.doc.sprite(), self.project.doc.active_frame());
         if changes.region.is_some() || changes.all_frames {
             self.project.edges = None;
+            self.guides.forget();
         }
         if let Some(region) = if dim_changed { Some(sprite.full_region()) } else { changes.region } {
             self.project.canvas.upload(ctx, sprite, frame, region);
@@ -1699,6 +1704,7 @@ impl App {
             }
             self.paint_crosshair(ui, &painter, pos);
         }
+        self.paint_guides(&painter, pointer.filter(|_| hovered), ui.input(|i| i.modifiers));
         self.scroll_bars(ui);
         if self.shows_only_canvas() {
             self.only_canvas_hint(ui);
@@ -2419,6 +2425,7 @@ impl App {
             Command::ToggleTiled { across } => self.toggle_tiled(across),
             Command::ToggleGrid => self.grid_view.grid.on = !self.grid_view.grid.on,
             Command::TogglePixelGrid => self.grid_view.pixels.on = !self.grid_view.pixels.on,
+            Command::ToggleGuides => self.display.guides = !self.display.guides,
             Command::ToggleArtworkEdges => self.display.artwork = !self.display.artwork,
             Command::ToggleSelectionEdges => self.display.selection = !self.display.selection,
             Command::ToggleSlices => self.display.slices = !self.display.slices,

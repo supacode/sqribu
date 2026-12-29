@@ -31,6 +31,8 @@ pub(super) struct Display {
     pub(super) preview: Board,
     pub(super) brush_preview: BrushPreview,
     pub(super) cursor: Cursor,
+    /// Whether there are distances and other lines while something is moved.
+    pub(super) guides: bool,
     pub(super) scroll_bars: bool,
     /// Whether the view moves when something is dragged past an edge.
     pub(super) edge_scroll: bool,
@@ -49,6 +51,7 @@ impl Default for Display {
             preview: Board::PREVIEW,
             brush_preview: BrushPreview::default(),
             cursor: Cursor::default(),
+            guides: true,
             scroll_bars: true,
             edge_scroll: true,
         }
@@ -68,6 +71,7 @@ impl App {
         self.check_item(&mut show, self.display.artwork, Command::ToggleArtworkEdges);
         self.check_item(&mut show, self.display.selection, Command::ToggleSelectionEdges);
         self.check_item(&mut show, self.display.slices, Command::ToggleSlices);
+        self.check_item(&mut show, self.display.guides, Command::ToggleGuides);
         self.check_item(&mut show, self.display.flash, Command::ToggleFlash);
         self.check_item(&mut show, self.display.tile_numbers, Command::ToggleTileNumbers);
         show.separator();

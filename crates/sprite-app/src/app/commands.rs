@@ -291,6 +291,7 @@ pub(super) enum Command {
     Checkerboard,
     /// Whether there is a line around the artwork of the active cel.
     ToggleArtworkEdges,
+    ToggleGuides,
     ToggleSelectionEdges,
     /// Whether they show with every tool.
     ToggleSlices,
@@ -901,6 +902,7 @@ impl Command {
             Self::ToggleFlash => "Flash Selected Layer",
             Self::Checkerboard => "Checkerboard…",
             Self::ToggleArtworkEdges => "Edges of the Artwork",
+            Self::ToggleGuides => "Guides While Moving",
             Self::ToggleSelectionEdges => "Edges of the Selection",
             Self::ToggleSlices => "Slices with Every Tool",
             Self::ToggleTileNumbers => "Tile Numbers",
@@ -1120,6 +1122,7 @@ impl Command {
             Self::ToggleFlash => icon::LIGHTNING,
             Self::Checkerboard => icon::CHECKERBOARD,
             Self::ToggleArtworkEdges => icon::RECTANGLE_DASHED,
+            Self::ToggleGuides => icon::RULER,
             Self::ToggleSelectionEdges => icon::SELECTION,
             Self::ToggleSlices => icon::BOUNDING_BOX,
             Self::ToggleTileNumbers => icon::HASH,
