@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::{Bounds, Image, Pixel, TRANSPARENT, TileFlips, UserData, tile_notes::TileNotes};
+use crate::{Bounds, Image, Pixel, TRANSPARENT, TileFlips, UserData, external_files::ExternalTileset, tile_notes::TileNotes};
 
 /// Most tiles one tileset can hold, the empty one included.
 pub const MAX_TILES: usize = 1 << 16;
@@ -65,6 +65,8 @@ pub struct Tileset {
     pub user_data: UserData,
     /// The same for its tiles.
     pub(crate) notes: TileNotes,
+    /// Where its tiles are really from.
+    pub(crate) external: Option<ExternalTileset>,
 }
 
 impl Tileset {
@@ -78,6 +80,7 @@ impl Tileset {
             flips: TileFlips::default(),
             user_data: UserData::default(),
             notes: TileNotes::default(),
+            external: None,
         }
     }
 

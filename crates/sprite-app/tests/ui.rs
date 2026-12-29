@@ -1600,6 +1600,60 @@ fn tilesets_have_a_name_and_a_first_number() {
     assert_eq!((set(&harness).name.as_str(), set(&harness).first_number), ("Tileset 1", 1));
 }
 
+/// A sprite with a tilemap whose tiles are only in another file.
+fn linked_tileset(file: &str) -> Vec<u8> {
+    let mut bytes = vec![0; 128];
+    // One frame of 32 x 32 pixels, in RGB.
+    for (at, value) in [(4, 0xE0), (5, 0xA5), (6, 1), (8, 32), (10, 32), (12, 32), (14, 1)] {
+        bytes[at] = value;
+    }
+    // One entry, number 1, for a tileset.
+    let mut files = vec![1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, file.len() as u8, 0];
+    files.extend(file.bytes());
+    // Three tiles of 8 x 8 without their pixels.
+    let mut tileset = vec![0, 0, 0, 0, 5, 0, 0, 0, 3, 0, 0, 0, 8, 0, 8, 0, 1, 0];
+    tileset.extend([0; 14]);
+    tileset.extend([1, 0, b'W', 1, 0, 0, 0, 0, 0, 0, 0]);
+    let layer = vec![3, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 1, 0, b'M', 0, 0, 0, 0];
+    let chunks = [(0x2008_u16, files), (0x2023, tileset), (0x2004, layer)];
+    let size: usize = chunks.iter().map(|(_, body)| 6 + body.len()).sum();
+    bytes.extend((16 + size as u32).to_le_bytes());
+    bytes.extend([0xFA, 0xF1, 3, 0, 100, 0, 0, 0, 3, 0, 0, 0]);
+    for (kind, body) in chunks {
+        bytes.extend((6 + body.len() as u32).to_le_bytes());
+        bytes.extend(kind.to_le_bytes());
+        bytes.extend(body);
+    }
+    bytes
+}
+
+#[test]
+fn tiles_of_other_files_are_missing_but_stay_linked() {
+    let folder = Folder::new("linked-tileset");
+    let file = folder.0.join("level.aseprite");
+    std::fs::write(&file, linked_tileset("../walls.aseprite")).unwrap();
+    let mut harness = harness();
+    harness.state_mut().as_mut().unwrap().open(file.clone());
+    harness.run();
+    harness.get_by_label_contains("Saving keeps the link.\n\n../walls.aseprite");
+    shot(&mut harness, "linked-tileset.png");
+    click(&mut harness, "OK");
+    // It is no copy.
+    assert_eq!(tabs(&harness), ["level.aseprite"]);
+    stroke(&mut harness, (1, 1), (1, 1));
+    press(&mut harness, Modifiers::COMMAND, Key::S);
+    let saved = sprite_core::decode_aseprite(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(saved.sprite.tilesets()[0].external_file(), Some("../walls.aseprite"));
+    assert!(saved.sprite == *app(&harness).document().sprite());
+
+    click(&mut harness, "Layer");
+    harness.get_by_role_and_label(Role::Button, "Tileset").click();
+    harness.run();
+    entry(&mut harness, "Tileset Properties");
+    harness.get_by_label("../walls.aseprite");
+    shot(&mut harness, "linked-tileset-properties.png");
+}
+
 #[test]
 fn flipped_tiles_are_reused_if_wanted() {
     let mut harness = harness();

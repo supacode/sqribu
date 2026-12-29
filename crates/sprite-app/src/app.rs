@@ -2681,6 +2681,7 @@ impl App {
                 self.explain_copy(&path, &unsupported);
             }
             self.add_project(sprite, own, name);
+            self.explain_missing_tiles();
         }
         self.project.known = (!copy).then_some(known);
         if asks && !preview {
@@ -2697,6 +2698,21 @@ impl App {
              It uses features {APP_NAME} can't keep yet: {}.",
             path.file_name().unwrap_or_default().to_string_lossy(),
             unsupported.join(", ")
+        ));
+    }
+
+    /// Says why tiles are empty that are only in another file.
+    fn explain_missing_tiles(&mut self) {
+        let files = self.project.doc.sprite().files_with_tiles();
+        if files.is_empty() {
+            return;
+        }
+        let list: Vec<String> = files.iter().take(5).map(|file| tilesets::shown_link(file)).collect();
+        self.message(format!(
+            "{} has tilemaps whose tiles are in another file. {APP_NAME} does not open that by itself, \
+             so they look empty. Saving keeps the link.\n\n{}",
+            self.project.file_name(),
+            list.join("\n")
         ));
     }
 

@@ -127,6 +127,7 @@ impl App {
             self.project.path = None;
             self.explain_copy(&path, &unsupported);
         }
+        self.explain_missing_tiles();
     }
 
     pub(super) fn outside_dialog(&mut self, ui: &mut Ui, about: Outside) -> bool {

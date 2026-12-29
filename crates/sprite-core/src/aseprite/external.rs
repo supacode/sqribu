@@ -7,6 +7,7 @@ use super::{EXTERNAL_FILES, Reader, Result, chunk, put_string, put32};
 use crate::{Sprite, UserData, external_files::ExternalFile};
 
 /// What an entry is for. There are others, which only have to be kept.
+const TILESET_FILE: u8 = 1;
 const EXTENSION: u8 = 2;
 
 pub(super) type Entries = BTreeMap<u32, ExternalFile>;
@@ -50,6 +51,7 @@ impl<'a> Links<'a> {
             }
         }
         for tileset in &sprite.tilesets {
+            tileset.external_file().into_iter().for_each(|file| links.add(TILESET_FILE, file));
             links.add_extensions(&tileset.user_data);
             tileset.notes.values().for_each(|data| links.add_extensions(data));
         }
@@ -77,6 +79,10 @@ impl<'a> Links<'a> {
             entry.insert(self.next);
             self.entries.insert(self.next, (kind, name));
         }
+    }
+
+    pub(super) fn tileset_file(&self, name: &str) -> u32 {
+        self.ids[&(TILESET_FILE, name)]
     }
 
     pub(super) fn extension(&self, name: &str) -> u32 {
