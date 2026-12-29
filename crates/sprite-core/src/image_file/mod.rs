@@ -36,7 +36,7 @@ pub enum ImageFormat {
     Bmp,
     Tga,
     Qoi,
-    /// Of the pictures in there, the largest one counts.
+    /// Each of its pictures is a frame.
     Ico,
     Pcx,
 }
@@ -228,7 +228,13 @@ impl ImageFormat {
             Self::Bmp => bmp::decode(bytes)?.into_sprite(),
             Self::Tga => tga::decode(bytes)?.into_sprite(),
             Self::Qoi => qoi::decode(bytes)?.into_sprite(),
-            Self::Ico => ico::decode(bytes)?.into_sprite(),
+            Self::Ico => {
+                let (sprite, damaged) = ico::decode(bytes, most)?;
+                if damaged {
+                    unsupported.push("pictures that are damaged");
+                }
+                sprite
+            }
             Self::Pcx => pcx::decode(bytes)?.into_sprite(),
         };
         Ok(Loaded { sprite, unsupported })
@@ -294,6 +300,30 @@ impl Picture {
         let pixel = |number: &u8| if clear == Some(*number) { TRANSPARENT } else { index_pixel(*number) };
         let image = Image::from_pixels(width, height, numbers.iter().map(pixel).collect());
         Self::Indexed { image, palette, clear }
+    }
+
+    fn image(&self) -> &Image {
+        match self {
+            Self::Colors(image) | Self::Indexed { image, .. } => image,
+        }
+    }
+
+    fn into_image(self) -> Image {
+        match self {
+            Self::Colors(image) | Self::Indexed { image, .. } => image,
+        }
+    }
+
+    /// Without the palette.
+    fn into_colors(self) -> Image {
+        match self {
+            Self::Colors(image) => image,
+            Self::Indexed { image, palette, .. } => image.map(|pixel| match palette.get(usize::from(pixel[0])) {
+                _ if pixel[3] == 0 => TRANSPARENT,
+                Some(color) => *color,
+                None => [0, 0, 0, 255],
+            }),
+        }
     }
 
     pub(crate) fn into_sprite(self) -> Sprite {

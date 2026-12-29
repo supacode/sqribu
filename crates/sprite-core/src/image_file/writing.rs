@@ -1,8 +1,8 @@
 //! Writing pictures for other programs, in more formats than sprites can be saved
 //! in, as something may get lost.
 
-use super::{ImageError, ImageFormat, Result, jpeg_writer, webp_writer};
-use crate::{BlendMode, Color, ColorMode, Image, PixelShape, Sprite, StillScale, blend::blend, scaling::nearest, still::too_large};
+use super::{ImageError, ImageFormat, Numbers, Result, ico, jpeg_writer, webp_writer};
+use crate::{BlendMode, Color, ColorMode, Image, MAX_INDEXED, PixelShape, Sprite, StillScale, blend::blend, scaling::nearest, still::too_large};
 
 /// What some formats leave a choice about. Each one only looks at what it knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,7 +26,7 @@ impl Default for WriteOptions {
 impl ImageFormat {
     /// Whether single pictures can be exported in it.
     pub fn can_export(self) -> bool {
-        self.can_write() || matches!(self, Self::Jpeg | Self::WebP)
+        self.can_write() || matches!(self, Self::Jpeg | Self::WebP | Self::Ico)
     }
 
     /// Whether its files have no transparent pixels, so that they need a
@@ -38,7 +38,19 @@ impl ImageFormat {
     /// Whether the palette of an indexed sprite with a single layer and frame
     /// goes into the file.
     pub(crate) fn keeps_palette(self, sprite: &Sprite) -> bool {
-        matches!(sprite.color_mode, ColorMode::Indexed { .. }) && self.can_hold(sprite)
+        let ColorMode::Indexed { transparent } = sprite.color_mode else {
+            return false;
+        };
+        let fits = sprite.is_flat() && sprite.palette.len() <= MAX_INDEXED;
+        match self {
+            Self::Ico => fits && ico::is_solid(&sprite.palette, transparent),
+            _ => self.can_hold(sprite),
+        }
+    }
+
+    /// Fails if a picture is too large for the format.
+    pub(crate) fn check_size(self, width: u32, height: u32) -> Result<()> {
+        if self == Self::Ico { ico::check(width, height) } else { Ok(()) }
     }
 
     /// The first frame as a picture, also in formats that can't hold everything.
@@ -50,8 +62,14 @@ impl ImageFormat {
         if self.can_hold(sprite) {
             return self.encode(sprite);
         }
+        if let ColorMode::Indexed { transparent } = sprite.color_mode
+            && self.keeps_palette(sprite)
+        {
+            return ico::encode(&[ico::Drawn::numbers(&Numbers::of(sprite, transparent), transparent)?]);
+        }
         let image = sprite.flatten(0);
         match self {
+            Self::Ico => ico::encode(&[ico::Drawn::colors(&image)?]),
             Self::Jpeg => {
                 let solid = on_background(&image, options.background);
                 Ok(jpeg_writer::encode(solid.pixels(), solid.width(), solid.height(), options.quality))
@@ -107,7 +125,7 @@ impl ImageFormat {
     /// Whether [`Self::export_animation`] can write it. For GIF, see
     /// [`crate::encode_gif`].
     pub fn can_export_animation(self) -> bool {
-        matches!(self, Self::WebP)
+        matches!(self, Self::WebP | Self::Ico)
     }
 
     /// Writes the given frames in that order.
@@ -121,7 +139,15 @@ impl ImageFormat {
         let AnimationOptions { loops, scale, shape, write } = *options;
         let size = StillScale::Times(scale).shaped_size((sprite.width, sprite.height), shape).ok_or_else(too_large)?;
         let animated = Animated { sprite, order, size, loops, options: write };
-        webp_writer::encode_animation(&animated)
+        self.check_size(size.0, size.1)?;
+        match self {
+            // Just all pictures.
+            Self::Ico => {
+                let pictures: Result<Vec<_>> = animated.frames().map(|(image, _)| ico::Drawn::colors(&image)).collect();
+                ico::encode(&pictures?)
+            }
+            _ => webp_writer::encode_animation(&animated),
+        }
     }
 }
 

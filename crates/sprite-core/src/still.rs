@@ -211,6 +211,7 @@ impl Stills {
     /// The same, with the background that some formats need.
     pub fn look(&self, frame: usize, scale: StillScale, format: ImageFormat) -> Result<Image, ImageError> {
         let picture = self.picture(frame, scale)?;
+        format.check_size(picture.width(), picture.height())?;
         Ok(if format.needs_background() { on_background(&picture, self.options.background) } else { picture })
     }
 

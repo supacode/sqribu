@@ -319,3 +319,61 @@ pub(super) fn encode_numbers(picture: &Numbers) -> Vec<u8> {
     }
     out
 }
+
+/// The header of a picture in an icon. It counts the mask as rows of its own.
+fn icon_header(size: (u32, u32), bits: u16, colors: usize) -> Vec<u8> {
+    let (width, height) = size;
+    let mut out = Vec::new();
+    for number in [HEADER, width, 2 * height] {
+        out.extend(number.to_le_bytes());
+    }
+    out.extend(1_u16.to_le_bytes());
+    out.extend(bits.to_le_bytes());
+    let length = (row_length(width, bits) + row_length(width, 1)) as u32 * height;
+    for number in [PLAIN, length, 0, 0, colors as u32, 0] {
+        out.extend(number.to_le_bytes());
+    }
+    out
+}
+
+/// One bit for each pixel, which is set where there is nothing.
+fn put_mask(out: &mut Vec<u8>, width: u32, empty: &[bool]) {
+    for row in empty.chunks(width as usize).rev() {
+        let start = out.len();
+        let byte = |part: &[bool]| (0..8).zip(part).fold(0, |byte, (place, on)| byte | u8::from(*on) << (7 - place));
+        out.extend(row.chunks(8).map(byte));
+        out.resize(start + row_length(width, 1), 0);
+    }
+}
+
+/// A picture for an icon.
+pub(super) fn encode_icon(image: &Image) -> Vec<u8> {
+    let width = image.width();
+    let mut out = icon_header((width, image.height()), 32, 0);
+    put_rows(&mut out, image.pixels(), width, |out, color| {
+        let [r, g, b, a] = if color[3] == 0 { TRANSPARENT } else { *color };
+        out.extend([b, g, r, a]);
+    });
+    let empty: Vec<bool> = image.pixels().iter().map(|color| color[3] == 0).collect();
+    put_mask(&mut out, width, &empty);
+    out
+}
+
+/// The same with a palette. Old programs only know full bytes.
+pub(super) fn encode_icon_numbers(picture: &Numbers, transparent: u8) -> Vec<u8> {
+    let mut out = icon_header((picture.width, picture.height), 8, picture.palette.len());
+    // Where there is nothing, what is behind shows best through black.
+    let color = |(index, color): (usize, &Color)| {
+        let [r, g, b, _] = if index == usize::from(transparent) { TRANSPARENT } else { *color };
+        [b, g, r, 0]
+    };
+    out.extend(picture.palette.iter().enumerate().flat_map(color));
+    for row in picture.numbers.chunks(picture.width as usize).rev() {
+        let start = out.len();
+        out.extend(row);
+        out.resize(start + row_length(picture.width, 8), 0);
+    }
+    let empty: Vec<bool> = picture.numbers.iter().map(|number| *number == transparent).collect();
+    put_mask(&mut out, picture.width, &empty);
+    out
+}
