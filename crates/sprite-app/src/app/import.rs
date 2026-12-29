@@ -7,10 +7,10 @@ use sprite_core::{CellOrder, Grid, SheetCells, Sprite};
 
 use super::{
     App, DIALOG_GAP, Dialog, dialog_buttons, enter_pressed,
-    export::{number_field, paint_picture, picture_box, reduced},
+    export::{number_field, paint_shaped, picture_box, reduced},
     images, stem, theme,
 };
-use crate::widgets::check_box;
+use crate::{canvas::pixel_size, widgets::check_box};
 
 /// Most lines around cells to draw. More would only cover the picture.
 const MOST_OUTLINES: usize = 4096;
@@ -208,7 +208,8 @@ impl App {
             Err(e) => e.to_string(),
         };
         let room = picture_box(ui, 244.0, &caption);
-        let target = paint_picture(ui, room, texture);
+        let sprite = file.as_ref().map_or(self.project.doc.sprite(), |(_, sprite)| sprite);
+        let target = paint_shaped(ui, room, texture, pixel_size(sprite));
         if let Ok(count) = count {
             paint_cells(&ui.painter().with_clip_rect(target), target, cells, size, count);
         }

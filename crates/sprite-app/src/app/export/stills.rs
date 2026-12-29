@@ -7,11 +7,11 @@ use std::{
 };
 
 use eframe::egui::{DragValue, TextureHandle, TextureOptions, Ui};
-use sprite_core::{ImageFormat, StillFrames, StillScale, Stills};
+use sprite_core::{ImageFormat, StillFrames, StillScale, Sprite, Stills};
 
 use super::{
     App, DIALOG_GAP, Dialog, MARKS, dialog_buttons, enter_pressed, explain, number_field, paint_picture, pattern_field,
-    picture_box, reduced, stem, theme,
+    picture_box, reduced, shape_box, shape_of, stem, theme,
 };
 use super::repeat::{Export, Failure, Replacing};
 use crate::app::outside::Known;
@@ -35,6 +35,8 @@ pub(in crate::app) struct StillSettings {
     pub(super) layer: Option<usize>,
     pub(super) format: ImageFormat,
     pub(super) scale: StillScale,
+    /// Whether double-wide and double-high pixels stay that.
+    shape: bool,
     /// Those of a series.
     pub(super) frames: StillFrames,
     /// What the images of a series are called. Empty for the usual.
@@ -43,7 +45,13 @@ pub(in crate::app) struct StillSettings {
 
 impl Default for StillSettings {
     fn default() -> Self {
-        Self { layer: None, format: ImageFormat::Png, scale: StillScale::default(), frames: StillFrames::All, pattern: String::new() }
+        Self { layer: None, format: ImageFormat::Png, scale: StillScale::default(), shape: false, frames: StillFrames::All, pattern: String::new() }
+    }
+}
+
+impl StillSettings {
+    pub(super) fn stills(&self, sprite: &Sprite) -> Stills {
+        Stills::new(sprite, self.layer, shape_of(sprite, self.shape))
     }
 }
 
@@ -193,6 +201,7 @@ impl App {
                 settings.scale = scales[chosen];
             }
         });
+        shape_box(ui, self.project.doc.sprite(), &mut settings.shape);
     }
 
     fn still_preview(&self, ui: &mut Ui, preview: &mut StillPreview) {
@@ -201,7 +210,7 @@ impl App {
             let sprite = self.project.doc.sprite();
             let frame = if preview.series { settings.frames.range(sprite).0 } else { self.project.doc.active_frame() };
             let names = if preview.series { self.still_names(settings) } else { Ok(Vec::new()) };
-            let stills = Stills::new(sprite, settings.layer);
+            let stills = settings.stills(sprite);
             let picture = stills.picture(frame, settings.scale).map_err(|e| e.to_string());
             let picture = picture.and_then(|picture| names.map(|names| (picture, names)));
             preview.loses_palette =
@@ -257,7 +266,7 @@ impl App {
         let frame = self.project.doc.active_frame();
         // The dialog has told about the format that was chosen there.
         let loses_palette = settings.format != self.project.stills.format
-            && Stills::new(self.project.doc.sprite(), settings.layer).loses_palette(frame, settings.scale, settings.format);
+            && settings.stills(self.project.doc.sprite()).loses_palette(frame, settings.scale, settings.format);
         if self.export_to(Export::Frame(settings, frame), &path, &HashSet::new(), false) && loses_palette {
             self.message(format!("{} was exported without the palette, which did not fit in that format.", path.display()));
         }
@@ -294,7 +303,7 @@ impl App {
     ) -> Result<Vec<(PathBuf, Known)>, Failure> {
         let names = self.still_names(settings).map_err(|e| (folder.to_owned(), e))?;
         let sprite = self.project.doc.sprite();
-        let stills = Stills::new(sprite, settings.layer);
+        let stills = settings.stills(sprite);
         let first = settings.frames.range(sprite).0;
         let (mut plain, mut noted) = (0, again);
         let mut files = Vec::new();

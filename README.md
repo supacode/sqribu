@@ -337,6 +337,9 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Tilesets** can be exported as well (File → Export): all tiles as one image, in the same
   arrangements as sprite sheets, with the empty first tile unless you skip it. JSON data can
   tell where each one is.
+- **Double-wide and double-high pixels** become square ones in images and GIFs. Their dialogs
+  have a box to keep the shape, which makes the image twice as wide or high. Sprite sheets,
+  tilesets and slices always have a square pixel for each one.
 - **Repeating an export** (Cmd Shift X): the last export of the sprite again, with the same
   settings and to the same files. If one of them was changed by something else since then,
   Sprite asks before it replaces it.
