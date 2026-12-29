@@ -4189,6 +4189,38 @@ fn any_command_can_be_found_by_name() {
     assert!(harness.query_by_label("Find a command").is_none());
 }
 
+#[test]
+fn formulas_are_worked_out() {
+    let mut harness = harness();
+    let find = |harness: &mut Harness<'static, Option<App>>, text: &str| {
+        press(harness, Modifiers::COMMAND, Key::A);
+        write(harness, text);
+    };
+    press(&mut harness, Modifiers::CTRL, Key::Space);
+    find(&mut harness, "12*(3+4)");
+    harness.get_by_label("= 84");
+    // Nothing to copy as long as there is no result, and it says why.
+    find(&mut harness, "12/0");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert!(harness.get_by_label("Nothing can be divided by 0.").accesskit_node().is_disabled());
+    assert_eq!(copied(&harness), None);
+    find(&mut harness, "=2^0.5");
+    // Only the press, as the clipboard is about the last frame.
+    harness.event(Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
+    harness.step();
+    assert_eq!(copied(&harness).as_deref(), Some("1.41421356237"));
+    harness.run();
+    assert!(harness.query_by_label("Find a command").is_none());
+
+    // Numbers in dialogs and next to the selection can be formulas, too.
+    press(&mut harness, Modifiers::COMMAND, Key::N);
+    type_into(&mut harness, Role::SpinButton, "Width", "16*3+0.6");
+    type_into(&mut harness, Role::SpinButton, "Height", "(100-4)/2");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    let sprite = app(&harness).document().sprite();
+    assert_eq!((sprite.width(), sprite.height()), (48, 48));
+}
+
 /// Clicks a button in the middle of the window, where dialogs are.
 fn entry_of_dialog(harness: &mut Harness<'_, Option<App>>, label: &str) {
     let buttons = harness.query_all_by_label(label).map(|node| node.rect().center());

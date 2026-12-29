@@ -194,6 +194,10 @@ often they are made, and turns them off.
 - **Run a command**: Ctrl Space, or Help → Run Command, finds any command by a part of its
   name or of the menu it is in, also what only has a shortcut or is in a context menu. The arrow keys and Enter
   choose. macOS may use Ctrl Space for changing the keyboard layout.
+- **Formulas**: type something like `12*(3+4)` there to see the result, and press Enter to
+  copy it. There are `+ - * / % ^`, `pi`, `e`, and functions such as `sqrt`, `round`, `min`, `max`
+  and `sin`, in radians. A `=` in front makes sure that it is taken for a formula. The number
+  fields of dialogs, and those for the place and size of what is selected, take formulas too.
 - **Your own shortcuts**: Help → Keyboard Shortcuts lists them all. Click a command there to
   add keys to it, or to remove some. If another command has them, it says so and asks
   first. "All commands" also lists those without a shortcut, and the search finds keys as

@@ -108,7 +108,7 @@ use crate::{
     color_picker::ColorPicker,
     theme,
     widgets::{
-        checker, choices, color32, icon_button, primary_button, primary_button_sized, slider, switch_row, toggle_button, tolerance_field,
+        checker, choices, color32, icon_button, primary_button, primary_button_sized, slider, switch_row, toggle_button, tolerance_field, with_math,
     },
 };
 use backups::Backups;
@@ -2958,7 +2958,7 @@ fn dialog_fields(ui: &mut egui::Ui, fields: [(&str, egui::DragValue<'_>); 2]) {
                 ui.set_width(column);
                 ui.spacing_mut().item_spacing.y = 4.0;
                 let label = ui.colored_label(theme::colors().muted, label).id;
-                ui.add_sized(vec2(column, 32.0), field).labelled_by(label);
+                ui.add_sized(vec2(column, 32.0), with_math(field)).labelled_by(label);
             });
         }
     });

@@ -5,7 +5,7 @@ use eframe::egui::{
     Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
-use sprite_core::Color;
+use sprite_core::{Color, calculate, number_text};
 
 use crate::theme;
 
@@ -20,6 +20,18 @@ pub fn divider(ui: &mut Ui) {
     let x = ui.max_rect().x_range().expand(theme::PANEL_PADDING.into());
     ui.painter().hline(x, y, Stroke::new(1.0, theme::colors().line));
     ui.add_space(12.0);
+}
+
+/// The number that was typed in a field, which can be a formula.
+fn typed_number(text: &str) -> Option<f64> {
+    let digits: String = text.chars().filter(|letter| !letter.is_whitespace()).collect();
+    // Written as a result would be, or whole numbers could come out as one less.
+    digits.parse().ok().filter(|number: &f64| number.is_finite()).or_else(|| number_text(calculate(text).ok()?).parse().ok())
+}
+
+/// Lets a number field take formulas.
+pub fn with_math(field: egui::DragValue<'_>) -> egui::DragValue<'_> {
+    field.custom_parser(typed_number)
 }
 
 /// An icon toggle placed inside a list row.
@@ -198,7 +210,7 @@ pub fn stepper(
     let (rect, _) = ui.allocate_exact_size(vec2(92.0, 28.0), Sense::hover());
     ui.painter().rect_filled(rect, theme::RADIUS, theme::colors().raised);
     let field = rect.shrink2(vec2(SIDE, 0.0));
-    ui.put(field, egui::DragValue::new(value).range(range.clone()).speed(0.05))
+    ui.put(field, with_math(egui::DragValue::new(value).range(range.clone()).speed(0.05)))
         .labelled_by(label);
     let less = Rect::from_min_max(rect.min, field.left_bottom());
     let more = Rect::from_min_max(field.right_top(), rect.max);
@@ -283,7 +295,7 @@ pub fn numbers(ui: &mut Ui, fields: &mut [(&str, &mut i32, std::ops::RangeInclus
                     .range(range.clone())
                     .speed(0.2)
                     .prefix(format!("{label}  "));
-                ui.add_sized(vec2(width, 28.0), field);
+                ui.add_sized(vec2(width, 28.0), with_math(field));
             }
         });
     }
@@ -423,4 +435,21 @@ pub fn paint_icon(painter: &Painter, rect: Rect, icon: &str, size: f32, color: C
     let ink = galley.mesh_bounds.center();
     let pos = pos2(rect.center().x - ink.x, rect.center().y - ink.y);
     painter.galley(pos, galley, color);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fields_take_numbers_and_formulas() {
+        assert_eq!(typed_number(" 1 024 "), Some(1024.0));
+        assert_eq!(typed_number("−3"), Some(-3.0));
+        assert_eq!(typed_number("32*2+1"), Some(65.0));
+        // 28.999999999999996 would become 28.
+        assert_eq!(typed_number("0.29*100"), Some(29.0));
+        for text in ["", "32*", "1/0", "two", "inf", "1e999"] {
+            assert_eq!(typed_number(text), None);
+        }
+    }
 }

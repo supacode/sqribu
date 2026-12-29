@@ -5,7 +5,7 @@ use egui_phosphor::regular as icon;
 use sprite_core::{MAX_SIZE, MAX_SKEW, Placement, Scaling};
 
 use super::{App, Tool, handles::is_turned, theme};
-use crate::widgets::toggle_button;
+use crate::widgets::{toggle_button, with_math};
 
 /// What there is a number for.
 #[derive(Clone, Copy, PartialEq)]
@@ -121,7 +121,7 @@ impl App {
                 true => (52.0, field.max_decimals(1).suffix("°").speed(1.0)),
                 false => (40.0, field.max_decimals(0)),
             };
-            let response = ui.add_sized(vec2(width, 28.0), field).on_hover_text(number.name());
+            let response = ui.add_sized(vec2(width, 28.0), with_math(field)).on_hover_text(number.name());
             response.widget_info(|| egui::WidgetInfo::labeled(Role::SpinButton, true, number.name()));
             ui.add_space(3.0);
             if new != value {
