@@ -12,6 +12,7 @@ mod layers;
 mod layout;
 mod menu;
 mod menus;
+mod moving;
 mod onion;
 mod palettes;
 mod projects;
@@ -64,6 +65,7 @@ use corners::CORNERS_HINT;
 use dock::Dock;
 use dynamics::Dynamics;
 use inks::InkSettings;
+use moving::ShiftDrag;
 use select::{EdgeSettings, MoveDrag, SelectDrag};
 use slices::SliceDrag;
 use spray::SpraySettings;
@@ -117,11 +119,12 @@ pub enum Tool {
     Lasso,
     PolygonLasso,
     Wand,
+    Move,
     Slice,
 }
 
 impl Tool {
-    const ALL: [(Self, &str); 20] = [
+    const ALL: [(Self, &str); 21] = [
         (Self::Pencil, icon::PENCIL_SIMPLE),
         (Self::Spray, icon::SPRAY_BOTTLE),
         (Self::Eraser, icon::ERASER),
@@ -141,6 +144,7 @@ impl Tool {
         (Self::Lasso, icon::LASSO),
         (Self::PolygonLasso, icon::POLYGON),
         (Self::Wand, icon::MAGIC_WAND),
+        (Self::Move, icon::ARROWS_OUT_CARDINAL),
         (Self::Slice, icon::BOUNDING_BOX),
     ];
 
@@ -170,6 +174,7 @@ impl Tool {
             Self::Lasso => "Lasso",
             Self::PolygonLasso => "Polygon Lasso",
             Self::Wand => "Magic Wand",
+            Self::Move => "Move",
             Self::Slice => "Slice",
         }
     }
@@ -275,6 +280,7 @@ enum Drag {
     /// `drawn` says whether the last place is.
     Draw { paint: Paint, last: Dab, drawn: bool },
     Shape(ShapeDrag),
+    Artwork(ShiftDrag),
     Gradient(GradientDrag),
     Pick { secondary: bool },
     Select(SelectDrag),
@@ -388,6 +394,8 @@ pub struct App {
     pixel_perfect: bool,
     dynamics: Dynamics,
     stabilizer: Stabilizer,
+    /// Whether the move tool goes to the layer that is clicked.
+    auto_select: bool,
     onion: Onion,
     /// Whether shapes with any number of corners are filled, instead of outlined.
     fill_polygons: bool,
@@ -463,6 +471,7 @@ impl App {
             pixel_perfect: false,
             dynamics: Dynamics::default(),
             stabilizer: Stabilizer::default(),
+            auto_select: false,
             onion: Onion::default(),
             fill_polygons: true,
             dock: Dock::default(),
@@ -582,6 +591,12 @@ impl App {
         if self.dialog.is_none() && command.is_none() {
             if self.brushes.taking && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
                 self.brushes.taking = false;
+                self.drag = None;
+            }
+            if matches!(self.drag, Some(Drag::Artwork(_)))
+                && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
+            {
+                self.project.doc.cancel_shift();
                 self.drag = None;
             }
             self.corner_keys(&ctx);
@@ -784,7 +799,7 @@ impl App {
             tool_hint(ui, "Drag over what to make a brush of. The right button cuts it out. Esc cancels");
             return;
         }
-        if tool != Tool::Slice && self.project.doc.active_tileset().is_some() {
+        if !matches!(tool, Tool::Move | Tool::Slice) && self.project.doc.active_tileset().is_some() {
             ui.allocate_ui_with_layout(vec2(136.0, 30.0), layout, |ui| {
                 ui.set_width(136.0);
                 self.tile_mode_switch(ui);
@@ -827,6 +842,7 @@ impl App {
             (Tool::Gradient, _) => return self.gradient_options(ui),
             (Tool::Eyedropper, false) => "Picks a color. With other tools, hold Alt",
             (Tool::Eyedropper, true) => "Picks a tile. With other tools, hold Alt",
+            (Tool::Move, _) => return self.move_options(ui),
             (Tool::Slice, _) => "Drag to make a slice, or to move and resize one",
         };
         tool_hint(ui, hint);
@@ -986,6 +1002,9 @@ impl App {
         if let Some(selection) = doc.selection() {
             let bounds = selection.bounds();
             facts.push(format!("Selected {} × {}", bounds.width, bounds.height));
+        }
+        if let Some(Drag::Artwork(drag)) = &self.drag {
+            facts.push(format!("Moved {}, {}", drag.by.0, drag.by.1));
         }
         facts.extend(self.hover.map(|(x, y)| format!("X {x}  Y {y}")));
         for fact in facts {
@@ -1251,6 +1270,8 @@ impl App {
                 if self.brushes.taking {
                     ui.set_cursor_icon(egui::CursorIcon::Crosshair);
                     self.paint_taking(&painter, pixel);
+                } else if let Some(cursor) = self.move_cursor(pos, modifiers) {
+                    ui.set_cursor_icon(cursor);
                 } else if self.tool.selects() {
                     ui.set_cursor_icon(self.select_cursor(pos, modifiers));
                 } else if self.tool == Tool::Slice && !picking {
@@ -1404,6 +1425,10 @@ impl App {
                 let shift = ui.input(|i| i.modifiers.shift);
                 self.drag_shape(shape, cell, shift);
             }
+            Some(Drag::Artwork(artwork)) => {
+                let shift = ui.input(|i| i.modifiers.shift);
+                self.drag_artwork(artwork, position, shift);
+            }
             Some(Drag::Contour(contour)) => {
                 let pos = self.steady_position(ui, pos, !any_down);
                 self.drag_contour(contour, self.cell_at(pos));
@@ -1426,7 +1451,10 @@ impl App {
                 let shift = ui.input(|i| i.modifiers.shift);
                 self.drag_corner(cell, shift);
             }
-            Some(Drag::Move(moving)) => self.drag_selected(moving, cell),
+            Some(Drag::Move(moving)) => {
+                let shift = ui.input(|i| i.modifiers.shift);
+                self.drag_selected(moving, cell, shift);
+            }
             Some(Drag::Handle(handle)) => {
                 let modifiers = ui.input(|i| i.modifiers);
                 self.drag_handle(handle, pos, modifiers);
@@ -1569,6 +1597,8 @@ impl App {
             self.drag = Some(Drag::TakeBrush { from: at, to: at, cuts: secondary });
         } else if let Some(axis) = self.axis_at(pos).filter(|_| !secondary && !modifiers.alt) {
             self.drag = Some(Drag::Axis(axis));
+        } else if self.start_moving(pos, modifiers) {
+            // It is all set.
         } else if self.tool.selects() {
             self.project.playback = None;
             self.drag = self.start_selecting(pos, modifiers);
@@ -1714,7 +1744,11 @@ impl App {
             }
             Command::Nudge { x, y } => {
                 self.project.playback = None;
-                self.project.doc.nudge((x, y));
+                if self.tool == Tool::Move {
+                    self.nudge_artwork((x, y));
+                } else {
+                    self.project.doc.nudge((x, y));
+                }
             }
             Command::Transform(transform) => {
                 self.project.playback = None;

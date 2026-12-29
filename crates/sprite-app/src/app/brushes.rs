@@ -220,7 +220,7 @@ impl App {
     /// The picture that the tool draws with, if it does.
     pub(super) fn custom_brush(&self) -> Option<&CustomBrush> {
         let paints = !self.tool.selects()
-            && !matches!(self.tool, Tool::Eyedropper | Tool::Slice | Tool::Gradient);
+            && !matches!(self.tool, Tool::Eyedropper | Tool::Slice | Tool::Gradient | Tool::Move);
         let used = self.brushes.on && paints && !self.project.doc.places_tiles();
         self.brushes.custom.as_ref().filter(|_| used)
     }

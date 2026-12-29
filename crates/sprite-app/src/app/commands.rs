@@ -274,6 +274,7 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::Tool(Tool::Lasso), &[key(Key::Q)]),
             (Command::Tool(Tool::PolygonLasso), &[shift(Key::Q)]),
             (Command::Tool(Tool::Wand), &[key(Key::W)]),
+            (Command::Tool(Tool::Move), &[key(Key::V)]),
             (Command::Tool(Tool::Slice), &[key(Key::S)]),
             (Command::SmallerBrush, &[key(Key::OpenBracket)]),
             (Command::LargerBrush, &[key(Key::CloseBracket)]),
@@ -342,7 +343,7 @@ const BINDINGS: &[(&str, &[Binding])] = &[
     ),
 ];
 
-/// Moving the selection, which the list of shortcuts sums up. Without Shift,
+/// Moving the selection or a layer, which the list of shortcuts sums up. Without Shift,
 /// see [`App::in_context`].
 const NUDGES: &[Binding] = &[
     (Command::Nudge { x: -FAR, y: 0 }, &[shift(Key::ArrowLeft)]),
@@ -367,7 +368,7 @@ const SAVED_BRUSHES: &[(&str, &str)] = &[("Use a saved brush", "Alt 1 to 9")];
 
 const SELECTION_TOOLS: &[(&str, &str)] = &[
     ("Move selection by 1", "Arrow keys"),
-    ("Move selection by 8", "Shift arrow keys"),
+    ("Move by 8", "Shift arrow keys"),
 ];
 
 const EVEN_LINE: &str = if cfg!(target_os = "macos") {
@@ -818,7 +819,7 @@ impl App {
     /// instead of the layers.
     fn in_context(&self, command: Command) -> Command {
         let selecting = self.tool.selects() && self.project.doc.selection().is_some();
-        if selecting {
+        if selecting || self.tool == Tool::Move {
             return match command {
                 Command::PreviousFrame => Command::Nudge { x: -1, y: 0 },
                 Command::NextFrame => Command::Nudge { x: 1, y: 0 },
@@ -872,6 +873,7 @@ impl App {
             Command::Paste => doc.can_draw(),
             Command::Deselect | Command::ReshapeSelection(_) => doc.selection().is_some(),
             Command::Reselect => doc.can_reselect(),
+            Command::Nudge { .. } if self.tool == Tool::Move => doc.can_shift(&self.selected_cels()),
             Command::Nudge { .. } => {
                 self.tool.selects() && doc.selection().is_some() && doc.can_draw()
             }

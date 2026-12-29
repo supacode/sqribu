@@ -27,6 +27,7 @@ mod scaling;
 mod selecting;
 mod selection;
 mod shape;
+mod shift;
 mod sheet;
 mod slice;
 mod sprite;
@@ -60,6 +61,7 @@ pub use scaling::Scaling;
 pub use selecting::{MAX_RESHAPE, Reshape};
 pub use selection::{Combine, Selection};
 pub use shape::Shape;
+pub use shift::Shift;
 pub use sheet::{
     Sheet, SheetData, SheetError, SheetFrame, SheetLayout, SheetNames, SheetOptions, SheetTrim,
 };
