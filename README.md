@@ -322,6 +322,10 @@ Reloading is an undo step, so nothing that was drawn is lost.
   whole cells of the grid.
   It replaces an existing file only if that is sheet data too. Both dialogs show
   what you get, and keep their settings while the sprite is open.
+- **Importing sprite sheets**: File → Import Sprite Sheet cuts a sheet into frames, from a
+  file or from the open sprite, where undo brings it back. Set the size of the tiles or
+  how many columns and rows there are, where the first one starts, and the padding between
+  them. What is selected gives the first tile. The picture shows where the cuts are.
 - **Copy and paste** work between sprites and with other apps. Without a
   selection, everything on the layer is copied. What you paste can be dragged
   into place right away.

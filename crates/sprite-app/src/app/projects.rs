@@ -10,7 +10,7 @@ use eframe::egui::{
     accesskit::Role, pos2, scroll_area::ScrollBarVisibility, text::LayoutJob, vec2,
 };
 use egui_phosphor::regular as icon;
-use sprite_core::{Document, Selection, Sprite, Tile};
+use sprite_core::{Document, Selection, SheetCells, Sprite, Tile};
 
 use super::{
     App, Command, Dialog, Pending, Reorder, menus, theme,
@@ -93,6 +93,8 @@ pub(super) struct Project {
     pub(super) viewer: Viewer,
     pub(super) gif: GifSettings,
     pub(super) sheet: SheetSettings,
+    /// Those that were cut from it as a sheet last time.
+    pub(super) cells: Option<SheetCells>,
     pub(super) scroll_to_frame: bool,
     pub(super) cels: Option<CelSelection>,
     pub(super) layers: Option<LayerSelection>,
@@ -130,6 +132,7 @@ impl Project {
             viewer: Viewer::default(),
             gif: GifSettings::default(),
             sheet: SheetSettings::default(),
+            cells: None,
             scroll_to_frame: false,
             cels: None,
             layers: None,

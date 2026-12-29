@@ -20,6 +20,7 @@ mod gradient;
 mod grid;
 mod handles;
 mod images;
+mod import;
 mod inks;
 mod layer_selection;
 mod layers;
@@ -104,6 +105,7 @@ use display::Display;
 use viewer::ViewerSettings;
 use dock::Dock;
 use dynamics::Dynamics;
+use import::SheetImport;
 use inks::InkSettings;
 use mixing::Strengths;
 use moving::ShiftDrag;
@@ -336,6 +338,7 @@ enum Dialog {
     Palette(PaletteChoice),
     Gif(GifPreview),
     Sheet(SheetPreview),
+    ImportSheet(Box<SheetImport>),
     /// The name for the palette.
     SavePreset(String),
     /// How many colors to use at most.
@@ -1986,6 +1989,7 @@ impl App {
             Command::OpenRecentFolder(place) => self.open_recent_folder(place),
             Command::ClearRecent => self.recent = Recent::default(),
             Command::ReopenTab => self.reopen_tab(),
+            Command::ImportSheet => self.ask_about_import(),
             Command::CloseTab => self.close_tabs([self.position]),
             Command::CloseAllTabs => self.close_tabs(0..self.project_count()),
             Command::NextTab => self.step_project(true),
@@ -2455,7 +2459,7 @@ impl App {
             modal = modal.backdrop_color(egui::Color32::TRANSPARENT);
         }
         let modal = modal.show(ctx, |ui| {
-                let wide = matches!(dialog, Dialog::Shortcuts | Dialog::Sheet(_));
+                let wide = matches!(dialog, Dialog::Shortcuts | Dialog::Sheet(_) | Dialog::ImportSheet(_));
                 let list = matches!(dialog, Dialog::Palette(_));
                 let data = matches!(dialog, Dialog::UserData(_) | Dialog::Sprite(_) | Dialog::Tag { .. });
                 let width = if data { user_data::WIDTH } else { 300.0 };
@@ -2471,6 +2475,7 @@ impl App {
                     Dialog::Palette(choice) => self.palette_dialog(ui, choice),
                     Dialog::Gif(preview) => self.gif_dialog(ui, preview),
                     Dialog::Sheet(preview) => self.sheet_dialog(ui, preview),
+                    Dialog::ImportSheet(import) => self.import_dialog(ui, import),
                     Dialog::SavePreset(name) => self.save_preset_dialog(ui, name),
                     Dialog::PaletteFromSprite(limit) => self.palette_from_sprite_dialog(ui, limit),
                     Dialog::ReshapeSelection(reshape) => self.reshape_dialog(ui, *reshape),

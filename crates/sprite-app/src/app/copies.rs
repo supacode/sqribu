@@ -30,11 +30,15 @@ impl App {
         let Some(sprite) = self.project.doc.sprite_from_selection() else {
             return;
         };
-        let name = format!("{} selection", stem(self.project.file_name().as_ref()));
-        let numbered = (2..).map(|n| format!("{name} {n}.aseprite"));
-        let mut names = std::iter::once(format!("{name}.aseprite")).chain(numbered);
-        let name = names.find(|name| !self.is_name_taken(name));
-        self.add_unsaved(sprite, name);
+        let name = self.free_name(&format!("{} selection", stem(self.project.file_name().as_ref())));
+        self.add_unsaved(sprite, Some(name));
+    }
+
+    /// A file name for a new sprite that no open one has.
+    pub(super) fn free_name(&self, title: &str) -> String {
+        let numbered = (2..).map(|n| format!("{title} {n}.aseprite"));
+        let mut names = std::iter::once(format!("{title}.aseprite")).chain(numbered);
+        names.find(|name| !self.is_name_taken(name)).unwrap_or_default()
     }
 
     /// Opens a copy of the sprite, with one layer if it is `merged`.
