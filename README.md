@@ -434,7 +434,8 @@ often they are made, and turns them off.
   own.
 - **Palettes**: the Palette menu, also behind a button above the colors, has
   presets to choose from, and keeps your own ones. It loads and saves GPL, HEX,
-  PAL, ACT and COL files, and takes the colors out of images and other sprites.
+  PAL, ACT and COL files, and takes the colors out of images and other sprites. A name
+  that ends in .png, .bmp, .tga or .qoi saves an image with a pixel for each color.
   Sorting never changes the artwork. In an indexed sprite, another palette can
   give the artwork the closest colors, or those at the same positions. HEX, ACT and
   COL have no transparency, so transparent colors are left out there.
