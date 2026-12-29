@@ -71,7 +71,7 @@ impl Document {
 
 /// The pixels from each corner to the next and back to the first. Those at the
 /// corners come only once, as faint brushes would show.
-fn around(corners: &[(i32, i32)]) -> Vec<(i32, i32)> {
+pub(crate) fn around(corners: &[(i32, i32)]) -> Vec<(i32, i32)> {
     let next = corners.iter().cycle().skip(1);
     let lines = corners.iter().zip(next).flat_map(|(from, to)| shape::line(*from, *to));
     let mut pixels: Vec<_> = lines.collect();

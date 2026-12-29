@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 use crate::Bounds;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +25,21 @@ impl Shape {
         let (x, y) = if dx.abs() >= dy.abs() { (long, short) } else { (short, long) };
         let sign = |d: i32| if d < 0 { -1 } else { 1 };
         (from.0 + x * sign(dx), from.1 + y * sign(dy))
+    }
+
+    /// The other end of one with `middle` in its middle. For lines from
+    /// [`Self::constrain`], `even` keeps the steps like that all the way.
+    pub fn opposite(self, middle: (i32, i32), end: (i32, i32), even: bool) -> (i32, i32) {
+        let (mut dx, mut dy) = (end.0 - middle.0, end.1 - middle.1);
+        if even && self == Self::Line && dx != 0 && dy != 0 {
+            // Two pixels at a time, the middle one is already half of a step.
+            match dx.abs().cmp(&dy.abs()) {
+                Ordering::Greater => dx -= dx.signum(),
+                Ordering::Less => dy -= dy.signum(),
+                Ordering::Equal => {}
+            }
+        }
+        (middle.0 - dx, middle.1 - dy)
     }
 }
 
@@ -149,5 +166,17 @@ mod tests {
         assert_eq!(to(Shape::Line, (19, 2)), (19, 1));
         assert_eq!(to(Shape::Line, (20, 15)), (21, 15));
         assert_eq!(to(Shape::Line, (10, 10)), (10, 10));
+    }
+
+    #[test]
+    fn around_a_middle() {
+        assert_eq!(Shape::Rectangle.opposite((10, 10), (13, 8), true), (7, 12));
+        assert_eq!(Shape::Line.opposite((10, 10), (17, 12), false), (3, 8));
+        for end in [(19, 14), (2, 13), (13, 3), (15, 15), (10, 4)] {
+            let end = Shape::Line.constrain((10, 10), end);
+            let start = Shape::Line.opposite((10, 10), end, true);
+            assert_eq!(Shape::Line.constrain(start, end), end);
+            assert!(line(start, end).contains(&(10, 10)));
+        }
     }
 }

@@ -521,11 +521,7 @@ impl Document {
                 }
             }
             Shape::Ellipse => {
-                let mut path = shape::ellipse(bounds);
-                if self.picture().is_none() {
-                    path = self.brush.around(path, size);
-                }
-                for (x, y) in path {
+                for (x, y) in self.path_around(shape::ellipse(bounds), size) {
                     self.stamp(x, y, size, pixel);
                 }
             }
@@ -571,6 +567,11 @@ impl Document {
     /// All positions that the brush has to go to along a path.
     pub(crate) fn path(&self, path: Vec<(i32, i32)>, size: i32) -> Vec<(i32, i32)> {
         if self.picture().is_some() { path } else { self.brush.along(path, size) }
+    }
+
+    /// The same if they are in any order.
+    pub(crate) fn path_around(&self, path: Vec<(i32, i32)>, size: i32) -> Vec<(i32, i32)> {
+        if self.picture().is_some() { path } else { self.brush.around(path, size) }
     }
 
     /// Stamps along the line between two points, both ends included.
@@ -1570,7 +1571,7 @@ pub(crate) fn new_layer(sprite: &Sprite, kind: LayerKind, name: &str, level: u16
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Scaling, Transform};
+    use crate::{Figure, Scaling, Transform};
     const RED: Color = [255, 0, 0, 255];
     const BLUE: Color = [0, 0, 255, 255];
 
@@ -2564,7 +2565,11 @@ mod tests {
                         doc.cancel_stroke();
                         assert_eq!(doc.sprite(), &before);
                         let mut corner = || (random(10) as i32 - 2, random(9) as i32 - 2);
-                        doc.draw_shape(shape, corner(), corner(), 2, filled, pixel);
+                        let mut figure = Figure::new(shape, corner(), corner());
+                        if random(2) == 0 {
+                            (figure.radius, figure.angle) = (random(4) as i32, random(180) as f64);
+                        }
+                        doc.draw_figure(&figure, 2, filled, pixel);
                     }
                 }
                 41 | 42 => {

@@ -8,6 +8,7 @@ mod dynamics;
 mod effects;
 mod export;
 mod files;
+mod freehand;
 mod gradient;
 mod handles;
 mod inks;
@@ -26,6 +27,7 @@ mod recent;
 mod references;
 mod resize;
 mod select;
+mod shapes;
 mod slices;
 mod spray;
 mod stabilizer;
@@ -61,6 +63,7 @@ use brushes::Brushes;
 use commands::Command;
 use export::{GifPreview, SheetPreview};
 use files::Files;
+use freehand::Freehand;
 use gradient::{GradientDrag, GradientOptions};
 use handles::{HandleDrag, Turning};
 use references::ReferenceDrag;
@@ -82,6 +85,7 @@ use dynamics::Dynamics;
 use inks::InkSettings;
 use moving::ShiftDrag;
 use select::{EdgeSettings, MoveDrag, SelectDrag};
+use shapes::{Held, RADIUS_WIDTH, ShapeDrag, shape_hint};
 use slices::SliceDrag;
 use spray::SpraySettings;
 use stabilizer::Stabilizer;
@@ -340,18 +344,6 @@ enum Drag {
     Axis(Axis),
 }
 
-/// A shape being drawn. It is drawn anew whenever the pointer moves.
-struct ShapeDrag {
-    shape: Shape,
-    filled: bool,
-    pixel: Pixel,
-    from: (i32, i32),
-    /// The layer and frame it is on.
-    cel: (usize, usize),
-    /// The end, and the size and angle of the brush that it was drawn with.
-    drawn: Option<((i32, i32), (i32, i32))>,
-}
-
 /// A shape being drawn by going around it. It is always closed, and drawn anew
 /// whenever the pointer moves.
 struct ContourDrag {
@@ -428,8 +420,9 @@ pub struct App {
     line_angle: i32,
     brush_size: i32,
     brushes: Brushes,
-    /// Whether strokes leave out the corners of steps.
-    pixel_perfect: bool,
+    freehand: Freehand,
+    /// How round the corners of rectangles are, in pixels.
+    corner_radius: i32,
     dynamics: Dynamics,
     stabilizer: Stabilizer,
     /// Settings to start with the next time.
@@ -512,7 +505,8 @@ impl App {
             line_angle: 45,
             brush_size: 1,
             brushes: Brushes::default(),
-            pixel_perfect: false,
+            freehand: Freehand::default(),
+            corner_radius: 0,
             dynamics: Dynamics::default(),
             stabilizer: Stabilizer::default(),
             used_effects: Vec::new(),
@@ -661,6 +655,7 @@ impl App {
                 self.drag = None;
             }
             self.corner_keys(&ctx);
+            self.shape_keys(&ctx);
             command = self.shortcuts(&ctx);
         }
         egui::Panel::top("bar")
@@ -882,12 +877,15 @@ impl App {
                 self.ink_button(ui);
                 self.brush_size_field(ui);
                 ui.add_space(GAP);
-                crate::widgets::check_box(ui, &mut self.pixel_perfect, "Pixel-perfect")
-                    .on_hover_text("Leaves out the corners of steps, so lines stay thin");
+                self.freehand_buttons(ui);
                 self.stabilizer_button(ui);
                 self.dynamics_button(ui);
                 ui.add_space(GAP);
-                "Shift-click for a line from the last point"
+                if tool == Tool::Eraser && !self.project.doc.places_tiles() {
+                    "The right button replaces the left color with the right one. Shift-click for a line"
+                } else {
+                    "Shift-click for a line from the last point"
+                }
             }
             (
                 Tool::Line
@@ -953,14 +951,16 @@ impl App {
             self.stabilizer_button(ui);
             ui.add_space(GAP);
         }
+        if self.tool.shape() == Some(Shape::Rectangle) {
+            self.radius_field(ui);
+            ui.add_space(GAP);
+        }
         let hint = match self.tool {
-            Tool::Line => "Hold Shift for even steps",
-            Tool::Rectangle | Tool::FilledRectangle => "Hold Shift for a square",
             Tool::Contour => "Draw around a shape. Letting go closes it",
             Tool::Polygon if self.project.corners.is_some() => CORNERS_HINT,
             Tool::Polygon => "Click the corners",
             Tool::Curve => self.curve_hint(),
-            _ => "Hold Shift for a circle",
+            tool => &shape_hint(tool),
         };
         tool_hint(ui, hint);
     }
@@ -1022,6 +1022,7 @@ impl App {
             Tool::Spray => 270.0,
             Tool::Pencil | Tool::Eraser => 266.0,
             Tool::Contour => 114.0,
+            Tool::Rectangle => 144.0 + RADIUS_WIDTH,
             _ => 76.0,
         };
         let turns = self.brush_angle().is_some();
@@ -1076,6 +1077,9 @@ impl App {
         }
         if let Some(Drag::Artwork(drag)) = &self.drag {
             facts.push(format!("Moved {}, {}", drag.by.0, drag.by.1));
+        }
+        if let Some(Drag::Shape(drag)) = &self.drag {
+            facts.push(drag.facts());
         }
         facts.extend(self.hover.map(|(x, y)| format!("X {x}  Y {y}")));
         for fact in facts {
@@ -1337,7 +1341,9 @@ impl App {
             } else {
                 let pixel = self.project.canvas.pixel_at(pos, rect);
                 let modifiers = ui.input(|i| i.modifiers);
-                let picking = self.tool == Tool::Eyedropper || (alt_picks && modifiers.alt);
+                // Alt turns a shape that is being drawn.
+                let shaping = matches!(self.drag, Some(Drag::Shape(_)));
+                let picking = self.tool == Tool::Eyedropper || (alt_picks && modifiers.alt && !shaping);
                 let useless = self.tool == Tool::Gradient && self.project.doc.places_tiles();
                 if self.brushes.taking {
                     ui.set_cursor_icon(egui::CursorIcon::Crosshair);
@@ -1488,14 +1494,14 @@ impl App {
                 if !*drawn || last.at != cell {
                     let dab = self.dab(cell, self.dynamics.level());
                     let doc = &mut self.project.doc;
-                    doc.stroke(*last, dab, paint, self.pixel_perfect);
+                    let from = if self.freehand == Freehand::Dots { dab } else { *last };
+                    doc.stroke(from, dab, paint, self.freehand == Freehand::PixelPerfect);
                     (*last, *drawn) = (dab, true);
                     self.project.last_point = Some((cell, doc.places_tiles()));
                 }
             }
             Some(Drag::Shape(shape)) => {
-                let shift = ui.input(|i| i.modifiers.shift);
-                self.drag_shape(shape, cell, shift);
+                self.drag_shape(shape, cell, Held::now(ui));
             }
             Some(Drag::Artwork(artwork)) => {
                 let shift = ui.input(|i| i.modifiers.shift);
@@ -1629,22 +1635,6 @@ impl App {
         }
     }
 
-    fn drag_shape(&mut self, drag: &mut ShapeDrag, cell: (i32, i32), constrain: bool) {
-        let look = self.brush_look();
-        let doc = &mut self.project.doc;
-        // A key may have gone to another frame meanwhile.
-        if drag.cel != (doc.active_layer(), doc.active_frame()) {
-            return;
-        }
-        let to = if constrain { drag.shape.constrain(drag.from, cell) } else { cell };
-        let new = Some((to, look));
-        if drag.drawn != new {
-            drag.drawn = new;
-            doc.cancel_stroke();
-            doc.draw_shape(drag.shape, drag.from, to, self.brush_size, drag.filled, drag.pixel);
-        }
-    }
-
     fn drag_contour(&mut self, drag: &mut ContourDrag, cell: (i32, i32)) {
         let doc = &mut self.project.doc;
         // A key may have gone to another frame meanwhile.
@@ -1690,16 +1680,7 @@ impl App {
             self.drag = Some(Drag::Slice(self.grab_slice(pos)));
         } else if let Some(shape) = self.tool.shape() {
             self.project.playback = None;
-            let doc = &mut self.project.doc;
-            doc.commit();
-            self.drag = Some(Drag::Shape(ShapeDrag {
-                shape,
-                filled: self.tool.is_filled(),
-                pixel,
-                from: cell,
-                cel: (doc.active_layer(), doc.active_frame()),
-                drawn: None,
-            }));
+            self.drag = Some(Drag::Shape(self.start_shape(shape, cell, pixel)));
         } else if self.tool == Tool::Contour {
             self.project.playback = None;
             let doc = &mut self.project.doc;
@@ -1727,7 +1708,7 @@ impl App {
             self.project.doc.commit();
         } else {
             self.project.playback = None;
-            let pixel = if self.tool == Tool::Eraser {
+            let pixel = if self.tool == Tool::Eraser && !self.replaces_color(secondary) {
                 TRANSPARENT
             } else {
                 pixel

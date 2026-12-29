@@ -2,7 +2,7 @@
 
 use eframe::egui::{Popup, PopupCloseBehavior, Rect, Sense, Ui, pos2, vec2};
 use egui_phosphor::regular as icon;
-use sprite_core::{Brush, DITHER_SIZES, Dab, MAX_BRUSH, Paint, Pixel, Speed, TRANSPARENT};
+use sprite_core::{Brush, DITHER_SIZES, Dab, MAX_BRUSH, Paint, Pixel, Speed};
 
 use super::{App, Tool, theme};
 use crate::widgets::{choices, numbers, switch_row, toggle_button};
@@ -86,10 +86,7 @@ impl App {
 
     /// What a stroke with one of the buttons is drawn with.
     pub(super) fn paint(&self, pixel: Pixel, secondary: bool) -> Paint {
-        if self.tool == Tool::Eraser {
-            return TRANSPARENT.into();
-        }
-        if !self.dynamics.color || !self.has_dynamics() {
+        if self.tool == Tool::Eraser || !self.dynamics.color || !self.has_dynamics() {
             return pixel.into();
         }
         Paint { pixels: [self.pixel(!secondary), pixel], dither: self.dynamics.dither }

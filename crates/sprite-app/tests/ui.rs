@@ -2446,6 +2446,173 @@ fn drawing_shapes() {
     assert_ne!(app(&harness).document().active_cel().get(6, 6), Some(app(&harness).primary()));
 }
 
+/// The colored pixels of the active cel, from the top to the bottom.
+fn colored(harness: &Harness<'_, Option<App>>) -> Vec<(i32, i32)> {
+    let cel = app(harness).document().active_cel();
+    let all = (0..32).flat_map(|y| (0..32).map(move |x| (x, y)));
+    all.filter(|(x, y)| cel.get(*x, *y).unwrap()[3] != 0).collect()
+}
+
+/// The columns and rows from the first to the last colored pixel.
+fn extent(harness: &Harness<'_, Option<App>>) -> ((i32, i32), (i32, i32)) {
+    let all = colored(harness);
+    let side = |of: fn(&(i32, i32)) -> i32| {
+        (all.iter().map(of).min().unwrap(), all.iter().map(of).max().unwrap())
+    };
+    (side(|at| at.0), side(|at| at.1))
+}
+
+fn hold(harness: &mut Harness<'_, Option<App>>, modifiers: Modifiers) {
+    harness.event(Event::ModifiersChanged(modifiers));
+    harness.run();
+}
+
+fn hold_key(harness: &mut Harness<'_, Option<App>>, key: Key, pressed: bool) {
+    harness.event(Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE });
+    harness.run();
+}
+
+fn point(harness: &mut Harness<'_, Option<App>>, x: i32, y: i32) {
+    harness.event(Event::PointerMoved(at(harness, x, y)));
+    harness.run();
+}
+
+#[test]
+fn keys_change_a_shape_while_it_is_drawn() {
+    let mut harness = harness();
+    press(&mut harness, Modifiers::NONE, Key::U);
+    let start = at(&harness, 12, 12);
+    button(&mut harness, start, true);
+    point(&mut harness, 15, 14);
+    assert_eq!(extent(&harness), ((12, 15), (12, 14)));
+
+    // From the middle, also as a square.
+    hold(&mut harness, Modifiers::COMMAND);
+    assert_eq!(extent(&harness), ((9, 15), (10, 14)));
+    hold(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!(extent(&harness), ((9, 15), (9, 15)));
+    hold(&mut harness, Modifiers::NONE);
+    assert_eq!(extent(&harness), ((12, 15), (12, 14)));
+
+    // Moves all of it, and then goes on from there.
+    hold_key(&mut harness, Key::Space, true);
+    point(&mut harness, 10, 20);
+    assert_eq!(extent(&harness), ((7, 10), (18, 20)));
+    hold_key(&mut harness, Key::Space, false);
+    assert_eq!(extent(&harness), ((7, 10), (18, 20)));
+    point(&mut harness, 15, 24);
+    assert_eq!(extent(&harness), ((7, 15), (18, 24)));
+
+    // A quarter turn, from the right of the middle to above it.
+    point(&mut harness, 17, 22);
+    assert_eq!(extent(&harness), ((7, 17), (18, 22)));
+    hold(&mut harness, Modifiers::ALT);
+    assert_eq!(extent(&harness), ((7, 17), (18, 22)));
+    point(&mut harness, 14, 15);
+    assert_eq!(extent(&harness), ((10, 14), (15, 25)));
+    // Letting go of the key leaves it alone, until the pointer goes on.
+    hold(&mut harness, Modifiers::NONE);
+    assert_eq!(extent(&harness), ((10, 14), (15, 25)));
+    point(&mut harness, 15, 15);
+    assert_eq!(extent(&harness), ((9, 15), (15, 25)));
+    let end = at(&harness, 15, 15);
+    button(&mut harness, end, false);
+    assert_eq!(app(&harness).tool(), Tool::Rectangle);
+
+    // One step to undo, and nothing else has happened.
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert!(!app(&harness).document().can_undo());
+    assert!(colored(&harness).is_empty());
+}
+
+#[test]
+fn rectangles_with_round_corners() {
+    let mut harness = harness();
+    press(&mut harness, Modifiers::NONE, Key::U);
+    let (start, end) = (at(&harness, 4, 4), at(&harness, 20, 16));
+    button(&mut harness, start, true);
+    point(&mut harness, 20, 16);
+    assert!(colored(&harness).contains(&(4, 4)));
+    // The key does not open the dialog that it is for otherwise.
+    hold_key(&mut harness, Key::C, true);
+    point(&mut harness, 17, 13);
+    hold_key(&mut harness, Key::C, false);
+    let rounded = colored(&harness);
+    assert!(!rounded.contains(&(4, 4)) && rounded.contains(&(4, 10)) && rounded.contains(&(12, 16)));
+    assert_eq!(extent(&harness), ((4, 20), (4, 16)));
+    let release = at(&harness, 17, 13);
+    button(&mut harness, release, false);
+    assert_eq!(colored(&harness), rounded);
+
+    // The next one has the same corners, and they can be set.
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    button(&mut harness, start, true);
+    button(&mut harness, end, false);
+    assert_eq!(colored(&harness), rounded);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    type_into(&mut harness, Role::SpinButton, "Corners", "0");
+    stroke(&mut harness, (4, 4), (20, 16));
+    assert!(colored(&harness).contains(&(4, 4)));
+}
+
+#[test]
+fn the_right_button_of_the_eraser_replaces_one_color() {
+    let mut harness = harness();
+    let left = app(&harness).primary();
+    stroke(&mut harness, (4, 6), (12, 6));
+    press(&mut harness, Modifiers::NONE, Key::X);
+    let right = app(&harness).primary();
+    stroke(&mut harness, (4, 8), (12, 8));
+    press(&mut harness, Modifiers::NONE, Key::X);
+    assert_eq!(app(&harness).primary(), left);
+    assert_ne!(left, right);
+
+    press(&mut harness, Modifiers::NONE, Key::E);
+    let get = |harness: &Harness<'_, Option<App>>, x, y| app(harness).document().active_cel().get(x, y).unwrap();
+    for y in 5..=8 {
+        let (from, to) = (at(&harness, 4, y), at(&harness, 8, y));
+        right_drag(&mut harness, from, to);
+    }
+    // Only what had the left color has changed.
+    assert_eq!((get(&harness, 6, 6), get(&harness, 11, 6)), (right, left));
+    assert_eq!((get(&harness, 6, 5), get(&harness, 6, 7), get(&harness, 6, 8)), (TRANSPARENT, TRANSPARENT, right));
+    // The left button still erases everything.
+    stroke(&mut harness, (6, 6), (12, 6));
+    assert_eq!((get(&harness, 5, 6), get(&harness, 6, 6), get(&harness, 11, 6)), (right, TRANSPARENT, TRANSPARENT));
+}
+
+#[test]
+fn dots_leave_gaps() {
+    let mut harness = harness();
+    let draw = |harness: &mut Harness<'_, Option<App>>| {
+        let (start, end) = (at(harness, 3, 5), at(harness, 20, 5));
+        button(harness, start, true);
+        for x in [8, 14, 20] {
+            point(harness, x, 5);
+        }
+        button(harness, end, false);
+    };
+    click(&mut harness, "Dots");
+    draw(&mut harness);
+    assert_eq!(colored(&harness), [(3, 5), (8, 5), (14, 5), (20, 5)]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert!(colored(&harness).is_empty());
+
+    // Saved brushes can bring it back.
+    click(&mut harness, "Brushes");
+    click(&mut harness, "Free place 1");
+    harness.get_by_role_and_label(Role::CheckBox, "Kind of line").click();
+    harness.run();
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    click(&mut harness, "Connected line");
+    draw(&mut harness);
+    assert_eq!(colored(&harness).len(), 18);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::ALT, Key::Num1);
+    draw(&mut harness);
+    assert_eq!(colored(&harness).len(), 4);
+}
+
 #[test]
 fn drawing_symmetrically() {
     let mut harness = harness();
@@ -3512,6 +3679,22 @@ fn screenshots() {
     harness.get_by_role_and_label(Role::Button, "Rectangle").click();
     harness.run();
     save(&mut harness, "shapes.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    type_into(&mut harness, Role::SpinButton, "Corners", "3");
+    let (from, to) = (at(&harness, 15, 2), at(&harness, 28, 10));
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(to));
+    harness.run();
+    harness.event(Event::ModifiersChanged(Modifiers::ALT));
+    harness.event(Event::PointerMoved(at(&harness, 28, 2)));
+    harness.run();
+    save(&mut harness, "shapes-turned.png");
+    button(&mut harness, to, false);
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    type_into(&mut harness, Role::SpinButton, "Corners", "0");
+    harness.get_by_role_and_label(Role::Button, "Rectangle").click();
+    harness.run();
     click(&mut harness, "Filled Rectangle");
     harness.event(Event::PointerMoved(at(&harness, 9, 9)));
     harness.run();
