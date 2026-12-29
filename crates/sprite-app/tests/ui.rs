@@ -2151,6 +2151,47 @@ fn sprites_have_properties() {
 }
 
 #[test]
+fn pixels_can_have_any_ratio() {
+    let mut harness = harness();
+    let ratio = |harness: &Harness<'_, Option<App>>| {
+        let size = app(harness).sprite_rect().size();
+        size.x / size.y
+    };
+    press(&mut harness, Modifiers::COMMAND, Key::N);
+    assert!(harness.query_by_label("Pixel width").is_none());
+    click(&mut harness, "Other");
+    type_into(&mut harness, Role::SpinButton, "Pixel width", "5");
+    type_into(&mut harness, Role::SpinButton, "Pixel height", "6");
+    click(&mut harness, "Create");
+    assert_eq!(app(&harness).document().sprite().pixel_shape().size(), (5, 6));
+    assert!((ratio(&harness) - 5.0 / 6.0).abs() < 0.01);
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::E);
+    click(&mut harness, "Keep pixels 5:6");
+    harness.get_by_label("Preview, 160 × 192 px");
+    click(&mut harness, "Cancel");
+
+    // The dialog shows what there is, and 10:5 is nothing new.
+    press(&mut harness, Modifiers::COMMAND, Key::P);
+    type_into(&mut harness, Role::SpinButton, "Pixel width", "10");
+    type_into(&mut harness, Role::SpinButton, "Pixel height", "5");
+    click(&mut harness, "Apply");
+    assert_eq!(ratio(&harness), 2.0);
+    // Even the most extreme ones only look strange.
+    for (width, height) in [("255", "1"), ("1", "255")] {
+        press(&mut harness, Modifiers::COMMAND, Key::P);
+        click(&mut harness, "Other");
+        type_into(&mut harness, Role::SpinButton, "Pixel width", width);
+        type_into(&mut harness, Role::SpinButton, "Pixel height", height);
+        click(&mut harness, "Apply");
+        assert!(ratio(&harness).is_finite());
+    }
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(app(&harness).document().sprite().pixel_shape().size(), (5, 6));
+}
+
+#[test]
 fn pixels_can_be_wide_or_high() {
     let mut harness = harness();
     let shape = |harness: &mut Harness<'_, Option<App>>, name: &str| {

@@ -2,15 +2,18 @@
 
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{Ui, Vec2};
+use eframe::egui::Ui;
 use serde::{Deserialize, Serialize};
-use sprite_core::{Color, Document, MAX_SIZE, Sprite};
+use sprite_core::{Color, Document, MAX_SIZE, PixelShape, Sprite, SpriteProperties};
 
-use super::{App, Dialog, dialog_buttons, enter_pressed, size_fields, size_preview, theme};
-use crate::widgets::{choices, color32};
+use super::{App, Dialog, dialog_buttons, enter_pressed, pixel_shapes::{ShapeChoice, shape_fields}, size_fields, size_preview, theme};
+use crate::{canvas::shape_size, widgets::{choices, color32}};
 
 /// Square sizes offered for a new sprite.
 const SIZE_PRESETS: [u32; 5] = [16, 32, 64, 128, 256];
+
+/// Room for all shapes of pixels next to each other.
+const WIDTH: f32 = 420.0;
 
 /// What a new sprite is filled with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -31,9 +34,10 @@ pub(super) struct NewSettings {
     size: Option<[u32; 2]>,
     indexed: bool,
     background: Background,
+    pixels: ShapeChoice,
 }
 
-fn new_sprite(size: [u32; 2], palette: &[Color], indexed: bool, background: Option<Color>) -> Sprite {
+fn new_sprite(size: [u32; 2], palette: &[Color], indexed: bool, background: Option<Color>, pixel_shape: PixelShape) -> Sprite {
     let mut doc = Document::from_sprite(Sprite::new(size[0], size[1]).with_palette(palette));
     if let Some(color) = background {
         doc.set_background_color(color);
@@ -42,6 +46,7 @@ fn new_sprite(size: [u32; 2], palette: &[Color], indexed: bool, background: Opti
     if indexed {
         doc.convert_to_indexed();
     }
+    doc.set_sprite_properties(SpriteProperties { pixel_shape, ..doc.sprite().properties() });
     doc.sprite().clone()
 }
 
@@ -70,9 +75,10 @@ impl App {
     pub(super) fn new_dialog(&mut self, ui: &mut Ui, width: &mut u32, height: &mut u32, folder: Option<&Path>) -> bool {
         let enter = enter_pressed(ui.ctx());
         let muted = theme::colors().muted;
+        ui.set_width(WIDTH);
         ui.heading("New sprite");
         ui.add_space(4.0);
-        let canvas = size_preview(ui, *width, *height, Vec2::splat(1.0));
+        let canvas = size_preview(ui, *width, *height, shape_size(self.new_sprite.pixels.shape()));
         if let Some(color) = self.new_background() {
             ui.painter().rect_filled(canvas, 0.0, color32(color));
         }
@@ -101,13 +107,15 @@ impl App {
         if let Some(choice) = choices(ui, &["None", "White", "Black", "Current"], selected, 6.0) {
             settings.background = kinds[choice];
         }
+        ui.add_space(4.0);
+        shape_fields(ui, &mut settings.pixels);
         ui.add_space(12.0);
 
         let (create, cancel) = dialog_buttons(ui, "Create", enter);
         if create {
             let size = [*width, *height];
             self.new_sprite.size = Some(size);
-            let sprite = new_sprite(size, &self.default_palette, self.new_sprite.indexed, self.new_background());
+            let sprite = new_sprite(size, &self.default_palette, self.new_sprite.indexed, self.new_background(), self.new_sprite.pixels.shape());
             match folder {
                 Some(folder) => self.new_file(folder, &sprite),
                 None => self.add_project(sprite, None, None),
@@ -124,18 +132,19 @@ mod tests {
     #[test]
     fn new_sprites_are_as_asked_for() {
         let palette = Sprite::new(1, 1).palette().to_vec();
-        assert_eq!(new_sprite([3, 5], &palette, false, None), Sprite::new(3, 5));
+        assert_eq!(new_sprite([3, 5], &palette, false, None, PixelShape::Square), Sprite::new(3, 5));
         let color = [12, 34, 56, 255];
         for indexed in [false, true] {
-            let sprite = new_sprite([3, 5], &palette, indexed, Some(color));
+            let sprite = new_sprite([3, 5], &palette, indexed, Some(color), PixelShape::of(5, 6));
+            assert_eq!(sprite.pixel_shape(), PixelShape::Other(5, 6));
             assert_eq!((sprite.width(), sprite.height(), sprite.is_indexed()), (3, 5, indexed));
             assert!(sprite.has_background());
             assert!(sprite.flatten(0).pixels().iter().all(|pixel| *pixel == color));
         }
-        assert!(new_sprite([3, 5], &palette, true, None).flatten(0).is_blank());
+        assert!(new_sprite([3, 5], &palette, true, None, PixelShape::Square).flatten(0).is_blank());
 
         // Indexed ones have an entry for what is transparent as well.
-        let sprite = new_sprite([3, 5], &[color], true, None);
+        let sprite = new_sprite([3, 5], &[color], true, None, PixelShape::Square);
         assert_eq!(sprite.palette(), [[0; 4], color]);
         assert!(sprite.is_transparent_index(0));
     }

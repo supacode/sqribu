@@ -832,11 +832,15 @@ fn shape_of(sprite: &Sprite, keep: bool) -> PixelShape {
 fn shape_box(ui: &mut Ui, sprite: &Sprite, keep: &mut bool) {
     let (label, hint) = match sprite.pixel_shape() {
         PixelShape::Square => return,
-        PixelShape::Wide => ("Keep pixels double-wide", "Makes the image twice as wide"),
-        PixelShape::High => ("Keep pixels double-high", "Makes the image twice as high"),
+        PixelShape::Wide => ("Keep pixels double-wide".to_owned(), "Makes the image twice as wide".to_owned()),
+        PixelShape::High => ("Keep pixels double-high".into(), "Makes the image twice as high".into()),
+        PixelShape::Other(width, height) => (
+            format!("Keep pixels {width}:{height}"),
+            format!("Every pixel of the sprite takes {width} × {height} pixels of the image"),
+        ),
     };
     ui.add_space(4.0);
-    check_box(ui, keep, label).on_hover_text(hint);
+    check_box(ui, keep, &label).on_hover_text(hint);
 }
 
 pub(super) fn number_field(ui: &mut Ui, width: f32, label: &str, field: egui::DragValue<'_>) -> egui::Response {
