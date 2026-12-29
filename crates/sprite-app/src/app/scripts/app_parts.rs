@@ -7,9 +7,17 @@ use super::{
     host,
     ids::{API_VERSION, VERSION, Version},
     palettes::Palette,
+    parts::{SpriteRef, or_nil},
+    tags,
 };
 
 pub(super) fn fields<F: UserDataFields<AppObject>>(fields: &mut F) {
+    for name in ["tag", "activeTag"] {
+        fields.add_field_method_get(name, |lua, _| {
+            let tag = host::with(|app| Ok(SpriteRef::active(app).and_then(|sprite| tags::active(sprite, app.document()))))?;
+            or_nil(lua, tag)
+        });
+    }
     fields.add_field_method_get("defaultPalette", |_, _| {
         host::with(|app| Ok(Palette::Own(app.default_palette.clone(), Default::default())))
     });

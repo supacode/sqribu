@@ -1,8 +1,21 @@
 //! Changing several slices together.
 
-use crate::{Bounds, Document, SliceKey, UserData, document::{Merge, copy_name}};
+use crate::{Bounds, Document, Slice, SliceKey, UserData, document::{Merge, copy_name}};
 
 impl Document {
+    /// Adds a slice on top, as it is, and returns its position.
+    pub fn put_slice(&mut self, slice: Slice) -> usize {
+        self.named("New Slice").edit(None, |state| state.sprite.slices.push(slice));
+        self.sprite().slices.len() - 1
+    }
+
+    /// Changes anything about a slice.
+    pub fn set_slice(&mut self, index: usize, slice: Slice) {
+        if self.sprite().slices[index] != slice {
+            self.named("Change Slice").edit(None, |state| state.sprite.slices[index] = slice);
+        }
+    }
+
     /// Changes where slices are, from their last keys up to the active frame on.
     pub fn set_slice_keys(&mut self, keys: &[(usize, SliceKey)]) {
         let (frame, slices) = (self.active_frame(), self.sprite().slices());
@@ -109,6 +122,34 @@ mod tests {
         }
         doc.commit();
         doc
+    }
+
+    #[test]
+    fn slices_can_be_put_anywhere() {
+        let mut doc = Document::new(8, 8);
+        let index = doc.put_slice(Slice::new("a".into(), [1, 2, 3, 255], Bounds { x: i32::MIN, y: 2, width: i32::MAX, height: -3 }));
+        assert!(doc.sprite().slices()[index].keys()[0].bounds.is_empty());
+        let mut slice = doc.sprite().slices()[index].clone();
+        slice.keys[0].frame = 3;
+        slice.change_first_key(|key| {
+            key.bounds = Bounds { x: 1, y: 2, width: 3, height: 4 };
+            key.pivot = Some((i32::MAX, 0));
+        });
+        let keys: Vec<_> = slice.keys().iter().map(|key| (key.frame, key.bounds.x, key.pivot.is_some())).collect();
+        assert_eq!(keys, [(0, 1, true), (3, -crate::slice::MAX_EXTENT, true)]);
+        doc.set_slice(index, slice);
+        doc.undo();
+        assert_eq!(doc.sprite().slices()[index].keys().len(), 1);
+    }
+
+    #[test]
+    fn slices_that_were_never_put_anywhere_are_not_saved() {
+        let mut doc = Document::new(8, 8);
+        for bounds in [Bounds::default(), Bounds { x: 1, y: 1, width: 0, height: 0 }] {
+            doc.put_slice(Slice::new("a".into(), [1, 2, 3, 255], bounds));
+        }
+        let again = crate::decode_aseprite(&crate::encode_aseprite(doc.sprite())).unwrap().sprite;
+        assert_eq!(again.slices().len(), 1);
     }
 
     #[test]

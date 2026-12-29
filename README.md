@@ -644,6 +644,10 @@ Scripts in Lua can use these parts of a sprite and of Sprite:
   `Palette{ fromFile="sea.gpl" }` and `Palette{ fromResource="DB32" }` make one that no sprite has.
   They have `getColor`, `setColor`, `resize` and `saveAs`. New sprites start with
   `app.defaultPalette`.
+- **Tags and slices**: `sprite.tags` and `sprite.slices` list them, `sprite:newTag(1, 4)` and
+  `sprite:newSlice(0, 0, 16, 16)` add one, and `deleteTag` and `deleteSlice` take one or its
+  name. `app.tag` is the innermost tag at the active frame. Slices have the position of the
+  first frame.
 
 ## Command line
 

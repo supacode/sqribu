@@ -1,4 +1,4 @@
-//! What a sprite has besides its artwork: palettes.
+//! What a sprite has besides its artwork: palettes, tags and slices.
 
 use mlua::{UserDataFields, UserDataMethods};
 use sprite_core::Document;
@@ -6,6 +6,7 @@ use sprite_core::Document;
 use super::{
     palettes,
     parts::SpriteRef,
+    slices, tags,
 };
 
 impl SpriteRef {
@@ -22,8 +23,12 @@ impl SpriteRef {
 
 pub(super) fn fields<F: UserDataFields<SpriteRef>>(fields: &mut F) {
     palettes::sprite_fields(fields);
+    tags::sprite_fields(fields);
+    slices::sprite_fields(fields);
 }
 
 pub(super) fn methods<M: UserDataMethods<SpriteRef>>(methods: &mut M) {
     palettes::sprite_methods(methods);
+    tags::sprite_methods(methods);
+    slices::sprite_methods(methods);
 }

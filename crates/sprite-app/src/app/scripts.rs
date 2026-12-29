@@ -15,8 +15,10 @@ mod ids;
 mod lists;
 mod palettes;
 mod parts;
+mod slices;
 mod sprite_parts;
 mod stand_in;
+mod tags;
 
 use std::{
     cell::Cell,
