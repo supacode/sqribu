@@ -5,8 +5,8 @@ use std::{
 
 use crate::{
     BlendMode, Bounds, Brush, CelRange, Color, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
-    MAX_TILE_SIZE, MAX_TILES, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Symmetry, Tile, Tileset, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, picture::{ImageBrush, Painting}, cels::{self, Cels}, clip::Floating, layers::Solo, placement::Enlarged, shape, symmetry::Mirror,
+    MAX_TILES, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
+    Symmetry, Tile, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, picture::{ImageBrush, Painting}, cels::{self, Cels}, clip::Floating, layers::Solo, placement::Enlarged, shape, symmetry::Mirror,
 };
 
 struct PixelChange {
@@ -888,11 +888,7 @@ impl Document {
             tileset: existing.unwrap_or(tilesets.len()),
         };
         if existing.is_none() {
-            let name = unused_name("Tileset", tilesets.len() + 1, |name| {
-                tilesets.iter().any(|t| t.name == name)
-            });
-            let size = |side: u32| side.clamp(1, MAX_TILE_SIZE);
-            let new = Tileset::new(name, size(tile_width), size(tile_height));
+            let new = self.state.sprite.new_tileset(tile_width, tile_height);
             self.edit(None, |state| state.sprite.tilesets.push(new));
             // Adding the layer belongs to the same undo step.
             Self::insert(&mut self.state, kind, "Tilemap");

@@ -7,11 +7,11 @@ use std::{
 };
 
 use crate::{
-    BlendMode, Color, Document, Image, LayerKind, Pixel, Sprite, blend::blend, cels::Cels,
+    BlendMode, Color, Document, Image, LayerKind, Pixel, Sprite, blend::blend, canvas::picture_of, cels::Cels,
     document::unused_name,
 };
 
-const NAME: &str = "Background";
+pub(crate) const NAME: &str = "Background";
 
 /// The color without its transparency. Nothing at all is black.
 pub(crate) fn solid([r, g, b, a]: Color) -> Color {
@@ -137,7 +137,7 @@ impl Document {
     pub fn can_make_background(&self, layer: usize) -> bool {
         let sprite = self.sprite();
         !sprite.has_background()
-            && sprite.layers[layer].kind == LayerKind::Image
+            && matches!(sprite.layers[layer].kind, LayerKind::Image | LayerKind::Tilemap { .. })
             && !sprite.is_locked(layer)
     }
 
@@ -151,15 +151,22 @@ impl Document {
         self.edit(None, |state| {
             let sprite = &mut state.sprite;
             let mut background = sprite.layers.remove(layer);
+            let tileset = background.tileset();
             for frame in background.cels.firsts() {
                 let opacity = crate::blend::scale_u8(background.opacity, background.cels.opacity(frame));
-                let image = sprite.image_over(color, &background.cels[frame], opacity);
-                background.cels[frame] = Arc::new(image);
+                let mut image = Arc::clone(&background.cels[frame]);
+                if let Some(tileset) = tileset {
+                    let size = (sprite.width, sprite.height);
+                    image = Arc::new(picture_of(&sprite.tilesets[tileset], &image, size));
+                }
+                background.cels[frame] = Arc::new(sprite.image_over(color, &image, opacity));
             }
+            background.kind = LayerKind::Image;
             background.name = NAME.into();
             background.background = true;
             (background.level, background.opacity, background.blend) = (0, 255, BlendMode::Normal);
             sprite.layers.insert(0, background);
+            sprite.drop_tilesets(tileset.into_iter().collect());
             state.layer = 0;
         });
     }
