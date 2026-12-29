@@ -40,6 +40,16 @@ impl TryFrom<Stored> for OwnPattern {
     }
 }
 
+/// The pattern that an image stands for.
+pub(crate) fn read_pattern(path: &Path) -> Result<DitherMatrix, String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let (sprite, _) = images::decode(path, &bytes)?;
+    if sprite.width().max(sprite.height()) > MAX_DITHER {
+        return Err(format!("A pattern can be up to {MAX_DITHER} × {MAX_DITHER} pixels."));
+    }
+    DitherMatrix::from_sprite(&sprite).ok_or_else(|| "All pixels of the image are the same.".into())
+}
+
 impl App {
     /// Uses an image as the pattern for mixing colors.
     pub fn load_dither_pattern(&mut self, path: &Path) -> Result<(), String> {
@@ -49,12 +59,7 @@ impl App {
 
 impl ConversionSettings {
     fn load_pattern(&mut self, path: &Path) -> Result<(), String> {
-        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-        let (sprite, _) = images::decode(path, &bytes)?;
-        if sprite.width().max(sprite.height()) > MAX_DITHER {
-            return Err(format!("A pattern can be up to {MAX_DITHER} × {MAX_DITHER} pixels."));
-        }
-        let matrix = DitherMatrix::from_sprite(&sprite).ok_or("All pixels of the image are the same.")?;
+        let matrix = read_pattern(path)?;
         self.own_pattern = Some(OwnPattern { name: stem(path), matrix });
         Ok(())
     }
