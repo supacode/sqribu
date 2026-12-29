@@ -38,6 +38,7 @@ mod projects;
 mod recent;
 mod references;
 mod resize;
+mod screen;
 mod select;
 mod shapes;
 mod slices;
@@ -502,6 +503,8 @@ pub struct App {
     playback: PlaybackSettings,
     /// The same for the preview.
     viewer: ViewerSettings,
+    /// When everything but the canvas was hidden, if it is.
+    only_canvas: Option<f64>,
     dimming: Dimming,
     display: Display,
     grid_view: GridView,
@@ -605,6 +608,7 @@ impl App {
             onion: Onion::default(),
             playback: PlaybackSettings::default(),
             viewer: ViewerSettings::default(),
+            only_canvas: None,
             dimming: Dimming::default(),
             display: Display::default(),
             grid_view: GridView::default(),
@@ -795,17 +799,22 @@ impl App {
             self.corner_keys(&ctx);
             self.text_keys(&ctx);
             self.shape_keys(&ctx);
+            self.follow_escape(&ctx, popup_open);
             command = self.shortcuts(&ctx);
         }
-        egui::Panel::top("bar")
-            .exact_size(theme::BAR_HEIGHT)
-            .frame(
-                egui::Frame::new()
-                    .fill(theme::colors().window)
-                    .inner_margin(vec2(GAP, 0.0)),
-            )
-            .show_separator_line(false)
-            .show(ui, |ui| self.top_bar(ui, &mut command));
+        // For all of this pass, whatever the menus say.
+        let only_canvas = self.shows_only_canvas();
+        if !only_canvas {
+            egui::Panel::top("bar")
+                .exact_size(theme::BAR_HEIGHT)
+                .frame(
+                    egui::Frame::new()
+                        .fill(theme::colors().window)
+                        .inner_margin(vec2(GAP, 0.0)),
+                )
+                .show_separator_line(false)
+                .show(ui, |ui| self.top_bar(ui, &mut command));
+        }
         self.advance_playback(&ctx);
         self.follow_files(&ctx);
         let busy = self.drag.is_some() || ctx.input(|i| i.pointer.any_down());
@@ -815,13 +824,15 @@ impl App {
             self.keep_open();
         }
         self.redraw(&ctx);
-        self.around_sections(ui, &mut command);
+        if !only_canvas {
+            self.around_sections(ui, &mut command);
+        }
         let gutter = theme::GUTTER as i8;
         // The bars above and below bring their own space.
-        let around = egui::Margin::symmetric(gutter, 0);
+        let around = egui::Margin::symmetric(if only_canvas { 0 } else { gutter }, 0);
         egui::CentralPanel::no_frame()
             .frame(egui::Frame::new().fill(theme::colors().window).inner_margin(around))
-            .show(ui, |ui| self.sections(ui, popup_open));
+            .show(ui, |ui| if only_canvas { self.canvas_area(ui, popup_open) } else { self.sections(ui, popup_open) });
 
         let command = command.or(self.command.take());
         if let Some(command) = command {
@@ -1440,7 +1451,9 @@ impl App {
         self.prepare_brush(None);
         // The tools cover the rest.
         let mut clear = rect.shrink(GAP);
-        clear.max.y -= self.dock_height() + GAP;
+        if !self.shows_only_canvas() {
+            clear.max.y -= self.dock_height() + GAP;
+        }
         // Changing the zoom while something is being resized would be jumpy.
         let settled = !ui.input(|i| i.pointer.any_down());
         let dt = ui.input(|i| i.stable_dt);
@@ -1571,7 +1584,11 @@ impl App {
                 self.hover = inside.then_some(pixel);
             }
         }
-        self.dock(ui);
+        if self.shows_only_canvas() {
+            self.only_canvas_hint(ui);
+        } else {
+            self.dock(ui);
+        }
     }
 
     /// Mouse wheel and pinch zoom; trackpad scrolling pans.
@@ -1930,7 +1947,7 @@ impl App {
         if self.run_for_files(command) {
             return;
         }
-        if self.type_before(command) {
+        if self.type_before(command) || self.bring_back_for(command) {
             return;
         }
         if !command.is_instant() {
@@ -2209,6 +2226,8 @@ impl App {
             Command::SetUpPreview(setting) => self.set_up_preview(setting, ctx),
             Command::ZoomPreview { closer } => self.zoom_preview(closer),
             Command::FitPreview => self.fit_preview(),
+            Command::ToggleFullScreen => self.toggle_full_screen(ctx),
+            Command::ToggleOnlyCanvas => self.toggle_only_canvas(ctx),
             Command::ToggleTimeline => {
                 self.show_timeline(!self.layout.is_open(Section::Timeline));
             }

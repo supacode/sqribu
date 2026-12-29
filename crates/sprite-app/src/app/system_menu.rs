@@ -375,6 +375,7 @@ fn key_equivalent(shortcut: KeyboardShortcut) -> Option<(String, NSEventModifier
         Key::F7 => "\u{F70A}".to_owned(),
         Key::F9 => "\u{F70C}".to_owned(),
         Key::F10 => "\u{F70D}".to_owned(),
+        Key::F11 => "\u{F70E}".to_owned(),
         Key::Equals => "=".to_owned(),
         Key::Minus => "-".to_owned(),
         Key::Slash => "/".to_owned(),
