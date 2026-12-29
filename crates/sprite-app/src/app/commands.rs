@@ -119,6 +119,8 @@ pub(super) enum Command {
     PasteColors { after: Option<usize> },
     /// Whether indexed artwork looks the same after moving colors.
     ToggleKeepArtwork,
+    /// Gives the artwork the entries that look like the former ones.
+    RemapArtwork,
     /// Those that the artwork has, or all others.
     SelectColors { used: bool },
     /// Whether every layer has an ID that is saved with it.
@@ -696,6 +698,7 @@ impl Command {
             Self::CopyColors => "Copy Colors",
             Self::PasteColors { .. } => "Paste Colors",
             Self::ToggleKeepArtwork => "Keep Artwork When Moving Colors",
+            Self::RemapArtwork => "Remap Artwork to Its Former Colors",
             Self::SelectColors { used: true } => "Select Used Colors",
             Self::SelectColors { used: false } => "Select Unused Colors",
             Self::ToggleLayerIds => "Unique Layer IDs",
@@ -931,6 +934,7 @@ impl Command {
             Self::CopyColors => icon::COPY,
             Self::PasteColors { .. } => icon::CLIPBOARD,
             Self::ToggleKeepArtwork => icon::LINK_SIMPLE,
+            Self::RemapArtwork => icon::PAINT_ROLLER,
             Self::SelectColors { used: true } => icon::SELECTION_ALL,
             Self::SelectColors { used: false } => icon::SELECTION,
             Self::SortPalette(_) => icon::SORT_ASCENDING,
@@ -1255,6 +1259,7 @@ impl App {
             Command::CutColors => self.can_run(Command::CopyColors) && self.can_run(Command::DeleteColors),
             Command::CopyColors => !self.chosen_colors().is_empty(),
             Command::PasteColors { .. } => doc.can_add_palette_color(),
+            Command::RemapArtwork => doc.can_remap_artwork(),
             Command::DuplicateLayer => doc.can_duplicate_layers(&self.selected_layers()),
             Command::LayerFromSelection { cut } => doc.can_make_layer(&self.selected_layers(), cut),
             Command::MergeLayers => doc.can_merge_layers(&self.selected_layers()),

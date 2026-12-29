@@ -325,6 +325,9 @@ Reloading is an undo step, so nothing that was drawn is lost.
   sprites, and as hex codes with other programs; pasted colors go after the selected
   ones. Artwork in an indexed sprite looks the same after that, unless you switch off
   "Keep Artwork When Moving Colors" in the Palette menu.
+- **Remapping**: when the palette of an indexed sprite was changed or reordered and the
+  artwork looks different, "Remap Artwork to Its Former Colors" in the Palette menu gives
+  it the colors it had before, or the closest ones that are there now.
 - **Frames as images** (File → Export): export the current frame as PNG, BMP, TGA or QOI, with
   everything visible or a single layer. It can be enlarged up to 20 times, or reduced to
   a half or less. Indexed sprites keep their palette where the format allows it, and the

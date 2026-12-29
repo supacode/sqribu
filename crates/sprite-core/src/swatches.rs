@@ -5,7 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use crate::{Color, ColorMode, Document, MAX_INDEXED, Pixel, Sprite, color_mode::index_pixel};
+use crate::{Color, ColorMode, Document, MAX_INDEXED, Pixel, Sprite, TRANSPARENT, color_mode::index_pixel};
 
 /// Where the entries of a palette are after a change.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -48,6 +48,11 @@ impl Sprite {
                 self.map_pixels(|pixel| if pixel[3] == 0 { pixel } else { pixels[usize::from(pixel[0])] });
             }
         }
+        self.former_colors = None;
+        if old.former_colors.is_some() {
+            let former = |(color, before): &(Color, Option<usize>)| before.map_or(*color, |i| old.former_color(i));
+            self.keep_former(entries.iter().map(former).collect());
+        }
         let added = (0..entries.len()).filter(|new| entries[*new].1.is_none()).collect();
         Rearranged { places, added }
     }
@@ -67,11 +72,36 @@ impl Sprite {
             let entry = entries.remove(now);
             entries.insert(fixed, entry);
         }
+        let former = self.all_former_colors();
         // What only refers to places does not care about them.
         self.color_mode = ColorMode::Rgb;
         let rearranged = self.rebuild_palette(&entries);
         self.color_mode = ColorMode::Indexed { transparent };
+        self.keep_former(former);
         rearranged
+    }
+
+    /// What pixels using an entry were meant to look like.
+    fn former_color(&self, index: usize) -> Color {
+        let former = self.former_colors.as_ref().and_then(|former| former.get(index));
+        former.or(self.palette.get(index).filter(|_| !self.is_transparent_index(index))).copied().unwrap_or(TRANSPARENT)
+    }
+
+    /// That of every entry, to be given to [`Self::keep_former`] after changing
+    /// the palette without the pixels.
+    pub(crate) fn all_former_colors(&self) -> Vec<Color> {
+        if !self.is_indexed() {
+            return Vec::new();
+        }
+        (0..self.palette.len()).map(|index| self.former_color(index)).collect()
+    }
+
+    pub(crate) fn keep_former(&mut self, colors: Vec<Color>) {
+        let differs = |(index, color): (usize, &Color)| {
+            !self.is_transparent_index(index) && self.palette.get(index).is_some_and(|now| now != color)
+        };
+        let any = self.is_indexed() && colors.iter().enumerate().any(differs);
+        self.former_colors = any.then(|| colors.into());
     }
 
     /// All entries, for [`Self::rebuild_palette`].
@@ -139,6 +169,30 @@ impl Document {
         })
     }
 
+    /// Whether the palette of an indexed sprite was changed without the artwork.
+    pub fn can_remap_artwork(&self) -> bool {
+        self.sprite().former_colors.is_some()
+    }
+
+    /// Gives the artwork the palette entries that look like the ones it was drawn
+    /// with, or the closest ones, after the palette was changed or reordered.
+    pub fn remap_artwork(&mut self) {
+        self.commit();
+        if !self.can_remap_artwork() {
+            return;
+        }
+        let mut sprite = self.sprite().clone();
+        let pixels: Vec<Pixel> = (0..=u8::MAX)
+            .map(|index| match usize::from(index) {
+                i if i < sprite.palette.len() => sprite.pixel_for(sprite.former_color(i), Some(i)),
+                _ => index_pixel(index),
+            })
+            .collect();
+        sprite.map_pixels(|pixel| if pixel[3] == 0 { pixel } else { pixels[usize::from(pixel[0])] });
+        sprite.former_colors = None;
+        self.change_palette(sprite);
+    }
+
     fn rearrange(&mut self, change: impl FnOnce(&mut Sprite) -> Rearranged) -> Rearranged {
         self.commit();
         let mut sprite = self.sprite().clone();
@@ -168,7 +222,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Image, TRANSPARENT};
+    use crate::Image;
 
     const RED: Color = [255, 0, 0, 255];
     const GREEN: Color = [0, 255, 0, 255];
@@ -265,6 +319,64 @@ mod tests {
         let moved = doc.insert_palette_colors(&[GRAY], 0, false);
         assert_eq!((moved.added, doc.sprite().palette()[1]), (vec![1], GRAY));
         assert_eq!(row(&doc), [GRAY, RED, GREEN]);
+    }
+
+    #[test]
+    fn remapping_after_changes() {
+        let mut doc = indexed(&[RED, GREEN, BLUE]);
+        assert!(!doc.can_remap_artwork());
+        doc.move_palette_colors(&[3], 1, false);
+        doc.move_palette_colors(&[2], 4, false);
+        assert_eq!(doc.sprite().palette(), [TRANSPARENT, BLUE, GREEN, RED]);
+        assert_eq!(row(&doc), [BLUE, GREEN, RED]);
+        // Sorting keeps the artwork as it is, but does not forget how it was.
+        doc.sort_palette(crate::PaletteOrder::Hue);
+        assert_eq!(row(&doc), [BLUE, GREEN, RED]);
+        doc.remap_artwork();
+        assert_eq!(row(&doc), [RED, GREEN, BLUE]);
+        assert!(!doc.can_remap_artwork());
+        doc.undo();
+        assert!(doc.can_remap_artwork());
+        assert_eq!(row(&doc), [BLUE, GREEN, RED]);
+
+        // With another palette, or after editing a colour.
+        let mut doc = indexed(&[RED, GREEN, BLUE]);
+        doc.set_palette(&[TRANSPARENT, NAVY, RED, GRAY, GREEN], true);
+        assert_eq!(row(&doc), [NAVY, RED, GRAY]);
+        doc.set_palette_color(4, [0, 250, 0, 255]);
+        doc.remap_artwork();
+        assert_eq!(row(&doc), [RED, [0, 250, 0, 255], NAVY]);
+        doc.set_palette_color(2, GRAY);
+        assert!(doc.can_remap_artwork());
+        // Back to what it was.
+        doc.set_palette_color(2, RED);
+        assert!(!doc.can_remap_artwork());
+        doc.set_palette_color(2, GRAY);
+        doc.convert_to_rgb();
+        assert!(!doc.can_remap_artwork());
+        doc.set_palette_color(1, GREEN);
+        assert!(!doc.can_remap_artwork());
+    }
+
+    #[test]
+    fn remapping_after_choosing_the_transparent_color() {
+        let mut doc = indexed(&[RED, GREEN, BLUE]);
+        let choose = |doc: &mut Document, index| {
+            let properties = crate::SpriteProperties { transparent: Some(index), ..doc.sprite().properties() };
+            doc.set_sprite_properties(properties);
+        };
+        choose(&mut doc, 2);
+        assert_eq!(doc.sprite().palette(), [GREEN, RED, TRANSPARENT, BLUE]);
+        // That alone is nothing to undo by remapping.
+        assert!(!doc.can_remap_artwork());
+        doc.move_palette_colors(&[3], 0, false);
+        assert_eq!(doc.sprite().palette(), [BLUE, GREEN, TRANSPARENT, RED]);
+        assert_eq!(row(&doc), [GREEN, BLUE, RED]);
+        choose(&mut doc, 0);
+        assert_eq!(doc.sprite().palette(), [TRANSPARENT, GREEN, BLUE, RED]);
+        assert_eq!(row(&doc), [GREEN, BLUE, RED]);
+        doc.remap_artwork();
+        assert_eq!(row(&doc), [RED, GREEN, BLUE]);
     }
 
     #[test]

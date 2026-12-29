@@ -2003,6 +2003,7 @@ impl App {
             Command::CutColors => self.cut_colors(),
             Command::CopyColors => self.copy_colors(),
             Command::PasteColors { .. } => self.request_paste_for(command),
+            Command::RemapArtwork => self.project.doc.remap_artwork(),
             Command::ToggleKeepArtwork => self.keeps_artwork = !self.keeps_artwork,
             Command::SelectColors { used } => self.select_used_colors(used),
             Command::ZoomIn => self.project.canvas.zoom_step(true, self.canvas_rect, center),

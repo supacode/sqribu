@@ -238,25 +238,35 @@ impl Sprite {
             return;
         }
         let used = self.uses_entry(index);
+        let mut former = self.all_former_colors();
+        if let Some(color) = former.get_mut(usize::from(old)) {
+            // Nothing was drawn with it so far.
+            *color = self.palette[usize::from(old)];
+        }
         self.color_mode = ColorMode::Indexed { transparent: index as u8 };
         if !used {
+            self.keep_former(former);
             return;
         }
         let color = self.palette[index];
-        let same = (0..self.palette.len().min(MAX_INDEXED)).find(|i| *i != index && self.palette[*i] == color);
+        let alike = |i: &usize| *i != index && self.palette[*i] == color && former[*i] == former[index];
+        let same = (0..self.palette.len().min(MAX_INDEXED)).find(alike);
         let new = same.unwrap_or_else(|| {
             let mut palette = self.palette.to_vec();
             let new = if usize::from(old) < palette.len() {
                 palette.swap(index, old.into());
+                former.swap(index, old.into());
                 old.into()
             } else {
                 // Files can have one that is not in the palette.
                 palette.push(color);
+                former.push(former[index]);
                 palette.len() - 1
             };
             self.palette = palette.into();
             new
         });
+        self.keep_former(former);
         let new = index_pixel(new as u8);
         self.map_pixels(|pixel| if pixel[3] != 0 && usize::from(pixel[0]) == index { new } else { pixel });
     }
@@ -267,6 +277,7 @@ impl Sprite {
             let old = self.clone();
             self.map_pixels(|pixel| old.resolve(pixel));
             self.color_mode = ColorMode::Rgb;
+            self.former_colors = None;
         }
     }
 }

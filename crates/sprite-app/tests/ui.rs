@@ -5144,6 +5144,26 @@ fn moving_and_copying_colors_by_dragging() {
     let (from, to) = (color_at(&harness, 11), gap(&harness, 1));
     drag_colors(&mut harness, from, to, Modifiers::NONE);
     assert_eq!((palette(&harness)[1], shown(&harness)), (color, before[9]));
+
+    // Until it is asked to look the same again.
+    click(&mut harness, "Remap Artwork");
+    assert_eq!((palette(&harness)[1], shown(&harness)), (color, color));
+    assert!(harness.query_by_label("Remap Artwork").is_none());
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(shown(&harness), before[9]);
+    menu(&mut harness, "Palette", "Remap Artwork to Its Former Colors");
+    assert_eq!(shown(&harness), color);
+
+    // The choice is kept between runs.
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut harness = self::harness();
+    harness.state_mut().as_mut().unwrap().restore(&storage);
+    convert_to_indexed(&mut harness);
+    harness.get_by_role_and_label(Role::Button, "Palette").click();
+    harness.run();
+    let keeps = harness.get_by_role_and_label(Role::CheckBox, "Keep Artwork When Moving Colors");
+    assert_eq!(keeps.accesskit_node().toggled(), Some(Toggled::False));
 }
 
 /// What was put on the clipboard with the last frame.
