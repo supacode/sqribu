@@ -34,6 +34,8 @@ impl Need {
             (What::Files(_), READ) => "read this file:",
             (What::Files(_), WRITE) => "write to this file:",
             (What::Files(_), _) => "read and write this file:",
+            (What::Remove(_), _) => "remove this:",
+            (What::Folder(_), _) => "make this folder:",
             (What::Move(..), _) => "move or rename this file:",
             (What::Code(..), _) => "run the code in this file:",
             (What::Text(_), CONNECT) => "connect to this address:",
@@ -51,7 +53,7 @@ impl Need {
                 let how = if *replaces { "in place of" } else { "to" };
                 vec![plain(&from.to_string_lossy()), format!("{how} {}", plain(&to.to_string_lossy()))]
             }
-            What::Code(file, _) => vec![plain(&file.to_string_lossy())],
+            What::Code(file, _) | What::Folder(file) | What::Remove(file) => vec![plain(&file.to_string_lossy())],
             What::Text(text) => vec![plain(text)],
             What::Clipboard => Vec::new(),
         }

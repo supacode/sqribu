@@ -63,6 +63,10 @@ enum What {
     Move(PathBuf, PathBuf, bool),
     /// A file, and what is in it.
     Code(PathBuf, String),
+    /// A file or an empty folder.
+    Remove(PathBuf),
+    /// A folder that is made.
+    Folder(PathBuf),
     /// A command or an address.
     Text(String),
     #[expect(dead_code, reason = "for the clipboard")]
@@ -76,9 +80,13 @@ impl Need {
         Ok(Self { kind, what: What::Files(paths) })
     }
 
-    /// Something that is itself removed or made, also if it is a link.
-    pub(super) fn entry(path: &Path) -> Self {
-        Self { kind: WRITE, what: What::Files(vec![path.to_owned()]) }
+    /// Something that is removed, itself if it is a link.
+    pub(super) fn removing(path: &Path) -> Self {
+        Self { kind: WRITE, what: What::Remove(path.to_owned()) }
+    }
+
+    pub(super) fn folder(path: &Path) -> Self {
+        Self { kind: WRITE, what: What::Folder(path.to_owned()) }
     }
 
     pub(super) fn renaming(from: &Path, to: &Path) -> Self {
