@@ -15,8 +15,12 @@ pub const TRANSPARENT: Color = [0; 4];
 /// Largest supported sprite width or height, in pixels.
 pub const MAX_SIZE: u32 = 4096;
 
-/// How far past its edges an image keeps artwork.
-const REACH: i32 = MAX_SIZE as i32;
+/// How far from its corner an image keeps artwork, which is as far as files can
+/// say.
+const REACH: i32 = 1 << 15;
+
+/// How far past its edges, if all the way out would take too much memory.
+const NEAR: i32 = MAX_SIZE as i32;
 
 /// Most pixels of artwork to deal with at once if it reaches past the edges.
 /// Beyond that, only what is inside counts.
@@ -447,13 +451,19 @@ pub(crate) fn reachable(bounds: Bounds, (width, height): (u32, u32)) -> Bounds {
         width: width as i32,
         height: height as i32,
     };
+    let too_much = |area: Bounds| i64::from(area.width) * i64::from(area.height) > MAX_REACHING;
+    let far = bounds.intersection(Bounds { x: -REACH, y: -REACH, width: 2 * REACH, height: 2 * REACH });
+    // Some things need everything in between as well.
+    if !far.is_empty() && !too_much(far.union(canvas)) {
+        return far;
+    }
     let near = bounds.intersection(Bounds {
-        x: -REACH,
-        y: -REACH,
-        width: canvas.width + 2 * REACH,
-        height: canvas.height + 2 * REACH,
+        x: -NEAR,
+        y: -NEAR,
+        width: canvas.width + 2 * NEAR,
+        height: canvas.height + 2 * NEAR,
     });
-    if !near.is_empty() && i64::from(near.width) * i64::from(near.height) > MAX_REACHING {
+    if !near.is_empty() && too_much(near) {
         return near.intersection(canvas);
     }
     near
@@ -513,5 +523,24 @@ mod tests {
         assert!(image.map(|_| TRANSPARENT).is_blank());
         let far = Image::placed((1, 1), (REACH + 1, 0), &content);
         assert!(far.is_blank());
+    }
+
+    #[test]
+    fn artwork_is_kept_very_far_away_unless_that_takes_too_much() {
+        let place = at(-REACH, 5, 3, 1);
+        assert_eq!(reachable(place, (64, 64)), place);
+        assert_eq!(reachable(at(REACH - 2, 0, 3, 1), (64, 64)), at(REACH - 2, 0, 2, 1));
+        // All that is in between would be more than a hundred million pixels.
+        assert!(reachable(place, (4096, 4096)).is_empty());
+        assert_eq!(reachable(at(-NEAR, 5, 3, 1), (4096, 4096)), at(-NEAR, 5, 3, 1));
+        assert!(reachable(at(-REACH, -REACH, 3, 1), (64, 64)).is_empty());
+        // What is near stays even if what is far can't.
+        assert_eq!(reachable(at(-REACH, -9000, REACH, 9000), (64, 64)), at(-NEAR, -NEAR, NEAR, NEAR));
+
+        let content = Image::from_pixels(3, 1, vec![[1, 0, 0, 255], [2, 0, 0, 255], [3, 0, 0, 255]]);
+        let image = Image::placed((8, 8), (-20_000, 2), &content);
+        assert_eq!(image.whole(), Some((at(-20_000, 2, 3, 1), content.clone())));
+        // It can come back.
+        assert_eq!(image.on_canvas(at(-20_000, 2, 3, 1)), content);
     }
 }

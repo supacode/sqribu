@@ -1427,6 +1427,28 @@ mod tests {
     }
 
     #[test]
+    fn artwork_very_far_away_comes_back() {
+        let content = Image::from_pixels(3, 1, vec![[1, 0, 0, 255], [2, 0, 0, 255], [3, 0, 0, 255]]);
+        let file = |place| {
+            let mut sprite = Sprite::new(64, 48);
+            sprite.layers[0].cels = Cels::new(Arc::new(Image::placed((64, 48), place, &content)), 1);
+            assert_eq!(sprite.layers[0].cel(0).painted_anywhere(), 3);
+            (encode_aseprite(&sprite), sprite)
+        };
+        for place in [(-32_768, 5), (32_765, 5), (7, 32_767), (-3, -20_000), (62, 0)] {
+            let (bytes, sprite) = file(place);
+            let loaded = decode_aseprite(&bytes).unwrap();
+            assert!(loaded.unsupported.is_empty(), "{place:?}");
+            assert_eq!(loaded.sprite, sprite, "{place:?}");
+        }
+        // One that goes on where no file can say that something is.
+        let mut bytes = file((0x7D00, 5)).0;
+        let at = bytes.windows(6).position(|part| part == [0, 0, 0, 0x7D, 5, 0]).unwrap();
+        bytes[at + 2..at + 4].copy_from_slice(&0x7FFE_u16.to_le_bytes());
+        assert_eq!(decode_aseprite(&bytes).unwrap().unsupported, ["artwork far outside the canvas"]);
+    }
+
+    #[test]
     fn pixels_have_the_shape_in_the_header() {
         let mut file = file_with(&[]);
         for (ratio, shape) in [
