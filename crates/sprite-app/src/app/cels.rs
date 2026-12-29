@@ -91,14 +91,14 @@ impl App {
     }
 
     /// The cels that commands are for: those selected together, those of several
-    /// selected layers, or the active one. Going to another one by other means
+    /// selected layers or frames, or the active one. Going to another one by other means
     /// ends the selection.
     pub fn selected_cels(&self) -> CelRange {
         let active = self.active_cel();
         let selection = self.project.cels.filter(|selection| {
             selection.to == active && selection.range.fits(self.project.doc.sprite())
         });
-        let range = selection.map(|selection| selection.range).or_else(|| self.cels_of_layers());
+        let range = selection.map(|selection| selection.range).or_else(|| self.cels_of_layers()).or_else(|| self.cels_of_frames());
         range.unwrap_or(CelRange::between(active, active))
     }
 
@@ -110,6 +110,7 @@ impl App {
         let range = CelRange::between(from, to);
         self.project.cels = Some(CelSelection { range, from, to });
         self.project.layers = None;
+        self.project.frames = None;
     }
 
     pub(super) fn duplicate_cels(&mut self, linked: bool) {
@@ -130,6 +131,7 @@ impl App {
         let from = (other(range.layers(), to.0), other(range.frames(), to.1));
         self.project.cels = Some(CelSelection { range, from, to });
         self.project.layers = None;
+        self.project.frames = None;
     }
 
     pub(super) fn cel_grid(&mut self, ui: &mut Ui, grid: &Grid) {
@@ -437,7 +439,7 @@ impl App {
 }
 
 /// Scrolls on while something is dragged out of the cels.
-fn scroll_along(ui: &Ui, cells: Rect) {
+pub(super) fn scroll_along(ui: &Ui, cells: Rect) {
     let Some(pos) = ui.input(|i| i.pointer.interact_pos()) else {
         return;
     };

@@ -606,7 +606,8 @@ impl App {
         menu.separator();
         self.cel_menu(menu);
         menu.separator();
-        self.item(menu, Command::DeleteFrame);
+        let several = self.selected_frames().len() > 1;
+        self.item_as(menu, if several { "Delete Frames" } else { "Delete Frame" }, Command::DeleteFrame);
     }
 
     pub(super) fn cel_menu(&self, menu: &mut Menu) {
@@ -634,7 +635,8 @@ impl App {
 
     /// For the space next to the frames, too.
     pub(super) fn new_frame_items(&self, menu: &mut Menu) {
-        self.item(menu, Command::NewFrame);
+        let label = if self.has_several_frames() { "Duplicate Frames" } else { Command::NewFrame.label() };
+        self.item_as(menu, label, Command::NewFrame);
         self.item(menu, Command::NewEmptyFrame);
         self.item(menu, Command::NewTag);
     }

@@ -92,7 +92,10 @@ impl App {
     pub(super) fn new_tag(&mut self) {
         self.project.playback = None;
         self.show_timeline(true);
-        self.show_tag(None, self.project.doc.suggest_tag());
+        let frames = self.selected_frames();
+        let tag = self.project.doc.suggest_tag();
+        let (from, to) = (frames.first().copied(), frames.last().copied());
+        self.show_tag(None, Tag { from: from.unwrap_or(tag.from), to: to.unwrap_or(tag.to), ..tag });
     }
 
     fn show_tag(&mut self, index: Option<usize>, tag: Tag) {

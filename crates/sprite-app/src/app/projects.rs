@@ -17,6 +17,7 @@ use super::{
     cels::CelSelection,
     layer_selection::LayerSelection,
     corners::Corners,
+    frame_selection::FrameSelection,
     display::ArtworkEdges,
     text::Typing,
     export::{GifSettings, LastExport, SheetSettings, StillSettings},
@@ -101,6 +102,7 @@ pub(super) struct Project {
     pub(super) scroll_to_frame: bool,
     pub(super) cels: Option<CelSelection>,
     pub(super) layers: Option<LayerSelection>,
+    pub(super) frames: Option<FrameSelection>,
     /// The active layer when the grid of cels was last drawn.
     pub(super) shown_layer: Option<usize>,
 }
@@ -142,6 +144,7 @@ impl Project {
             scroll_to_frame: false,
             cels: None,
             layers: None,
+            frames: None,
             shown_layer: None,
         }
     }

@@ -78,6 +78,29 @@ impl Tag {
         self.to -= usize::from(self.to >= frame);
         true
     }
+
+    /// Follows its frames after some of all have been `moved`, by where each was
+    /// before. They are now together, and `order` has all in their new order.
+    pub(crate) fn frames_moved(&mut self, moved: &[usize], order: &[usize]) {
+        let before = self.from..=self.to;
+        let inside = moved.iter().any(|frame| before.contains(frame));
+        let own = |place: &usize| before.contains(&order[*place]);
+        let places = 0..order.len();
+        let (from, to) = (places.clone().find(own), places.clone().rfind(own));
+        let (Some(from), Some(to)) = (from, to) else {
+            return;
+        };
+        // Changing the order within a tag leaves it where it is, too.
+        if to - from == self.to - self.from || !inside {
+            (self.from, self.to) = (from, to);
+            return;
+        }
+        // Some have left. The others may have something in between now.
+        let left = |place: &usize| own(place) && moved.binary_search(&order[*place]).is_err();
+        if let (Some(from), Some(to)) = (places.clone().find(left), places.clone().rfind(left)) {
+            (self.from, self.to) = (from, to);
+        }
+    }
 }
 
 #[cfg(test)]
