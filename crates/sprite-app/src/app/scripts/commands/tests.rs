@@ -361,4 +361,8 @@ fn a_background_can_have_the_transparent_entry() {
     let sprite = app.document().sprite();
     assert!(sprite.is_background(0));
     assert_eq!(sprite.layers()[0].cel(0).pixels()[0], [0, 0, 0, 255]);
+    done(&mut app, "app.useTool{ tool='pencil', color=Color{index=2}, points={ {0, 0} } }");
+    assert_ne!(app.document().sprite().layers()[0].cel(0).pixels()[0][0], 0);
+    done(&mut app, "app.useTool{ tool='pencil', color=Color{index=0}, ink=1, points={ {0, 0} } }");
+    assert_eq!(app.document().sprite().layers()[0].cel(0).pixels()[0], [0, 0, 0, 255]);
 }

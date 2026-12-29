@@ -535,10 +535,12 @@ pub(super) fn flatten(app: &mut App, params: &Params) -> bool {
     app.try_command(Command::FlattenLayers { visible_only: params.is_on("visibleOnly") })
 }
 
-/// With the palette entry of the secondary color, if it has one.
+/// With the palette entry of the secondary color, or the first that looks like it.
 pub(super) fn background(app: &mut App, _: &Params) -> bool {
-    let entry = app.secondary.index.and_then(|index| u8::try_from(index).ok());
+    let secondary = app.secondary;
     let doc = &mut app.project.doc;
+    let same = || doc.sprite().palette().iter().position(|color| color[..3] == secondary.color[..3]);
+    let entry = secondary.index.or_else(same).and_then(|index| u8::try_from(index).ok());
     let entry = entry.filter(|entry| usize::from(*entry) < doc.sprite().palette().len());
     let layer = doc.active_layer();
     let can = doc.can_make_background(layer);
