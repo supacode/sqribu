@@ -413,6 +413,14 @@ Reloading is an undo step, so nothing that was drawn is lost.
   hold Alt to copy them there. Selected cels on several frames work for most of this, too.
   A tag comes along if all of its frames move. The duration in the timeline is for all
   selected frames.
+- **Copying cels, frames and layers**: Cmd X, C and V are for whatever you clicked last in the
+  timeline or the layer list: cels, whole frames, or layers and groups with all that is in
+  them. The menus there have the same under "Copy and Paste". This also works from one
+  sprite to another with a different size, color mode or palette, and tilemaps bring their
+  tileset. Cels go over what is there from the active one on, frames after the selected
+  ones, and layers above the active one. Frames find their layers by name, or by order if
+  the names are different, and bring those that are missing. With a selection on the canvas,
+  the keys are for that artwork.
 - **Reversing frames**: select several frames or cels, and "Reverse Frames" in the Frame
   menu turns all layers around with their durations. "Reverse Cels" does it for only
   the selected layers. Tags stay where they are.
@@ -528,6 +536,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Duplicate cel, as a linked one    | Alt D, Alt M                              |
 | Select several frames             | Shift-click, Cmd-click, or drag over their numbers |
 | Move / copy selected frames       | Drag them / with Alt                      |
+| Cut, copy, paste cels, frames, layers | Cmd X, Cmd C, Cmd V after clicking one |
 | Select several cels               | Drag or Shift-click in the timeline       |
 | Move / copy selected cels         | Drag them / with Alt                      |
 | Bring cel forward / send backward | Alt Up / Alt Down                         |

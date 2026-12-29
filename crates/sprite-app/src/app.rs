@@ -60,6 +60,7 @@ mod text;
 mod tiled;
 mod tiles;
 mod timeline;
+mod timeline_clipboard;
 mod timeline_settings;
 mod user_data;
 mod viewer;
@@ -97,6 +98,7 @@ use layers::Rename;
 use layout::{Layout, Moving, Resizing, Section};
 use menus::Opening;
 use onion::Onion;
+use timeline_clipboard::TimelineClipboard;
 use timeline_settings::TimelineSettings;
 use outside::{Known, Outside};
 use palettes::{OwnPreset, PaletteChoice};
@@ -576,6 +578,7 @@ pub struct App {
     pick_source: PickSource,
     /// What was copied or pasted last.
     clip: Option<Clip>,
+    timeline_clipboard: TimelineClipboard,
     /// What the clipboard was asked for last, and when.
     pasting: Option<(Command, f64)>,
     primary: Ink,
@@ -682,6 +685,7 @@ impl App {
             picking: Picking::default(),
             pick_source: PickSource::default(),
             clip: None,
+            timeline_clipboard: TimelineClipboard::default(),
             pasting: None,
             primary: Ink::from_palette(10),
             secondary: Ink::from_palette(6),
@@ -855,6 +859,7 @@ impl App {
         self.take_drops(&ctx);
         self.follow_file_keys(&ctx, popup_open);
         self.follow_swatch_keys(&ctx, popup_open);
+        self.follow_timeline_keys(&ctx, popup_open);
         let mut command = self.system_choice();
         if self.shows_only_preview() {
             if self.dialog.is_none() {
@@ -1938,6 +1943,7 @@ impl App {
         if self.run_for_files(command) || self.run_for_swatches(command) {
             return;
         }
+        let command = self.as_part_command(command);
         if self.type_before(command) || self.bring_back_for(command) {
             return;
         }
@@ -1985,6 +1991,8 @@ impl App {
             Command::Cut => self.cut(),
             Command::Copy => self.copy(),
             Command::CopyMerged => self.copy_merged(),
+            Command::CopyPart(part) => self.copy_part(part, false),
+            Command::CutPart(part) => self.copy_part(part, true),
             Command::Paste | Command::PasteAsSprite | Command::PasteAsLayer | Command::PasteAsReference => {
                 self.request_paste_for(command);
             }

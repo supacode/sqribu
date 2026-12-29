@@ -14,6 +14,7 @@ use super::{
     files::FileAction,
     menu::Menu,
     projects::TabAction,
+    timeline_clipboard::Part,
     symmetry::Axis,
     system_menu::Choice,
     theme,
@@ -111,7 +112,7 @@ impl App {
         self.item(menu, Command::Redo);
         menu.separator();
         for command in [Command::Cut, Command::Copy, Command::CopyMerged, Command::Paste] {
-            self.item(menu, command);
+            self.item_as(menu, self.copy_label(command), command);
         }
         let mut special = Menu::default();
         self.item(&mut special, Command::PasteAsSprite);
@@ -517,6 +518,7 @@ impl App {
         self.item(menu, Command::RenameLayer);
         self.item(menu, Command::LayerProperties);
         self.item_as(menu, or("Duplicate Layers", "Duplicate Layer"), Command::DuplicateLayer);
+        self.part_items(menu, &[Part::Layers]);
         let (icon, label) = if self.layers_are(|layer| layer.visible) {
             (icon::EYE_CLOSED, or("Hide Layers", "Hide Layer"))
         } else {
@@ -594,6 +596,7 @@ impl App {
     pub(super) fn frame_menu(&self, menu: &mut Menu) {
         let doc = &self.project.doc;
         self.new_frame_items(menu);
+        self.part_items(menu, &[Part::Frames, Part::Cels]);
         menu.separator();
         let mut playback = Menu::default();
         self.playback_menu(&mut playback);

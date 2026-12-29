@@ -3,7 +3,7 @@
 use eframe::egui::{Response, Ui};
 use sprite_core::{CelRange, Layer};
 
-use super::App;
+use super::{App, timeline_clipboard::Part};
 
 /// Several layers that were selected together. It ends as soon as another
 /// layer becomes active in any other way.
@@ -82,6 +82,7 @@ impl App {
 
     /// Selects layers by pressing and clicking on one of them in a list.
     pub(super) fn click_layer(&mut self, ui: &Ui, response: &Response, layer: usize) {
+        self.take_timeline_keys(ui, response, Part::Layers);
         let (pressed, modifiers) = ui.input(|i| (i.pointer.primary_pressed(), i.modifiers));
         if modifiers.command && modifiers.alt {
             if response.clicked() {

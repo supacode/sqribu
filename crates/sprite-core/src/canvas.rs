@@ -17,13 +17,16 @@ use crate::{
 };
 
 /// Most pixels a sprite may grow to, over all layers, frames and tiles.
-const MAX_PIXELS: u64 = 1 << 29;
+pub(crate) const MAX_PIXELS: u64 = 1 << 29;
 
-/// Why the size of a sprite cannot be changed.
+/// Why a sprite cannot be changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CanvasError {
     TooLarge,
     TooManyTiles,
+    TooManyFrames,
+    TooManyLayers,
+    Locked,
 }
 
 impl fmt::Display for CanvasError {
@@ -33,6 +36,9 @@ impl fmt::Display for CanvasError {
             Self::TooManyTiles => {
                 "The artwork would have to be cut into more different tiles than a tileset can hold."
             }
+            Self::TooManyFrames => "A sprite cannot have that many frames.",
+            Self::TooManyLayers => "A sprite cannot have that many layers.",
+            Self::Locked => "The layer that this would go to is locked.",
         })
     }
 }
@@ -280,7 +286,7 @@ impl Sprite {
     }
 
     /// How many pixels the plain layers and tilesets take up in memory.
-    fn weight(&self) -> u64 {
+    pub(crate) fn weight(&self) -> u64 {
         let mut seen = HashSet::new();
         let area = u64::from(self.width) * u64::from(self.height);
         let images = self.layers.iter().filter(|l| l.kind == LayerKind::Image).flat_map(|l| l.cels.iter());

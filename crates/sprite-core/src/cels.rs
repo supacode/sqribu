@@ -1,7 +1,7 @@
 //! What a layer has on each frame.
 
 use std::{
-    ops::{Index, IndexMut, RangeInclusive},
+    ops::{Index, IndexMut, Range, RangeInclusive},
     sync::Arc,
 };
 
@@ -211,6 +211,33 @@ impl Cels {
         self.frames.splice(to..to, places);
     }
 
+    /// Only some frames, linked to each other as they are here.
+    pub(crate) fn picked(&self, frames: &[usize]) -> Self {
+        let mut picked = self.clone();
+        picked.arrange(frames);
+        picked.tidy();
+        picked
+    }
+
+    /// Links frames to others that have the very same, if there are any.
+    pub(crate) fn link_to_same(&mut self, frames: Range<usize>) {
+        for frame in frames.clone() {
+            let cel = &self.cels[self.frames[frame].cel];
+            let is_same = |other: &usize| {
+                let other = &self.cels[self.frames[*other].cel];
+                (other.opacity, other.area) == (cel.opacity, cel.area)
+                    && other.user_data == cel.user_data
+                    && other.image == cel.image
+            };
+            let mut others = (0..self.frames.len()).filter(|other| !frames.contains(other));
+            let same = others.find(is_same).filter(|_| !cel.image.is_blank());
+            if let Some(same) = same {
+                self.frames[frame].cel = self.frames[same].cel;
+            }
+        }
+        self.tidy();
+    }
+
     /// Turns the order of some frames around. Each keeps its cel, so those that
     /// were linked still are.
     fn reverse(&mut self, frames: RangeInclusive<usize>) {
@@ -242,7 +269,7 @@ impl Cels {
     /// linked to each other. If they are to be `shared`, `source` is what was
     /// here before, and they also stay linked to the others from there. Needs
     /// [`Self::tidy`] afterwards.
-    fn put(&mut self, source: &Self, frames: RangeInclusive<usize>, to: usize, shared: bool) {
+    pub(crate) fn put(&mut self, source: &Self, frames: RangeInclusive<usize>, to: usize, shared: bool) {
         let mut copies = vec![None; source.cels.len()];
         for (offset, frame) in frames.enumerate() {
             let Place { cel, z_index } = source.frames[frame];
@@ -259,7 +286,7 @@ impl Cels {
     }
 
     /// Drops the cels that no frame has any more.
-    fn tidy(&mut self) {
+    pub(crate) fn tidy(&mut self) {
         let mut kept = vec![None; self.cels.len()];
         let mut cels = Vec::new();
         for place in &mut self.frames {
@@ -670,7 +697,7 @@ impl Document {
 impl Sprite {
     /// Adds empty frames until there are `count`. Their durations repeat those
     /// of the last few.
-    fn extend_frames(&mut self, count: usize, repeat: usize) {
+    pub(crate) fn extend_frames(&mut self, count: usize, repeat: usize) {
         while self.frames.len() < count {
             let last = self.frames.len();
             self.frames.push(self.frames[last - repeat].clone());

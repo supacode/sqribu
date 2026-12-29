@@ -2453,6 +2453,126 @@ fn several_frames_at_once() {
     assert_eq!(durations(&harness), [1, 2, 5, 4, 3, 6]);
 }
 
+/// Copies, cuts or pastes with the keys. The other end of the clipboard has
+/// what was copied here.
+fn clipboard(harness: &mut Harness<'_, Option<App>>, event: Event) {
+    harness.event(event);
+    harness.run();
+}
+
+#[test]
+fn copying_cels_frames_and_layers() {
+    let paste = || Event::Paste("text".into());
+    let row = |harness: &Harness<'_, Option<App>>, name: &str| {
+        harness.get_by_role_and_label(Role::ListItem, name).rect().center()
+    };
+    let painted = |harness: &Harness<'_, Option<App>>| -> Vec<Vec<bool>> {
+        let layers = app(harness).document().sprite().layers();
+        let frames = app(harness).document().sprite().frames().len();
+        layers.iter().map(|layer| (0..frames).map(|frame| !layer.cel(frame).is_blank()).collect()).collect()
+    };
+    let mut harness = harness();
+    numbered_frames(&mut harness, 3);
+    click_frame(&mut harness, 1, Modifiers::NONE);
+    stroke(&mut harness, (4, 4), (6, 4));
+
+    // A frame, as that was clicked last.
+    click_frame(&mut harness, 1, Modifiers::NONE);
+    clipboard(&mut harness, Event::Copy);
+    click_frame(&mut harness, 3, Modifiers::NONE);
+    clipboard(&mut harness, paste());
+    assert_eq!((durations(&harness), painted(&harness)), (vec![1, 2, 3, 1], vec![vec![true, false, false, true]]));
+    assert_eq!(app(&harness).selected_frames(), [3]);
+    // What was pasted has the keys.
+    clipboard(&mut harness, Event::Cut);
+    assert_eq!(durations(&harness), [1, 2, 3]);
+    click_frame(&mut harness, 1, Modifiers::NONE);
+    click_frame(&mut harness, 2, Modifiers::SHIFT);
+    clipboard(&mut harness, Event::Copy);
+    clipboard(&mut harness, paste());
+    assert_eq!((durations(&harness), app(&harness).selected_frames()), (vec![1, 2, 1, 2, 3], vec![2, 3]));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(durations(&harness), [1, 2, 3]);
+
+    // A cel.
+    let pos = cel(&harness, "Layer 1", 1);
+    drag_to(&mut harness, pos, pos);
+    clipboard(&mut harness, Event::Cut);
+    let pos = cel(&harness, "Layer 1", 3);
+    drag_to(&mut harness, pos, pos);
+    clipboard(&mut harness, paste());
+    assert_eq!(painted(&harness), [[false, false, true]]);
+    assert!(app(&harness).document().selection().is_none());
+
+    // The whole layer, into another sprite. That gets more frames.
+    let pos = row(&harness, "Layer 1");
+    drag_to(&mut harness, pos, pos);
+    clipboard(&mut harness, Event::Copy);
+    new_sprite(&mut harness, "16");
+    clipboard(&mut harness, paste());
+    assert_eq!(layer_names(&harness), ["Layer 1", "Layer 1 copy"]);
+    assert_eq!(painted(&harness), [[false; 3], [false, false, true]]);
+    assert_eq!(durations(&harness)[2], 3);
+
+    // Artwork again once something is clicked elsewhere, or selected.
+    let pos = row(&harness, "Layer 1");
+    drag_to(&mut harness, pos, pos);
+    stroke(&mut harness, (1, 1), (2, 1));
+    clipboard(&mut harness, Event::Cut);
+    assert_eq!((layer_names(&harness).len(), painted(&harness)[0][0]), (2, false));
+    clipboard(&mut harness, paste());
+    assert_eq!((layer_names(&harness).len(), painted(&harness)[0][0]), (2, true));
+    let pos = row(&harness, "Layer 1");
+    drag_to(&mut harness, pos, pos);
+    clipboard(&mut harness, Event::Cut);
+    assert_eq!(layer_names(&harness).len(), 2);
+    press(&mut harness, Modifiers::COMMAND, Key::D);
+    clipboard(&mut harness, Event::Cut);
+    assert_eq!(layer_names(&harness), ["Layer 1 copy"]);
+    // The last one stays, and is emptied instead.
+    click_frame(&mut harness, 3, Modifiers::NONE);
+    let pos = row(&harness, "Layer 1 copy");
+    drag_to(&mut harness, pos, pos);
+    clipboard(&mut harness, Event::Cut);
+    assert_eq!(painted(&harness), [[false; 3]]);
+}
+
+#[test]
+fn menus_copy_parts_of_the_timeline() {
+    let mut harness = harness();
+    numbered_frames(&mut harness, 3);
+    click_frame(&mut harness, 1, Modifiers::NONE);
+    click_frame(&mut harness, 2, Modifiers::SHIFT);
+    // The usual entries say what they are for.
+    harness.get_by_role_and_label(Role::Button, "Edit").click();
+    harness.run();
+    harness.get_by_label_contains("Cut Frames");
+    entry(&mut harness, "Copy Frames");
+    harness.get_by_role_and_label(Role::Button, "Frame").click();
+    harness.run();
+    entry(&mut harness, "Copy and Paste");
+    shot(&mut harness, "copy-frames.png");
+    entry(&mut harness, "Cut Frames");
+    assert_eq!(durations(&harness), [3]);
+    clipboard(&mut harness, Event::Paste("text".into()));
+    assert_eq!(durations(&harness), [3, 1, 2]);
+
+    let pos = harness.get_by_role_and_label(Role::ListItem, "Layer 1").rect().center();
+    right_click(&mut harness, pos);
+    entry(&mut harness, "Copy and Paste");
+    entry(&mut harness, "Copy Layer");
+    clipboard(&mut harness, Event::Paste("text".into()));
+    assert_eq!(layer_names(&harness), ["Layer 1", "Layer 1 copy"]);
+    // Locked layers take no cels, and it says so.
+    let pos = cel(&harness, "Layer 1", 1);
+    right_click(&mut harness, pos);
+    entry(&mut harness, "Copy and Paste");
+    entry(&mut harness, "Copy Cel");
+    press(&mut harness, Modifiers::SHIFT, Key::L);
+    clipboard(&mut harness, Event::Paste("text".into()));
+    harness.get_by_label_contains("is locked");
+}
+
 #[test]
 fn one_duration_for_the_selected_frames() {
     let mut harness = harness();
