@@ -458,6 +458,7 @@ impl App {
         self.item(menu, Command::LayerFromSelection { cut: true });
         menu.separator();
         self.item(menu, Command::RenameLayer);
+        self.item(menu, Command::LayerProperties);
         self.item_as(menu, or("Duplicate Layers", "Duplicate Layer"), Command::DuplicateLayer);
         let (icon, label) = if self.layers_are(|layer| layer.visible) {
             (icon::EYE_CLOSED, or("Hide Layers", "Hide Layer"))

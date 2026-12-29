@@ -8,7 +8,7 @@ use egui_phosphor::regular as icon;
 
 use sprite_core::{BlendMode, LayerKind};
 
-use super::{App, Command, Dialog, Reorder, Section, menu::Menu, theme};
+use super::{App, Command, Dialog, Reorder, Section, menu::Menu, theme, user_data::paint_label};
 use crate::widgets::{icon_button, paint_icon, small_icon, trash_button};
 
 const ROW: f32 = 32.0;
@@ -204,6 +204,8 @@ impl App {
         let (kind, collapsed, level) = (layer.kind, layer.collapsed, layer.level);
         let showing = self.project.doc.sprite().is_visible(index);
         let is_background = self.project.doc.sprite().is_background(index);
+        let (own_color, note) = (layer.user_data.color, layer.user_data.text.clone());
+        let label_color = self.project.doc.sprite().label_color(index);
         let chosen = self.selected_layers();
         let selected = chosen.contains(&index);
 
@@ -222,6 +224,7 @@ impl App {
         } else if row.hovered() {
             ui.painter().rect_filled(rect, theme::RADIUS, theme::colors().line);
         }
+        paint_label(ui, rect, own_color, label_color);
         self.click_layer(ui, &row, index);
         if row.drag_started_by(PointerButton::Primary) {
             let origin = ui.input(|i| i.pointer.press_origin());
@@ -326,6 +329,9 @@ impl App {
             self.project.doc.select_layer(index);
         }
         self.context_menu(&anywhere, Self::layer_menu);
+        if !note.is_empty() && self.reorder.is_none() {
+            row.on_hover_text(note);
+        }
     }
 
     fn rename_field(&mut self, ui: &mut Ui, rect: Rect) {

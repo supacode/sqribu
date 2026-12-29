@@ -7,8 +7,8 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 use sprite_core::CelRange;
 
-use super::{App, Reorder, theme};
-use crate::widgets::small_icon;
+use super::{App, Reorder, theme, user_data::paint_label};
+use crate::widgets::{color32, small_icon};
 
 pub(super) const ROW: f32 = 24.0;
 /// How much further in each group moves its contents, up to a few.
@@ -241,6 +241,7 @@ impl App {
         let layer = &self.project.doc.sprite().layers()[index];
         let (name, level, continuous) = (layer.name.clone(), layer.level, layer.continuous);
         let is_group = layer.is_group();
+        let own_color = layer.user_data.color;
         let selected = self.selected_layers().contains(&index);
         let showing = self.project.doc.sprite().is_visible(index);
         let top = grid.cell(row, 0).top();
@@ -256,6 +257,8 @@ impl App {
             let fill = if selected { colors.raised } else { colors.line };
             ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), 4.0, fill);
         }
+
+        paint_label(ui, rect, own_color, self.project.doc.sprite().label_color(index));
 
         let mut text = rect;
         text.min.x += 8.0 + f32::from(level.min(MAX_INDENT)) * INDENT;
@@ -337,7 +340,8 @@ impl App {
             let (active_layer, active_frame) = self.active_cel();
             let linked = layer.is_linked(frame);
             let same = linked && index == active_layer && layer.are_linked(frame, active_frame);
-            let color = if same { theme::ACCENT_HOVER } else { colors.text };
+            let own = layer.user_data.color.map(color32);
+            let color = if same { theme::ACCENT_HOVER } else { own.unwrap_or(colors.text) };
             if layer.cel(frame).is_blank() {
                 painter.circle(center, 2.0, colors.panel, Stroke::new(1.0, colors.muted));
             } else {
@@ -345,6 +349,10 @@ impl App {
                 let strength = 0.35 + 0.65 * f32::from(layer.cel_opacity(frame)) / 255.0;
                 painter.circle_filled(center, 5.0, colors.panel);
                 painter.circle_filled(center, 5.0, color.gamma_multiply(strength));
+                if own.is_some() {
+                    // It could be any color, even that of the panel.
+                    painter.circle_stroke(center, 5.0, Stroke::new(1.0, colors.muted));
+                }
             }
             let z_index = layer.z_index(frame);
             if z_index != 0 {

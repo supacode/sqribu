@@ -13,7 +13,7 @@ opened, and saved as long as they have one layer and one frame. Any frame, or al
 of them as a sprite sheet, can be exported as PNG.
 
 Files using features Sprite does not have yet (grayscale color, custom properties
-and so on) open as a copy, which protects the original.
+on anything but layers, and so on) open as a copy, which protects the original.
 
 File → Open Recent has the last files and folders.
 
@@ -62,6 +62,10 @@ File → Open Recent has the last files and folders.
   The same again shows those that were visible before. Or press Shift F7 to dim the
   others instead: the flashlight above the layers does the same, and the arrow next to it
   has how faint they are. That is only on the canvas, never in the preview or in files.
+- **Layer properties** (Shift F2) are a color, which marks the layer in the list and the
+  timeline, a text, which shows when you point at the layer, and custom properties:
+  named values for games and scripts that read the file. Layers without a color show that
+  of their group. With several layers selected, only what you change goes to all of them.
 - **Background**: "Convert to Background" in the Layer menu turns a layer into one
   without holes, below all others. Whatever is erased, moved away or added to the canvas
   gets the right color there. It cannot be moved or blended, until it is converted back.
@@ -294,6 +298,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Clear the selection, or the cels  | Delete                                    |
 | New layer / tilemap layer         | Shift N / Shift T                         |
 | Rename / duplicate layer          | F2 or double-click / Cmd J                |
+| Layer color, text and properties  | Shift F2                                  |
 | Selection to new layer, copy / cut | Cmd J / Cmd Shift J                      |
 | Merge down, or selected layers    | Alt E                                     |
 | Show only this layer              | Alt X, or Alt-click its eye               |

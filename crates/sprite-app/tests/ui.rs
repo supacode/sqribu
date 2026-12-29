@@ -1023,6 +1023,50 @@ fn layers_become_tilemaps_and_back() {
 }
 
 #[test]
+fn layers_have_a_color_a_text_and_properties() {
+    use sprite_core::Value;
+    let mut harness = harness();
+    let data = |harness: &Harness<'_, Option<App>>, layer: usize| {
+        app(harness).document().sprite().layers()[layer].user_data.clone()
+    };
+    click(&mut harness, "New layer");
+    press(&mut harness, Modifiers::SHIFT, Key::F2);
+    click(&mut harness, "Layer color 2");
+    type_into(&mut harness, Role::MultilineTextInput, "Text", "A note");
+    // There, Enter is part of the text.
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    harness.event(Event::Text("on two lines".into()));
+    harness.run();
+    click(&mut harness, "Add property");
+    // It wants a name first.
+    click(&mut harness, "Apply");
+    assert!(data(&harness, 1).is_empty());
+    type_into(&mut harness, Role::TextInput, "Name of property 1", "speed");
+    choose(&mut harness, "Name of property 1");
+    entry(&mut harness, "Whole Number");
+    type_into(&mut harness, Role::TextInput, "Value of property 1", "fast");
+    harness.get_by_label("“speed” is not a whole number.");
+    type_into(&mut harness, Role::TextInput, "Value of property 1", "12");
+    click(&mut harness, "Apply");
+    let first = data(&harness, 1);
+    assert_eq!(first.color, Some(sprite_core::LABEL_COLORS[1]));
+    assert_eq!(first.text, "A note\non two lines");
+    assert_eq!(first.properties, [("speed".to_owned(), Value::Whole(12))]);
+    assert!(data(&harness, 0).is_empty());
+
+    // For both, but only what changes.
+    harness.get_by_label("Layer 1").click_modifiers(Modifiers::SHIFT);
+    harness.run();
+    menu(&mut harness, "Layer", "Layer Properties…");
+    click(&mut harness, "Layer color 3");
+    click(&mut harness, "Apply");
+    assert_eq!([0, 1].map(|layer| data(&harness, layer).color), [Some(sprite_core::LABEL_COLORS[2]); 2]);
+    assert_eq!([0, 1].map(|layer| data(&harness, layer).properties.len()).iter().sum::<usize>(), 1);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(data(&harness, 1), first);
+}
+
+#[test]
 fn slices_with_the_slice_tool() {
     let mut harness = harness();
     press(&mut harness, Modifiers::NONE, Key::S);
@@ -3904,6 +3948,32 @@ fn reference_screenshots() {
     click(&mut harness, "8");
     click(&mut harness, "Convert");
     save(&mut harness, "converted.png");
+
+    // Colors, texts and properties.
+    press(&mut harness, Modifiers::COMMAND, Key::G);
+    press(&mut harness, Modifiers::SHIFT, Key::F2);
+    click(&mut harness, "Layer color 5");
+    click(&mut harness, "Apply");
+    click(&mut harness, "Layer 1");
+    press(&mut harness, Modifiers::SHIFT, Key::F2);
+    save(&mut harness, "layer-properties-empty.png");
+    click(&mut harness, "Layer color 2");
+    type_into(&mut harness, Role::MultilineTextInput, "Text", "Drawn by hand");
+    for (index, (name, kind, value)) in
+        [("speed", "Whole Number", "12"), ("sound", "Text", "steps.ogg"), ("solid", "Yes or No", "")].into_iter().enumerate()
+    {
+        click(&mut harness, "Add property");
+        type_into(&mut harness, Role::TextInput, &format!("Name of property {}", index + 1), name);
+        choose(&mut harness, &format!("Name of property {}", index + 1));
+        harness.get_all_by_label(kind).last().unwrap().click();
+        harness.run();
+        if !value.is_empty() {
+            type_into(&mut harness, Role::TextInput, &format!("Value of property {}", index + 1), value);
+        }
+    }
+    save(&mut harness, "layer-properties.png");
+    click(&mut harness, "Apply");
+    save(&mut harness, "layer-colors.png");
 }
 
 /// A folder with a few sprites and a palette in it.

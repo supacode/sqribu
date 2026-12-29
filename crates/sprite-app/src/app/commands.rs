@@ -110,6 +110,8 @@ pub(super) enum Command {
     NewReference,
     FitReference,
     RenameLayer,
+    /// Its color, text and custom properties.
+    LayerProperties,
     DuplicateLayer,
     /// With what is selected of the artwork.
     LayerFromSelection { cut: bool },
@@ -335,6 +337,7 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::NewLayer, &[shift(Key::N)]),
             (Command::NewTilemap, &[shift(Key::T)]),
             (Command::RenameLayer, &[key(Key::F2)]),
+            (Command::LayerProperties, &[shift(Key::F2)]),
             (Command::DuplicateLayer, &[command(Key::J)]),
             (Command::LayerFromSelection { cut: true }, &[command_shift(Key::J)]),
             (Command::MergeLayers, &[alt(Key::E)]),
@@ -573,6 +576,7 @@ impl Command {
             Self::NewReference => "New Reference Layer…",
             Self::FitReference => "Fit Reference to Canvas",
             Self::RenameLayer => "Rename Layer",
+            Self::LayerProperties => "Layer Properties…",
             Self::DuplicateLayer => "Duplicate Layer",
             Self::LayerFromSelection { cut: false } => "New Layer via Copy",
             Self::LayerFromSelection { cut: true } => "New Layer via Cut",
@@ -721,6 +725,7 @@ impl Command {
             Self::NewReference => icon::IMAGE,
             Self::FitReference => icon::ARROWS_IN,
             Self::RenameLayer | Self::RenameSlice => icon::TEXTBOX,
+            Self::LayerProperties => icon::SLIDERS_HORIZONTAL,
             // A new frame starts as a copy of the active one.
             Self::DuplicateLayer | Self::DuplicateSlice | Self::NewFrame => icon::COPY,
             Self::ToggleLayerVisible => icon::EYE,

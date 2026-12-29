@@ -1,7 +1,7 @@
 use std::{cmp::Reverse, ops::Range, sync::Arc};
 
 use crate::{
-    BlendMode, Color, ColorMode, Image, Pixel, Region, Slice, TRANSPARENT, Tag, Tile, Tileset,
+    BlendMode, Color, ColorMode, Image, Pixel, Region, Slice, TRANSPARENT, Tag, Tile, Tileset, UserData,
     blend::{blend, scale_u8}, cels::Cels, palette,
 };
 
@@ -53,6 +53,7 @@ pub struct Layer {
     pub continuous: bool,
     /// See [`Sprite::is_background`].
     pub(crate) background: bool,
+    pub user_data: UserData,
 }
 
 impl Layer {
@@ -138,6 +139,7 @@ impl Sprite {
                 cels: Cels::new(Arc::new(image), 1),
                 continuous: false,
                 background: false,
+                user_data: UserData::default(),
             }],
             frames: vec![Frame::default()],
             palette: palette::DEFAULT.into(),
@@ -189,6 +191,7 @@ impl Sprite {
         self.frames.len() == 1
             && layer.kind == LayerKind::Image
             && !layer.background
+            && layer.user_data.is_empty()
             && layer.visible
             && layer.opacity == 255
             && layer.cel_opacity(0) == 255
