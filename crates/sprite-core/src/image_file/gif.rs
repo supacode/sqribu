@@ -9,7 +9,7 @@ use std::{
 use weezl::{BitOrder, LzwStatus, decode::Decoder};
 
 use super::{ImageError, MAX_PIXELS, Result, animated_sprite, checked, indexed_sprite, map_frames, reader::Reader};
-use crate::{Color, Frame, Image, MAX_FRAMES, MAX_INDEXED, Pixel, Sprite, TRANSPARENT, color_mode::index_pixel};
+use crate::{Color, Frame, Image, MAX_FRAMES, MAX_INDEXED, Pixel, Sprite, TRANSPARENT, color_mode::index_pixel, gif::interlaced_rows};
 
 /// Most pixels of all pictures together, which are cheaper than those of frames.
 const MAX_DRAWN: u64 = 1 << 30;
@@ -140,8 +140,7 @@ impl Picture<'_> {
         if !self.interlaced {
             return (0..self.height).collect();
         }
-        let passes = [(0, 8), (4, 8), (2, 4), (1, 2)];
-        passes.into_iter().flat_map(|(start, step)| (start..self.height).step_by(step)).collect()
+        interlaced_rows(self.height).collect()
     }
 
     fn color(&self, number: u8) -> Color {

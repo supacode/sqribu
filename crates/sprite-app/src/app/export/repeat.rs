@@ -83,7 +83,12 @@ impl Export {
     }
 
     fn slice(&mut self) -> Option<&mut usize> {
-        if let Self::Slice { slice, .. } = self { Some(slice) } else { None }
+        match self {
+            Self::Slice { slice, .. } => Some(slice),
+            Self::Gif(settings, _) => settings.part.slice(),
+            Self::Sheet(settings) => settings.part.slice(),
+            Self::Frame(settings, _) | Self::Frames(settings) => settings.part.slice(),
+        }
     }
 
     /// The last frame that it needs, if it is about certain ones.
@@ -137,10 +142,10 @@ impl App {
         let bytes = match export {
             Export::Sheet(settings) => return self.sheet_files(place, settings, again),
             Export::Gif(settings, background) => self.gif_file(settings, *background),
-            Export::Frame(settings, frame) => settings.stills(sprite)
-                .file(*frame, settings.scale, settings.format)
-                .map(|file| file.bytes)
-                .map_err(|e| e.to_string()),
+            Export::Frame(settings, frame) => self.stills(settings).and_then(|stills| {
+                let file = stills.file(*frame, settings.scale, settings.format).map_err(|e| e.to_string())?;
+                Ok(file.bytes)
+            }),
             Export::Slice { slice, frame } => {
                 let key = sprite.slices()[*slice].key(*frame);
                 match key.and_then(|key| on_canvas(key.bounds, sprite)) {

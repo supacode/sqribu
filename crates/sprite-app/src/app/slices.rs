@@ -49,19 +49,7 @@ impl SliceDrag {
 
 /// The part of a slice that can be exported.
 pub(super) fn on_canvas(bounds: Bounds, sprite: &Sprite) -> Option<Region> {
-    let within = |start: i32, length: i32, limit: u32| {
-        let end = start.saturating_add(length).clamp(0, limit as i32);
-        let start = start.clamp(0, limit as i32);
-        (end > start).then_some((start as u32, (end - start) as u32))
-    };
-    let (x, width) = within(bounds.x, bounds.width, sprite.width())?;
-    let (y, height) = within(bounds.y, bounds.height, sprite.height())?;
-    Some(Region {
-        x,
-        y,
-        width,
-        height,
-    })
+    sprite.region_within(bounds)
 }
 
 impl App {

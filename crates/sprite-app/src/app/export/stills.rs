@@ -7,13 +7,13 @@ use std::{
 };
 
 use eframe::egui::{DragValue, TextureHandle, TextureOptions, Ui};
-use sprite_core::{ImageFormat, StillFrames, StillScale, Sprite, Stills, WriteOptions};
+use sprite_core::{ImageFormat, StillFrames, StillScale, Stills, WriteOptions};
 
 use super::{
     App, DIALOG_GAP, Dialog, MARKS, dialog_buttons, enter_pressed, explain, number_field, paint_picture, pattern_field,
     picture_box, reduced, shape_box, shape_of, stem, theme,
 };
-use super::choices::Behind;
+use super::choices::{Behind, Part};
 use super::repeat::{Export, Failure, Replacing};
 use crate::app::outside::Known;
 
@@ -32,6 +32,7 @@ const MAX_TIMES: u32 = 20;
 pub(in crate::app) struct StillSettings {
     /// Instead of everything visible.
     pub(super) layer: Option<usize>,
+    pub(super) part: Part,
     pub(super) format: ImageFormat,
     pub(super) scale: StillScale,
     /// Whether double-wide and double-high pixels stay that.
@@ -49,6 +50,7 @@ impl Default for StillSettings {
     fn default() -> Self {
         Self {
             layer: None,
+            part: Part::default(),
             format: ImageFormat::Png,
             scale: StillScale::default(),
             shape: false,
@@ -57,12 +59,6 @@ impl Default for StillSettings {
             options: WriteOptions::default(),
             behind: Behind::default(),
         }
-    }
-}
-
-impl StillSettings {
-    pub(super) fn stills(&self, sprite: &Sprite) -> Stills {
-        Stills::new(sprite, self.layer, shape_of(sprite, self.shape)).with(self.options)
     }
 }
 
@@ -80,6 +76,11 @@ pub(in crate::app) struct StillPreview {
 }
 
 impl App {
+    pub(super) fn stills(&self, settings: &StillSettings) -> Result<Stills, String> {
+        let sprite = self.sprite_part(settings.part)?;
+        Ok(Stills::new(&sprite, settings.layer, shape_of(&sprite, settings.shape)).with(settings.options))
+    }
+
     pub(in crate::app) fn ask_about_frame(&mut self) {
         self.ask_about_stills(false);
     }
@@ -101,6 +102,7 @@ impl App {
             }
             _ => {}
         }
+        self.project.stills.part = self.known_part(self.project.stills.part);
         self.dialog = Some(Dialog::Still(StillPreview { series, ..StillPreview::default() }));
     }
 
@@ -192,7 +194,11 @@ impl App {
 
     fn still_fields(&mut self, ui: &mut Ui, settings: &mut StillSettings) {
         let column = (ui.available_width() - DIALOG_GAP) / 2.0;
-        self.layers_field(ui, ui.available_width(), &mut settings.layer);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = DIALOG_GAP;
+            self.layers_field(ui, column, &mut settings.layer);
+            self.part_field(ui, column, &mut settings.part);
+        });
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = DIALOG_GAP;
@@ -228,11 +234,13 @@ impl App {
             let sprite = self.project.doc.sprite();
             let frame = if preview.series { settings.frames.range(sprite).0 } else { self.project.doc.active_frame() };
             let names = if preview.series { self.still_names(settings) } else { Ok(Vec::new()) };
-            let stills = settings.stills(sprite);
-            let picture = stills.look(frame, settings.scale, settings.format).map_err(|e| e.to_string());
+            preview.loses_palette = false;
+            let picture = self.stills(settings).and_then(|stills| {
+                let picture = stills.look(frame, settings.scale, settings.format).map_err(|e| e.to_string())?;
+                preview.loses_palette = stills.loses_palette(frame, settings.scale, settings.format);
+                Ok(picture)
+            });
             let picture = picture.and_then(|picture| names.map(|names| (picture, names)));
-            preview.loses_palette =
-                picture.is_ok() && stills.loses_palette(frame, settings.scale, settings.format);
             preview.result = Some(picture.map(|(image, names)| {
                 let texture = ui.ctx().load_texture("still", reduced(&image), TextureOptions::NEAREST);
                 let size = format!("{} × {} px", image.width(), image.height());
@@ -285,7 +293,7 @@ impl App {
         let frame = self.project.doc.active_frame();
         // The dialog has told about the format that was chosen there.
         let loses_palette = settings.format != self.project.stills.format
-            && settings.stills(self.project.doc.sprite()).loses_palette(frame, settings.scale, settings.format);
+            && self.stills(&settings).is_ok_and(|stills| stills.loses_palette(frame, settings.scale, settings.format));
         if self.export_to(Export::Frame(settings, frame), &path, &HashSet::new(), false) && loses_palette {
             self.message(format!("{} was exported without the palette, which did not fit in that format.", path.display()));
         }
@@ -321,9 +329,8 @@ impl App {
         again: bool,
     ) -> Result<Vec<(PathBuf, Known)>, Failure> {
         let names = self.still_names(settings).map_err(|e| (folder.to_owned(), e))?;
-        let sprite = self.project.doc.sprite();
-        let stills = settings.stills(sprite);
-        let first = settings.frames.range(sprite).0;
+        let stills = self.stills(settings).map_err(|e| (folder.to_owned(), e))?;
+        let first = settings.frames.range(self.project.doc.sprite()).0;
         let (mut plain, mut noted) = (0, again);
         let mut files = Vec::new();
         // One after the other, as all of them together can be large.

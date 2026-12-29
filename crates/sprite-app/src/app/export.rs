@@ -25,7 +25,7 @@ use crate::{
 };
 
 pub(super) use repeat::{Export, LastExport, Replacing};
-use choices::Behind;
+use choices::{Behind, Part};
 use repeat::{Failure, NewFile};
 pub(super) use stills::{StillPreview, StillSettings};
 
@@ -53,6 +53,7 @@ pub(super) struct GifSettings {
     tag: Option<usize>,
     /// Instead of everything visible.
     layer: Option<usize>,
+    part: Part,
     direction: Direction,
     /// Whether tags inside play in their own direction.
     inner_tags: bool,
@@ -72,6 +73,7 @@ impl Default for GifSettings {
             format: ImageFormat::Gif,
             tag: None,
             layer: None,
+            part: Part::default(),
             direction: Direction::default(),
             inner_tags: false,
             fill: false,
@@ -93,6 +95,8 @@ fn moving_formats() -> impl Iterator<Item = ImageFormat> {
 pub(super) struct SheetSettings {
     /// The one whose tiles are in it, instead of frames.
     tileset: Option<usize>,
+    /// Which part of the frames, if those are in it.
+    part: Part,
     options: SheetOptions,
     data: Option<SheetData>,
     /// What frames are called in the data. Empty for the usual.
@@ -106,8 +110,8 @@ pub(super) struct SheetSettings {
 pub(super) struct GifPreview {
     settings: GifSettings,
     background: Option<Color>,
-    /// Only with the layers that are exported.
-    sprite: Option<Sprite>,
+    /// Only with what is exported.
+    sprite: Option<Result<Sprite, String>>,
     /// `None` if it goes on for too long.
     order: Option<Vec<usize>>,
     /// When it started over.
@@ -120,6 +124,7 @@ pub(super) struct GifPreview {
 pub(super) struct SheetPreview {
     /// What it is about: the open sprite, or one with tiles for its frames.
     sprite: Rc<Sprite>,
+    part: Part,
     /// Whether there are tiles.
     tiles: bool,
     made_for: Option<SheetOptions>,
@@ -127,21 +132,14 @@ pub(super) struct SheetPreview {
 }
 
 impl SheetPreview {
-    fn new(sprite: Sprite, tiles: bool) -> Self {
-        Self { sprite: Rc::new(sprite), tiles, made_for: None, result: None }
+    fn new(sprite: Sprite, part: Part, tiles: bool) -> Self {
+        Self { sprite: Rc::new(sprite), part, tiles, made_for: None, result: None }
     }
 }
 
 impl GifSettings {
     fn background(&self, color: Color) -> Option<Color> {
         Some(color).filter(|color| self.format == ImageFormat::Gif && self.fill && color[3] != 0)
-    }
-
-    fn sprite(&self, sprite: &Sprite) -> Sprite {
-        match self.layer {
-            Some(layer) => sprite.layer_shown_alone(layer),
-            None => sprite.clone(),
-        }
     }
 
     /// What a frame looks like in the file, before it gets enlarged.
@@ -168,6 +166,7 @@ impl App {
             gif.tag = None;
             gif.direction = Direction::Forward;
         }
+        self.project.gif.part = self.known_part(self.project.gif.part);
         self.dialog = Some(Dialog::Gif(GifPreview::default()));
     }
 
@@ -177,7 +176,14 @@ impl App {
         let options = &mut self.project.sheet.options;
         options.layer = options.layer.filter(|layer| *layer < sprite.layers().len());
         options.tag = options.tag.filter(|tag| *tag < sprite.tags().len());
-        self.dialog = Some(Dialog::Sheet(SheetPreview::new(sprite.clone(), false)));
+        let part = self.known_part(self.project.sheet.part);
+        // A slice may be nowhere by now.
+        let (sprite, part) = match self.sprite_part(part) {
+            Ok(sprite) => (sprite, part),
+            Err(_) => (self.project.doc.sprite().clone(), Part::Canvas),
+        };
+        self.project.sheet.part = part;
+        self.dialog = Some(Dialog::Sheet(SheetPreview::new(sprite, part, false)));
     }
 
     /// Exports the tiles of the active layer, or else those of last time.
@@ -201,7 +207,7 @@ impl App {
         if sheet.tileset.replace(tileset) != Some(tileset) && options.count.is_some() {
             options.count = Some(squarish_count(&sprite, None));
         }
-        self.dialog = Some(Dialog::Sheet(SheetPreview::new(sprite, true)));
+        self.dialog = Some(Dialog::Sheet(SheetPreview::new(sprite, Part::Canvas, true)));
     }
 
     fn sheet_settings(&mut self, tiles: bool) -> &mut SheetSettings {
@@ -245,9 +251,13 @@ impl App {
         ui.add_space(4.0);
         let names = Direction::ALL.map(Direction::name);
         let chosen = Direction::ALL.iter().position(|d| *d == gif.direction).unwrap_or(0);
-        if let Some(chosen) = self.list_field(ui, ui.available_width(), "Direction", &names, chosen) {
-            gif.direction = Direction::ALL[chosen];
-        }
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = DIALOG_GAP;
+            if let Some(chosen) = self.list_field(ui, column, "Direction", &names, chosen) {
+                gif.direction = Direction::ALL[chosen];
+            }
+            self.part_field(ui, column, &mut gif.part);
+        });
         ui.add_space(4.0);
 
         check_box(ui, &mut gif.options.loops, "Loop forever");
@@ -257,6 +267,8 @@ impl App {
         }
         shape_box(ui, self.project.doc.sprite(), &mut gif.shape);
         if gif.format == ImageFormat::Gif {
+            check_box(ui, &mut gif.options.interlaced, "Interlaced")
+                .on_hover_text("Shows a coarse picture first while the file is still loading. The file gets larger");
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 check_box(ui, &mut gif.fill, "Right color as background")
@@ -294,7 +306,7 @@ impl App {
             *preview = GifPreview {
                 settings: gif.clone(),
                 background,
-                sprite: Some(gif.sprite(sprite)),
+                sprite: Some(self.gif_sprite(gif)),
                 order: gif.order(sprite),
                 since: ui.input(|i| i.time),
                 texture: None,
@@ -302,8 +314,16 @@ impl App {
         }
         let scale = gif.options.scale;
         let pixel = shape_of(sprite, gif.shape).size();
-        let size = format!("{} × {} px", sprite.width() * scale * pixel.0, sprite.height() * scale * pixel.1);
-        let (Some(shown), Some(order)) = (&preview.sprite, &preview.order) else {
+        let shown = match &preview.sprite {
+            Some(Ok(shown)) => shown,
+            Some(Err(error)) => {
+                let room = picture_box(ui, 156.0, "");
+                return explain(ui, room, error);
+            }
+            None => return,
+        };
+        let size = format!("{} × {} px", shown.width() * scale * pixel.0, shown.height() * scale * pixel.1);
+        let Some(order) = &preview.order else {
             let room = picture_box(ui, 156.0, &size);
             explain(ui, room, "The tags repeat too often for an animation.");
             return;
@@ -362,8 +382,17 @@ impl App {
         self.export_to(Export::Gif(gif, background), path, &HashSet::new(), false);
     }
 
+    /// Only what is exported.
+    fn gif_sprite(&self, gif: &GifSettings) -> Result<Sprite, String> {
+        let sprite = self.sprite_part(gif.part)?;
+        Ok(match gif.layer {
+            Some(layer) => sprite.layer_shown_alone(layer),
+            None => sprite,
+        })
+    }
+
     fn gif_file(&self, gif: &GifSettings, background: Option<Color>) -> Result<Vec<u8>, String> {
-        let sprite = gif.sprite(self.project.doc.sprite());
+        let sprite = self.gif_sprite(gif)?;
         let shape = shape_of(&sprite, gif.shape);
         match gif.order(&sprite) {
             Some(order) if gif.format == ImageFormat::Gif => {
@@ -396,7 +425,7 @@ impl App {
                 if tiles {
                     self.tileset_source(ui, &mut settings);
                 } else {
-                    self.sheet_source(ui, &mut settings.options);
+                    self.sheet_source(ui, &mut settings);
                 }
             });
             ui.vertical(|ui| {
@@ -415,6 +444,17 @@ impl App {
             self.project.tile_sheet = settings;
             self.choose_tileset(tileset);
             return true;
+        }
+        if settings.part != preview.part {
+            match self.sprite_part(settings.part) {
+                Ok(sprite) => *preview = SheetPreview::new(sprite, settings.part, tiles),
+                Err(error) => {
+                    // Nothing can be exported until there is another choice.
+                    preview.part = settings.part;
+                    preview.made_for = Some(settings.options.clone());
+                    preview.result = Some(Err(error));
+                }
+            }
         }
         *self.sheet_settings(tiles) = settings;
         let (export, cancel) = dialog_buttons(ui, "Export…", enter);
@@ -441,13 +481,16 @@ impl App {
     }
 
     /// What goes into the sheet.
-    fn sheet_source(&mut self, ui: &mut Ui, options: &mut SheetOptions) {
+    fn sheet_source(&mut self, ui: &mut Ui, settings: &mut SheetSettings) {
+        let options = &mut settings.options;
         let column = (ui.available_width() - DIALOG_GAP) / 2.0;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = DIALOG_GAP;
             self.frames_field(ui, column, &mut options.tag);
             self.layers_field(ui, column, &mut options.layer);
         });
+        ui.add_space(4.0);
+        self.part_field(ui, ui.available_width(), &mut settings.part);
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
@@ -622,10 +665,12 @@ impl App {
 
     /// The image of a sheet, and its data. `asked` is whether that can be replaced.
     fn sheet_files(&self, path: &Path, settings: &SheetSettings, asked: bool) -> Result<Vec<NewFile>, Failure> {
-        let SheetSettings { tileset, options, data, pattern, tag_pattern } = settings;
-        let tiles = tileset.map(|tileset| self.project.doc.sprite().tiles_as_frames(tileset));
-        let sprite = tiles.as_ref().unwrap_or(self.project.doc.sprite());
+        let SheetSettings { tileset, part, options, data, pattern, tag_pattern } = settings;
         let failed = |path: &Path, error: &dyn ToString| (path.to_owned(), error.to_string());
+        let sprite = &match tileset {
+            Some(tileset) => self.project.doc.sprite().tiles_as_frames(*tileset),
+            None => self.sprite_part(*part).map_err(|e| failed(path, &e))?,
+        };
         let sheet = sprite.sheet(options).map_err(|e| failed(path, &e))?;
         let bytes = encode_png(&sheet.image()).map_err(|e| failed(path, &e))?;
         let Some(format) = data else {

@@ -454,6 +454,20 @@ fn exported_gifs_come_back() {
 }
 
 #[test]
+fn interlaced_gifs_come_back() {
+    let doc = animation();
+    let sprite = doc.sprite();
+    for scale in [1, 5] {
+        let options = GifOptions { interlaced: true, scale, ..GifOptions::default() };
+        let bytes = encode_gif(sprite, &[0, 1, 2, 3], &options).unwrap();
+        let plain = encode_gif(sprite, &[0, 1, 2, 3], &GifOptions { interlaced: false, ..options }).unwrap();
+        assert_ne!(bytes, plain);
+        assert_eq!(open(&bytes), open(&plain));
+        assert_eq!(open(&bytes).flatten(3), crate::scaling::nearest(&sprite.flatten(3), 6 * scale, 4 * scale));
+    }
+}
+
+#[test]
 fn exported_webp_comes_back() {
     let doc = animation();
     let sprite = doc.sprite();

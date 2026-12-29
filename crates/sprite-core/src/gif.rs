@@ -34,6 +34,9 @@ pub struct GifOptions {
     /// What goes behind the artwork. Pixels of a GIF are either opaque or fully
     /// transparent, so without one, faint colours are lost.
     pub background: Option<Color>,
+    /// Whether viewers can show a coarse picture while the file is still coming in.
+    /// It gets somewhat larger.
+    pub interlaced: bool,
 }
 
 impl Default for GifOptions {
@@ -43,6 +46,7 @@ impl Default for GifOptions {
             scale: 1,
             shape: PixelShape::Square,
             background: None,
+            interlaced: false,
         }
     }
 }
@@ -89,6 +93,7 @@ pub fn encode_gif(
         scale: (scale * shape.0, scale * shape.1),
         shown: vec![TRANSPARENT; sprite.width as usize * sprite.height as usize],
         table,
+        interlaced: options.interlaced,
     };
     writer.header(width as u16, height as u16, options.loops);
 
@@ -262,6 +267,7 @@ struct Writer {
     shown: Vec<Color>,
     /// For all pictures. Otherwise each has its own.
     table: Option<Table>,
+    interlaced: bool,
 }
 
 impl Writer {
@@ -334,7 +340,7 @@ impl Writer {
         // Repeating what is there already may make for simpler patterns.
         let repeating = shares.then(|| numbers(false));
         let bits = own.as_ref().or(self.table.as_ref()).map_or(8, Table::bits).max(2);
-        let packed = |numbers: &[u8]| compress(numbers, region.width, self.scale, bits);
+        let packed = |numbers: &[u8]| compress(numbers, region.width, self.scale, self.interlaced, bits);
         let mut data = packed(&skipping);
         if let Some(other) = repeating.filter(|other| *other != skipping) {
             let other = packed(&other);
@@ -351,12 +357,13 @@ impl Writer {
         for side in [region.x * across, region.y * down, region.width * across, region.height * down] {
             self.number(side as u16);
         }
+        let order = if self.interlaced { 0x40 } else { 0 };
         match &own {
             Some(table) => {
-                self.out.push(0x80 | (table.bits() - 1));
+                self.out.push(0x80 | order | (table.bits() - 1));
                 table.write(&mut self.out);
             }
-            None => self.out.push(0),
+            None => self.out.push(order),
         }
         self.out.push(bits);
         for block in data.chunks(255) {
@@ -414,8 +421,15 @@ fn table_for(colors: &[Color], same: &[bool]) -> Table {
     Table::with_clear(reduced(drawn, MAX_INDEXED - usize::from(needs_clear)))
 }
 
+/// Which rows come first in an interlaced picture: every eighth one, and then
+/// those halfway between.
+pub(crate) fn interlaced_rows(height: usize) -> impl Iterator<Item = usize> {
+    let passes = [(0, 8), (4, 8), (2, 4), (1, 2)];
+    passes.into_iter().flat_map(move |(start, step)| (start..height).step_by(step))
+}
+
 /// Each pixel becomes as many pixels wide and high as `scale` on the way.
-fn compress(numbers: &[u8], width: u32, scale: (u32, u32), bits: u8) -> Vec<u8> {
+fn compress(numbers: &[u8], width: u32, scale: (u32, u32), interlaced: bool, bits: u8) -> Vec<u8> {
     let mut large = Vec::new();
     let pixels = if scale == (1, 1) {
         numbers
@@ -431,6 +445,15 @@ fn compress(numbers: &[u8], width: u32, scale: (u32, u32), bits: u8) -> Vec<u8> 
             }
         }
         &large
+    };
+    let mut ordered = Vec::new();
+    let pixels = if interlaced {
+        let width = width as usize * scale.0 as usize;
+        ordered.reserve(pixels.len());
+        interlaced_rows(pixels.len() / width).for_each(|row| ordered.extend(&pixels[row * width..][..width]));
+        &ordered
+    } else {
+        pixels
     };
     let encoded = Encoder::new(BitOrder::Lsb, bits).encode(pixels);
     encoded.expect("every number fits in the bits of its table")
