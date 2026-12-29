@@ -378,7 +378,7 @@ impl App {
 }
 
 /// Two colours with their labels and names, one of which the picker is about.
-fn two_colors(ui: &mut Ui, colors: [(&str, &str, Color); 2], second: &mut bool) {
+pub(super) fn two_colors(ui: &mut Ui, colors: [(&str, &str, Color); 2], second: &mut bool) {
     for (index, (label, name, color)) in colors.into_iter().enumerate() {
         let this = index == 1;
         let response = swatch(ui, color, 28.0, *second == this);
