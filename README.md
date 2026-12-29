@@ -232,6 +232,8 @@ Reloading is an undo step, so nothing that was drawn is lost.
   and see what would be selected while you change the tolerance. It can replace the
   selection, add to it, take away from it, or keep what overlaps. Cmd Alt-click a layer to
   select its artwork, with Shift to add it to the selection.
+- **Filling and stroking**: F fills what is selected with the left color, and Edit →
+  Stroke Selection draws a line along the inside of its edge.
 - **Moving and turning**: with a selection tool, the arrow keys move what is
   selected. The Edit menu flips and rotates it, or everything on the layer if
   nothing is selected.
@@ -351,6 +353,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Reselect                          | Cmd Shift D                               |
 | Invert the selection              | Cmd Shift I                               |
 | Select the artwork of a layer     | Cmd Alt-click it, with Shift to add       |
+| Fill the selection                | F                                         |
 | Move a layer                      | V, or Cmd and drag with any tool          |
 | Copy what is selected             | Cmd and drag it, with those tools         |
 | Move the selection by 1 / 8       | Arrow keys / Shift arrow keys             |

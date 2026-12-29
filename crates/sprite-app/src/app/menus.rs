@@ -105,6 +105,8 @@ impl App {
         for command in [Command::Cut, Command::Copy, Command::Paste, Command::Clear] {
             self.item(menu, command);
         }
+        self.item(menu, Command::FillSelection);
+        self.item(menu, Command::StrokeSelection);
         menu.separator();
         for command in [
             Command::SelectAll,
@@ -434,6 +436,8 @@ impl App {
         if doc.selection().is_some() {
             self.item(menu, Command::Deselect);
             self.item(menu, Command::CropToSelection);
+            self.item(menu, Command::FillSelection);
+            self.item(menu, Command::StrokeSelection);
             menu.separator();
             for transform in [Transform::FlipX, Transform::FlipY, Transform::Clockwise] {
                 self.item(menu, Command::Transform(transform));

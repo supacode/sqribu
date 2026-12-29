@@ -2931,6 +2931,26 @@ fn selecting_the_artwork_of_a_layer() {
 }
 
 #[test]
+fn filling_and_stroking_what_is_selected() {
+    let mut harness = harness();
+    let color = app(&harness).primary();
+    // Does nothing without a selection.
+    press(&mut harness, Modifiers::NONE, Key::F);
+    assert!(colored(&harness).is_empty());
+    press(&mut harness, Modifiers::NONE, Key::M);
+    stroke(&mut harness, (4, 4), (7, 7));
+    menu(&mut harness, "Edit", "Stroke Selection");
+    assert_eq!((colored(&harness).len(), extent(&harness)), (12, ((4, 7), (4, 7))));
+    press(&mut harness, Modifiers::NONE, Key::F);
+    assert_eq!(colored(&harness).len(), 16);
+    assert_eq!(app(&harness).document().active_cel().get(5, 5), Some(color));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(colored(&harness).len(), 12);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert!(colored(&harness).is_empty() && selected(&harness).is_some());
+}
+
+#[test]
 fn shift_clicking_draws_lines() {
     let mut harness = harness();
     let painted = |harness: &Harness<'_, Option<App>>| {

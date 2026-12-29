@@ -17,6 +17,7 @@ mod document;
 mod dynamics;
 mod effect;
 mod figure;
+mod filling;
 mod freeform;
 mod gif;
 mod gradient;
