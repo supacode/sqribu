@@ -1,12 +1,12 @@
 //! Animation tags: the bars above the frames, and the dialog for editing them.
 
 use eframe::egui::{
-    self, Align2, FontId, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, accesskit::Role,
+    self, Align2, FontId, Rect, Sense, Ui, WidgetInfo, accesskit::Role,
     pos2, vec2,
 };
 use sprite_core::{Direction, LABEL_COLORS, Tag};
 
-use super::{App, Command, Dialog, dialog_buttons, enter_pressed, menu::Menu, theme};
+use super::{App, Command, Dialog, dialog_buttons, enter_pressed, menu::Menu, theme, user_data::label_swatch};
 use crate::widgets::color32;
 
 pub(super) const ROW: f32 = 18.0;
@@ -163,16 +163,8 @@ impl App {
 
         ui.horizontal(|ui| {
             for (index, color) in LABEL_COLORS.into_iter().enumerate() {
-                let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
-                ui.painter().rect_filled(rect, 6.0, color32(color));
-                let selected = tag.color == color;
-                if selected {
-                    let ring = Stroke::new(2.0, theme::colors().text);
-                    ui.painter().rect_stroke(rect, 6.0, ring, StrokeKind::Outside);
-                }
                 let label = format!("Tag color {}", index + 1);
-                response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &label));
-                if response.clicked() {
+                if label_swatch(ui, Some(color), tag.color == color, &label) {
                     tag.color = color;
                 }
             }

@@ -6,7 +6,7 @@ use std::{
 use crate::{
     BlendMode, Bounds, Brush, CelRange, Color, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
     MAX_TILES, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Symmetry, Tile, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, picture::{ImageBrush, Painting}, cels::{self, Cels}, clip::Floating, layers::Solo, placement::Enlarged, shape, symmetry::Mirror,
+    Symmetry, Tile, UserData, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, picture::{ImageBrush, Painting}, cels::{self, Cels}, clip::Floating, layers::Solo, placement::Enlarged, shape, symmetry::Mirror,
 };
 
 struct PixelChange {
@@ -1525,6 +1525,7 @@ pub(crate) fn new_layer(sprite: &Sprite, kind: LayerKind, name: &str, level: u16
         cels: Cels::new(Arc::new(Image::new(width, height)), sprite.frames.len()),
         continuous: false,
         background: false,
+        user_data: UserData::default(),
     }
 }
 

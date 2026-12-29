@@ -220,7 +220,7 @@ impl Document {
     }
 
     /// Changes something about each layer, unless it is that way already.
-    fn change_layers(&mut self, layers: &[usize], merge: Option<Merge>, change: impl Fn(&mut Layer)) {
+    pub(crate) fn change_layers(&mut self, layers: &[usize], merge: Option<Merge>, change: impl Fn(&mut Layer)) {
         let differs = |layer: &usize| {
             let old = &self.sprite().layers[*layer];
             let mut new = old.clone();
