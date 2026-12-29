@@ -59,6 +59,7 @@ impl App {
             self.item(menu, Command::RemapArtwork);
         }
         menu.submenu(icon::GRID_FOUR, "Swatch Size", self.swatch_size_menu());
+        self.frame_palettes_item(menu);
         menu.separator();
         for order in PaletteOrder::ALL {
             self.item(menu, Command::SortPalette(order));

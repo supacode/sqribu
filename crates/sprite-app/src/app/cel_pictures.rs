@@ -25,6 +25,8 @@ const KEPT: usize = 1024;
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Key {
     image: *const Image,
+    /// The position in [`Base::palettes`].
+    palette: usize,
     /// Which tileset, and which state of it.
     tiles: Option<(usize, u64)>,
     most: (u32, u32),
@@ -45,7 +47,8 @@ struct Shown {
 #[derive(PartialEq)]
 struct Base {
     size: (u32, u32),
-    palette: Vec<Color>,
+    /// Of all frames, if the sprite is indexed.
+    palettes: Vec<Vec<Color>>,
     mode: ColorMode,
 }
 
@@ -53,6 +56,8 @@ struct Base {
 #[derive(Default)]
 pub(super) struct CelPictures {
     base: Option<Base>,
+    /// Which palette each frame has.
+    palettes: Vec<usize>,
     /// The tiles as they were, and how often they have changed.
     tilesets: Vec<(Vec<Weak<Image>>, u64)>,
     shown: HashMap<Key, Shown>,
@@ -65,18 +70,20 @@ impl CelPictures {
     fn begin(&mut self, sprite: &Sprite) {
         self.pass += 1;
         self.made = 0;
-        let same = self.base.as_ref().is_some_and(|base| {
-            base.size == (sprite.width(), sprite.height())
-                && base.mode == sprite.color_mode()
-                && (base.palette == sprite.palette() || !sprite.is_indexed())
-        });
-        if !same {
+        let mut palettes: Vec<Vec<Color>> = Vec::new();
+        self.palettes.clear();
+        if sprite.is_indexed() {
+            for frame in 0..sprite.frames().len() {
+                if frame == 0 || !sprite.share_palette(frame - 1, frame) {
+                    palettes.push(sprite.palette_of(frame).to_vec());
+                }
+                self.palettes.push(palettes.len() - 1);
+            }
+        }
+        let base = Base { size: (sprite.width(), sprite.height()), palettes, mode: sprite.color_mode() };
+        if self.base.as_ref() != Some(&base) {
             self.shown.clear();
-            self.base = Some(Base {
-                size: (sprite.width(), sprite.height()),
-                palette: sprite.palette().to_vec(),
-                mode: sprite.color_mode(),
-            });
+            self.base = Some(base);
         }
         self.tilesets.resize_with(sprite.tilesets().len(), Default::default);
         for ((known, version), set) in self.tilesets.iter_mut().zip(sprite.tilesets()) {
@@ -106,6 +113,7 @@ impl CelPictures {
         let image = layer.shared_cel(frame);
         let key = Key {
             image: Arc::as_ptr(&image),
+            palette: self.palettes.get(frame).copied().unwrap_or(0),
             tiles: layer.tileset().map(|index| (index, self.tilesets.get(index).map_or(0, |set| set.1))),
             most,
             cropped,

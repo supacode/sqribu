@@ -2,7 +2,7 @@ use std::{cmp::Reverse, ops::Range, sync::Arc};
 
 use crate::{
     BlendMode, Color, ColorMode, Grid, Image, Pixel, PixelShape, Region, Slice, TRANSPARENT, Tag, Tile, Tileset, Trial, UserData, Uuid,
-    blend::{blend, scale_u8}, cels::Cels, palette,
+    blend::{blend, scale_u8}, cels::Cels, frame_palettes::FramePalettes, palette,
 };
 
 pub const MAX_FRAMES: usize = u16::MAX as usize;
@@ -11,11 +11,13 @@ pub const MAX_LAYERS: usize = u16::MAX as usize;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Frame {
     pub duration_ms: u16,
+    /// The number of its palette, see [`Sprite::palette_of`].
+    pub(crate) palette: usize,
 }
 
 impl Default for Frame {
     fn default() -> Self {
-        Self { duration_ms: 100 }
+        Self { duration_ms: 100, palette: 0 }
     }
 }
 
@@ -111,7 +113,7 @@ impl Layer {
 }
 
 /// Layers × frames. Always has at least one of each.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Sprite {
     pub(crate) width: u32,
     pub(crate) height: u32,
@@ -119,11 +121,14 @@ pub struct Sprite {
     /// layers below it with a higher level.
     pub(crate) layers: Vec<Layer>,
     pub(crate) frames: Vec<Frame>,
+    /// The one in use, which is that of the active frame.
     pub(crate) palette: Arc<[Color]>,
     /// What pixels of an indexed sprite looked like when they were drawn, by
     /// palette entry, if the palette has changed under them since. It is not
     /// saved. See [`crate::Document::remap_artwork`].
     pub(crate) former_colors: Option<Arc<[Color]>>,
+    /// Those of other frames, if they differ.
+    pub(crate) palettes: FramePalettes,
     pub(crate) color_mode: ColorMode,
     pub(crate) tilesets: Vec<Tileset>,
     pub(crate) tags: Vec<Tag>,
@@ -167,6 +172,7 @@ impl Sprite {
             frames: vec![Frame::default()],
             palette: palette::DEFAULT.into(),
             former_colors: None,
+            palettes: FramePalettes::default(),
             color_mode: ColorMode::Rgb,
             tilesets: Vec::new(),
             tags: Vec::new(),
@@ -195,6 +201,7 @@ impl Sprite {
         &self.frames
     }
 
+    /// The one of the active frame. See also [`Self::palette_of`].
     pub fn palette(&self) -> &[Color] {
         &self.palette
     }
@@ -440,7 +447,7 @@ impl Sprite {
         let mut pictures: Vec<Option<Vec<Color>>> = vec![None];
         let empty = || vec![TRANSPARENT; xs.len() * ys.len()];
 
-        let visible = self.visibility();
+        let (visible, palette) = (self.visibility(), self.palette_of(frame));
         for index in self.drawing_order(frame) {
             let (layer, visible) = (&self.layers[index], visible[index]);
             let level = if self.blend_groups {
@@ -472,7 +479,7 @@ impl Sprite {
             let opacity = scale_u8(layer.opacity, layer.cels.opacity(frame));
             let draw = |target: &mut Color, pixel: Pixel| {
                 if pixel[3] != 0 {
-                    *target = blend(*target, self.resolve(pixel), opacity, layer.blend);
+                    *target = blend(*target, self.resolve_in(palette, pixel), opacity, layer.blend);
                 }
             };
             for (y, target) in ys.iter().zip(target.chunks_exact_mut(xs.len())) {

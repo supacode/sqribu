@@ -59,6 +59,6 @@ pub(super) fn decode(bytes: &[u8], most: usize) -> Result<Sprite> {
 fn frame(duration: u32) -> Frame {
     match duration {
         0 => Frame::default(),
-        _ => Frame { duration_ms: duration.min(u16::MAX.into()) as u16 },
+        _ => Frame { duration_ms: duration.min(u16::MAX.into()) as u16, ..Frame::default() },
     }
 }

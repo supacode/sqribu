@@ -83,7 +83,7 @@ impl Sprite {
         } else {
             self.pixel_at(index, frame, x as i32, y as i32)
         };
-        pixel.map_or(TRANSPARENT, |pixel| self.resolve(pixel))
+        pixel.map_or(TRANSPARENT, |pixel| self.resolve_in(self.palette_of(frame), pixel))
     }
 }
 

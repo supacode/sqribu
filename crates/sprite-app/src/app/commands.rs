@@ -148,6 +148,10 @@ pub(super) enum Command {
     SavePalette,
     PaletteFromSprite,
     PaletteSize,
+    /// Gives the selected frames a palette of their own.
+    SeparatePalette,
+    /// Has them share the one of the frame before.
+    JoinPalette,
     SortPalette(PaletteOrder),
     ReversePalette,
 
@@ -773,6 +777,8 @@ impl Command {
             Self::SavePalette => "Save Palette…",
             Self::PaletteFromSprite => "Palette from Sprite…",
             Self::PaletteSize => "Number of Colors…",
+            Self::SeparatePalette => "Own Palette for This Frame",
+            Self::JoinPalette => "Same Palette as the Frame Before",
             Self::SortPalette(order) => match order {
                 PaletteOrder::Hue => "Sort by Hue",
                 PaletteOrder::Saturation => "Sort by Saturation",
@@ -1027,6 +1033,8 @@ impl Command {
             Self::SavePalette | Self::SaveSelection => icon::FLOPPY_DISK,
             Self::PaletteFromSprite => icon::IMAGE_SQUARE,
             Self::PaletteSize => icon::HASH_STRAIGHT,
+            Self::SeparatePalette => icon::LINK_SIMPLE_BREAK,
+            Self::JoinPalette => icon::LINK_SIMPLE,
             Self::CutColors | Self::CutTiles => icon::SCISSORS,
             Self::CopyColors | Self::CopyTiles => icon::COPY,
             Self::PasteColors { .. } | Self::PasteTiles => icon::CLIPBOARD,
@@ -1429,6 +1437,8 @@ impl App {
             Command::PasteColors { .. } => doc.can_add_palette_color(),
             Command::ColorGradient { .. } => doc.can_make_gradient(&self.selected_colors()),
             Command::RemapArtwork => doc.can_remap_artwork(),
+            Command::SeparatePalette => doc.can_separate_palette(&self.selected_frames()),
+            Command::JoinPalette => doc.can_join_palette(&self.selected_frames()),
             Command::DuplicateLayer => doc.can_duplicate_layers(&self.selected_layers()),
             Command::LayerFromSelection { cut } => doc.can_make_layer(&self.selected_layers(), cut),
             Command::MergeLayers => doc.can_merge_layers(&self.selected_layers()),

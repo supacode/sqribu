@@ -93,7 +93,7 @@ const MORE: &[(&str, &[Command])] = &[
             Command::TogglePlayInnerTags,
         ],
     ),
-    ("Palette", &[Command::ToggleKeepArtwork, Command::RemapArtwork]),
+    ("Palette", &[Command::ToggleKeepArtwork, Command::RemapArtwork, Command::SeparatePalette, Command::JoinPalette]),
     ("View", &[Command::ToggleFullScreen]),
 ];
 

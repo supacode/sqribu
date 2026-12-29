@@ -29,7 +29,7 @@ Artwork very far outside of the canvas is kept, as long as that does not take to
 
 Images with numbers in their names, such as `walk_01.png` and `walk_02.png`, can be opened as
 one animation. When you open one of them, Sprite asks, and you can also open just that one.
-They can have different sizes, and any format that opens will do.
+They can have different sizes, and any format that opens will do. Indexed ones keep their palettes.
 
 Files can also be dropped on the window, several at once: sprites and images open in tabs,
 folders in the Files section, and a palette gives its colors to the sprite you see.
@@ -450,6 +450,12 @@ often they are made, and turns them off.
 - **Remapping**: when the palette of an indexed sprite was changed or reordered and the
   artwork looks different, "Remap Artwork to Its Former Colors" in the Palette menu gives
   it the colors it had before, or the closest ones that are there now.
+- **Palettes of frames**: frames can have different palettes, for example to have colors
+  glow or fade. "Palettes of Frames" in the Palette menu gives the selected frames one of
+  their own, or the one of the frame before again. The Palette section always has that of the
+  frame you see, and says which frames it is for; all of those change with it. In indexed
+  sprites, each frame is shown and exported with its colors. Frames keep their palette when
+  they are moved or copied.
 - **Default palette**: "Save as Default Palette" in the Palette menu has new sprites start
   with the current one. "Load Default Palette" gives it to the open sprite.
 - **Gradients**: "Make Gradient" in the right-click menu of several selected colors changes

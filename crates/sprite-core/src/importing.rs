@@ -180,6 +180,8 @@ impl Sprite {
             Arc::new(Image::from_fn(Bounds::from(cell), pixel))
         };
         let images = cells.all((self.width, self.height)).into_iter().map(cut).collect();
+        let mut only = self.clone();
+        only.keep_only_frame(frame);
         let mut sprite = Self {
             width: cells.width,
             height: cells.height,
@@ -188,7 +190,7 @@ impl Sprite {
             tilesets: Vec::new(),
             tags: Vec::new(),
             slices: Vec::new(),
-            ..self.clone()
+            ..only
         };
         let mut layer = new_layer(&sprite, LayerKind::Image, "Layer", 0);
         layer.cels = Cels::of(images);

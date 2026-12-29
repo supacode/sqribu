@@ -5,7 +5,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use crate::{
-    BlendMode, CanvasError, CelRange, Document, Image, Layer, LayerKind, MAX_FRAMES, MAX_LAYERS, Pixel, Sprite, Tile,
+    BlendMode, CanvasError, CelRange, Document, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_LAYERS, Pixel, Sprite, Tile,
     canvas::{MAX_PIXELS, picture_of},
     cels::{Cels, blank_like},
     document::{copy_name, new_layer},
@@ -75,16 +75,18 @@ impl Excerpt {
     }
 }
 
-/// An image, and the tilesets that it had and has.
-type Done = (*const Image, Option<usize>, Option<usize>);
+/// An image, with the tilesets and palettes that it had and has.
+type Done = (*const Image, Option<usize>, Option<usize>, (usize, usize));
 
 /// Turns what one sprite has into the same for another.
 struct Porter<'a> {
     from: &'a Sprite,
     to: Sprite,
-    /// Whether pixels mean the same in both.
-    same_colors: bool,
-    colors: HashMap<Pixel, Pixel>,
+    /// The palettes of the frames that are put in, by their numbers in `from` and `to`.
+    palettes: Vec<(usize, usize)>,
+    /// Those that it is about now.
+    pair: (usize, usize),
+    colors: HashMap<(Pixel, (usize, usize)), Pixel>,
     /// What has been done, by the image and the tilesets it is for. The images
     /// stay alive as long as `from`.
     done: HashMap<Done, Arc<Image>>,
@@ -101,7 +103,8 @@ struct Porter<'a> {
 impl<'a> Porter<'a> {
     fn new(from: &'a Sprite, to: Sprite) -> Self {
         Self {
-            same_colors: from.color_mode == to.color_mode && (!from.is_indexed() || from.palette == to.palette),
+            palettes: Vec::new(),
+            pair: (0, 0),
             colors: HashMap::new(),
             done: HashMap::new(),
             tiles: HashMap::new(),
@@ -113,18 +116,29 @@ impl<'a> Porter<'a> {
         }
     }
 
+    /// Which palettes come together when some frames go to where the one at `at` is.
+    fn pair_up(&mut self, frames: &[usize], at: usize) {
+        let new = self.to.frames.iter().skip(at);
+        let pairs = std::iter::zip(frames, new).map(|(old, new)| (self.from.frames[*old].palette, new.palette));
+        self.palettes = pairs.collect();
+        self.pair = self.palettes[0];
+    }
+
     fn recolored(&mut self, image: &Arc<Image>) -> Arc<Image> {
-        if self.same_colors || image.is_blank() {
+        let palettes = (self.from.colors(self.pair.0).0, self.to.colors(self.pair.1).0);
+        let same = self.from.color_mode == self.to.color_mode && (!self.from.is_indexed() || palettes.0 == palettes.1);
+        if same || image.is_blank() {
             return Arc::clone(image);
         }
+        let palettes = (Arc::clone(palettes.0), Arc::clone(palettes.1));
         // Finding the closest color takes long.
         for pixel in image.sheets().flatten() {
-            self.colors.entry(*pixel).or_insert_with(|| {
+            self.colors.entry((*pixel, self.pair)).or_insert_with(|| {
                 let index = self.from.is_indexed().then_some(usize::from(pixel[0]));
-                self.to.pixel_for(self.from.resolve(*pixel), index)
+                self.to.pixel_in(&palettes.1, self.from.resolve_in(&palettes.0, *pixel), index)
             });
         }
-        Arc::new(image.map(|pixel| self.colors.get(&pixel).copied().unwrap_or(pixel)))
+        Arc::new(image.map(|pixel| self.colors.get(&(pixel, self.pair)).copied().unwrap_or(pixel)))
     }
 
     /// The tiles of a tileset in the colors of the other sprite.
@@ -212,39 +226,56 @@ impl<'a> Porter<'a> {
             (Some(set), Some(target)) => self.has_tiles(set, target, &cels),
             _ => false,
         };
-        for cel in cels.iter_mut() {
-            let key = (Arc::as_ptr(cel), set, target);
+        let mut failed = None;
+        let pairs = std::mem::take(&mut self.palettes);
+        cels.map_frames(|frame, cel| {
+            self.pair = pairs.get(frame).copied().unwrap_or(self.pair);
+            let key = (Arc::as_ptr(cel), set, target, self.pair);
             if let Some(done) = self.done.get(&key) {
-                *cel = Arc::clone(done);
-                continue;
+                return Arc::clone(done);
             }
-            let new = match kind {
-                LayerKind::Group => Arc::clone(cel),
-                LayerKind::Reference => self.recolored(cel),
-                _ if same_tiles => {
-                    let set = &from.tilesets[set.unwrap_or(0)];
-                    resized(cel, set.grid_size(self.to.width, self.to.height))
-                }
-                _ => {
-                    let picture = match set {
-                        Some(set) => Arc::new(picture_of(&from.tilesets[set], cel, (from.width, from.height))),
-                        None => Arc::clone(cel),
-                    };
-                    let size = (self.to.width, self.to.height);
-                    if !cel.is_blank() && target.is_none() {
-                        self.take_room(u64::from(size.0) * u64::from(size.1))?;
-                    }
-                    let picture = resized(&self.recolored(&picture), size);
-                    match target {
-                        Some(_) => self.to.converted(&picture, None, target)?,
-                        None => picture,
-                    }
-                }
-            };
+            let new = self.image(cel, kind, set, same_tiles).unwrap_or_else(|error| {
+                failed = Some(error);
+                Arc::clone(cel)
+            });
             self.done.insert(key, Arc::clone(&new));
-            *cel = new;
-        }
-        Ok(cels)
+            new
+        });
+        self.pair = pairs.first().copied().unwrap_or(self.pair);
+        self.palettes = pairs;
+        failed.map_or(Ok(cels), Err)
+    }
+
+    /// An image of a layer with a tileset, for a layer of another kind.
+    fn image(&mut self, cel: &Arc<Image>, kind: LayerKind, set: Option<usize>, same_tiles: bool) -> Result<Arc<Image>, CanvasError> {
+        let from = self.from;
+        let target = match kind {
+            LayerKind::Tilemap { tileset } => Some(tileset),
+            _ => None,
+        };
+        Ok(match kind {
+            LayerKind::Group => Arc::clone(cel),
+            LayerKind::Reference => self.recolored(cel),
+            _ if same_tiles => {
+                let set = &from.tilesets[set.unwrap_or(0)];
+                resized(cel, set.grid_size(self.to.width, self.to.height))
+            }
+            _ => {
+                let picture = match set {
+                    Some(set) => Arc::new(picture_of(&from.tilesets[set], cel, (from.width, from.height))),
+                    None => Arc::clone(cel),
+                };
+                let size = (self.to.width, self.to.height);
+                if !cel.is_blank() && target.is_none() {
+                    self.take_room(u64::from(size.0) * u64::from(size.1))?;
+                }
+                let picture = resized(&self.recolored(&picture), size);
+                match target {
+                    Some(_) => self.to.converted(&picture, None, target)?,
+                    None => picture,
+                }
+            }
+        })
     }
 
     /// A layer like another, with nothing on it yet, and what it has on some
@@ -296,7 +327,7 @@ impl<'a> Porter<'a> {
         self.to.extend_frames(count, 1);
         for frame in before..self.to.frames.len() {
             if let Some(source) = frame.checked_sub(at).and_then(|offset| frames.get(offset)) {
-                self.to.frames[frame] = self.from.frames[*source].clone();
+                self.to.frames[frame].duration_ms = self.from.frames[*source].duration_ms;
             }
         }
         Ok(())
@@ -314,6 +345,7 @@ impl<'a> Porter<'a> {
     fn insert_cels(&mut self, range: &CelRange, active: usize, at: usize) -> Result<Inserted, CanvasError> {
         let frames: Vec<_> = range.frames().collect();
         self.extend_frames(at + frames.len(), &frames, at)?;
+        self.pair_up(&frames, at);
         let mut used = Vec::new();
         let mut rest = Vec::new();
         for references in [false, true] {
@@ -386,6 +418,20 @@ impl<'a> Porter<'a> {
         if self.to.frames.len() + count > MAX_FRAMES {
             return Err(CanvasError::TooManyFrames);
         }
+        // They bring their palettes along if this sprite has them. Otherwise they
+        // take that of the frame before.
+        let found = |frame: &usize| {
+            let palette = self.from.palette_of(*frame);
+            let same = (0..self.to.frames.len()).find(|other| self.to.palette_of(*other) == palette);
+            let agreed = self.from.color_mode == self.to.color_mode;
+            self.to.frames[same.filter(|_| agreed).unwrap_or(at.saturating_sub(1))].palette
+        };
+        let new: Vec<_> = frames
+            .iter()
+            .map(|frame| Frame { palette: found(frame), duration_ms: self.from.frames[*frame].duration_ms })
+            .collect();
+        self.palettes = std::iter::zip(frames, &new).map(|(old, new)| (self.from.frames[*old].palette, new.palette)).collect();
+        self.pair = self.palettes[0];
         let partners = self.partners();
         let mut pieces: Vec<Option<Cels>> = vec![None; self.to.layers.len()];
         for (source, target) in &partners {
@@ -393,7 +439,6 @@ impl<'a> Porter<'a> {
                 pieces[*target] = Some(self.cels(*source, frames, self.to.layers[*target].kind)?);
             }
         }
-        let new = frames.iter().map(|frame| self.from.frames[*frame].clone());
         self.to.frames.splice(at..at, new);
         let neighbor = at.saturating_sub(1);
         for (layer, piece) in std::iter::zip(&mut self.to.layers, pieces) {
@@ -455,6 +500,7 @@ impl<'a> Porter<'a> {
         let count = all.iter().map(used).max().unwrap_or(0).max(1);
         let frames: Vec<_> = (0..count).collect();
         self.extend_frames(count, &frames, 0)?;
+        self.pair_up(&frames, 0);
 
         let keeps_background = !self.to.has_background();
         let base = self.to.layers[active].level;

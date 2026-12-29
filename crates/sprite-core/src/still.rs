@@ -240,12 +240,13 @@ impl Stills {
         };
         let numbers = scale.apply(plain.merged(frame, &plain.shown_layers()).without_outside(), self.shape)?;
         let mut pixels = std::iter::zip(numbers.pixels(), picture.pixels());
-        if !pixels.all(|(number, color)| plain.resolve(*number) == *color) {
+        let palette = plain.shared_palette_of(frame);
+        if !pixels.all(|(number, color)| plain.resolve_in(palette, *number) == *color) {
             return Ok(None);
         }
         let mut sprite = Sprite::from_image(numbers);
         sprite.color_mode = plain.color_mode;
-        sprite.palette = Arc::clone(&plain.palette);
+        sprite.palette = Arc::clone(palette);
         Ok(Some(sprite))
     }
 }

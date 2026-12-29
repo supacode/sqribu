@@ -20,6 +20,7 @@ mod export;
 mod eyedropper;
 mod files;
 mod flash;
+mod frame_palettes;
 mod frame_selection;
 mod freehand;
 mod gradient;
@@ -2354,6 +2355,7 @@ impl App {
             Command::PaletteSize => {
                 self.dialog = Some(Dialog::PaletteSize(self.project.doc.sprite().palette().len()));
             }
+            Command::SeparatePalette | Command::JoinPalette => self.change_frame_palettes(command),
             Command::SortPalette(order) => {
                 self.project.doc.sort_palette(order);
                 self.palette_moved();

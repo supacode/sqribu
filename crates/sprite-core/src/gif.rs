@@ -245,10 +245,13 @@ fn shared_table(sprite: &Sprite, frames: &[usize], background: Option<Color>) ->
         }
     }
     // The palette of indexed artwork stays in order.
-    if let ColorMode::Indexed { transparent } = sprite.color_mode {
-        let known: HashSet<Color> = sprite.palette.iter().copied().collect();
+    let palette = sprite.palette_of(frames[0]);
+    if let ColorMode::Indexed { transparent } = sprite.color_mode
+        && frames.iter().all(|frame| sprite.palette_of(*frame) == palette)
+    {
+        let known: HashSet<Color> = palette.iter().copied().collect();
         if seen.is_subset(&known) {
-            return Some(Table::new(sprite.palette.to_vec(), Some(transparent)));
+            return Some(Table::new(palette.to_vec(), Some(transparent)));
         }
     }
     Some(Table::with_clear(colors))

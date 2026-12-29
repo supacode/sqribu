@@ -1,6 +1,6 @@
 //! Changing several frames at once. They are given in order, each once.
 
-use crate::{Document, Frame, MAX_FRAMES, Sprite, document::Merge};
+use crate::{Document, MAX_FRAMES, Sprite, document::Merge};
 
 impl Sprite {
     /// Tells tags and slices about new frames. Tags that end right before those
@@ -104,10 +104,10 @@ impl Document {
     /// Has all of some frames show equally long. Another set of frames needs a
     /// [`Self::commit`] in between, or it is the same undo step.
     pub fn set_frame_durations(&mut self, frames: &[usize], duration_ms: u16) {
-        let frame = Frame { duration_ms: duration_ms.max(1) };
-        if frames.iter().any(|other| self.sprite().frames[*other] != frame) {
+        let duration_ms = duration_ms.max(1);
+        if frames.iter().any(|other| self.sprite().frames[*other].duration_ms != duration_ms) {
             self.named("Frame Duration").edit(Some(Merge::Durations), |state| {
-                frames.iter().for_each(|other| state.sprite.frames[*other] = frame.clone());
+                frames.iter().for_each(|other| state.sprite.frames[*other].duration_ms = duration_ms);
             });
         }
     }

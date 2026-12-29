@@ -247,7 +247,7 @@ pub(super) fn decode(bytes: &[u8], most: usize) -> Result<Sprite> {
             0 => Frame::default().duration_ms,
             delay => delay.saturating_mul(10),
         };
-        frames.push((image, Frame { duration_ms }));
+        frames.push((image, Frame { duration_ms, ..Frame::default() }));
 
         changed = false;
         if picture.disposal != Disposal::Keep {

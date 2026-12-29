@@ -230,9 +230,10 @@ impl State {
             changes.extend(cells.scaled(part.unit).pixels().map(|(x, y)| (x, y, TRANSPARENT)));
         }
         let selected = covers.then(|| cells.scaled(part.unit));
+        let palette = self.sprite.palette_of(part.frame);
         for (i, pixel) in part.content.pixels().iter().enumerate() {
             let mut pixel = *pixel;
-            if pixel[3] == 0 || (on_background && !covers && self.sprite.resolve(pixel) == look.background) {
+            if pixel[3] == 0 || (on_background && !covers && self.sprite.resolve_in(palette, pixel) == look.background) {
                 continue;
             }
             let (x, y) = (left + (i % width) as i32, top + (i / width) as i32);

@@ -1,7 +1,7 @@
 //! Effects that change colours. Those where the pixels around one matter are in
 //! [`crate::around`], but are used the same way.
 
-use std::{cell::Cell, cell::RefCell, collections::HashMap, sync::Arc};
+use std::{borrow::Cow, cell::Cell, cell::RefCell, collections::HashMap, sync::Arc};
 
 use crate::{
     Bounds, CelRange, Color, ColorMode, Directions, Document, Image, Matrix, Pixel, Selection, Sprite,
@@ -191,48 +191,57 @@ impl Sprite {
 
         // Finding the closest entry of a palette takes long, and there are many
         // more pixels than colours.
-        let known: RefCell<HashMap<Pixel, Pixel>> = RefCell::default();
+        let known: RefCell<HashMap<(usize, Pixel), Pixel>> = RefCell::default();
+        // Frames can have different palettes. This is the one it is about now.
+        let palette = Cell::new(0);
+        let views: Vec<Cow<'_, Self>> =
+            self.palette_frames().into_iter().map(|(_, frame)| self.on_frame(frame)).collect();
+        let seen = || &views[palette.get()];
         let last = Cell::new(None);
         let change = |pixel: Pixel| {
+            let key = (palette.get(), pixel);
             if let Some((before, after)) = last.get()
-                && before == pixel
+                && before == key
             {
                 return after;
             }
-            let after = *known.borrow_mut().entry(pixel).or_insert_with(|| {
-                let old = self.resolve(pixel);
+            let after = *known.borrow_mut().entry(key).or_insert_with(|| {
+                let old = seen().resolve(pixel);
                 let new = colors(old);
-                if new == old { pixel } else { self.pixel_for(new, None) }
+                if new == old { pixel } else { seen().pixel_for(new, None) }
             });
-            last.set(Some((pixel, after)));
+            last.set(Some((key, after)));
             after
         };
-        let closest: RefCell<HashMap<Color, Pixel>> = RefCell::default();
+        let closest: RefCell<HashMap<(usize, Color), Pixel>> = RefCell::default();
         let to_pixel = |color: Color| match self.color_mode {
             ColorMode::Rgb => color,
             ColorMode::Indexed { .. } => {
-                *closest.borrow_mut().entry(color).or_insert_with(|| self.pixel_for(color, None))
+                *closest.borrow_mut().entry((palette.get(), color)).or_insert_with(|| seen().pixel_for(color, None))
             }
         };
         let around = |image: &Image, part: Option<(Bounds, &dyn Fn(i32, i32) -> bool)>| {
             let how = (by.channels, by.tiled);
-            by.effect.applied_around(image, part, how, |pixel| self.resolve(pixel), to_pixel)
+            by.effect.applied_around(image, part, how, |pixel| seen().resolve(pixel), to_pixel)
         };
 
-        let mut done: HashMap<*const Image, Arc<Image>> = HashMap::new();
+        let mut done: HashMap<(*const Image, usize), Arc<Image>> = HashMap::new();
         // Tiles are changed once, however often they are used.
         let mut tiles: HashMap<(usize, usize), Mask> = HashMap::new();
+        let mut tile_palettes: HashMap<usize, usize> = HashMap::new();
         for (layer, frame) in self.cels_to_adjust(by.cels.as_ref()) {
+            palette.set(self.frames[frame].palette);
             let cels = &self.layers[layer].cels;
             let cel = &cels[frame];
             if let Some(tileset) = self.layers[layer].tileset() {
+                tile_palettes.entry(tileset).or_insert(palette.get());
                 self.tiles_to_adjust(layer, frame, tileset, selection, &mut tiles);
                 continue;
             }
             if shown.is_some_and(|shown| shown != frame && !cels.are_linked(shown, frame)) {
                 continue;
             }
-            let changed = done.entry(Arc::as_ptr(cel)).or_insert_with(|| {
+            let changed = done.entry((Arc::as_ptr(cel), palette.get())).or_insert_with(|| {
                 Arc::new(match selection {
                     _ if looks_around => {
                         let within = |x, y| selection.is_none_or(|selection| selection.contains(x, y));
@@ -253,6 +262,7 @@ impl Sprite {
             new.layers[layer].cels[frame] = Arc::clone(changed);
         }
         for ((tileset, tile), mask) in tiles {
+            palette.set(tile_palettes[&tileset]);
             let tile = &mut new.tilesets[tileset].tiles[tile];
             if looks_around {
                 let (width, height) = (tile.width() as i32, tile.height() as i32);
