@@ -27,6 +27,8 @@ pub(super) struct Opened {
     pub(super) doc: Document,
     /// Whether its palette was chosen, rather than just being there.
     pub(super) has_palette: bool,
+    /// Its number for scripts, once one has had it.
+    pub(super) id: Option<u64>,
 }
 
 /// What the options so far say about the files and images that come next.
@@ -69,6 +71,7 @@ pub(super) struct Job<'a> {
     /// Options that were not needed for anything yet.
     waiting: Vec<Flag>,
     verbose: bool,
+    pub(super) scripts: super::scripts::Scripts,
     /// Nothing is written then.
     pub(super) preview: bool,
 }
@@ -91,11 +94,13 @@ impl<'a> Job<'a> {
             sheet: SheetSettings::new(),
             waiting: Vec::new(),
             verbose: has(Flag::Verbose),
+            scripts: Default::default(),
             preview: has(Flag::Preview),
         }
     }
 
     pub(super) fn run(&mut self, arguments: Vec<Argument>) -> Done {
+        let shell = arguments.iter().any(|argument| argument.flag() == Some(Flag::Shell));
         for argument in arguments {
             match argument {
                 Argument::File(path) => self.open(&path)?,
@@ -107,13 +112,18 @@ impl<'a> Job<'a> {
             let name = flag.name();
             self.note(&format!("--{name} changed nothing, as it has to come before what it is for."));
         }
-        Ok(())
+        if shell { self.shell(std::io::stdin().lock()) } else { Ok(()) }
     }
 
     fn follow(&mut self, flag: Flag, value: &str) -> Done {
         let settings = &mut self.settings;
         match flag {
-            Flag::Help | Flag::Version | Flag::Batch | Flag::Preview | Flag::Verbose => return Ok(()),
+            Flag::Help | Flag::Version | Flag::Batch | Flag::Preview | Flag::Verbose | Flag::Shell => return Ok(()),
+            Flag::Script => return self.script(value),
+            Flag::ScriptParam => {
+                self.scripts.set(value);
+                return Ok(());
+            }
             Flag::SaveAs => return self.save_as(value),
             Flag::Scale | Flag::ShrinkTo | Flag::Palette | Flag::ColorMode => {
                 match flag {
@@ -173,6 +183,10 @@ impl<'a> Job<'a> {
         let _ = write!(self.out, "{text}");
     }
 
+    pub(super) fn streams(&mut self) -> (&mut dyn Write, &mut dyn Write) {
+        (self.out, self.err)
+    }
+
     /// What has been done, or would be.
     pub(super) fn say(&mut self, text: &str) {
         if self.preview {
@@ -227,7 +241,7 @@ impl<'a> Job<'a> {
         self.used_settings(|flag| matches!(flag, Flag::OneFrame | Flag::AllLayers));
         let (width, height, frames) = (sprite.width(), sprite.height(), sprite.frames().len());
         self.say(&format!("Opened {}: {width} × {height}, frames: {frames}", path.display()));
-        self.opened.push(Opened { path: path.to_owned(), doc: Document::from_sprite(sprite), has_palette });
+        self.opened.push(Opened { path: path.to_owned(), doc: Document::from_sprite(sprite), has_palette, id: None });
         if self.exporting {
             self.add_to_sheet()?;
         }

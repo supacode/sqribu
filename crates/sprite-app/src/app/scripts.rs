@@ -147,6 +147,8 @@ pub(super) struct Scripts {
     range: Option<ranges::Held>,
     /// The other tile, which only scripts know about.
     other_tile: sprite_core::Tile,
+    /// Whether one wants the program to end.
+    pub(super) ends: bool,
 }
 
 impl Scripts {
@@ -483,16 +485,22 @@ impl App {
         }
     }
 
-    /// Runs everything there is without a window. What asks something gets no
-    /// answer.
-    #[cfg_attr(not(test), expect(dead_code, reason = "for the command line"))]
-    pub(super) fn finish_scripts(&mut self) {
-        while let Some(run) = self.scripts.busy.take().or_else(|| self.scripts.ready.pop_front()) {
-            self.go_on(run, None);
-            while !self.scripts.asking.is_empty() {
-                self.scripts.answer(MultiValue::new());
-            }
+    /// Goes on for a while without a window. What asks something gets no answer.
+    /// Returns whether there is more to do.
+    pub(super) fn go_on_without_window(&mut self) -> bool {
+        if let Some(run) = self.scripts.busy.take().or_else(|| self.scripts.ready.pop_front()) {
+            self.go_on(run, Some(SLICE));
         }
+        while !self.scripts.asking.is_empty() {
+            self.scripts.answer(MultiValue::new());
+        }
+        self.scripts.busy.is_some() || !self.scripts.ready.is_empty()
+    }
+
+    /// The same until everything is done.
+    #[cfg(test)]
+    pub(super) fn finish_scripts(&mut self) {
+        while self.go_on_without_window() {}
     }
 
     /// What the script that runs or waits has to show.

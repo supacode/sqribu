@@ -8,6 +8,7 @@ mod listing;
 mod naming;
 mod options;
 mod saving;
+mod scripts;
 mod sheets;
 mod values;
 mod writing;
@@ -34,6 +35,8 @@ enum Failure {
     /// The options make no sense. Nothing has been done then.
     Usage(String),
     Other(String),
+    /// A script has said why, or only wants another exit code.
+    Ended(u8),
 }
 
 impl fmt::Display for Failure {
@@ -41,6 +44,7 @@ impl fmt::Display for Failure {
         match self {
             Self::Usage(text) => write!(f, "{text}\nTry {APP_SLUG} --help for all options."),
             Self::Other(text) => f.write_str(text),
+            Self::Ended(_) => Ok(()),
         }
     }
 }
@@ -50,6 +54,7 @@ impl Failure {
         match self {
             Self::Usage(_) => 2,
             Self::Other(_) => 1,
+            Self::Ended(code) => *code,
         }
     }
 }
@@ -57,8 +62,10 @@ impl Failure {
 /// Does what the arguments say, which come without the name of the program.
 pub fn run(arguments: impl IntoIterator<Item = OsString>, out: &mut dyn Write, err: &mut dyn Write) -> Next {
     follow(arguments, out, err).unwrap_or_else(|failure| {
-        // There is no one to tell if that does not work.
-        let _ = writeln!(err, "{APP_SLUG}: {failure}");
+        if !matches!(failure, Failure::Ended(_)) {
+            // There is no one to tell if that does not work.
+            let _ = writeln!(err, "{APP_SLUG}: {failure}");
+        }
         Next::Exit(failure.code())
     })
 }
@@ -74,11 +81,15 @@ fn follow(arguments: impl IntoIterator<Item = OsString>, out: &mut dyn Write, er
         let _ = writeln!(out, "{APP_NAME} {}", env!("CARGO_PKG_VERSION"));
         return Ok(Next::Exit(0));
     }
+    if let Some(flag) = [Flag::Script, Flag::Shell].into_iter().find(|flag| has(Flag::Preview) && has(*flag)) {
+        let why = "does not work with --preview, as scripts can write files themselves";
+        return Err(Failure::Usage(format!("--{} {why}.", flag.name())));
+    }
     if has(Flag::Batch) || has(Flag::Preview) {
         job::Job::new(&arguments, out, err).run(arguments)?;
         return Ok(Next::Exit(0));
     }
-    // The window is not for scripts, and nothing should be written by surprise.
+    // The window is not for what others start, and nothing should be written by surprise.
     if let Some(flag) = arguments.iter().find_map(Argument::flag) {
         return Err(Failure::Usage(format!("--{} works only together with --batch.", flag.name())));
     }
@@ -139,7 +150,9 @@ mod tests {
         for (arguments, error) in [
             (&["--help=3"][..], "--help takes no value"),
             (&["-b", "--save-as"], "--save-as needs a value: <file>"),
-            (&["-b", "a.png", "--script", "x.lua"], "--script is not supported. There are no scripts."),
+            (&["-b", "a.png", "--script"], "--script needs a value: <file>"),
+            (&["--script", "x.lua"], "--script works only together with --batch."),
+            (&["-b", "--debug"], "--debug is not supported. Use --verbose to see what is being done."),
             // The window is not for this.
             (&["a.png", "--save-as", "b.png"], "--save-as works only together with --batch."),
             (&["-b", "--scale", "no"], "--scale needs a number above 0"),

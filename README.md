@@ -776,12 +776,22 @@ sprite --help                      # all options
   sprite -b hero.png --palette db32.gpl --dithering-algorithm ordered --color-mode indexed --save-as hero.aseprite
   ```
 
+- **Scripts**: `--script` runs a script in Lua on the files before it, the last of which is
+  `app.sprite`. What it changes is there for the options after it. `--script-param name=value`
+  before it is `app.params.name` in the script. What it prints goes to the standard output, and
+  errors to the standard error. The exit code is what the script returns. `--shell` runs lines
+  of Lua from the standard input, after everything else.
+
+  ```sh
+  sprite -b hero.aseprite --script-param scale=2 --script export.lua
+  ```
+
 - Files that are there are replaced, but those that were opened only if you give exactly
   their name, or `--overwrite` before that.
 - The exit code is 0 if all went well, 1 if something failed and 2 for options that make no
   sense. Errors go to the standard error. `--verbose` says there what is being done.
 - `--preview` says what would be opened and saved, and which files that would replace, but
-  writes nothing.
+  writes nothing. It refuses `--script` and `--shell`, as scripts can write files themselves.
 - Options can start with one or two dashes, and have their value behind a space or a `=`.
   What comes after `--` is always a file.
 - On macOS, the program is in the app: `Sprite.app/Contents/MacOS/sprite`.

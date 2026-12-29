@@ -69,3 +69,27 @@ fn help_version_and_mistakes() {
     assert_eq!((mistake.status.code(), text(&mistake.stdout).as_str()), (Some(2), ""));
     assert!(text(&mistake.stderr).starts_with("sprite: There is no option --nonsense."));
 }
+
+#[test]
+fn scripts_have_streams_and_exit_codes() {
+    use std::{io::Write as _, process::Stdio};
+    let folder = Folder::new("scripts");
+    let write = |name: &str, text: &str| std::fs::write(folder.0.join(name), text).unwrap();
+    write("good.lua", "print(app.params.size)");
+    write("bad.lua", "print(1)\nprint(nothing.at.all)");
+    let done = sprite(&folder.0, &["-b", "--script-param", "size=3", "--script", "good.lua"]);
+    assert!(done.status.success() && done.stderr.is_empty() && text(&done.stdout) == "3\n", "{done:?}");
+    let failed = sprite(&folder.0, &["-b", "--script", "bad.lua"]);
+    assert_eq!((failed.status.code(), text(&failed.stdout).as_str()), (Some(1), "1\n"));
+    assert_eq!(text(&failed.stderr), "bad.lua:2: attempt to index a nil value (global 'nothing')\n");
+
+    let mut shell = Command::new(env!("CARGO_BIN_EXE_sprite"))
+        .args(["-b", "--shell"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    shell.stdin.take().unwrap().write_all(b"6 * 7\n").unwrap();
+    let done = shell.wait_with_output().unwrap();
+    assert!(done.status.success() && text(&done.stdout).ends_with("\n42\n"), "{done:?}");
+}
