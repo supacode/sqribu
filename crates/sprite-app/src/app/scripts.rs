@@ -12,7 +12,11 @@ mod color;
 mod geometry;
 mod host;
 mod ids;
+mod lists;
+mod palettes;
 mod parts;
+mod sprite_parts;
+mod stand_in;
 
 use std::{
     cell::Cell,
@@ -161,6 +165,7 @@ fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
     color::install(&lua)?;
     app_object::install(&lua)?;
     ids::install(&lua)?;
+    palettes::install(&lua)?;
 
     let host = lua.create_table()?;
     host.set("is_request", lua.create_function(|_, value: Value| Ok(value.as_userdata().is_some_and(|data| data.is::<Request>())))?)?;
@@ -429,6 +434,16 @@ mod tests {
         app.run_script("Test", source, "=test", &[("size".into(), "3".into())]);
         app.finish_scripts();
         app.scripts.lines.iter().map(|line| format!("{}{}", if line.is_error { "! " } else { "" }, line.text)).collect::<Vec<_>>().join("\n")
+    }
+
+    /// An app with a sprite that has this many frames, and a grid of 8×8 pixels.
+    pub(super) fn with_frames(count: usize) -> App {
+        let (mut app, _) = ran("");
+        (1..count).for_each(|_| app.project.doc.add_frame(false));
+        app.project.doc.select_frame(0);
+        app.project.doc.set_grid(sprite_core::Grid { x: 0, y: 0, width: 8, height: 8 });
+        app.project.doc.commit();
+        app
     }
 
     #[test]

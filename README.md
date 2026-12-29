@@ -639,6 +639,11 @@ Scripts in Lua can use these parts of a sprite and of Sprite:
 
 - **Versions**: `app.version` is what scripts compare with `Version("1.3")`, and
   `app.apiVersion` is a number that goes up. `Uuid()` makes unique IDs.
+- **Palettes**: `sprite.palettes` has one for each frame where the palette changes, and
+  `sprite:setPalette` and `sprite:loadPalette` exchange the first. `Palette(16)`,
+  `Palette{ fromFile="sea.gpl" }` and `Palette{ fromResource="DB32" }` make one that no sprite has.
+  They have `getColor`, `setColor`, `resize` and `saveAs`. New sprites start with
+  `app.defaultPalette`.
 
 ## Command line
 

@@ -10,7 +10,7 @@ use super::{
     host,
 };
 
-fn gone(kind: &str) -> mlua::Error {
+pub(super) fn gone(kind: &str) -> mlua::Error {
     mlua::Error::runtime(format!("This {kind} is gone."))
 }
 
@@ -70,11 +70,13 @@ impl UserData for SpriteRef {
         fields.add_meta_field("__name", "Sprite");
         fields.add_field_method_get("width", |_, this| this.doc(|doc| Ok(doc.sprite().width())));
         fields.add_field_method_get("height", |_, this| this.doc(|doc| Ok(doc.sprite().height())));
+        super::sprite_parts::fields(fields);
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         super::lenient(methods);
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: Value| Ok(is_same(this, &other)));
+        super::sprite_parts::methods(methods);
     }
 }
 
