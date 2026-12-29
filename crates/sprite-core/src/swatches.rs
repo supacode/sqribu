@@ -2,6 +2,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    ops::RangeInclusive,
     sync::Arc,
 };
 
@@ -166,6 +167,28 @@ impl Document {
             entries.extend(fits.take(room).map(|color| (*color, None)));
             entries.extend(end);
             sprite.reorder_palette(entries, keep_artwork)
+        })
+    }
+
+    /// The fewest and the most colours that the palette can be set to have.
+    pub fn palette_sizes(&self) -> RangeInclusive<usize> {
+        let sprite = self.sprite();
+        1 + usize::from(sprite.is_indexed())..=MAX_INDEXED.max(sprite.palette.len())
+    }
+
+    /// Adds black at the end of the palette, or removes the last entries like
+    /// [`Self::remove_palette_colors`] does.
+    pub fn resize_palette(&mut self, count: usize) -> Rearranged {
+        let count = count.clamp(*self.palette_sizes().start(), *self.palette_sizes().end());
+        self.rearrange(|sprite| {
+            let mut entries = sprite.entries();
+            for place in (0..entries.len()).rev() {
+                if entries.len() > count && !sprite.is_transparent_index(place) {
+                    entries.remove(place);
+                }
+            }
+            entries.resize(entries.len().max(count), ([0, 0, 0, 255], None));
+            sprite.rebuild_palette(&entries)
         })
     }
 
@@ -394,6 +417,93 @@ mod tests {
         let mut doc = plain(&[RED]);
         doc.insert_palette_colors(&[TRANSPARENT, GRAY], 1, false);
         assert_eq!(doc.sprite().palette(), [RED, TRANSPARENT, GRAY]);
+    }
+
+    #[test]
+    fn setting_the_number_of_colors() {
+        const BLACK: Color = [0, 0, 0, 255];
+        let mut doc = indexed(&[RED, GREEN, NAVY, BLUE]);
+        doc.resize_palette(4);
+        assert_eq!(doc.sprite().palette(), [TRANSPARENT, RED, GREEN, NAVY]);
+        assert_eq!(row(&doc), [RED, GREEN, NAVY, NAVY]);
+        let moved = doc.resize_palette(6);
+        assert_eq!(doc.sprite().palette(), [TRANSPARENT, RED, GREEN, NAVY, BLACK, BLACK]);
+        assert_eq!((moved.added, row(&doc)), (vec![4, 5], vec![RED, GREEN, NAVY, NAVY]));
+        // What is transparent stays, also at the end.
+        doc.move_palette_colors(&[0], 6, true);
+        doc.resize_palette(0);
+        assert_eq!(doc.sprite().palette(), [RED, TRANSPARENT]);
+        assert!(doc.sprite().is_transparent_index(1));
+        doc.undo();
+        assert_eq!((doc.sprite().palette().len(), row(&doc)), (6, vec![RED, GREEN, NAVY, NAVY]));
+        doc.resize_palette(1000);
+        assert_eq!(doc.sprite().palette().len(), 256);
+
+        let mut sprite = Sprite::from_image(Image::from_pixels(1, 1, vec![RED]));
+        sprite.palette = vec![GRAY; 300].into();
+        let mut doc = Document::from_sprite(sprite);
+        assert_eq!(doc.palette_sizes(), 1..=300);
+        doc.resize_palette(300);
+        assert!(!doc.is_modified());
+        doc.resize_palette(1);
+        assert_eq!((doc.sprite().palette(), row(&doc)), (&[GRAY][..], vec![RED]));
+    }
+
+    /// Everything with what is transparent in the middle, on two layers, one of
+    /// which is hidden and locked.
+    #[test]
+    fn any_entry_can_mean_transparent() {
+        let colors = [RED, GREEN, BLUE, NAVY, GRAY];
+        let mut doc = indexed(&colors);
+        doc.duplicate_layers(&[0]);
+        doc.set_layers_visible(&[0], false);
+        doc.set_layers_locked(&[0], true);
+        doc.set_sprite_properties(crate::SpriteProperties { transparent: Some(3), ..doc.sprite().properties() });
+        let start = [RED, GREEN, BLUE].map(|color| doc.sprite().palette().iter().position(|c| *c == color).unwrap());
+        assert_eq!(doc.sprite().palette(), [BLUE, RED, GREEN, TRANSPARENT, NAVY, GRAY]);
+        assert_eq!(start, [1, 2, 0]);
+        let both = |doc: &Document| {
+            let sprite = doc.sprite();
+            let layers = sprite.layers().iter().map(|layer| layer.cel(0).pixels().iter().map(|p| sprite.resolve(*p)).collect());
+            layers.collect::<Vec<Vec<Color>>>()
+        };
+        let clear = |doc: &Document| doc.sprite().palette().iter().position(|color| *color == TRANSPARENT).unwrap();
+        assert_eq!(both(&doc), [colors, colors]);
+        assert_eq!(doc.used_palette_colors(), [0, 1, 2, 3, 4, 5]);
+
+        // From one side of it to the other, around it, and with it.
+        for (which, before) in [(&[4, 5][..], 0), (&[0], 6), (&[2, 3], 0), (&[3], 1)] {
+            doc.move_palette_colors(which, before, true);
+            assert!(doc.sprite().is_transparent_index(clear(&doc)));
+            assert_eq!(both(&doc), [colors, colors]);
+            doc.undo();
+        }
+        doc.move_palette_colors(&[0, 5], 3, false);
+        assert_eq!(doc.sprite().palette(), [RED, GREEN, BLUE, TRANSPARENT, GRAY, NAVY]);
+        assert!(doc.sprite().is_transparent_index(3));
+        assert_ne!(both(&doc), [colors, colors]);
+        doc.remap_artwork();
+        assert_eq!(both(&doc), [colors, colors]);
+        doc.undo();
+        doc.undo();
+
+        doc.remove_palette_colors(&[0, 1, 3]);
+        assert_eq!(doc.sprite().palette(), [GREEN, TRANSPARENT, NAVY, GRAY]);
+        assert!(doc.sprite().is_transparent_index(1));
+        assert_eq!(both(&doc)[0], both(&doc)[1]);
+        assert_eq!((both(&doc)[0][1], &both(&doc)[0][3..]), (GREEN, &[NAVY, GRAY][..]));
+        doc.undo();
+
+        doc.resize_palette(3);
+        assert_eq!(doc.sprite().palette(), [BLUE, RED, TRANSPARENT]);
+        assert!(doc.sprite().is_transparent_index(2));
+        assert_eq!(both(&doc)[1][..1], [RED]);
+        doc.resize_palette(5);
+        assert_eq!(doc.sprite().palette().len(), 5);
+        assert!(doc.sprite().is_transparent_index(2));
+        doc.undo();
+        doc.undo();
+        assert_eq!(both(&doc), [colors, colors]);
     }
 
     #[test]
