@@ -54,6 +54,7 @@ impl App {
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
                 ui.set_width(270.0);
+                self.selection_numbers_in_popup(ui);
                 self.selection_settings(ui);
             });
     }

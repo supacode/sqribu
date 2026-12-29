@@ -297,10 +297,11 @@ Reloading is an undo step, so nothing that was drawn is lost.
   proportions, Alt scales around the middle, and going past the other side flips it.
   A little outside of a corner it turns, with Shift by angles that suit pixels. A little
   outside of a handle in the middle of a side it skews, by dragging along that side. The
-  size and angle can also be typed in the bar above. It turns and skews around the pivot, which
-  can be moved once anything is turned, or after switching it on in the bar. All of
-  that starts from the pixels first selected, so nothing gets worse on the way until
-  you deselect or draw. RotSprite, also in the bar, gives smoother edges.
+  position, size, angle and skew can also be typed in the bar above. Those that have no room
+  there are in the settings next to it. It turns and skews around the pivot, which can be
+  moved once anything is turned, or after switching it on in the bar. All of that starts
+  from the pixels first selected, so nothing gets worse on the way until you deselect or
+  draw. RotSprite, also in the bar, gives smoother edges.
 - **Size of the sprite**: the Sprite menu stretches the sprite, or cuts and extends
   the canvas around it. It also crops to the selection, trims what is empty on
   every layer and frame, and flips or rotates everything at once. Slices come
