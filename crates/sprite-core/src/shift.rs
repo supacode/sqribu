@@ -21,7 +21,7 @@ struct Moving {
 /// Artwork about to be moved, for [`Document::shift`].
 pub struct Shift {
     cels: Vec<Moving>,
-    painted: Bounds,
+    pub(crate) painted: Bounds,
     /// It only goes by multiples of that, for tiles.
     step: (i32, i32),
     selection: Option<Arc<Selection>>,

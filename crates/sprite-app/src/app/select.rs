@@ -63,6 +63,12 @@ pub(super) struct MoveDrag {
     copies: bool,
 }
 
+impl MoveDrag {
+    pub(super) fn has_moved(&self) -> bool {
+        self.moved
+    }
+}
+
 /// The lines around a selection, kept until there is another one.
 #[derive(Default)]
 pub(super) struct Outline {

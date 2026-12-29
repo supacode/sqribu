@@ -228,6 +228,11 @@ often they are made, and turns them off.
 - **Edges**: View → Show on Canvas has a line around the artwork of the current layer, for
   seeing how far it goes, also past the canvas. The moving line around what is selected can
   be hidden there, if it is in the way. It comes back while you select something.
+- **Guides**: while you move artwork, what is selected or a slice, lines tell how many pixels it
+  is from the edges of the canvas, and show what it lines up with: the edges or the
+  middle of other layers, slices or the canvas. Hold Cmd and point at another layer for the
+  distances between that and the active one. View → Show on Canvas → Guides While Moving turns
+  them off.
 - **Finding layers**: turn on View → Show on Canvas → Flash Selected Layer to have the artwork of a
   layer flash whenever you go to it, in a list, with the keys or by clicking on it.
 - **Zooming out** mixes the pixels that no longer fit on the screen, so that thin lines get

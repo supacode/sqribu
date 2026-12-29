@@ -2150,6 +2150,47 @@ fn colors_at(harness: &mut Harness<'_, Option<App>>, places: &[Pos2]) -> Vec<[u8
 }
 
 #[test]
+fn guides_while_something_is_moved() {
+    let mut harness = harness();
+    const BLUE: [u8; 3] = [13, 110, 253];
+    let half = (at(&harness, 1, 0) - at(&harness, 0, 0)) / 2.0;
+    // On the line from one pixel to the next, or in the middle of one.
+    let corner = |harness: &Harness<'_, Option<App>>, x: i32, y: i32| at(harness, x, y) - half - Vec2::new(0.0, half.x);
+    stroke(&mut harness, (4, 4), (4, 4));
+    press(&mut harness, Modifiers::SHIFT, Key::N);
+    stroke(&mut harness, (20, 12), (20, 12));
+    press(&mut harness, Modifiers::NONE, Key::V);
+
+    // The way to the left edge of the canvas, at the height of what is moved.
+    let start = at(&harness, 20, 12);
+    let way = [at(&harness, 2, 16), at(&harness, 6, 16)];
+    assert!(!colors_at(&mut harness, &way).contains(&BLUE));
+    button(&mut harness, start, true);
+    assert!(!colors_at(&mut harness, &way).contains(&BLUE));
+    point(&mut harness, 16, 16);
+    assert_eq!(colors_at(&mut harness, &way), [BLUE; 2]);
+    // In line with the other layer, along the upper edge of both.
+    point(&mut harness, 16, 4);
+    let line = corner(&harness, 10, 4) + Vec2::new(half.x, 0.0);
+    assert_eq!(colors_at(&mut harness, &[line]), [BLUE]);
+    let end = at(&harness, 16, 4);
+    button(&mut harness, end, false);
+    assert_ne!(colors_at(&mut harness, &[line]), [BLUE]);
+
+    // With the key that selects layers, the distance to the one under the pointer.
+    let between = at(&harness, 7, 4);
+    point(&mut harness, 4, 4);
+    assert_ne!(colors_at(&mut harness, &[between]), [BLUE]);
+    hold(&mut harness, Modifiers::COMMAND);
+    assert_eq!(colors_at(&mut harness, &[between]), [BLUE]);
+    menu(&mut harness, "View", "Show on Canvas");
+    click(&mut harness, "Guides While Moving");
+    point(&mut harness, 4, 4);
+    hold(&mut harness, Modifiers::COMMAND);
+    assert_ne!(colors_at(&mut harness, &[between]), [BLUE]);
+}
+
+#[test]
 fn slices_show_with_every_tool_if_wanted() {
     let mut harness = harness();
     press(&mut harness, Modifiers::NONE, Key::S);

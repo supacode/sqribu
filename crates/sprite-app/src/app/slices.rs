@@ -40,6 +40,13 @@ pub(super) struct SliceDrag {
     art: Option<Box<SliceGrab>>,
 }
 
+impl SliceDrag {
+    /// Whether it has moved a slice, or changed its size.
+    pub(super) fn is_changing(&self) -> bool {
+        self.slice.is_some() && self.clicked.is_none()
+    }
+}
+
 /// The part of a slice that can be exported.
 pub(super) fn on_canvas(bounds: Bounds, sprite: &Sprite) -> Option<Region> {
     let within = |start: i32, length: i32, limit: u32| {
