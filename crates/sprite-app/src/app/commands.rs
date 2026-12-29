@@ -157,6 +157,9 @@ pub(super) enum Command {
     CelBackward,
     ResetCelOrder,
     CelProperties,
+    /// On all layers.
+    ReverseFrames,
+    ReverseCels,
     PreviousFrame,
     NextFrame,
     FirstFrame,
@@ -646,6 +649,8 @@ impl Command {
             Self::CelBackward => "Send Cel Backward",
             Self::ResetCelOrder => "Reset Cel Order",
             Self::CelProperties => "Cel Properties…",
+            Self::ReverseFrames => "Reverse Frames",
+            Self::ReverseCels => "Reverse Cels",
             Self::PreviousFrame => "Previous Frame",
             Self::NextFrame => "Next Frame",
             Self::FirstFrame => "First Frame",
@@ -795,6 +800,7 @@ impl Command {
             Self::CelForward => icon::ARROW_LINE_UP,
             Self::CelBackward => icon::ARROW_LINE_DOWN,
             Self::ResetCelOrder => icon::ARROW_COUNTER_CLOCKWISE,
+            Self::ReverseFrames | Self::ReverseCels => icon::ARROWS_LEFT_RIGHT,
             Self::ToggleGroupCollapsed => icon::ARROWS_IN_LINE_VERTICAL,
             Self::Group => icon::FOLDER_PLUS,
             Self::Ungroup => icon::FOLDER_MINUS,
@@ -1081,6 +1087,8 @@ impl App {
             Command::CelForward | Command::CelBackward => doc.can_arrange_cels(&self.selected_cels()),
             Command::ResetCelOrder => doc.can_reset_cel_order(&self.selected_cels()),
             Command::CelProperties => self.selected_cels().layers().any(|layer| !sprite.layers()[layer].is_group()),
+            Command::ReverseFrames => self.selected_cels().has_several_frames(),
+            Command::ReverseCels => doc.can_reverse_cels(&self.selected_cels()),
             // Without them there is nothing inside.
             Command::TogglePlayInnerTags => !self.playback.all_frames,
             Command::Play | Command::PlayOnce | Command::DeleteFrame | Command::UseDurationForAll => {
