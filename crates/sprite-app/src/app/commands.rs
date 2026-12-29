@@ -292,6 +292,7 @@ pub(super) enum Command {
     ToggleSelectionEdges,
     /// Whether they show with every tool.
     ToggleSlices,
+    ToggleTileNumbers,
     SelectionAsGrid,
     ToggleSection(Section),
     ResetLayout,
@@ -899,6 +900,7 @@ impl Command {
             Self::ToggleArtworkEdges => "Edges of the Artwork",
             Self::ToggleSelectionEdges => "Edges of the Selection",
             Self::ToggleSlices => "Slices with Every Tool",
+            Self::ToggleTileNumbers => "Tile Numbers",
             Self::SelectionAsGrid => "Use Selection as Grid",
             Self::ToggleSection(section) => section.title(),
             Self::ResetLayout => "Reset Layout",
@@ -1113,6 +1115,7 @@ impl Command {
             Self::ToggleArtworkEdges => icon::RECTANGLE_DASHED,
             Self::ToggleSelectionEdges => icon::SELECTION,
             Self::ToggleSlices => icon::BOUNDING_BOX,
+            Self::ToggleTileNumbers => icon::HASH,
             Self::SelectionAsGrid => icon::SELECTION,
             Self::ToggleSection(section) => section.icon(),
             Self::ResetLayout => icon::LAYOUT,

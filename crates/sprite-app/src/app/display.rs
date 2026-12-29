@@ -1,11 +1,14 @@
 //! What the canvas shows besides the sprite.
 
-use eframe::egui::{Painter, Rect, Stroke, StrokeKind};
+use eframe::egui::{Align, Color32, FontId, Painter, Rect, Stroke, StrokeKind, text::LayoutJob, vec2};
 use egui_phosphor::regular as icon;
 use serde::{Deserialize, Serialize};
-use sprite_core::Area;
+use sprite_core::{Area, Tile};
 
 use super::{App, Command, Dialog, Drag, checkerboard::Board, menu::Menu, theme};
+
+/// The font size of the numbers on tiles.
+const NUMBER_SIZE: f32 = 11.0;
 
 /// The settings, in a form that is kept between runs.
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -13,6 +16,8 @@ use super::{App, Command, Dialog, Drag, checkerboard::Board, menu::Menu, theme};
 pub(super) struct Display {
     /// Whether slices show with every tool, instead of only with their own.
     pub(super) slices: bool,
+    /// Whether the tiles of the active layer have their numbers on them.
+    pub(super) tile_numbers: bool,
     /// Whether there is a line around the artwork of the active cel.
     pub(super) artwork: bool,
     /// Whether there is one around what is selected.
@@ -30,6 +35,7 @@ impl Default for Display {
     fn default() -> Self {
         Self {
             slices: false,
+            tile_numbers: false,
             artwork: false,
             selection: true,
             flash: false,
@@ -54,6 +60,7 @@ impl App {
         self.check_item(&mut show, self.display.selection, Command::ToggleSelectionEdges);
         self.check_item(&mut show, self.display.slices, Command::ToggleSlices);
         self.check_item(&mut show, self.display.flash, Command::ToggleFlash);
+        self.check_item(&mut show, self.display.tile_numbers, Command::ToggleTileNumbers);
         show.separator();
         self.check_item(&mut show, self.display.smooth, Command::ToggleSmooth);
         self.item(&mut show, Command::Checkerboard);
@@ -86,5 +93,48 @@ impl App {
             painter.rect_stroke(rect, 0.0, Stroke::new(1.0, theme::ACCENT), StrokeKind::Outside);
         }
         self.project.edges = Some(edges);
+    }
+
+    /// Writes on the tiles of the active layer which ones they are, and below that
+    /// how they are flipped, as far as there is room.
+    pub(super) fn paint_tile_numbers(&self, painter: &Painter) {
+        let doc = &self.project.doc;
+        let (sprite, layer) = (doc.sprite(), doc.active_layer());
+        let Some(tileset) = doc.active_tileset().filter(|_| self.display.tile_numbers && sprite.is_visible(layer)) else {
+            return;
+        };
+        let set = &sprite.tilesets()[tileset];
+        let (width, height) = (set.tile_width() as i32, set.tile_height() as i32);
+        let place = |x: i32, y: i32| self.project.canvas.screen_position(((x * width).into(), (y * height).into()), self.canvas_rect);
+        let cell = place(1, 1) - place(0, 0);
+        if cell.y < NUMBER_SIZE + 4.0 {
+            return;
+        }
+        // Only what can be seen.
+        let first = self.project.canvas.pixel_at(self.canvas_rect.min, self.canvas_rect);
+        let last = self.project.canvas.pixel_at(self.canvas_rect.max, self.canvas_rect);
+        let cel = doc.active_cel();
+        let columns = (first.0.div_euclid(width)).max(0)..(last.0.div_euclid(width) + 1).min(cel.width() as i32);
+        for row in (first.1.div_euclid(height)).max(0)..(last.1.div_euclid(height) + 1).min(cel.height() as i32) {
+            for column in columns.clone() {
+                let tile = cel.get(column, row).map_or(Tile::EMPTY, Tile::from_pixel);
+                if tile == Tile::EMPTY {
+                    continue;
+                }
+                let mut text = set.number(tile.index.into()).to_string();
+                let flips = [(tile.flip_x, 'X'), (tile.flip_y, 'Y'), (tile.swap_axes, 'D')];
+                let flips: String = flips.iter().filter(|(on, _)| *on).map(|(_, name)| name).collect();
+                if !flips.is_empty() && cell.y >= 2.0 * NUMBER_SIZE + 6.0 {
+                    text = format!("{text}\n{flips}");
+                }
+                let job = LayoutJob { halign: Align::Center, ..LayoutJob::simple(text, FontId::proportional(NUMBER_SIZE), Color32::WHITE, f32::INFINITY) };
+                let text = painter.layout_job(job);
+                let area = Rect::from_center_size(place(column, row) + cell / 2.0, text.size() + vec2(6.0, 2.0));
+                if area.width() <= cell.x {
+                    painter.rect_filled(area, 3.0, Color32::from_black_alpha(170));
+                    painter.galley(area.center_top() + vec2(0.0, 1.0), text, Color32::WHITE);
+                }
+            }
+        }
     }
 }
