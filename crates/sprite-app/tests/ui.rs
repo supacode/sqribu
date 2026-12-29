@@ -1573,6 +1573,43 @@ fn selecting_several_tiles() {
 }
 
 #[test]
+fn moving_and_copying_tiles_by_dragging() {
+    let mut harness = harness();
+    let colors = tiles_to_arrange(&mut harness, 6);
+    let place = |harness: &Harness<'_, Option<App>>, number: usize| {
+        harness.get_by_label(&format!("Tile {number}")).rect().center()
+    };
+    let picture = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().flatten(0);
+    let (gap, shown) = (Vec2::new(12.0, 0.0), picture(&harness));
+    click_tile(&mut harness, 4, Modifiers::COMMAND);
+    click_tile(&mut harness, 6, Modifiers::COMMAND);
+    let (from, to) = (place(&harness, 6), place(&harness, 1) - gap);
+    drag_to(&mut harness, from, to);
+    let moved: Vec<_> = [3, 5, 0, 1, 2, 4].map(|index: usize| colors[index]).into();
+    assert_eq!((tile_colors(&harness), picture(&harness)), (moved, shown.clone()));
+    assert_eq!(app(&harness).selected_tiles(), [1, 2]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!((tile_colors(&harness), picture(&harness)), (colors.clone(), shown.clone()));
+
+    // One that was clicked to place it moves alone, and is still the one to place.
+    click_tile(&mut harness, 2, Modifiers::NONE);
+    let (from, to) = (place(&harness, 2), place(&harness, 4) + gap);
+    drag_to(&mut harness, from, to);
+    let moved: Vec<_> = [0, 2, 3, 1, 4, 5].map(|index: usize| colors[index]).into();
+    assert_eq!((tile_colors(&harness), picture(&harness)), (moved, shown.clone()));
+    stroke(&mut harness, (1, 25), (1, 25));
+    assert_eq!(picture(&harness).get(0, 24), Some(colors[1]));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+
+    // With Alt they are copied.
+    click_tile(&mut harness, 5, Modifiers::COMMAND);
+    let (from, to) = (place(&harness, 5), place(&harness, 1) - gap);
+    drag_colors(&mut harness, from, to, Modifiers::ALT);
+    assert_eq!((tile_colors(&harness), picture(&harness)), ([&colors[4..5], &colors].concat(), shown));
+}
+
+#[test]
 fn tiles_on_the_clipboard() {
     let mut harness = harness();
     let colors = tiles_to_arrange(&mut harness, 5);

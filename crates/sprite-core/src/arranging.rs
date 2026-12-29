@@ -84,6 +84,20 @@ impl Document {
         self.rearrange_tiles(tileset, entries)
     }
 
+    /// Moves tiles next to each other, to before the one at an index. The artwork
+    /// looks the same.
+    pub fn move_tiles(&mut self, tileset: usize, which: &[usize], before: usize) -> Rearranged {
+        let mut start = self.sprite().tile_entries(tileset);
+        let mut is_moved = vec![false; start.len()];
+        which.iter().filter(|index| (1..start.len()).contains(index)).for_each(|index| is_moved[*index] = true);
+        let is_moved = |(_, index): &Entry| index.is_some_and(|index| is_moved[index]);
+        let end = start.split_off(before.clamp(1, start.len()));
+        let (moved, mut entries): (Vec<_>, Vec<_>) = start.into_iter().partition(is_moved);
+        let (more, end): (Vec<_>, Vec<_>) = end.into_iter().partition(is_moved);
+        entries.extend(moved.into_iter().chain(more).chain(end));
+        self.rearrange_tiles(tileset, entries)
+    }
+
     /// Tiles as something to paste, into a tileset or anywhere else.
     pub fn copy_tiles(&self, tileset: usize, which: &[usize]) -> Option<(Clip, CopiedTiles)> {
         let sprite = self.sprite();
@@ -189,6 +203,35 @@ mod tests {
         // The empty one always stays.
         doc.remove_tiles(0, &[0]);
         assert_eq!(doc.sprite(), &before);
+    }
+
+    #[test]
+    fn moved_tiles_look_the_same_on_the_canvas() {
+        let mut doc = sample();
+        let (before, shown, first) = (doc.sprite().clone(), pictures(&doc), first_pixels(&doc));
+        for (which, to, order) in [
+            (&[4, 2][..], 0, [0, 2, 4, 1, 3]),
+            (&[1, 3], 5, [0, 2, 4, 1, 3]),
+            (&[1, 4], 3, [0, 2, 1, 4, 3]),
+            (&[0, 3], 1, [0, 3, 1, 2, 4]),
+        ] {
+            let moved = doc.move_tiles(0, which, to);
+            assert_eq!(first_pixels(&doc), order.map(|index: usize| first[index]));
+            assert!(order.iter().enumerate().all(|(new, old)| moved.places[*old] == Some(new)));
+            assert_eq!(pictures(&doc), shown);
+            // Flipped as they were.
+            let tile = doc.sprite().tile_at(2, 2, 6, 2).unwrap();
+            assert_eq!((moved.places[1], tile.flip_x, tile.flip_y, tile.swap_axes), (Some(tile.index.into()), false, true, true));
+            assert!(doc.sprite().layers()[1].are_linked(0, 1));
+            let loaded = decode_aseprite(&encode_aseprite(doc.sprite())).unwrap();
+            assert_eq!(&loaded.sprite, doc.sprite());
+            doc.undo();
+            assert_eq!(doc.sprite(), &before);
+        }
+        // Nothing to undo if they are there already.
+        doc.move_tiles(0, &[2, 3], 3);
+        doc.undo();
+        assert_ne!(doc.sprite(), &before);
     }
 
     #[test]

@@ -134,6 +134,8 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Tiles** in the Tileset section are selected like the colors of the palette: by dragging
   over them, or with Cmd or Shift when clicking. Cmd X, C and V work with them, also between
   tilesets and sprites, and Delete removes them. A picture from elsewhere is cut into tiles.
+  Drag selected tiles to put them somewhere else, or with Alt to copy them. The artwork
+  looks the same after that.
 - **Drawing**: Shift-click with the pencil or eraser draws a line from where the
   last stroke ended; with Cmd too it has even steps. Three buttons in the bar above say
   how strokes go on: connected, pixel-perfect, which leaves out the corners of steps, or
@@ -558,7 +560,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Move / copy selected cels         | Drag them / with Alt                      |
 | Bring cel forward / send backward | Alt Up / Alt Down                         |
 | Select several colors or tiles    | Shift-click, Cmd-click or drag            |
-| Move / copy selected colors       | Drag them / with Alt                      |
+| Move / copy colors or tiles       | Drag selected ones / with Alt             |
 | New tag                           | Alt T                                     |
 | Previous / next frame             | Left / Right                              |
 | First / last frame                | Home / End                                |
