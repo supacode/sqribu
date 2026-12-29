@@ -133,6 +133,7 @@ use new_sprite::NewSettings;
 use numbered::Numbered;
 use select::{EdgeSettings, MoveDrag, SelectDrag};
 use selection_settings::SelectionSettings;
+use settings::UndoSettings;
 use shapes::{Held, RADIUS_WIDTH, ShapeDrag, shape_hint};
 use slices::SliceDrag;
 use spray::SpraySettings;
@@ -188,6 +189,7 @@ const TEXT_KEY: &str = "text";
 const CONVERSION_KEY: &str = "conversion";
 const NEW_KEY: &str = "new sprite";
 const BACKUPS_KEY: &str = "backups";
+const UNDO_KEY: &str = "undo";
 /// The open folder and its tabs.
 const FOLDER_KEY: &str = "folder";
 
@@ -631,6 +633,7 @@ pub struct App {
     keeps_artwork: bool,
     dialog: Option<Dialog>,
     backups: Backups,
+    undo_settings: UndoSettings,
     quitting: bool,
     title: String,
 }
@@ -734,6 +737,7 @@ impl App {
             keeps_artwork: true,
             dialog: None,
             backups: Backups::default(),
+            undo_settings: UndoSettings::default(),
             quitting: false,
             title: String::new(),
         }
@@ -824,6 +828,9 @@ impl App {
         if let Some(settings) = eframe::get_value(storage, BACKUPS_KEY) {
             self.backups.settings = settings;
         }
+        if let Some(settings) = eframe::get_value(storage, UNDO_KEY) {
+            self.undo_settings = settings;
+        }
         if let Some(session) = eframe::get_value(storage, FOLDER_KEY) {
             self.restore_folder(session);
         }
@@ -894,6 +901,7 @@ impl App {
         self.project.doc.set_opaque(self.selection_settings.opaque());
         self.project.doc.set_tileset_mode(self.tileset_mode);
         self.settle_step_name();
+        self.limit_undo();
 
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
             // Asking about unsaved changes may lead to closing after all.
@@ -2691,6 +2699,7 @@ impl eframe::App for App {
         eframe::set_value(storage, FOLDER_COLORS_KEY, &self.folder_colors);
         eframe::set_value(storage, MOVING_KEY, &self.moves_without_asking);
         eframe::set_value(storage, BACKUPS_KEY, &self.backups.settings);
+        eframe::set_value(storage, UNDO_KEY, &self.undo_settings);
         eframe::set_value(storage, FOLDER_KEY, &self.session());
     }
 

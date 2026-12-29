@@ -41,6 +41,16 @@ pub(crate) struct Cels {
 }
 
 impl Cels {
+    /// How much memory it takes without the images.
+    pub(crate) fn bytes(&self) -> usize {
+        let text: usize = self.cels.iter().map(|cel| cel.user_data.text.len()).sum();
+        size_of_val(&self.cels[..]) + size_of_val(&self.frames[..]) + text
+    }
+
+    pub(crate) fn images(&self) -> impl Iterator<Item = &Arc<Image>> {
+        self.cels.iter().map(|cel| &cel.image)
+    }
+
     /// The same image on every frame, but not linked.
     pub(crate) fn new(image: Arc<Image>, count: usize) -> Self {
         Self {

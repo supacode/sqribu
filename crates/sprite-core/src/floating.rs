@@ -12,7 +12,7 @@ use std::{
 use crate::{
     BlendMode, Bounds, CelRange, Color, Document, Image, MAX_TILES, Pixel, Selection, Sprite, TRANSPARENT, Tile, Transform,
     blend::blend,
-    document::{Merge, State},
+    document::{Merge, State}, memory::Parts,
     placement::Placed, tile_drawing::TileBase, tile_matching::TileFinder, tile_notes::TileNotes, wrapping,
 };
 
@@ -132,6 +132,24 @@ impl Floating {
 
     fn is_several(&self) -> bool {
         self.parts.len() > 1
+    }
+}
+
+impl Floating {
+    /// Adds what is in it to the parts of an undo step.
+    pub(crate) fn share(self: &Arc<Self>, parts: &mut Parts) {
+        let tiles: usize = self.tilesets.iter().map(|(_, tiles, _)| size_of_val(&tiles[..])).sum();
+        parts.share(self, size_of_val(&self.parts[..]) + size_of_val(&self.cels[..]) + tiles);
+        for part in &self.parts {
+            parts.image(&part.content);
+            parts.image(&part.cel);
+        }
+        for (_, tiles, notes) in &self.tilesets {
+            tiles.iter().for_each(|tile| parts.image(tile));
+            parts.notes(notes);
+        }
+        self.base.iter().for_each(|base| base.share(parts));
+        self.placed.iter().for_each(|placed| placed.share(parts));
     }
 }
 

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::{
     Document, Image, MAX_TILES, Pixel, Sprite, Tile, cels::Cels,
-    document::{Merge, State}, tile_matching::TileFinder,
+    document::{Merge, State}, memory::Parts, tile_matching::TileFinder,
 };
 
 /// What happens to the tiles when their pixels are drawn on.
@@ -47,6 +47,14 @@ impl TileBase {
             tiles: sprite.tilesets[tileset].tiles.clone(),
             cels: layers.map(|(index, layer)| (index, layer.cels.clone())).collect(),
         })
+    }
+
+    /// Adds what is in it to the parts of an undo step.
+    pub(crate) fn share(self: &Arc<Self>, parts: &mut Parts) {
+        let cels: usize = self.cels.iter().map(|(_, cels)| cels.bytes()).sum();
+        parts.share(self, cels + size_of_val(&self.cels[..]) + size_of_val(&self.tiles[..]));
+        let images = self.cels.iter().flat_map(|(_, cels)| cels.images());
+        self.tiles.iter().chain(images).for_each(|image| parts.image(image));
     }
 
     /// How many tiles there were.

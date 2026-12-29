@@ -6,10 +6,10 @@ use std::{
 use crate::{
     BlendMode, Bounds, Brush, CelRange, Color, Conversion, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
     NewTileset, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, Tag, TileFlips,
-    Symmetry, UserData, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, history::plain_name, picture::{ImageBrush, Painting}, tile_drawing::{TileBase, TilesetMode}, cels::{self, Cels}, floating::{Floating, Opaque}, layers::Solo, placement::Enlarged, shape, symmetry::Mirror,
+    Symmetry, UserData, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, history::plain_name, memory::Ledger, picture::{ImageBrush, Painting}, tile_drawing::{TileBase, TilesetMode}, cels::{self, Cels}, floating::{Floating, Opaque}, layers::Solo, placement::Enlarged, shape, symmetry::Mirror,
 };
 
-struct PixelChange {
+pub(crate) struct PixelChange {
     index: usize,
     before: Pixel,
     after: Pixel,
@@ -64,10 +64,17 @@ impl State {
 /// One undo step.
 pub(crate) struct Step {
     pub(crate) name: &'static str,
-    edit: Edit,
+    pub(crate) edit: Edit,
 }
 
-enum Edit {
+impl Step {
+    /// Whether the sprite is the same without it.
+    pub(crate) fn is_harmless(&self) -> bool {
+        matches!(self.edit, Edit::Selection { .. })
+    }
+}
+
+pub(crate) enum Edit {
     /// Pixel or tile writes on one cel, in the order they happened.
     Pixels {
         layer: usize,
@@ -162,6 +169,12 @@ pub struct Document {
     pub(crate) name: Option<&'static str>,
     pub(crate) usual_name: &'static str,
     pub(crate) revision: u64,
+    /// How many bytes the steps may take, and whether some are new since that
+    /// was checked.
+    pub(crate) undo_limit: Option<(usize, bool)>,
+    pub(crate) ledger: Option<Ledger>,
+    /// How many steps had to go so far.
+    pub(crate) dropped: usize,
     /// The end of a pixel-perfect stroke, until the next commit.
     tip: Option<Tip>,
     /// For selecting it again once nothing is selected.
@@ -221,6 +234,9 @@ impl Document {
             name: None,
             usual_name: "",
             revision: 0,
+            undo_limit: None,
+            ledger: None,
+            dropped: 0,
             tip: None,
             last_selection: None,
             saved_at: Some(0),
@@ -566,7 +582,8 @@ impl Document {
         self.tile_base = None;
         self.enlarged = None;
         if let Some(step) = self.undo.pop() {
-            self.apply(step.edit, true);
+            self.forget(&step);
+            self.apply_edit(step.edit, true);
         }
     }
 
@@ -1200,6 +1217,9 @@ impl Document {
             self.state.sprite.settle_background(self.background, &known);
             self.state.sprite.settle_layer_ids();
         }
+        if merge.is_none() {
+            self.drop_old_steps();
+        }
         self.everything_changed();
     }
 
@@ -1227,6 +1247,7 @@ impl Document {
             self.revision += 1;
         }
         self.name = None;
+        self.drop_old_steps();
     }
 
     /// `plain` is what it is called if there is no better name.
@@ -1235,30 +1256,44 @@ impl Document {
             // The way there is about to be lost, unless this is the same.
             self.saved_at = (!self.is_modified()).then_some(self.undo.len());
         }
-        self.redo.clear();
+        for step in std::mem::take(&mut self.redo) {
+            self.forget(&step);
+        }
         let usual = Some(self.usual_name).filter(|name| !name.is_empty());
         let name = self.name.take().or(usual).unwrap_or(plain);
-        self.undo.push(Step { name, edit });
+        let step = Step { name, edit };
+        self.remember(&step);
+        self.undo.push(step);
+        if let Some((_, unchecked)) = &mut self.undo_limit {
+            *unchecked = true;
+        }
     }
 
     pub fn undo(&mut self) {
         self.commit();
-        if let Some(Step { name, edit }) = self.undo.pop() {
-            let edit = self.apply(edit, true);
-            self.redo.push(Step { name, edit });
+        if let Some(step) = self.undo.pop() {
+            let step = self.apply(step, true);
+            self.redo.push(step);
         }
     }
 
     pub fn redo(&mut self) {
         self.commit();
-        if let Some(Step { name, edit }) = self.redo.pop() {
-            let edit = self.apply(edit, false);
-            self.undo.push(Step { name, edit });
+        if let Some(step) = self.redo.pop() {
+            let step = self.apply(step, false);
+            self.undo.push(step);
         }
     }
 
-    /// Applies an edit in either direction and returns the one that reverses it.
-    fn apply(&mut self, mut edit: Edit, backwards: bool) -> Edit {
+    /// Applies a step in either direction and returns the one that reverses it.
+    fn apply(&mut self, step: Step, backwards: bool) -> Step {
+        self.forget(&step);
+        let step = Step { name: step.name, edit: self.apply_edit(step.edit, backwards) };
+        self.remember(&step);
+        step
+    }
+
+    fn apply_edit(&mut self, mut edit: Edit, backwards: bool) -> Edit {
         match &mut edit {
             Edit::Selection {
                 selection,
@@ -1325,8 +1360,7 @@ impl Document {
         } else {
             &self.redo[self.redo.len() - (saved - self.undo.len())..]
         };
-        let harmless = |step: &Step| matches!(step.edit, Edit::Selection { .. });
-        !self.current.is_empty() || !steps.iter().all(harmless)
+        !self.current.is_empty() || !steps.iter().all(Step::is_harmless)
     }
 
     pub fn mark_saved(&mut self) {

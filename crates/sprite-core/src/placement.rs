@@ -10,6 +10,7 @@ use crate::{
     Bounds, Document, Image, MAX_SIZE, Pixel, Scaling, Selection, TRANSPARENT,
     document::Merge,
     image::reachable,
+    memory::Parts,
     scaling::{self, MAX_STEP},
 };
 
@@ -239,6 +240,14 @@ pub(crate) struct Placed {
     how: Scaling,
     /// The same way, what is close enough to the canvas to be kept.
     within: Bounds,
+}
+
+impl Placed {
+    pub(crate) fn share(&self, parts: &mut Parts) {
+        let original = &self.original;
+        parts.share(original, original.shape.bytes() + size_of_val(&original.parts[..]));
+        original.parts.iter().for_each(|(content, _)| parts.image(content));
+    }
 }
 
 /// Enlarged parts of an original, for [`Scaling::RotSprite`].
