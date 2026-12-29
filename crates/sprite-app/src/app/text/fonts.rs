@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use eframe::egui::{FontData, FontTweak, epaint::text::VariationCoords};
 use fontique::{
     Attributes, Blob, Collection, CollectionOptions, FallbackKey, FontStyle, FontWeight, FontWidth, QueryFont,
     QueryStatus, Script, SourceCache, Synthesis,
@@ -11,7 +12,7 @@ use fontique::{
 use crate::theme;
 
 /// The family that is always there.
-pub(super) const BUILT_IN: &str = "Inter";
+pub(in crate::app) const BUILT_IN: &str = "Inter";
 
 /// A font of a family, as bold and slanted as asked for if possible.
 #[derive(Clone)]
@@ -52,6 +53,60 @@ impl Face {
     pub(super) fn has(&self, letter: char) -> bool {
         use skrifa::MetadataProvider as _;
         self.font().is_some_and(|font| font.charmap().map(letter).is_some_and(|glyph| glyph.to_u32() != 0))
+    }
+}
+
+/// How much wider than in the built-in font texts may get, and how high a line can
+/// be.
+const WIDEST: f32 = 1.08;
+const HIGHEST_LINE: f32 = 1.5;
+/// Smaller than this, nobody could read it.
+const SMALLEST: f32 = 0.6;
+
+/// As parts of the font size.
+struct Measures {
+    small_letters: f32,
+    /// Of the letters and digits altogether.
+    width: f32,
+    line: f32,
+}
+
+impl Face {
+    /// `None` if it has not all of the usual letters.
+    fn measures(&self) -> Option<Measures> {
+        use skrifa::MetadataProvider as _;
+        let font = self.font()?;
+        let place = font.axes().location(self.variations());
+        let size = skrifa::instance::Size::new(1.0);
+        let (metrics, widths) = (font.metrics(size, &place), font.glyph_metrics(size, &place));
+        let (letters, outlines) = (font.charmap(), font.outline_glyphs());
+        let mut width = 0.0;
+        for letter in ('a'..='z').chain('A'..='Z').chain('0'..='9') {
+            let glyph = letters.map(letter).filter(|glyph| glyph.to_u32() != 0)?;
+            // Some only have pictures, or are damaged.
+            let drawn = skrifa::outline::DrawSettings::unhinted(size, &place);
+            outlines.get(glyph)?.draw(drawn, &mut skrifa::outline::pen::NullPen).ok()?;
+            width += widths.advance_width(glyph)?;
+        }
+        let line = metrics.ascent - metrics.descent + metrics.leading;
+        Some(Measures { small_letters: metrics.x_height.unwrap_or(0.5), width, line })
+    }
+
+    /// How many times as large the font has to be to look like the usual one, and to
+    /// fit where that does.
+    fn scale_like(&self, usual: &Measures) -> Option<f32> {
+        let Measures { small_letters, width, line } = self.measures()?;
+        let alike = (usual.small_letters / small_letters).clamp(0.8, 1.25);
+        let scale = alike.min(WIDEST * usual.width / width).min(HIGHEST_LINE / line);
+        (scale.is_finite() && scale >= SMALLEST).then_some(scale)
+    }
+
+    fn data_for_interface(&self, scale: f32) -> FontData {
+        let mut coords = VariationCoords::default();
+        for (tag, value) in self.variations() {
+            coords.push(tag.to_be_bytes(), value);
+        }
+        FontData::from_blob(self.data.clone().into_raw_parts().0, self.index).tweak(FontTweak { scale, coords, ..Default::default() })
     }
 }
 
@@ -96,6 +151,29 @@ impl Fonts {
             self.find_installed();
         }
         [family, BUILT_IN].into_iter().find_map(|family| self.find(Some(family), None, (bold, italic), |_| true))
+    }
+
+    /// The regular and the bold font of a family for the interface, or why that is
+    /// not possible.
+    pub(super) fn for_interface(&mut self, family: &str) -> Result<[FontData; 2], &'static str> {
+        if self.collection.family_id(family).is_none() {
+            self.find_installed();
+        }
+        let usual = self.face(BUILT_IN, false, false).and_then(|face| face.measures());
+        let usual = usual.ok_or("This font can't be measured.")?;
+        let mut found = |bold| self.find(Some(family), None, (bold, false), |_| true);
+        let regular = found(false).ok_or("This font can't be found.")?;
+        let bold = found(true).unwrap_or_else(|| regular.clone());
+        let suits = |face: &Face| face.scale_like(&usual).map(|scale| face.data_for_interface(scale));
+        let regular = suits(&regular).ok_or("This font does not suit the interface.")?;
+        let bold = suits(&bold).unwrap_or_else(|| regular.clone());
+        Ok([regular, bold])
+    }
+
+    #[cfg(test)]
+    pub(super) fn add(&mut self, family: &str, bytes: Vec<u8>) {
+        let family = fontique::FontInfoOverride { family_name: Some(family), ..Default::default() };
+        self.collection.register_fonts(Blob::new(Arc::new(bytes)), Some(family));
     }
 
     /// Another font for something that the chosen one does not have.

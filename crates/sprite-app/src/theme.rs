@@ -130,9 +130,15 @@ pub const RADIUS: u8 = 6;
 
 const SEMIBOLD: &str = "semibold";
 const ICONS: &str = "icons";
+const BUILT_IN: &str = "inter";
 
 pub fn semibold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(SEMIBOLD.into()))
+}
+
+/// The font that comes with the app, whatever was chosen.
+pub fn built_in(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(BUILT_IN.into()))
 }
 
 /// Icons need their own family: Inter has unrelated glyphs at the same codes.
@@ -156,7 +162,7 @@ pub fn floating(radius: u8, padding: i8) -> Frame {
 }
 
 pub fn install(ctx: &egui::Context) {
-    install_fonts(ctx);
+    set_font(ctx, None, 1.0);
     set_light(ctx, false);
 }
 
@@ -236,29 +242,44 @@ pub fn set_light(ctx: &egui::Context, light: bool) {
 /// The font of the interface.
 pub const INTER: &[u8] = include_bytes!("../assets/fonts/Inter.ttf");
 
-fn install_fonts(ctx: &egui::Context) {
+/// Uses another font for all texts, or the built-in one, with letters that are so
+/// many times as large. Icons stay as they are.
+pub fn set_font(ctx: &egui::Context, font: Option<[FontData; 2]>, scale: f32) {
     let inter = |weight: f32| {
         let data = FontData::from_static(INTER);
         Arc::new(data.tweak(FontTweak {
             coords: VariationCoords::new([(b"wght", weight), (b"opsz", 14.0)]),
+            scale,
             ..Default::default()
         }))
     };
     let mut fonts = FontDefinitions::default();
-    fonts.font_data.insert("inter".into(), inter(450.0));
+    fonts.font_data.insert(BUILT_IN.into(), inter(450.0));
     fonts.font_data.insert(SEMIBOLD.into(), inter(600.0));
-    let proportional = fonts.families.entry(FontFamily::Proportional).or_default();
-    proportional.insert(0, "inter".into());
     let phosphor = egui_phosphor::Variant::Regular.font_data();
     fonts.font_data.insert(ICONS.into(), Arc::new(phosphor));
     fonts
         .families
         .insert(FontFamily::Name(ICONS.into()), vec![ICONS.into()]);
 
-    let mut bold = fonts.families[&FontFamily::Proportional].clone();
-    bold[0] = SEMIBOLD.into();
-    fonts
-        .families
-        .insert(FontFamily::Name(SEMIBOLD.into()), bold);
+    // What the first font of each does not have comes from the next ones.
+    let others = fonts.families.remove(&FontFamily::Proportional).unwrap_or_default();
+    let mut regular = [vec![BUILT_IN.to_owned()], others.clone()].concat();
+    let mut bold = [vec![SEMIBOLD.to_owned()], others].concat();
+    fonts.families.insert(FontFamily::Name(BUILT_IN.into()), regular.clone());
+    if let Some(font) = font {
+        for ((name, family), mut data) in [("other", &mut regular), ("other bold", &mut bold)].into_iter().zip(font) {
+            data.tweak.scale *= scale;
+            fonts.font_data.insert(name.into(), Arc::new(data));
+            family.insert(0, name.into());
+        }
+    }
+    fonts.families.insert(FontFamily::Proportional, regular);
+    fonts.families.insert(FontFamily::Name(SEMIBOLD.into()), bold);
     ctx.set_fonts(fonts);
+}
+
+#[cfg(test)]
+pub fn icon_font() -> Vec<u8> {
+    egui_phosphor::Variant::Regular.font_data().bytes().to_vec()
 }

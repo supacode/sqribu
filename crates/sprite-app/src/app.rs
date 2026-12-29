@@ -33,6 +33,7 @@ mod history;
 pub(crate) mod images;
 mod import;
 mod inks;
+mod interface_font;
 mod keymap;
 mod layer_selection;
 mod layers;
@@ -227,6 +228,7 @@ const UNDO_KEY: &str = "undo";
 const SHORTCUTS_KEY: &str = "shortcuts";
 const WHEEL_KEY: &str = "mouse wheel";
 const SCALE_KEY: &str = "interface size";
+const FONT_KEY: &str = "interface font";
 const RIGHT_BUTTON_KEY: &str = "right mouse button";
 const VALUE_DRAGS_KEY: &str = "value drags";
 /// The open folder and its tabs.
@@ -707,6 +709,8 @@ pub struct App {
     undo_settings: UndoSettings,
     keymap: Keymap,
     scale: scale::Scale,
+    interface_font: interface_font::InterfaceFont,
+    used_font: interface_font::UsedFont,
     /// The one that the size of the window was last adapted to.
     scale_of_window: f32,
     wheel: WheelSettings,
@@ -828,6 +832,8 @@ impl App {
             undo_settings: UndoSettings::default(),
             keymap: Keymap::default(),
             scale: scale::Scale::default(),
+            interface_font: Default::default(),
+            used_font: Default::default(),
             scale_of_window: 1.0,
             wheel: WheelSettings::default(),
             value_drags: DragSettings::default(),
@@ -933,6 +939,10 @@ impl App {
         if let Some(changes) = eframe::get_value(storage, SHORTCUTS_KEY) {
             self.restore_shortcuts(changes);
         }
+        if let Some(font) = eframe::get_value(storage, FONT_KEY) {
+            self.interface_font = font;
+            self.follow_font();
+        }
         if let Some(scale) = eframe::get_value(storage, SCALE_KEY) {
             self.scale = scale;
         }
@@ -1019,6 +1029,7 @@ impl App {
         self.settle_step_name();
         self.limit_undo();
         self.follow_scale(&ctx);
+        self.follow_font();
         self.follow_screenshot(&ctx);
         self.follow_work(&ctx);
 
@@ -2928,6 +2939,7 @@ impl eframe::App for App {
         eframe::set_value(storage, UNDO_KEY, &self.undo_settings);
         eframe::set_value(storage, SHORTCUTS_KEY, self.changed_shortcuts());
         eframe::set_value(storage, SCALE_KEY, &self.scale);
+        eframe::set_value(storage, FONT_KEY, &self.interface_font);
         eframe::set_value(storage, WHEEL_KEY, &self.wheel);
         eframe::set_value(storage, VALUE_DRAGS_KEY, &self.value_drags);
         eframe::set_value(storage, RIGHT_BUTTON_KEY, &self.right_button);

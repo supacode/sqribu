@@ -8731,6 +8731,43 @@ fn the_interface_can_be_larger() {
 }
 
 #[test]
+fn the_interface_can_have_another_font() {
+    let mut first = harness();
+    let height = |harness: &Harness<'_, Option<App>>| harness.get_by_label("Back up unsaved changes").rect().height();
+    menu(&mut first, "File", "Settings…");
+    let usual = height(&first);
+    assert!(first.get_by_role_and_label(Role::Button, "Reset Font").accesskit_node().is_disabled());
+    choose(&mut first, "Letter size");
+    click(&mut first, "120%");
+    assert!(height(&first) >= usual);
+    // The switches stay below each other.
+    let right = |label| first.get_by_role_and_label(Role::Switch, label).rect().right();
+    assert_eq!(right("Back up unsaved changes"), right("Keep steps that were undone"));
+    // Enter in the list only chooses a font.
+    choose(&mut first, "Interface font");
+    first.event(Event::Text("inter".into()));
+    first.run();
+    press(&mut first, Modifiers::NONE, Key::Enter);
+    first.get_by_label("Settings");
+    click(&mut first, "Done");
+
+    // One that is no longer there makes way for the usual one.
+    let mut storage = Memory::default();
+    eframe::App::save(first.state_mut().as_mut().unwrap(), &mut storage);
+    let font = storage.0.get_mut("interface font").unwrap();
+    assert_eq!(font, "(family:\"Inter\",size:120)");
+    *font = font.replace("Inter", "No Such Font");
+    let mut second = harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    second.run();
+    menu(&mut second, "File", "Settings…");
+    second.get_by_label_contains("Inter is used instead.");
+    click(&mut second, "Reset Font");
+    assert!(second.query_by_label_contains("Inter is used instead.").is_none());
+    assert_eq!(height(&second), usual);
+}
+
+#[test]
 fn dialogs_fit_in_small_windows() {
     let mut harness = harness();
     menu(&mut harness, "File", "Settings…");
