@@ -71,6 +71,7 @@ mod tile;
 mod transfer;
 mod tile_drawing;
 mod tile_matching;
+mod tile_notes;
 mod tilesets;
 mod transform;
 mod user_data;

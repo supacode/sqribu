@@ -4,15 +4,18 @@ use eframe::egui::{Button, DragValue, Label, RichText, ScrollArea, TextEdit, Ui,
 use egui_phosphor::regular as icon;
 use sprite_core::{TileFlips, TilesetMode, TilesetProperties};
 
-use super::{App, Command, Dialog, dialog_buttons, enter_pressed, menu::Menu, theme};
+use super::{App, Command, Dialog, dialog_buttons, enter_pressed, menu::Menu, theme, user_data::{Notes, Subject}};
 use crate::widgets::{check_box, icon_button};
 
 /// How tall the list of tilesets gets before it scrolls.
 const LIST_HEIGHT: f32 = 360.0;
+/// The same for the custom properties of one.
+const PROPERTIES_HEIGHT: f32 = 148.0;
 
 pub(super) struct TilesetDialog {
     tileset: usize,
     properties: TilesetProperties,
+    notes: Notes,
 }
 
 /// What a mode is kept as between runs.
@@ -87,7 +90,8 @@ impl App {
     fn edit_tileset(&mut self, tileset: usize) {
         self.project.playback = None;
         let properties = self.project.doc.sprite().tilesets()[tileset].properties();
-        self.dialog = Some(Dialog::Tileset(Box::new(TilesetDialog { tileset, properties })));
+        let notes = Notes::new(properties.user_data.clone());
+        self.dialog = Some(Dialog::Tileset(Box::new(TilesetDialog { tileset, properties, notes })));
     }
 
     /// All there are, with the layers that use them.
@@ -165,12 +169,17 @@ impl App {
         ui.add_space(4.0);
         let set = &self.project.doc.sprite().tilesets()[dialog.tileset];
         flip_boxes(ui, &mut properties.flips, set.tile_width() == set.tile_height());
-        ui.add_space(12.0);
+        ui.add_space(8.0);
+        let enter = self.notes_fields(ui, &mut dialog.notes, Subject::Tileset, PROPERTIES_HEIGHT) && enter;
         let (confirm, cancel) = dialog_buttons(ui, "Apply", enter);
-        if confirm {
-            self.project.doc.set_tileset_properties(dialog.tileset, properties.clone());
+        if confirm
+            && let Some(user_data) = dialog.notes.data()
+        {
+            let new = TilesetProperties { user_data, ..dialog.properties.clone() };
+            self.project.doc.set_tileset_properties(dialog.tileset, new);
+            return true;
         }
-        confirm || cancel
+        cancel
     }
 }
 

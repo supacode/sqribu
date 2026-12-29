@@ -2267,6 +2267,7 @@ impl App {
             Command::CopyTiles => self.copy_tiles(),
             Command::PasteTiles => self.request_paste_for(command),
             Command::DeleteTiles => self.delete_tiles(),
+            Command::TileProperties => self.edit_tile_user_data(),
             Command::SelectTiles { used } => self.select_used_tiles(used),
             Command::TilesetMode(mode) => self.tileset_mode = mode,
             Command::TilesetProperties | Command::DuplicateTileset | Command::DeleteTileset => {
@@ -2490,7 +2491,7 @@ impl App {
         let modal = modal.show(ctx, |ui| {
                 let wide = matches!(dialog, Dialog::Shortcuts | Dialog::Sheet(_) | Dialog::ImportSheet(_));
                 let list = matches!(dialog, Dialog::Palette(_));
-                let data = matches!(dialog, Dialog::UserData(_) | Dialog::Sprite(_) | Dialog::Tag { .. });
+                let data = matches!(dialog, Dialog::UserData(_) | Dialog::Sprite(_) | Dialog::Tileset(_) | Dialog::Tag { .. });
                 let width = if data { user_data::WIDTH } else { 300.0 };
                 ui.set_width(if wide { 640.0 } else if list { 440.0 } else { width });
                 match &mut dialog {

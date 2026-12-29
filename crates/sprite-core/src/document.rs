@@ -2233,6 +2233,9 @@ mod tests {
             assert!(slice.keys.last().unwrap().frame < sprite.frames.len());
         }
         assert!((0..sprite.tilesets.len()).all(|i| sprite.tilesets[i].tiles[0].is_blank()));
+        for set in &sprite.tilesets {
+            assert!(set.notes.iter().all(|(tile, data)| *tile < set.tiles.len() && !data.is_empty()));
+        }
 
         let loaded = crate::decode_aseprite(&crate::encode_aseprite(sprite)).unwrap();
         assert!(loaded.unsupported.is_empty(), "{:?}", loaded.unsupported);
@@ -2437,7 +2440,11 @@ mod tests {
                 20 => {
                     if let Some(tileset) = doc.active_tileset() {
                         let which = [random(5), random(9)];
-                        match random(3) {
+                        match random(4) {
+                            3 => {
+                                let data = UserData { text: random(99).to_string(), ..UserData::default() };
+                                doc.change_tile_user_data(tileset, &which, &UserData::default(), &data);
+                            }
                             0 => _ = doc.remove_tiles(tileset, &which),
                             1 => _ = doc.move_tiles(tileset, &which, random(9)),
                             _ => {

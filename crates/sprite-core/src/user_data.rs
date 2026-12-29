@@ -117,7 +117,7 @@ impl UserData {
     }
 
     /// Does what turned `before` into `after`, leaving everything else alone.
-    fn follow(&mut self, before: &Self, after: &Self) {
+    pub(crate) fn follow(&mut self, before: &Self, after: &Self) {
         if self == before {
             *self = after.clone();
             return;

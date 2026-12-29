@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::{Bounds, Image, Pixel, TRANSPARENT, TileFlips};
+use crate::{Bounds, Image, Pixel, TRANSPARENT, TileFlips, UserData, tile_notes::TileNotes};
 
 /// Most tiles one tileset can hold, the empty one included.
 pub const MAX_TILES: usize = 1 << 16;
@@ -62,6 +62,9 @@ pub struct Tileset {
     pub(crate) base_index: i16,
     /// Which flipped copies to do without.
     pub(crate) flips: TileFlips,
+    pub user_data: UserData,
+    /// The same for its tiles.
+    pub(crate) notes: TileNotes,
 }
 
 impl Tileset {
@@ -73,6 +76,8 @@ impl Tileset {
             tiles: vec![Arc::new(Image::new(tile_width, tile_height))],
             base_index: 1,
             flips: TileFlips::default(),
+            user_data: UserData::default(),
+            notes: TileNotes::default(),
         }
     }
 

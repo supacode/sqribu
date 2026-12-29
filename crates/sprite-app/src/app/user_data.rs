@@ -104,6 +104,8 @@ pub(super) enum Subject {
     Tag,
     Slice,
     Sprite,
+    Tileset,
+    Tile,
 }
 
 impl Subject {
@@ -114,12 +116,14 @@ impl Subject {
             Self::Tag => "tag",
             Self::Slice => "slice",
             Self::Sprite => "sprite",
+            Self::Tileset => "tileset",
+            Self::Tile => "tile",
         }
     }
 
     /// The others always have a color.
     fn can_be_plain(self) -> bool {
-        matches!(self, Self::Layer | Self::Cel | Self::Sprite)
+        !matches!(self, Self::Tag | Self::Slice)
     }
 }
 
@@ -138,6 +142,8 @@ enum Target {
     Layers(Vec<usize>),
     Cels(CelRange),
     Slice(usize),
+    /// The tileset and the tiles.
+    Tiles(usize, Vec<usize>),
 }
 
 pub(super) struct UserDataDialog {
@@ -229,6 +235,23 @@ impl App {
         self.show_user_data(UserDataDialog { target: Target::Slice(index), title, id: None, notes });
     }
 
+    /// The same for the selected tiles, or the one to place.
+    pub(super) fn edit_tile_user_data(&mut self) {
+        let tiles = self.chosen_tiles();
+        let (Some(tileset), Some(first)) = (self.project.doc.active_tileset(), tiles.first()) else {
+            return;
+        };
+        let current = usize::from(self.project.tile.index);
+        let shown = if tiles.contains(&current) { current } else { *first };
+        let set = &self.project.doc.sprite().tilesets()[tileset];
+        let title = match tiles.len() {
+            1 => format!("Properties of tile {}", set.number(shown)),
+            count => format!("Properties of {count} tiles"),
+        };
+        let notes = Notes::new(set.tile_user_data(shown).clone());
+        self.show_user_data(UserDataDialog { target: Target::Tiles(tileset, tiles), title, id: None, notes });
+    }
+
     fn show_user_data(&mut self, dialog: UserDataDialog) {
         self.project.playback = None;
         self.dialog = Some(Dialog::UserData(Box::new(dialog)));
@@ -242,6 +265,7 @@ impl App {
             Target::Layers(_) => Subject::Layer,
             Target::Cels(_) => Subject::Cel,
             Target::Slice(_) => Subject::Slice,
+            Target::Tiles(..) => Subject::Tile,
         };
         let enter = self.notes_fields(ui, &mut dialog.notes, subject, LIST_HEIGHT) && enter;
 
@@ -267,6 +291,9 @@ impl App {
                 Target::Layers(layers) => self.project.doc.change_user_data(layers, before, &after),
                 Target::Cels(range) => self.project.doc.change_cel_user_data(range, before, &after),
                 Target::Slice(index) => self.project.doc.set_slice_user_data(*index, after),
+                Target::Tiles(tileset, tiles) => {
+                    self.project.doc.change_tile_user_data(*tileset, tiles, before, &after);
+                }
             }
             return true;
         }

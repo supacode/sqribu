@@ -13,7 +13,7 @@ use crate::{
     BlendMode, Bounds, CelRange, Color, Document, Image, MAX_TILES, Pixel, Selection, Sprite, TRANSPARENT, Tile, Transform,
     blend::blend,
     document::{Merge, State},
-    placement::Placed, tile_drawing::TileBase, tile_matching::TileFinder, wrapping,
+    placement::Placed, tile_drawing::TileBase, tile_matching::TileFinder, tile_notes::TileNotes, wrapping,
 };
 
 /// What was lifted or pasted, and the picture without it.
@@ -27,8 +27,8 @@ pub(crate) struct Floating {
     tiles: bool,
     /// Where it comes from, if it was scaled or turned.
     pub(crate) placed: Option<Placed>,
-    /// The former tiles of tilesets that get others from this.
-    tilesets: Vec<(usize, Vec<Arc<Image>>)>,
+    /// The former tiles of tilesets that get others from this, with their notes.
+    tilesets: Vec<(usize, Vec<Arc<Image>>, TileNotes)>,
     /// How a single tilemap was before, with everything in its place, if its pixels
     /// are being changed.
     base: Option<Arc<TileBase>>,
@@ -178,8 +178,10 @@ impl State {
             self.sprite.layers[part.layer].cels[part.frame] = Arc::clone(&part.cel);
         }
         if live {
-            for (tileset, tiles) in &floating.tilesets {
-                self.sprite.tilesets[*tileset].tiles.clone_from(tiles);
+            for (tileset, tiles, notes) in &floating.tilesets {
+                let set = &mut self.sprite.tilesets[*tileset];
+                set.tiles.clone_from(tiles);
+                set.notes.clone_from(notes);
             }
         }
     }
@@ -432,7 +434,10 @@ impl Document {
         let mut tilesets: Vec<_> = pixels.filter_map(|part| state.sprite.layers[part.layer].tileset()).collect();
         tilesets.sort_unstable();
         tilesets.dedup();
-        let tilesets = tilesets.into_iter().map(|index| (index, state.sprite.tilesets[index].tiles.clone()));
+        let tilesets = tilesets.into_iter().map(|index| {
+            let set = &state.sprite.tilesets[index];
+            (index, set.tiles.clone(), Arc::clone(&set.notes))
+        });
         let below = |part: Part| Part {
             cel: Arc::clone(&state.sprite.layers[part.layer].cels[part.frame]),
             ..part
@@ -573,7 +578,7 @@ mod tests {
     use std::f64::consts::PI;
 
     use super::*;
-    use crate::{Scaling, Transform};
+    use crate::{Scaling, TilesetMode, Transform, UserData};
 
     const RED: Color = [255, 0, 0, 255];
     const BLUE: Color = [0, 0, 255, 255];
@@ -906,5 +911,52 @@ mod tests {
         doc.select(None);
         doc.commit();
         assert!(!doc.sprite().layers()[0].cel(1).has_outside());
+    }
+
+    #[test]
+    fn tiles_elsewhere_and_their_notes_stay() {
+        let note = UserData { text: "grass".into(), ..UserData::default() };
+        for mode in TilesetMode::ALL {
+            for several in [false, true] {
+                let mut doc = Document::new(8, 8);
+                doc.add_tilemap(None, 4, 4);
+                doc.stamp(1, 1, 1, RED);
+                doc.commit();
+                doc.change_tile_user_data(0, &[1], &UserData::default(), &note);
+                doc.set_tile_mode(true);
+                let tile = doc.sprite().layers()[1].cel(0).get(0, 0).unwrap();
+                doc.stamp(1, 1, 1, tile);
+                doc.commit();
+                doc.set_tile_mode(false);
+                doc.add_frame(true);
+                doc.unlink_cels(&CelRange::between((1, 0), (1, 1)));
+                doc.select_frame(0);
+                doc.set_tileset_mode(mode);
+                let before = doc.sprite().clone();
+                select(&mut doc, (0, 0), (3, 3));
+                doc.set_chosen_cels(CelRange::between((1, 0), (1, usize::from(several))));
+                doc.move_selected((1, 0));
+                doc.move_selected((0, 1));
+                doc.commit();
+                assert!(painted(&doc, 1, 0).contains(&(1, 2, RED)), "{mode:?} {several}");
+                let separate = several || matches!(mode, TilesetMode::Automatic | TilesetMode::Add);
+                if separate {
+                    assert_eq!(painted(&doc, 1, 0), [(1, 2, RED), (5, 5, RED)], "{mode:?} {several}");
+                    let other = if several { 2 } else { 1 };
+                    assert_eq!(painted(&doc, 1, 1), [(1, other, RED), (5, 5, RED)], "{mode:?} {several}");
+                }
+                assert_eq!(doc.sprite().tilesets()[0].tile_user_data(1), &note);
+                let after = doc.sprite().clone();
+                // Moving it back does not need any more tiles.
+                doc.move_selected((0, 0));
+                doc.commit();
+                assert_eq!(painted(&doc, 1, 0), [(1, 1, RED), (5, 5, RED)], "{mode:?} {several}");
+                assert_eq!(doc.sprite().tilesets(), before.tilesets(), "{mode:?} {several}");
+                doc.undo();
+                assert_eq!(doc.sprite(), &after);
+                doc.undo();
+                assert_eq!(doc.sprite(), &before);
+            }
+        }
     }
 }
