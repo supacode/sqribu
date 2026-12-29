@@ -10,6 +10,7 @@ mod export;
 mod files;
 mod freehand;
 mod gradient;
+mod grid;
 mod handles;
 mod inks;
 mod layer_selection;
@@ -65,6 +66,7 @@ use export::{GifPreview, SheetPreview};
 use files::Files;
 use freehand::Freehand;
 use gradient::{GradientDrag, GradientOptions};
+use grid::GridView;
 use handles::{HandleDrag, Turning};
 use references::ReferenceDrag;
 use layers::Rename;
@@ -113,6 +115,7 @@ const LIGHT_KEY: &str = "light mode";
 const RIGHT_CLICK_KEY: &str = "right-click menus";
 const ONION_KEY: &str = "onion skin";
 const DIMMING_KEY: &str = "dim other layers";
+const GRID_KEY: &str = "grid";
 /// The palettes that the user has kept.
 const PRESETS_KEY: &str = "palette presets";
 /// The lists of colors for shading that the user has kept.
@@ -431,6 +434,7 @@ pub struct App {
     auto_select: bool,
     onion: Onion,
     dimming: Dimming,
+    grid_view: GridView,
     /// Whether shapes with any number of corners are filled, instead of outlined.
     fill_polygons: bool,
     dock: Dock,
@@ -513,6 +517,7 @@ impl App {
             auto_select: false,
             onion: Onion::default(),
             dimming: Dimming::default(),
+            grid_view: GridView::default(),
             fill_polygons: true,
             dock: Dock::default(),
             ink: InkSettings::default(),
@@ -558,6 +563,9 @@ impl App {
         }
         if let Some(dimming) = eframe::get_value(storage, DIMMING_KEY) {
             self.dimming = dimming;
+        }
+        if let Some(grid) = eframe::get_value(storage, GRID_KEY) {
+            self.grid_view = grid;
         }
         if let Some(presets) = eframe::get_value(storage, PRESETS_KEY) {
             self.presets = presets;
@@ -1082,6 +1090,10 @@ impl App {
             facts.push(drag.facts());
         }
         facts.extend(self.hover.map(|(x, y)| format!("X {x}  Y {y}")));
+        if let Some(at) = self.hover.filter(|_| self.grid_view.grid.on) {
+            let (column, row) = doc.layer_grid().cell(at);
+            facts.push(format!("Cell {column}, {row}"));
+        }
         for fact in facts {
             let text = egui::RichText::new(fact).size(12.0).color(theme::colors().muted);
             ui.label(text);
@@ -1099,6 +1111,7 @@ impl App {
             if toggle_button(ui, icon::FILM_STRIP, "Timeline", &hint, open, true).clicked() {
                 *command = Some(Command::ToggleTimeline);
             }
+            self.grid_button(ui);
             self.tiled_button(ui);
             self.symmetry_button(ui);
         });
@@ -1309,11 +1322,8 @@ impl App {
 
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, 0.0, theme::colors().canvas);
-        let tile = self.project.doc.active_tileset().map(|index| {
-            let tileset = &self.project.doc.sprite().tilesets()[index];
-            (tileset.tile_width(), tileset.tile_height())
-        });
-        self.project.canvas.paint(&painter, rect, tile, self.project.doc.tiled());
+        let (pixels, lines) = (self.pixel_lines(), self.grid_lines());
+        self.project.canvas.paint(&painter, rect, pixels, lines, self.project.doc.tiled());
         if self.tool == Tool::Slice {
             self.paint_slices(&painter);
         }
@@ -1360,7 +1370,7 @@ impl App {
                     ui.set_cursor_icon(cursor);
                 } else if picking || (self.project.doc.can_draw() && !useless) {
                     ui.set_cursor_icon(egui::CursorIcon::Crosshair);
-                    let cell = self.project.doc.cell_at(pixel);
+                    let cell = self.cell_at(pos);
                     let line = self.line_to(cell, modifiers);
                     if let Some(line) = line.filter(|_| !picking && self.drag.is_none()) {
                         self.paint_line_preview(&painter, line, pixel);
@@ -1501,7 +1511,7 @@ impl App {
                 }
             }
             Some(Drag::Shape(shape)) => {
-                self.drag_shape(shape, cell, Held::now(ui));
+                self.drag_shape(shape, cell, Held::now(ui, self.snap_grid()));
             }
             Some(Drag::Artwork(artwork)) => {
                 let shift = ui.input(|i| i.modifiers.shift);
@@ -1548,7 +1558,7 @@ impl App {
         }
         self.drag = drag;
         if !any_down {
-            self.finish_selecting();
+            self.finish_selecting(ui, pos);
             self.finish_taking();
             self.end_drag();
         }
@@ -1646,11 +1656,6 @@ impl App {
         doc.draw_polygon(&drag.path, self.brush_size, self.fill_polygons, drag.pixel);
     }
 
-    /// What a brush step at a screen position covers: a pixel, or a tile.
-    fn cell_at(&self, pos: Pos2) -> (i32, i32) {
-        self.project.doc.cell_at(self.project.canvas.pixel_at(pos, self.canvas_rect))
-    }
-
     /// Begins what a button does at a screen position.
     fn start_drag(&mut self, ui: &egui::Ui, button: PointerButton, pos: Pos2) {
         let (space, modifiers) = ui.input(|i| (i.key_down(Key::Space), i.modifiers));
@@ -1704,7 +1709,8 @@ impl App {
             self.drag = self.start_gradient(cell, secondary).map(Drag::Gradient);
         } else if self.tool == Tool::Fill {
             self.project.playback = None;
-            self.project.doc.fill_similar(cell, pixel, &self.fill);
+            let fill = self.stopping(&self.fill);
+            self.project.doc.fill_similar(cell, pixel, &fill);
             self.project.doc.commit();
         } else {
             self.project.playback = None;
@@ -1939,6 +1945,10 @@ impl App {
                 let result = self.project.doc.trim();
                 self.reshaped(result);
             }
+            Command::TrimToGrid => {
+                let result = self.project.doc.trim_to_grid();
+                self.reshaped(result);
+            }
             Command::TransformSprite(transform) => {
                 let result = self.project.doc.transform_sprite(transform);
                 self.reshaped(result);
@@ -2003,6 +2013,10 @@ impl App {
             Command::ToggleDimming => self.dimming.on = !self.dimming.on,
             Command::ToggleOnionSkin => self.onion.on = !self.onion.on,
             Command::ToggleTiled { across } => self.toggle_tiled(across),
+            Command::ToggleGrid => self.grid_view.grid.on = !self.grid_view.grid.on,
+            Command::TogglePixelGrid => self.grid_view.pixels.on = !self.grid_view.pixels.on,
+            Command::ToggleSnap => self.grid_view.snap = !self.grid_view.snap,
+            Command::SelectionAsGrid => self.use_selection_as_grid(),
             Command::ToggleMirror(axis) => self.toggle_mirror(axis),
             Command::ToggleSection(section) => {
                 self.layout.set_open(section, !self.layout.is_open(section));
@@ -2361,6 +2375,7 @@ impl eframe::App for App {
         eframe::set_value(storage, RIGHT_CLICK_KEY, &self.right_click_menus);
         eframe::set_value(storage, ONION_KEY, &self.onion);
         eframe::set_value(storage, DIMMING_KEY, &self.dimming);
+        eframe::set_value(storage, GRID_KEY, &self.grid_view);
         eframe::set_value(storage, PRESETS_KEY, &self.presets);
         eframe::set_value(storage, SHADES_KEY, &self.ink.saved);
         eframe::set_value(storage, BRUSHES_KEY, &self.brushes.saved);
@@ -2384,6 +2399,8 @@ fn fill_switches(ui: &mut egui::Ui, fill: &mut FillOptions) {
     corners_switch(ui, fill);
     switch_row(ui, &mut fill.all_layers, "Look at all layers")
         .on_hover_text("Goes by what is visible, but fills the current layer");
+    switch_row(ui, &mut fill.stop_at_grid, "Stop at the grid")
+        .on_hover_text("Only fills one cell of the grid, as long as that is shown");
 }
 
 /// Explains a tool, as far as there is room.

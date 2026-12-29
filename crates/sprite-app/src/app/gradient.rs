@@ -33,7 +33,7 @@ impl App {
     pub(super) fn start_gradient(&self, from: (i32, i32), secondary: bool) -> Option<GradientDrag> {
         let doc = &self.project.doc;
         Some(GradientDrag {
-            area: doc.gradient_area(from, &self.gradient.fill)?,
+            area: doc.gradient_area(from, &self.stopping(&self.gradient.fill))?,
             pixels: [self.pixel(secondary), self.pixel(!secondary)],
             from,
             cel: (doc.active_layer(), doc.active_frame()),

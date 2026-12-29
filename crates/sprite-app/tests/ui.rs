@@ -2614,6 +2614,93 @@ fn dots_leave_gaps() {
 }
 
 #[test]
+fn drawing_and_selecting_on_the_grid() {
+    let mut harness = harness();
+    let label = |harness: &Harness<'_, Option<App>>, text: &str| harness.query_by_label(text).is_some();
+    click(&mut harness, "Grid");
+    harness.get_by_role_and_label(Role::Switch, "Show the grid").click();
+    harness.run();
+    harness.get_by_role_and_label(Role::Switch, "Snap to the grid").click();
+    harness.run();
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    point(&mut harness, 20, 3);
+    assert!(label(&harness, "Cell 1, 0"));
+
+    // Whole cells of 16 × 16, whichever way it is drawn.
+    press(&mut harness, Modifiers::NONE, Key::U);
+    press(&mut harness, Modifiers::NONE, Key::U);
+    stroke(&mut harness, (18, 20), (28, 29));
+    assert_eq!((extent(&harness), colored(&harness).len()), (((16, 31), (16, 31)), 256));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    stroke(&mut harness, (28, 13), (3, 3));
+    assert_eq!((extent(&harness), colored(&harness).len()), (((0, 31), (0, 15)), 512));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    // Lines go from crossing to crossing, or to the edge of the canvas.
+    press(&mut harness, Modifiers::NONE, Key::L);
+    stroke(&mut harness, (14, 18), (30, 17));
+    assert_eq!((extent(&harness), colored(&harness).len()), (((16, 31), (16, 16)), 16));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+
+    // The bucket fills one cell, for as long as the grid shows.
+    press(&mut harness, Modifiers::NONE, Key::G);
+    click(&mut harness, "More fill settings");
+    harness.get_by_role_and_label(Role::Switch, "Stop at the grid").click();
+    harness.run();
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    stroke(&mut harness, (20, 5), (20, 5));
+    assert_eq!((extent(&harness), colored(&harness).len()), (((16, 31), (0, 15)), 256));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::COMMAND, Key::Quote);
+    stroke(&mut harness, (20, 5), (20, 5));
+    assert_eq!(colored(&harness).len(), 1024);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+
+    // Without snapping, a double click still takes a cell.
+    press(&mut harness, Modifiers::SHIFT, Key::S);
+    press(&mut harness, Modifiers::NONE, Key::M);
+    let pos = at(&harness, 5, 20);
+    double_click(&mut harness, pos);
+    assert_eq!(selected(&harness), Some(((0, 16), (15, 31), 256)));
+    // That can be made the grid, which is part of the sprite.
+    stroke(&mut harness, (20, 3), (24, 5));
+    assert_eq!(selected(&harness), Some(((20, 3), (24, 5), 15)));
+    menu(&mut harness, "View", "Grid and Snapping");
+    entry(&mut harness, "Use Selection as Grid");
+    let grid = app(&harness).document().sprite().grid();
+    assert_eq!((grid.x, grid.y, grid.width, grid.height), (20, 3, 5, 3));
+    let pos = at(&harness, 11, 1);
+    double_click(&mut harness, pos);
+    assert_eq!(selected(&harness), Some(((10, 0), (14, 2), 15)));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+}
+
+#[test]
+fn moving_what_is_selected_by_the_grid() {
+    let mut harness = harness();
+    press(&mut harness, Modifiers::SHIFT, Key::S);
+    press(&mut harness, Modifiers::NONE, Key::M);
+    stroke(&mut harness, (2, 2), (12, 12));
+    assert_eq!(selected(&harness), Some(((0, 0), (15, 15), 256)));
+    stroke(&mut harness, (5, 5), (17, 8));
+    assert_eq!(selected(&harness), Some(((16, 0), (31, 15), 256)));
+
+    // A brush as large as the cells covers one of them.
+    press(&mut harness, Modifiers::COMMAND, Key::D);
+    press(&mut harness, Modifiers::NONE, Key::B);
+    for _ in 1..16 {
+        press(&mut harness, Modifiers::NONE, Key::CloseBracket);
+    }
+    stroke(&mut harness, (6, 25), (6, 25));
+    assert_eq!((extent(&harness), colored(&harness).len()), (((0, 15), (16, 31)), 256));
+
+    // Slices keep to it as well.
+    press(&mut harness, Modifiers::NONE, Key::S);
+    stroke(&mut harness, (18, 3), (28, 12));
+    let slice = app(&harness).document().sprite().slices()[0].keys()[0].bounds;
+    assert_eq!(slice, Bounds { x: 16, y: 0, width: 16, height: 16 });
+}
+
+#[test]
 fn drawing_symmetrically() {
     let mut harness = harness();
     let painted = |harness: &Harness<'_, Option<App>>| {
@@ -3699,6 +3786,13 @@ fn screenshots() {
     harness.event(Event::PointerMoved(at(&harness, 9, 9)));
     harness.run();
     save(&mut harness, "shapes-filled.png");
+    click(&mut harness, "Grid");
+    harness.get_by_role_and_label(Role::Switch, "Show the grid").click();
+    harness.run();
+    save(&mut harness, "grid.png");
+    harness.get_by_role_and_label(Role::Switch, "Show the grid").click();
+    harness.run();
+    press(&mut harness, Modifiers::NONE, Key::Escape);
     press(&mut harness, Modifiers::NONE, Key::V);
     let (from, to) = (at(&harness, 9, 9), at(&harness, 15, 6));
     button(&mut harness, from, true);

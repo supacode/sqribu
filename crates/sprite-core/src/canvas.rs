@@ -718,6 +718,16 @@ impl Document {
         }
     }
 
+    /// The same, but leaves whole cells of the grid, as far as there is canvas.
+    pub fn trim_to_grid(&mut self) -> Result<(), CanvasError> {
+        self.commit();
+        let sprite = self.sprite();
+        match sprite.content() {
+            Some(bounds) => self.set_canvas(sprite.grid().cells_around(bounds).intersection(sprite.whole())),
+            None => Ok(()),
+        }
+    }
+
     /// Stretches the sprite with everything in it to another size.
     pub fn resize_sprite(
         &mut self,

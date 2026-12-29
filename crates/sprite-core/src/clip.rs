@@ -175,6 +175,8 @@ pub struct FillOptions {
     pub corners: bool,
     /// Whether to go by what is visible, rather than by the active layer.
     pub all_layers: bool,
+    /// Whether to stay in the cell of the grid. Only for pixels, not for tiles.
+    pub stop_at_grid: bool,
 }
 
 impl Default for FillOptions {
@@ -184,6 +186,7 @@ impl Default for FillOptions {
             connected: true,
             corners: false,
             all_layers: false,
+            stop_at_grid: false,
         }
     }
 }
@@ -288,7 +291,9 @@ impl Document {
 
     /// The cells that filling replaces. The selection keeps it in.
     pub(crate) fn cells_to_fill(&self, at: (i32, i32), options: &FillOptions) -> Option<Selection> {
-        let selected = |x, y| self.is_selected(x, y);
+        let limit = options.stop_at_grid && !self.places_tiles();
+        let limit = limit.then(|| self.layer_grid().cell_bounds(at));
+        let selected = |x, y| self.is_selected(x, y) && limit.is_none_or(|cell| cell.contains(x, y));
         if options.all_layers && !self.places_tiles() {
             let image = self.sprite().flatten(self.active_frame());
             let look = |x, y| image.get(x, y).filter(|_| selected(x, y));

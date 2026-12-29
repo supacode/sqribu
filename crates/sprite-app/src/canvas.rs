@@ -6,16 +6,17 @@ use eframe::egui::{
 };
 use std::{borrow::Cow, sync::Arc};
 
-use sprite_core::{Area, Bounds, Color, Image, Piece, Region, Sprite, Tiled};
+use sprite_core::{Area, Bounds, Color, Grid, Image, Piece, Region, Sprite, Tiled};
 
 use crate::theme;
 
 const LEVELS: [f32; 15] = [
     0.125, 0.25, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0,
 ];
+/// Lines between pixels would cover too much of them below that.
 const GRID_FROM_ZOOM: f32 = 12.0;
-/// Smallest tile, in points, that still gets grid lines.
-const TILE_GRID_FROM: f32 = 6.0;
+/// Smallest cell, in points, that still gets lines.
+const CELL_FROM: f32 = 6.0;
 const CHECKER_CELL: f32 = 8.0;
 /// Textures that can go on beyond their edges, for repeating the sprite.
 const SHARP: TextureOptions = TextureOptions::NEAREST_REPEAT;
@@ -23,6 +24,13 @@ const SHARP: TextureOptions = TextureOptions::NEAREST_REPEAT;
 /// The pixels of a texture are smaller than those on screen at times, and then
 /// some of them would be missing without mixing them.
 const PICTURE: TextureOptions = TextureOptions { minification: TextureFilter::Linear, ..TextureOptions::NEAREST };
+
+/// Lines between the cells of a grid.
+#[derive(Clone, Copy)]
+pub struct GridLines {
+    pub grid: Grid,
+    pub color: Color32,
+}
 
 enum Shown {
     Artwork {
@@ -338,13 +346,14 @@ impl Canvas {
         painter.image(self.sprite.id(), rect, unit, Color32::WHITE);
     }
 
-    /// `tile` is the tile size to draw a second grid for, if any. `tiled` says
-    /// in which directions the sprite is repeated.
+    /// `pixels` is the color of lines between pixels, and `lines` are drawn on top
+    /// of those. `tiled` says in which directions the sprite is repeated.
     pub fn paint(
         &self,
         painter: &egui::Painter,
         viewport: Rect,
-        tile: Option<(u32, u32)>,
+        pixels: Option<Color32>,
+        lines: Option<GridLines>,
         tiled: Tiled,
     ) {
         let rect = self.sprite_rect(viewport);
@@ -393,15 +402,15 @@ impl Canvas {
         }
         onion(true);
 
-        if self.zoom >= GRID_FROM_ZOOM {
-            let line = Stroke::new(1.0, Color32::from_black_alpha(48));
+        if let Some(color) = pixels.filter(|_| self.zoom >= GRID_FROM_ZOOM) {
+            let line = Stroke::new(1.0, color);
             paint_grid(painter, rect.min, area, viewport, Vec2::splat(self.zoom), line);
         }
-        if let Some((width, height)) = tile {
-            let step = vec2(width as f32, height as f32) * self.zoom;
-            if step.min_elem() >= TILE_GRID_FROM {
-                let line = Stroke::new(1.0, theme::colors().tile_grid);
-                paint_grid(painter, rect.min, rect, viewport, step, line);
+        if let Some(GridLines { grid, color }) = lines {
+            let step = vec2(grid.width as f32, grid.height as f32) * self.zoom;
+            if step.min_elem() >= CELL_FROM {
+                let corner = rect.min + vec2(grid.x as f32, grid.y as f32) * self.zoom;
+                paint_grid(painter, corner, rect, viewport, step, Stroke::new(1.0, color));
             }
         }
         let border = Stroke::new(1.0, Color32::BLACK);

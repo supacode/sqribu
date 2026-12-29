@@ -115,6 +115,14 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Tiled mode**: the dots at the bottom right, or the View menu, repeat the sprite
   left and right, up and down, or both, for seamless patterns. Draw on any
   repetition; what goes over an edge comes in at the opposite one.
+- **Grid**: Cmd ' shows lines between cells of any size. The button at the bottom right has
+  their size, where they start, their color, and the same for the lines between pixels, or
+  takes the size from the selection. The size is saved with the sprite; tilemap layers go
+  by their tiles instead. Shift S snaps to the grid: rectangles, ellipses, marquees and
+  slices cover whole cells, lines go from crossing to crossing, brushes have their corner
+  on one, and what is moved snaps into place. Spray, fills and the lasso stay free. Double-click with a marquee or
+  the lasso to select a cell. While the grid shows, the paint bucket and gradients can stop
+  at it, and the Sprite menu trims the canvas to whole cells.
 - **Cels**: below the frames, the timeline shows what each layer has on them. A
   dot is artwork, a small ring is empty. Click one to go there; drag or Shift-click
   to select several, and right-click for what can be done with them.
@@ -345,6 +353,9 @@ On Windows and Linux, use Ctrl for Cmd.
 | Flip the tile to place            | Shift H / Shift V                         |
 | Show / hide timeline              | Cmd T                                     |
 | Onion skin                        | F3                                        |
+| Grid / lines between pixels       | Cmd ' / Cmd Shift '                       |
+| Snap to the grid                  | Shift S                                   |
+| Select a cell of the grid         | Double-click with a marquee or lasso      |
 | Export sprite sheet / frame       | Cmd E / Cmd Shift E                       |
 | Export animated GIF               | Cmd Alt E                                 |
 | All shortcuts                     | Cmd / or F1                               |
