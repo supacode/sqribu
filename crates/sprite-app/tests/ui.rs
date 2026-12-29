@@ -741,6 +741,101 @@ fn groups_in_the_layer_list() {
 }
 
 #[test]
+fn several_layers_at_once() {
+    let mut harness = harness();
+    for _ in 0..4 {
+        click(&mut harness, "New layer");
+    }
+    let click_with = |harness: &mut Harness<'_, Option<App>>, modifiers: Modifiers, label: &str| {
+        harness.get_by_label(label).click_modifiers(modifiers);
+        harness.run();
+    };
+    let selected = |harness: &Harness<'_, Option<App>>| app(harness).selected_layers();
+    click(&mut harness, "Layer 2");
+    click_with(&mut harness, Modifiers::SHIFT, "Layer 4");
+    assert_eq!(selected(&harness), [1, 2, 3]);
+    // The timeline has the same ones.
+    let cels = app(&harness).selected_cels();
+    assert_eq!(cels.layers(), 1..=3);
+    click_with(&mut harness, Modifiers::COMMAND, "Layer 3");
+    assert_eq!(selected(&harness), [1, 3]);
+    click_with(&mut harness, Modifiers::COMMAND, "Layer 1");
+    assert_eq!(selected(&harness), [0, 1, 3]);
+    // The active one can be taken out, but another one takes its place.
+    click_with(&mut harness, Modifiers::COMMAND, "Layer 1");
+    assert_eq!((selected(&harness), app(&harness).document().active_layer()), (vec![1, 3], 1));
+
+    drag(&mut harness, "Layer 4", "Layer 5");
+    assert_eq!(layer_names(&harness), ["Layer 1", "Layer 3", "Layer 5", "Layer 2", "Layer 4"]);
+    assert_eq!(selected(&harness), [3, 4]);
+    press(&mut harness, Modifiers::SHIFT, Key::X);
+    let visible = |harness: &Harness<'_, Option<App>>| -> Vec<bool> {
+        app(harness).document().sprite().layers().iter().map(|layer| layer.visible).collect()
+    };
+    assert_eq!(visible(&harness), [true, true, true, false, false]);
+    press(&mut harness, Modifiers::SHIFT, Key::X);
+    press(&mut harness, Modifiers::ALT, Key::X);
+    assert_eq!(visible(&harness), [false, false, false, true, true]);
+    click_with(&mut harness, Modifiers::ALT, "Show Layer 1");
+    assert_eq!(visible(&harness), [true, false, false, false, false]);
+    click_with(&mut harness, Modifiers::ALT, "Hide Layer 1");
+    assert_eq!(visible(&harness), [true; 5]);
+
+    // The menu and the key clear the same layers.
+    click(&mut harness, "Layer 2");
+    stroke(&mut harness, (4, 4), (4, 4));
+    click_with(&mut harness, Modifiers::SHIFT, "Layer 4");
+    right_click_on(&mut harness, "Layer 4");
+    entry(&mut harness, "Clear Artwork");
+    assert!(app(&harness).document().sprite().layers()[3].cel(0).is_blank());
+
+    right_click_on(&mut harness, "Layer 4");
+    entry(&mut harness, "Duplicate Layers");
+    assert_eq!(selected(&harness), [4, 6]);
+    press(&mut harness, Modifiers::COMMAND, Key::Backspace);
+    assert_eq!(layer_names(&harness).len(), 5);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+
+    // One click on any of them selects only that.
+    click(&mut harness, "Layer 4");
+    click_with(&mut harness, Modifiers::SHIFT, "Layer 2");
+    click(&mut harness, "Layer 4");
+    assert_eq!(selected(&harness), [4]);
+    click_with(&mut harness, Modifiers::SHIFT, "Layer 2");
+    press(&mut harness, Modifiers::COMMAND, Key::G);
+    assert_eq!(selected(&harness), [5]);
+    assert_eq!(app(&harness).document().sprite().contents(5), 3..5);
+}
+
+#[test]
+fn merging_layers_and_making_them_from_artwork() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 4), (10, 4));
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::J);
+    let blank = |harness: &Harness<'_, Option<App>>| -> Vec<bool> {
+        let layers = app(harness).document().sprite().layers();
+        layers.iter().map(|layer| layer.cel(0).is_blank()).collect()
+    };
+    assert_eq!(blank(&harness), [true, false]);
+    press(&mut harness, Modifiers::COMMAND, Key::J);
+    assert_eq!(blank(&harness), [true, false, false]);
+    // Without a selection it copies the layer.
+    press(&mut harness, Modifiers::COMMAND, Key::D);
+    press(&mut harness, Modifiers::COMMAND, Key::J);
+    assert_eq!(layer_names(&harness), ["Layer 1", "Layer 2", "Layer 3", "Layer 3 copy"]);
+
+    press(&mut harness, Modifiers::ALT, Key::E);
+    assert_eq!(layer_names(&harness), ["Layer 1", "Layer 2", "Layer 3"]);
+    click(&mut harness, "Hide Layer 2");
+    menu(&mut harness, "Layer", "Flatten Visible Layers");
+    assert_eq!(layer_names(&harness), ["Layer 2", "Flattened"]);
+    menu(&mut harness, "Layer", "Flatten and Drop Hidden Layers");
+    assert_eq!((layer_names(&harness), blank(&harness)), (vec!["Flattened".to_owned()], vec![false]));
+}
+
+#[test]
 fn blend_modes_from_the_list() {
     let mut harness = harness();
     choose(&mut harness, "Blend");
@@ -3436,6 +3531,13 @@ fn screenshots() {
     save(&mut harness, "tilemap-tiles.png");
     choose(&mut harness, "Blend");
     save(&mut harness, "blend.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    click(&mut harness, "Layer 1");
+    harness.get_by_label("Tilemap 1").click_modifiers(Modifiers::SHIFT);
+    harness.run();
+    save(&mut harness, "layers-several.png");
+    right_click_on(&mut harness, "Layer 1");
+    save(&mut harness, "layers-menu.png");
     press(&mut harness, Modifiers::NONE, Key::Escape);
     menu(&mut harness, "Sprite", "Convert to Indexed Color");
     click(&mut harness, "Pixels");

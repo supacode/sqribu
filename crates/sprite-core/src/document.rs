@@ -6,7 +6,7 @@ use std::{
 use crate::{
     BlendMode, Bounds, Brush, CelRange, Color, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
     MAX_TILE_SIZE, MAX_TILES, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Symmetry, Tile, Tileset, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, picture::{ImageBrush, Painting}, cels::{self, Cels}, clip::Floating, placement::Enlarged, shape, symmetry::Mirror,
+    Symmetry, Tile, Tileset, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, picture::{ImageBrush, Painting}, cels::{self, Cels}, clip::Floating, layers::Solo, placement::Enlarged, shape, symmetry::Mirror,
 };
 
 struct PixelChange {
@@ -194,6 +194,8 @@ pub struct Document {
     pub(crate) changes: Changes,
     /// For turning something repeatedly, until the next commit.
     pub(crate) enlarged: Option<Enlarged>,
+    /// For showing other layers again, see [`Self::solo_layers`].
+    pub(crate) solo: Option<Solo>,
     /// The sprite as it is, while another one is shown in its place.
     pub(crate) previewed: Option<Box<Sprite>>,
 }
@@ -236,6 +238,7 @@ impl Document {
             saved_at: Some(0),
             changes,
             enlarged: None,
+            solo: None,
             previewed: None,
         }
     }
@@ -909,47 +912,6 @@ impl Document {
         sprite.layers.insert(state.layer, layer);
     }
 
-    /// Puts the active layer into a new group, which gets selected.
-    pub fn group_layer(&mut self) {
-        if self.state.sprite.layers.len() >= MAX_LAYERS {
-            return;
-        }
-        self.edit(None, |state| {
-            let sprite = &mut state.sprite;
-            let level = sprite.layers[state.layer].level;
-            let group = new_layer(sprite, LayerKind::Group, "Group", level);
-            for i in sprite.contents(state.layer).start..=state.layer {
-                sprite.layers[i].level += 1;
-            }
-            state.layer += 1;
-            sprite.layers.insert(state.layer, group);
-        });
-    }
-
-    pub fn can_duplicate_layer(&self) -> bool {
-        let State { sprite, layer, .. } = &self.state;
-        sprite.layers.len() + sprite.contents(*layer).len() < MAX_LAYERS
-    }
-
-    /// Puts a copy of the active layer, with everything in it, above it and
-    /// selects that.
-    pub fn duplicate_layer(&mut self) {
-        if !self.can_duplicate_layer() {
-            return;
-        }
-        self.edit(None, |state| {
-            let start = state.sprite.contents(state.layer).start;
-            let layers = &mut state.sprite.layers;
-            let mut copies = layers[start..=state.layer].to_vec();
-            if let Some(top) = copies.last_mut() {
-                top.name = copy_name(&top.name, |name| layers.iter().any(|l| l.name == name));
-            }
-            let above = state.layer + 1;
-            state.layer += copies.len();
-            layers.splice(above..above, copies);
-        });
-    }
-
     pub fn can_clear(&self) -> bool {
         self.can_draw() && self.has_artwork()
     }
@@ -988,69 +950,6 @@ impl Document {
         });
     }
 
-    pub fn can_remove_layer(&self) -> bool {
-        let State { sprite, layer, .. } = &self.state;
-        sprite.contents(*layer).len() + 1 < sprite.layers.len()
-    }
-
-    /// Removes the active layer with everything in it, unless nothing would be
-    /// left.
-    pub fn remove_layer(&mut self) {
-        if !self.can_remove_layer() {
-            return;
-        }
-        self.edit(None, |state| {
-            let sprite = &mut state.sprite;
-            let start = sprite.contents(state.layer).start;
-            let removed: Vec<Layer> = sprite.layers.drain(start..=state.layer).collect();
-            state.layer = start.saturating_sub(1);
-
-            // Tilesets go with the last layer using them.
-            let mut unused: Vec<usize> = removed.iter().filter_map(Layer::tileset).collect();
-            unused.sort_unstable();
-            unused.dedup();
-            unused.retain(|i| sprite.layers.iter().all(|l| l.tileset() != Some(*i)));
-            for index in unused.into_iter().rev() {
-                sprite.tilesets.remove(index);
-                for layer in &mut sprite.layers {
-                    if let LayerKind::Tilemap { tileset } = &mut layer.kind {
-                        *tileset -= usize::from(*tileset > index);
-                    }
-                }
-            }
-        });
-    }
-
-    /// Moves the active layer with everything in it, so that `to` other layers
-    /// are below it. `level` says how many groups it should be in, as far as
-    /// there is a choice at that position.
-    pub fn move_layer(&mut self, to: usize, level: u16) {
-        let State { sprite, layer, .. } = &self.state;
-        let layers = &sprite.layers;
-        let moving = sprite.contents(*layer).start..*layer + 1;
-        let count = moving.len();
-        let to = to.min(layers.len() - count);
-        // The other layers, numbered as if these were gone.
-        let other = |i: usize| layers.get(if i < moving.start { i } else { i + count });
-        let highest = other(to).map_or(0, |above| above.level + u16::from(above.is_group()));
-        let lowest = to.checked_sub(1).and_then(other).map_or(0, |l| l.level);
-        let level = level.max(lowest).min(highest);
-
-        let old_level = layers[*layer].level;
-        if (to, level) == (moving.start, old_level) {
-            return;
-        }
-        self.edit(Some(Merge::LayerOrder), |state| {
-            let layers = &mut state.sprite.layers;
-            let mut moved: Vec<Layer> = layers.drain(moving).collect();
-            for layer in &mut moved {
-                layer.level = layer.level - old_level + level;
-            }
-            layers.splice(to..to, moved);
-            state.layer = to + count - 1;
-        });
-    }
-
     pub fn rename_layer(&mut self, layer: usize, name: &str) {
         if self.state.sprite.layers[layer].name != name {
             self.edit(None, |state| {
@@ -1059,42 +958,10 @@ impl Document {
         }
     }
 
-    pub fn toggle_layer_visible(&mut self, layer: usize) {
-        self.edit(None, |state| {
-            let layer = &mut state.sprite.layers[layer];
-            layer.visible = !layer.visible;
-        });
-    }
-
-    pub fn toggle_layer_locked(&mut self, layer: usize) {
-        self.edit(None, |state| {
-            let layer = &mut state.sprite.layers[layer];
-            layer.locked = !layer.locked;
-        });
-    }
-
     /// Folds or unfolds a group in the layer list. Not worth an undo step.
     pub fn toggle_group_collapsed(&mut self, layer: usize) {
         let layer = &mut self.state.sprite.layers[layer];
         layer.collapsed = layer.is_group() && !layer.collapsed;
-    }
-
-    pub fn set_layer_opacity(&mut self, layer: usize, opacity: u8) {
-        if self.state.sprite.layers[layer].opacity != opacity {
-            self.edit(Some(Merge::Opacity(layer)), |state| {
-                state.sprite.layers[layer].opacity = opacity;
-                state.sprite.blend_groups |= state.sprite.layers[layer].is_group();
-            });
-        }
-    }
-
-    pub fn set_layer_blend(&mut self, layer: usize, blend: BlendMode) {
-        if self.state.sprite.layers[layer].blend != blend {
-            self.edit(None, |state| {
-                state.sprite.layers[layer].blend = blend;
-                state.sprite.blend_groups |= state.sprite.layers[layer].is_group();
-            });
-        }
     }
 
     /// Removes a tile. Cells that used it become empty.
@@ -1602,7 +1469,7 @@ fn unused_name(kind: &str, first: usize, taken: impl Fn(&str) -> bool) -> String
 }
 
 /// "`name` copy", or "`name` copy 2" and so on if that is taken.
-fn copy_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
+pub(crate) fn copy_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
     // Copies of copies are numbered instead of getting longer.
     let base = match name.rsplit_once(" copy") {
         Some((base, "")) => base,
@@ -1617,7 +1484,7 @@ fn copy_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
     }
 }
 
-fn new_layer(sprite: &Sprite, kind: LayerKind, name: &str, level: u16) -> Layer {
+pub(crate) fn new_layer(sprite: &Sprite, kind: LayerKind, name: &str, level: u16) -> Layer {
     let (width, height) = match kind {
         LayerKind::Image => (sprite.width, sprite.height),
         LayerKind::Group => (1, 1),
@@ -2406,7 +2273,7 @@ mod tests {
             let depth = doc.undo.len();
             let layer = random(doc.sprite().layers.len());
             let frame = random(doc.sprite().frames.len());
-            match random(58) {
+            match random(65) {
                 // More of them would only take longer.
                 6 | 7 | 48..=52 if doc.sprite().frames.len() > 16 => doc.remove_frame(),
                 0 => doc.add_layer(),
@@ -2457,6 +2324,40 @@ mod tests {
                     doc.preview(&adjustment);
                     doc.adjust(&adjustment);
                 }
+                58 => {
+                    let others = [layer, random(8) % doc.sprite().layers.len()];
+                    doc.group_layers(&others);
+                }
+                59 => {
+                    let others = [layer, random(8) % doc.sprite().layers.len()];
+                    if doc.sprite().layers.len() < 12 {
+                        doc.duplicate_layers(&others);
+                    }
+                }
+                60 => {
+                    let others = [layer, random(8) % doc.sprite().layers.len()];
+                    let moved = doc.move_layers(&others, random(8), random(3) as u16);
+                    assert_eq!(doc.sprite().outermost(&moved), moved);
+                }
+                61 => {
+                    let others = [layer, random(8) % doc.sprite().layers.len()];
+                    doc.merge_layers(if random(2) == 0 { &others } else { &others[..1] });
+                }
+                62 if random(4) == 0 => {
+                    let picture = doc.sprite().flatten(frame);
+                    let visible_only = random(2) == 0;
+                    let possible = doc.can_flatten(visible_only);
+                    doc.flatten_layers(visible_only);
+                    if !doc.sprite().is_indexed() {
+                        assert_eq!(doc.sprite().flatten(frame), picture);
+                    }
+                    assert!(!possible || !doc.can_flatten(visible_only));
+                }
+                63 => {
+                    let frames = CelRange::between((0, frame), (0, 0));
+                    doc.layer_from_selection(&[layer], &frames, random(2) == 0);
+                }
+                64 => doc.solo_layers(&[layer]),
                 54 => {
                     if let Some(shift) = doc.grab(&CelRange::between((layer, frame), (layer, frame))) {
                         doc.shift(&shift, (random(9) as i32 - 4, random(9) as i32 - 4));

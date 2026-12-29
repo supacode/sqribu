@@ -389,11 +389,10 @@ impl App {
                 self.item_as(menu, &label, Command::SelectLayer(found));
             }
             // Says why drawing does not work, and helps with it.
-            let active = &sprite.layers()[layer];
-            if !active.visible {
+            if !self.layers_are(|layer| layer.visible) {
                 self.item_as(menu, "Show Layer", Command::ToggleLayerVisible);
             }
-            if active.locked {
+            if self.layers_are(|layer| layer.locked) {
                 let icon = icon::LOCK_SIMPLE_OPEN;
                 self.item_with(menu, icon, "Unlock Layer", Command::ToggleLayerLocked);
             }
@@ -437,28 +436,40 @@ impl App {
     pub(super) fn layer_menu(&self, menu: &mut Menu) {
         let doc = &self.project.doc;
         let layer = &doc.sprite().layers()[doc.active_layer()];
+        let layers = self.selected_layers();
+        let several = layers.len() > 1;
+        let or = |plural: &'static str, one: &'static str| if several { plural } else { one };
         self.new_layer_items(menu);
+        self.item(menu, Command::LayerFromSelection { cut: false });
+        self.item(menu, Command::LayerFromSelection { cut: true });
         menu.separator();
         self.item(menu, Command::RenameLayer);
-        self.item(menu, Command::DuplicateLayer);
-        let (icon, label) = if layer.visible {
-            (icon::EYE_CLOSED, "Hide Layer")
+        self.item_as(menu, or("Duplicate Layers", "Duplicate Layer"), Command::DuplicateLayer);
+        let (icon, label) = if self.layers_are(|layer| layer.visible) {
+            (icon::EYE_CLOSED, or("Hide Layers", "Hide Layer"))
         } else {
-            (icon::EYE, "Show Layer")
+            (icon::EYE, or("Show Layers", "Show Layer"))
         };
         self.item_with(menu, icon, label, Command::ToggleLayerVisible);
-        let (icon, label) = if layer.locked {
-            (icon::LOCK_SIMPLE_OPEN, "Unlock Layer")
+        let label = if doc.is_solo(&layers) {
+            "Show the Other Layers Again"
         } else {
-            (icon::LOCK_SIMPLE, "Lock Layer")
+            or("Show Only These Layers", Command::SoloLayer.label())
+        };
+        self.item_as(menu, label, Command::SoloLayer);
+        let (icon, label) = if self.layers_are(|layer| layer.locked) {
+            (icon::LOCK_SIMPLE_OPEN, or("Unlock Layers", "Unlock Layer"))
+        } else {
+            (icon::LOCK_SIMPLE, or("Lock Layers", "Lock Layer"))
         };
         self.item_with(menu, icon, label, Command::ToggleLayerLocked);
-        if !layer.is_group() {
-            self.check_item(menu, layer.continuous, Command::ToggleLayerContinuous);
+        if self.layers_are(|layer| !layer.is_group()) {
+            let continuous = self.layers_are(|layer| layer.continuous);
+            self.check_item(menu, continuous, Command::ToggleLayerContinuous);
         }
         menu.separator();
-        self.item(menu, Command::Group);
-        if layer.is_group() {
+        self.item_as(menu, or("Group Layers", "Group Layer"), Command::Group);
+        if layer.is_group() && !several {
             self.item(menu, Command::Ungroup);
             let (icon, label) = if layer.collapsed {
                 (icon::ARROWS_OUT_LINE_VERTICAL, "Expand Group")
@@ -468,10 +479,22 @@ impl App {
             self.item_with(menu, icon, label, Command::ToggleGroupCollapsed);
         }
         menu.separator();
-        if !layer.is_group() {
+        let single = if layer.is_group() { "Merge Group" } else { "Merge Down" };
+        self.item_as(menu, or("Merge Layers", single), Command::MergeLayers);
+        let label = if doc.has_hidden_layers() {
+            self.item(menu, Command::FlattenLayers { visible_only: true });
+            "Flatten and Drop Hidden Layers"
+        } else {
+            "Flatten Layers"
+        };
+        self.item_as(menu, label, Command::FlattenLayers { visible_only: false });
+        menu.separator();
+        if several && doc.selection().is_none() {
+            self.item_as(menu, "Clear Artwork", Command::ClearCels);
+        } else if !layer.is_group() {
             self.item(menu, Command::Clear);
         }
-        self.item(menu, Command::DeleteLayer);
+        self.item_as(menu, or("Delete Layers", "Delete Layer"), Command::DeleteLayer);
     }
 
     /// For the space below the layers.

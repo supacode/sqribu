@@ -9,6 +9,7 @@ mod export;
 mod gradient;
 mod handles;
 mod inks;
+mod layer_selection;
 mod layers;
 mod layout;
 mod menu;
@@ -633,6 +634,7 @@ impl App {
             self.run(command, &ctx);
         }
         self.show_dialog(&ctx);
+        self.tidy_layer_selection();
         self.follow_tool();
         if !ctx.input(|i| i.pointer.any_down()) {
             self.reorder = None;
@@ -1710,6 +1712,7 @@ impl App {
         }
         let center = self.canvas_rect.center();
         let layer = self.project.doc.active_layer();
+        let layers = self.selected_layers();
         match command {
             Command::New => {
                 self.dialog = Some(Dialog::New {
@@ -1803,17 +1806,36 @@ impl App {
             Command::NewLayer => self.project.doc.add_layer(),
             Command::NewTilemap => self.new_tilemap(),
             Command::RenameLayer => self.rename_layer(),
-            Command::DuplicateLayer => self.project.doc.duplicate_layer(),
-            Command::ToggleLayerVisible => self.project.doc.toggle_layer_visible(layer),
-            Command::ToggleLayerContinuous => self.project.doc.toggle_layer_continuous(layer),
-            Command::ToggleLayerLocked => self.project.doc.toggle_layer_locked(layer),
+            Command::DuplicateLayer => {
+                let copies = self.project.doc.duplicate_layers(&layers);
+                self.keep_layers(copies);
+            }
+            Command::LayerFromSelection { cut } => {
+                let cels = self.selected_cels();
+                self.project.doc.layer_from_selection(&layers, &cels, cut);
+            }
+            Command::MergeLayers => self.project.doc.merge_layers(&layers),
+            Command::FlattenLayers { visible_only } => self.project.doc.flatten_layers(visible_only),
+            Command::SoloLayer => self.project.doc.solo_layers(&layers),
+            Command::ToggleLayerVisible => {
+                let visible = self.layers_are(|layer| layer.visible);
+                self.project.doc.set_layers_visible(&layers, !visible);
+            }
+            Command::ToggleLayerContinuous => {
+                let continuous = self.layers_are(|layer| layer.continuous);
+                self.project.doc.set_layers_continuous(&layers, !continuous);
+            }
+            Command::ToggleLayerLocked => {
+                let locked = self.layers_are(|layer| layer.locked);
+                self.project.doc.set_layers_locked(&layers, !locked);
+            }
             Command::ToggleGroupCollapsed => self.project.doc.toggle_group_collapsed(layer),
             Command::LayerAbove => self.step_layer(true),
             Command::LayerBelow => self.step_layer(false),
             Command::SelectLayer(layer) => self.project.doc.select_layer(layer),
-            Command::Group => self.project.doc.group_layer(),
+            Command::Group => self.project.doc.group_layers(&layers),
             Command::Ungroup => self.project.doc.ungroup(),
-            Command::DeleteLayer => self.project.doc.remove_layer(),
+            Command::DeleteLayer => self.project.doc.remove_layers(&layers),
             Command::PalettePresets => self.choose_palette(),
             Command::SavePreset => self.save_preset(),
             Command::LoadPalette => self.ask_for_palette(),

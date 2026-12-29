@@ -41,6 +41,16 @@ color, custom properties and so on) open as a copy, which protects the original.
   is remembered.
 - **Groups**: Cmd G puts the active layer into a new group. Drag layers in and
   out; moving sideways while dragging chooses the group where there is a choice.
+- **Several layers**: Shift-click or Cmd-click layers to select more than one. They
+  move, copy, group, merge, hide, lock and delete together, and share changes to
+  opacity and blend mode. The move tool and effects also act on all of them, unless
+  other layers are in between.
+- **Merging**: Alt E merges a layer with the one below, or all selected layers, or
+  what is in a group. The result keeps the blend mode of the lowest one. Flattening,
+  in the Layer menu, makes one layer out of everything; hidden layers can stay as they
+  are. Cmd J copies what is selected to a new layer, and Cmd Shift J cuts it out.
+- **One layer at a time**: Alt-click an eye, or press Alt X, to hide all other layers.
+  The same again shows those that were visible before.
 - **Tilemaps**: a tilemap layer is drawn on in two ways. "Pixels" changes the
   tiles themselves, everywhere they are used, and makes new ones on empty cells.
   "Tiles" places tiles from the list; the right mouse button clears them.
@@ -265,6 +275,10 @@ On Windows and Linux, use Ctrl for Cmd.
 | Clear the selection, or the cels  | Delete                                    |
 | New layer / tilemap layer         | Shift N / Shift T                         |
 | Rename / duplicate layer          | F2 or double-click / Cmd J                |
+| Selection to new layer, copy / cut | Cmd J / Cmd Shift J                      |
+| Merge down, or selected layers    | Alt E                                     |
+| Show only this layer              | Alt X, or Alt-click its eye               |
+| Select several layers             | Shift-click, Cmd-click                    |
 | Show or hide / lock layer         | Shift X / Shift L                         |
 | Group layer / ungroup             | Cmd G / Cmd Shift G                       |
 | Delete layer                      | Cmd Delete                                |

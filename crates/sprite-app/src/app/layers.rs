@@ -66,11 +66,12 @@ impl App {
         }
         let hint = self.hint(ui.ctx(), Command::Group);
         if icon_button(ui, icon::FOLDER_PLUS, "Group layer", &hint, true).clicked() {
-            self.project.doc.group_layer();
+            self.project.doc.group_layers(&self.selected_layers());
         }
-        let removable = self.project.doc.can_remove_layer();
+        let layers = self.selected_layers();
+        let removable = self.project.doc.can_remove_layers(&layers);
         if trash_button(ui, "Delete layer", removable) {
-            self.project.doc.remove_layer();
+            self.project.doc.remove_layers(&layers);
         }
     }
 
@@ -115,12 +116,12 @@ impl App {
             }
             let width = ui.available_width();
             if let Some(mode) = self.drop_down(ui, "blend mode", width, label, menu) {
-                self.project.doc.set_layer_blend(layer, BlendMode::ALL[mode]);
+                self.project.doc.set_layers_blend(&self.selected_layers(), BlendMode::ALL[mode]);
             }
         });
         let opacity = self.project.doc.sprite().layers()[layer].opacity;
         if let Some(opacity) = opacity_row(ui, "Opacity", opacity, true) {
-            self.project.doc.set_layer_opacity(layer, opacity);
+            self.project.doc.set_layers_opacity(&self.selected_layers(), opacity);
         }
         let cels = self.selected_cels();
         let frame = self.project.doc.active_frame();
@@ -192,19 +193,25 @@ impl App {
         let (name, visible, locked) = (layer.name.clone(), layer.visible, layer.locked);
         let (kind, collapsed, level) = (layer.kind, layer.collapsed, layer.level);
         let showing = self.project.doc.sprite().is_visible(index);
-        let selected = index == self.project.doc.active_layer();
+        let chosen = self.selected_layers();
+        let selected = chosen.contains(&index);
 
         let size = vec2(ui.available_width(), ROW - 2.0);
         let (rect, row) = ui.allocate_exact_size(size, Sense::click_and_drag());
         row.widget_info(|| WidgetInfo::selected(Role::ListItem, true, selected, &name));
-        if selected {
+        if selected && chosen.len() > 1 {
+            // As in the timeline.
+            ui.painter().rect_filled(rect, theme::RADIUS, theme::ACCENT.gamma_multiply(0.3));
+            if index == self.project.doc.active_layer() {
+                let line = egui::Stroke::new(1.0, theme::ACCENT);
+                ui.painter().rect_stroke(rect, theme::RADIUS, line, egui::StrokeKind::Inside);
+            }
+        } else if selected {
             ui.painter().rect_filled(rect, theme::RADIUS, theme::colors().raised);
         } else if row.hovered() {
             ui.painter().rect_filled(rect, theme::RADIUS, theme::colors().line);
         }
-        if row.is_pointer_button_down_on() && !selected && self.reorder.is_none() {
-            self.project.doc.select_layer(index);
-        }
+        self.click_layer(ui, &row, index);
         if row.drag_started_by(PointerButton::Primary) {
             let origin = ui.input(|i| i.pointer.press_origin());
             self.reorder = Some(Reorder::Layer {
@@ -221,7 +228,9 @@ impl App {
         };
         let id = row.id.with("eye");
         let eye = small_icon(ui, button(rect.left() + 16.0), id, icon, &label, !visible);
-        if eye.clicked() {
+        if eye.clicked() && ui.input(|i| i.modifiers.alt) {
+            self.project.doc.solo_layers(&[index]);
+        } else if eye.clicked() {
             self.project.doc.toggle_layer_visible(index);
         }
         // Right-clicking the buttons on the row is for its menu too.
@@ -292,7 +301,7 @@ impl App {
                 });
             }
         }
-        if anywhere.secondary_clicked() {
+        if anywhere.secondary_clicked() && !selected {
             self.project.doc.select_layer(index);
         }
         self.context_menu(&anywhere, Self::layer_menu);
@@ -331,13 +340,13 @@ impl App {
             return;
         };
         let sprite = self.project.doc.sprite();
-        let active = self.project.doc.active_layer();
-        let moving = sprite.contents(active).start..active + 1;
+        let layers = self.selected_layers();
+        let moving = sprite.with_contents(&layers);
         let mut others = self.layer_rows();
-        others.retain(|row| !moving.contains(row));
+        others.retain(|row| !moving[*row]);
         let row = (((pos.y - top) / ROW).max(0.0) as usize).min(others.len());
         let to = others.get(row).map_or(0, |below| {
-            let gone = if *below > active { moving.len() } else { 0 };
+            let gone = moving[..*below].iter().filter(|moving| **moving).count();
             below + 1 - gone
         });
 
@@ -349,11 +358,15 @@ impl App {
             let open = layer.is_group() && !layer.collapsed;
             deepest = layer.level + u16::from(open);
             // Dropping something right below an empty group fills it.
-            if open && sideways > -INDENT && sprite.contents(above).all(|i| moving.contains(&i)) {
+            if open && sideways > -INDENT && sprite.contents(above).all(|i| moving[i]) {
                 wanted = f32::from(deepest);
             }
         }
-        self.project.doc.move_layer(to, (wanted.max(0.0) as u16).min(deepest));
+        let level = (wanted.max(0.0) as u16).min(deepest);
+        let moved = self.project.doc.move_layers(&layers, to, level);
+        if layers.len() > 1 {
+            self.keep_layers(moved);
+        }
     }
 }
 

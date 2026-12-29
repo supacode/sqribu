@@ -31,7 +31,8 @@ pub fn small_icon(
     label: &str,
     strong: bool,
 ) -> Response {
-    let response = ui.interact(rect, id, Sense::click());
+    // Also for dragging, or the row behind it would take that as being pressed.
+    let response = ui.interact(rect, id, Sense::click_and_drag());
     let color = if strong || response.hovered() {
         theme::colors().text
     } else {
