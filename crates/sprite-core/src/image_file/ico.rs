@@ -44,6 +44,8 @@ pub(super) fn decode(bytes: &[u8], most: usize) -> Result<(Sprite, bool)> {
         data.u16()?;
         let bits = data.u16()?;
         let (length, start) = (data.u32()? as usize, data.u32()? as usize);
+        // Something is missing at the end of the file.
+        Reader::at(bytes, start)?.take(length)?;
         entries.push(Entry { size: width * height, bits, length, start });
     }
     entries.sort_by_key(|entry| Reverse((entry.size, entry.bits)));

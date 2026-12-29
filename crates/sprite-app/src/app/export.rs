@@ -146,6 +146,7 @@ impl GifSettings {
     fn look(&self, sprite: &Sprite, frame: usize, background: Option<Color>) -> Image {
         match self.format {
             ImageFormat::Gif => gif_frame(sprite, frame, background),
+            format if format.needs_background() => sprite.flatten(frame).on_background(self.write.background),
             _ => sprite.flatten(frame),
         }
     }
@@ -260,7 +261,9 @@ impl App {
         });
         ui.add_space(4.0);
 
-        check_box(ui, &mut gif.options.loops, "Loop forever");
+        if matches!(gif.format, ImageFormat::Gif | ImageFormat::WebP) {
+            check_box(ui, &mut gif.options.loops, "Loop forever");
+        }
         if !self.project.doc.sprite().tags().is_empty() {
             check_box(ui, &mut gif.inner_tags, "Play tags inside their own way")
                 .on_hover_text("In their own direction, and as often as they say");

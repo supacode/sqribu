@@ -1,7 +1,7 @@
 //! Writing pictures for other programs, in more formats than sprites can be saved
 //! in, as something may get lost.
 
-use super::{ImageError, ImageFormat, Numbers, Result, ico, jpeg_writer, pcx, webp_writer};
+use super::{ImageError, ImageFormat, Numbers, Result, flic, ico, jpeg_writer, pcx, webp_writer};
 use crate::{BlendMode, Color, ColorMode, Image, MAX_INDEXED, PixelShape, Sprite, StillScale, blend::blend, scaling::nearest, still::too_large};
 
 /// What some formats leave a choice about. Each one only looks at what it knows.
@@ -32,7 +32,7 @@ impl ImageFormat {
     /// Whether its files have no transparent pixels, so that they need a
     /// background.
     pub fn needs_background(self) -> bool {
-        matches!(self, Self::Jpeg | Self::Pcx)
+        matches!(self, Self::Jpeg | Self::Pcx | Self::Flic)
     }
 
     /// Whether the palette of an indexed sprite with a single layer and frame
@@ -78,10 +78,10 @@ impl ImageFormat {
         match self {
             Self::Ico => ico::encode(&[ico::Drawn::colors(&image)?]),
             Self::Jpeg => {
-                let solid = on_background(&image, options.background);
+                let solid = image.on_background(options.background);
                 Ok(jpeg_writer::encode(solid.pixels(), solid.width(), solid.height(), options.quality))
             }
-            Self::Pcx => Ok(pcx::encode(&on_background(&image, options.background))),
+            Self::Pcx => Ok(pcx::encode(&image.on_background(options.background))),
             Self::WebP => webp_writer::encode(&image, options),
             _ => self.encode(&Sprite::from_image(image)),
         }
@@ -117,6 +117,23 @@ pub(super) struct Animated<'a> {
 }
 
 impl Animated<'_> {
+    /// Those of all frames, in milliseconds.
+    pub(super) fn durations(&self) -> Vec<u16> {
+        self.order.iter().map(|frame| self.sprite.frames[*frame].duration_ms).collect()
+    }
+
+    /// If the sprite is indexed, with the transparent entry.
+    pub(super) fn palette(&self) -> Option<Vec<Color>> {
+        let ColorMode::Indexed { transparent } = self.sprite.color_mode else {
+            return None;
+        };
+        let mut palette = self.sprite.palette.to_vec();
+        if let Some(color) = palette.get_mut(usize::from(transparent)) {
+            color[3] = 0;
+        }
+        (palette.len() <= MAX_INDEXED).then_some(palette)
+    }
+
     /// Every frame as it looks, with its duration in milliseconds.
     pub(super) fn frames(&self) -> impl Iterator<Item = (Image, u16)> {
         self.order.iter().map(|frame| {
@@ -133,7 +150,7 @@ impl ImageFormat {
     /// Whether [`Self::export_animation`] can write it. For GIF, see
     /// [`crate::encode_gif`].
     pub fn can_export_animation(self) -> bool {
-        matches!(self, Self::WebP | Self::Ico)
+        matches!(self, Self::WebP | Self::Ico | Self::Flic)
     }
 
     /// Writes the given frames in that order.
@@ -154,18 +171,22 @@ impl ImageFormat {
                 let pictures: Result<Vec<_>> = animated.frames().map(|(image, _)| ico::Drawn::colors(&image)).collect();
                 ico::encode(&pictures?)
             }
+            Self::Flic => flic::encode(&animated),
             _ => webp_writer::encode_animation(&animated),
         }
     }
 }
 
 /// What a color looks like with a background, that has no opacity of its own.
-fn in_front(color: Color, background: Color) -> Color {
+pub(super) fn in_front(color: Color, background: Color) -> Color {
     let [r, g, b, _] = background;
     blend([r, g, b, 255], color, 255, BlendMode::Normal)
 }
 
-/// With nothing transparent.
-pub(crate) fn on_background(image: &Image, background: Color) -> Image {
-    image.map(|color| in_front(color, background))
+impl Image {
+    /// An image of colors with nothing transparent. The opacity of the background
+    /// does not matter.
+    pub fn on_background(&self, background: Color) -> Self {
+        self.map(|color| in_front(color, background))
+    }
 }

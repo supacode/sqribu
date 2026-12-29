@@ -10,10 +10,10 @@ lines, curves, rectangles, ellipses, contours, polygons, gradients, blur, jumble
 
 Sprites are saved as `.aseprite`, so they open in Aseprite too. PNG, BMP, TGA
 and QOI files can be opened, and saved as long as they have one layer and one frame.
-GIF, JPEG, WebP, ICO and PCX files can only be opened, so saving asks for a new file.
-Animated GIF and WebP files keep their frames and durations. All pictures of an ICO file
+GIF, JPEG, WebP, ICO, PCX, FLI and FLC files can only be opened, so saving asks for a new file.
+Animated GIF, WebP, FLI and FLC files keep their frames and durations. All pictures of an ICO file
 become frames, the largest first. Any frame can be exported
-as an image, and all of them as a sprite sheet or an animated GIF or WebP.
+as an image, and all of them as a sprite sheet or an animated GIF, WebP or FLC.
 
 Images with a palette, such as indexed PNG files, open as indexed sprites. Indexed sprites
 are saved with their palette as PNG, or as BMP and TGA. BMP can't have transparent
@@ -462,12 +462,13 @@ often they are made, and turns them off.
   own, in the same formats and sizes. Their names follow a pattern such as
   `{title}_{tag}_{frame01}`. If some of the files are there already, Sprite says how many and
   asks before it replaces them.
-- **Animated GIF and WebP** (File → Export): export all frames or a tag, everything visible or
+- **Animated GIF, WebP and FLC** (File → Export): export all frames or a tag, everything visible or
   a single layer, in any direction and enlarged up to 20 times. Up to 255 colors
   are kept exactly; with more, each frame gets its own. Pixels of a GIF are either
   opaque or fully transparent, so choose a background for artwork with faint colors.
   "Interlaced" shows a coarse picture while the file is still loading.
   WebP has all colors and opacities, exactly or, if you switch "Lossless" off, in smaller files.
+  FLC, for old programs, has up to 256 colors for each frame and nothing transparent.
   As an ICO, every frame is one of the pictures of the icon.
 - **Sprite sheets** (File → Export): as a strip, in rows or columns, or packed tightly,
   with borders, spacing, trimming, extruded edges and merged duplicates. JSON data

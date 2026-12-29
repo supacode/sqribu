@@ -8870,6 +8870,13 @@ fn exporting_a_gif() {
     assert_eq!(read(&mut harness, "tag").0, ImageFormat::WebP);
     let (format, loaded) = read(&mut harness, "tag.ico");
     assert_eq!((format, loaded.sprite.width(), loaded.sprite.frames().len()), (ImageFormat::Ico, 128, 3));
+    choose(&mut harness, "Format");
+    pick(&mut harness, "FLC");
+    click(&mut harness, "Black");
+    assert!(harness.query_by_label("Loop forever").is_none());
+    let (format, loaded) = read(&mut harness, "tag.fli");
+    assert_eq!((format, loaded.sprite.width(), loaded.sprite.frames().len()), (ImageFormat::Flic, 128, 3));
+    assert_eq!(loaded.sprite.color_at(0, 0, 0), Some([0, 0, 0, 255]));
     assert_eq!(read(&mut harness, "tag.gif").0, ImageFormat::Gif);
 }
 

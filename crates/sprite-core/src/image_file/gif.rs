@@ -276,7 +276,7 @@ pub(super) fn decode(bytes: &[u8], most: usize) -> Result<Sprite> {
 
 /// Makes an indexed sprite out of images with colors, as long as there are few
 /// enough. The palette begins with `start` if everything fits.
-fn with_palette(mut frames: Vec<(Arc<Image>, Frame)>, start: Vec<Color>, clear: Option<u8>) -> Sprite {
+pub(super) fn with_palette(mut frames: Vec<(Arc<Image>, Frame)>, start: Vec<Color>, clear: Option<u8>) -> Sprite {
     let mut seen = HashSet::new();
     let mut used = Vec::new();
     for (image, _) in &frames {
