@@ -31,6 +31,7 @@ mod mixing;
 mod moving;
 mod new_sprite;
 mod neighbors;
+mod numbered;
 mod onion;
 mod outside;
 mod palettes;
@@ -110,6 +111,7 @@ use inks::InkSettings;
 use mixing::Strengths;
 use moving::ShiftDrag;
 use new_sprite::NewSettings;
+use numbered::Numbered;
 use select::{EdgeSettings, MoveDrag, SelectDrag};
 use shapes::{Held, RADIUS_WIDTH, ShapeDrag, shape_hint};
 use slices::SliceDrag;
@@ -339,6 +341,8 @@ enum Dialog {
     Gif(GifPreview),
     Sheet(SheetPreview),
     ImportSheet(Box<SheetImport>),
+    /// Whether an image is part of an animation.
+    Numbered(Numbered),
     /// The name for the palette.
     SavePreset(String),
     /// How many colors to use at most.
@@ -484,6 +488,8 @@ pub struct App {
     ctrl_click: bool,
     /// Tabs that are being closed, by the id of their project.
     closing: Vec<u64>,
+    /// Images to ask about, the next one last.
+    numbered: Vec<Numbered>,
     canvas_rect: Rect,
     tool: Tool,
     brush: Brush,
@@ -595,6 +601,7 @@ impl App {
             menu_at: (0.0, 0.0),
             ctrl_click: false,
             closing: Vec::new(),
+            numbered: Vec::new(),
             canvas_rect: Rect::ZERO,
             tool: Tool::Pencil,
             brush: Brush::Square,
@@ -850,6 +857,7 @@ impl App {
         if let Some(command) = command {
             self.run(command, &ctx);
         }
+        self.ask_about_numbered();
         self.show_dialog(&ctx);
         self.paint_drop_hint(&ctx);
         self.tidy_layer_selection();
@@ -1975,9 +1983,7 @@ impl App {
                 let picked = rfd::FileDialog::new()
                     .add_filter("Sprites and images", &images::extensions())
                     .pick_files();
-                for path in picked.unwrap_or_default() {
-                    self.open(path);
-                }
+                self.open_files(picked.unwrap_or_default());
             }
             Command::OpenFolder => {
                 if let Some(path) = rfd::FileDialog::new().pick_folder() {
@@ -2476,6 +2482,7 @@ impl App {
                     Dialog::Gif(preview) => self.gif_dialog(ui, preview),
                     Dialog::Sheet(preview) => self.sheet_dialog(ui, preview),
                     Dialog::ImportSheet(import) => self.import_dialog(ui, import),
+                    Dialog::Numbered(images) => self.numbered_dialog(ui, images),
                     Dialog::SavePreset(name) => self.save_preset_dialog(ui, name),
                     Dialog::PaletteFromSprite(limit) => self.palette_from_sprite_dialog(ui, limit),
                     Dialog::ReshapeSelection(reshape) => self.reshape_dialog(ui, *reshape),

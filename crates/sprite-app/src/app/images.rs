@@ -12,7 +12,7 @@ fn extension(path: &Path) -> &str {
     path.extension().and_then(|extension| extension.to_str()).unwrap_or_default()
 }
 
-fn format(path: &Path) -> Option<ImageFormat> {
+pub(super) fn format(path: &Path) -> Option<ImageFormat> {
     ImageFormat::from_extension(extension(path))
 }
 
@@ -33,13 +33,17 @@ pub(super) fn decode(path: &Path, bytes: &[u8]) -> Result<(Sprite, Vec<&'static 
         let loaded = decode_aseprite(bytes).map_err(|e| e.to_string())?;
         return Ok((loaded.sprite, loaded.unsupported));
     }
-    let (found, Loaded { sprite, mut unsupported }) =
-        decode_image(bytes, extension(path)).map_err(|e| e.to_string())?;
+    let (found, Loaded { sprite, mut unsupported }) = decode_other(path, bytes)?;
     // The name would allow to save over it in another format.
     if !found.can_write() && format(path).is_none_or(ImageFormat::can_write) {
         unsupported.push("a format that is not the one in its name");
     }
     Ok((sprite, unsupported))
+}
+
+/// Reads an image that is no sprite file, and names what of it is missing.
+pub(super) fn decode_other(path: &Path, bytes: &[u8]) -> Result<(ImageFormat, Loaded), String> {
+    decode_image(bytes, extension(path)).map_err(|e| e.to_string())
 }
 
 /// Reads only the first frame, without its palette, and the shape of its pixels.

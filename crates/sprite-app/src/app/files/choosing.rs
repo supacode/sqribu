@@ -260,7 +260,7 @@ impl App {
         match action {
             Together::Open => {
                 let sprites = self.sprites_among(&all);
-                sprites.into_iter().for_each(|path| self.open(path));
+                self.open_files(sprites);
             }
             Together::NewFolder => self.move_to_new_folder(&paths),
             Together::Copy => {

@@ -21,6 +21,10 @@ pixels then, and QOI has no palette, so saving asks for another file in those ca
 Files using features Sprite does not have yet (grayscale color, custom properties
 of tilesets, animation in PNG files, and so on) open as a copy, which protects the original.
 
+Images with numbers in their names, such as `walk_01.png` and `walk_02.png`, can be opened as
+one animation. When you open one of them, Sprite asks, and you can also open just that one.
+They can have different sizes, and any format that opens will do.
+
 Files can also be dropped on the window, several at once: sprites and images open in tabs,
 folders in the Files section, and a palette gives its colors to the sprite you see.
 
