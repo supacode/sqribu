@@ -1100,6 +1100,20 @@ fn dropped_files_are_opened() {
 }
 
 #[test]
+fn files_of_the_command_line_are_opened() {
+    let folder = Folder::new("given-files");
+    let mut harness = harness();
+    // From where the program was started, which is this crate for tests.
+    let paths = ["assets/icon.png".into(), "nowhere.png".into(), folder.0.clone()];
+    harness.state_mut().as_mut().unwrap().open_given(paths.to_vec());
+    harness.run();
+    assert_eq!(tabs(&harness), ["icon.png"]);
+    assert_eq!(app(&harness).folder(), Some(folder.0.as_path()));
+    harness.get_by_label_contains("nowhere.png");
+    click(&mut harness, "OK");
+}
+
+#[test]
 fn numbered_images_can_be_an_animation() {
     let folder = Folder::new("numbered");
     let mut harness = harness();

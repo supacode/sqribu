@@ -1,11 +1,48 @@
 // No console window behind the app in Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::{io, path::PathBuf, process::ExitCode};
+
 use eframe::egui;
-use sprite_app::App;
+use sprite_app::{App, cli};
 use sprite_core::brand::{APP_NAME, APP_SLUG};
 
-fn main() -> eframe::Result {
+fn main() -> ExitCode {
+    find_console();
+    let arguments = std::env::args_os().skip(1);
+    let files = match cli::run(arguments, &mut io::stdout(), &mut io::stderr()) {
+        cli::Next::Exit(code) => return code.into(),
+        cli::Next::Window(files) => files,
+    };
+    match show_window(files) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{APP_SLUG}: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Programs without a console window of their own have to ask for the one they
+/// were started from, unless what they print goes to a file or another program.
+#[cfg(windows)]
+fn find_console() {
+    use std::os::windows::io::AsRawHandle as _;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn AttachConsole(process: u32) -> i32;
+    }
+    const PARENT: u32 = u32::MAX;
+    if io::stdout().as_raw_handle().is_null() {
+        // SAFETY: It takes a plain number, and fails if there is no console.
+        unsafe { AttachConsole(PARENT) };
+    }
+}
+
+#[cfg(not(windows))]
+fn find_console() {}
+
+fn show_window(files: Vec<PathBuf>) -> eframe::Result {
     let mut viewport = egui::ViewportBuilder::default()
         .with_app_id(APP_SLUG)
         .with_inner_size([1240.0, 800.0])
@@ -50,6 +87,7 @@ fn main() -> eframe::Result {
             if let Some(folder) = eframe::storage_dir(APP_SLUG) {
                 app.use_backups(folder.join("backups"));
             }
+            app.open_given(files);
             #[cfg(target_os = "macos")]
             app.use_system_menus();
             Ok(Box::new(app))
