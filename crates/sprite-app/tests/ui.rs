@@ -4143,6 +4143,46 @@ fn onion_skins_fade_with_the_distance() {
 }
 
 #[test]
+fn onion_skins_go_around_in_loops() {
+    let mut harness = harness();
+    for y in [4, 8, 12, 16] {
+        stroke(&mut harness, (4, y), (12, y));
+        press(&mut harness, Modifiers::ALT, Key::B);
+    }
+    press(&mut harness, Modifiers::NONE, Key::F3);
+    // Which of the frames show, by their lines.
+    let shown = |harness: &mut Harness<'_, Option<App>>| {
+        let places = [4, 8, 12, 16, 20].map(|y| at(harness, 8, y));
+        let colors = colors_at(harness, &places);
+        [0, 1, 2, 3].map(|line| colors[line].iter().zip(colors[4]).any(|(a, b)| a.abs_diff(b) > 20))
+    };
+    click_frame(&mut harness, 2, Modifiers::NONE);
+    assert_eq!(shown(&mut harness), [true, true, true, false]);
+    // Its own line, the next one, and the last of the tag.
+    click_frame(&mut harness, 4, Modifiers::SHIFT);
+    click(&mut harness, "New tag");
+    click(&mut harness, "Create");
+    click_frame(&mut harness, 2, Modifiers::NONE);
+    assert_eq!(shown(&mut harness), [false, true, true, true]);
+    // Without that, those around show.
+    let toggle = |harness: &mut Harness<'_, Option<App>>| {
+        click(harness, "Onion skin settings");
+        click(harness, "Go around in loops");
+        shot(harness, "onion-loop.png");
+        close_popup(harness);
+    };
+    toggle(&mut harness);
+    assert_eq!(shown(&mut harness), [true, true, true, false]);
+    toggle(&mut harness);
+    // Frames that loop for now count more.
+    click_frame(&mut harness, 1, Modifiers::NONE);
+    click_frame(&mut harness, 3, Modifiers::SHIFT);
+    press(&mut harness, Modifiers::NONE, Key::F2);
+    click_frame(&mut harness, 1, Modifiers::NONE);
+    assert_eq!(shown(&mut harness), [true, true, true, false]);
+}
+
+#[test]
 fn onion_skin_settings() {
     let mut harness = harness();
     stroke(&mut harness, (4, 4), (12, 4));

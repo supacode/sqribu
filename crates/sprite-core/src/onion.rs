@@ -18,6 +18,17 @@ pub struct OnionSkin {
     pub fade: u8,
     /// Whether earlier frames are red and later ones blue.
     pub tint: bool,
+    /// What the active frame loops in, if frames from its other end are to show.
+    pub within: Option<Around>,
+}
+
+/// Frames that loop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Around {
+    /// The first and the last one.
+    pub frames: (usize, usize),
+    /// Whether it turns at the ends, so that nothing comes from the other one.
+    pub turns: bool,
 }
 
 impl Default for OnionSkin {
@@ -28,11 +39,41 @@ impl Default for OnionSkin {
             opacity: 128,
             fade: 50,
             tint: true,
+            within: None,
         }
     }
 }
 
 impl OnionSkin {
+    /// The frames to show around one of `count`, with their distance and whether
+    /// they come before it. The closest are last. None is there twice.
+    fn around(&self, frame: usize, count: usize) -> Vec<(usize, usize, bool)> {
+        let within = self.within.filter(|within| (within.frames.0..=within.frames.1).contains(&frame));
+        let (first, last) = within.map_or((0, count - 1), |within| within.frames);
+        let wraps = within.is_some_and(|within| !within.turns);
+        let length = last - first + 1;
+        let mut shown: Vec<(usize, usize, bool)> = Vec::new();
+        for distance in 1..=self.before.max(self.after).min(length - 1) {
+            let place = frame - first;
+            let earlier = place.checked_sub(distance).or_else(|| wraps.then(|| place + length - distance));
+            let later = Some(place + distance).filter(|place| *place < length);
+            let later = later.or_else(|| wraps.then(|| place + distance - length));
+            let earlier = earlier.filter(|_| distance <= self.before).map(|other| (first + other, distance, true));
+            let later = later.filter(|_| distance <= self.after).map(|other| (first + other, distance, false));
+            // Halfway around, both may be the same one. It is on the side where
+            // the timeline has it.
+            let both = [earlier, later].into_iter().flatten();
+            let twice = matches!((earlier, later), (Some(a), Some(b)) if a.0 == b.0);
+            for new in both.filter(|(other, _, before)| !twice || *before == (*other < frame)) {
+                if shown.iter().all(|(other, ..)| *other != new.0) {
+                    shown.push(new);
+                }
+            }
+        }
+        shown.reverse();
+        shown
+    }
+
     /// Of a frame at some distance.
     fn opacity_at(&self, distance: usize) -> u8 {
         let kept = 1.0 - f32::from(self.fade.min(100)) / 100.0;
@@ -59,32 +100,24 @@ impl Sprite {
         sprite.layers[0].visible &= !self.has_background();
         let mut picture: Option<Vec<Color>> = None;
         // The closest ones go on top.
-        for distance in (1..=skin.before.max(skin.after)).rev() {
-            let later = Some(frame + distance).filter(|i| *i < self.frames().len());
-            let earlier = frame.checked_sub(distance);
-            for (other, count, tint) in [(later, skin.after, AFTER), (earlier, skin.before, BEFORE)]
-            {
-                let Some(other) = other.filter(|_| distance <= count) else {
+        for (other, distance, before) in skin.around(frame, self.frames().len()) {
+            let tint = if before { BEFORE } else { AFTER };
+            let opacity = skin.opacity_at(distance);
+            let image = sprite.flatten(other);
+            let picture = picture.get_or_insert_with(|| vec![TRANSPARENT; image.pixels().len()]);
+            for (under, color) in picture.iter_mut().zip(image.pixels()) {
+                if color[3] == 0 {
                     continue;
-                };
-                let opacity = skin.opacity_at(distance);
-                let image = sprite.flatten(other);
-                let picture =
-                    picture.get_or_insert_with(|| vec![TRANSPARENT; image.pixels().len()]);
-                for (under, color) in picture.iter_mut().zip(image.pixels()) {
-                    if color[3] == 0 {
-                        continue;
-                    }
-                    let mut color = *color;
-                    if skin.tint {
-                        let alpha = color[3];
-                        color[3] = 255;
-                        color = blend(color, tint, TINT, BlendMode::Normal);
-                        color[3] = alpha;
-                    }
-                    color[3] = scale_u8(color[3], opacity);
-                    *under = blend(*under, color, 255, BlendMode::Normal);
                 }
+                let mut color = *color;
+                if skin.tint {
+                    let alpha = color[3];
+                    color[3] = 255;
+                    color = blend(color, tint, TINT, BlendMode::Normal);
+                    color[3] = alpha;
+                }
+                color[3] = scale_u8(color[3], opacity);
+                *under = blend(*under, color, 255, BlendMode::Normal);
             }
         }
         Some(Image::from_pixels(self.width(), self.height(), picture?))
@@ -95,6 +128,36 @@ impl Sprite {
 mod tests {
     use super::*;
     use crate::Document;
+
+    #[test]
+    fn loops_go_on_at_the_other_end() {
+        let around = |frame, (before, after), within: Option<(usize, usize)>, turns| {
+            let within = within.map(|frames| Around { frames, turns });
+            let skin = OnionSkin { before, after, within, ..Default::default() };
+            let shown = skin.around(frame, 10).into_iter();
+            // In the order of the timeline as it plays.
+            let mut shown: Vec<_> = shown.map(|(other, distance, before)| {
+                let distance = distance as i32;
+                (if before { -distance } else { distance }, other)
+            }).collect();
+            shown.sort_unstable();
+            shown.into_iter().map(|(_, other)| other).collect::<Vec<_>>()
+        };
+        assert_eq!(around(3, (2, 1), Some((3, 7)), false), [6, 7, 4]);
+        assert_eq!(around(7, (1, 2), Some((3, 7)), false), [6, 3, 4]);
+        assert_eq!(around(0, (1, 1), None, false), [1]);
+        // What is around the loop is not next to it.
+        assert_eq!(around(3, (2, 1), Some((3, 7)), true), [4]);
+        assert_eq!(around(6, (1, 3), Some((3, 7)), true), [5, 7]);
+        // Not in the loop at all.
+        assert_eq!(around(2, (1, 1), Some((3, 7)), false), [1, 3]);
+        // Each only once, where it is closest.
+        assert_eq!(around(4, (8, 8), Some((3, 5)), false), [3, 5]);
+        assert_eq!(around(3, (8, 8), Some((3, 6)), false), [6, 4, 5]);
+        assert_eq!(around(3, (8, 0), Some((3, 6)), false), [4, 5, 6]);
+        assert_eq!(around(3, (1, 1), Some((3, 4)), false), [4]);
+        assert_eq!(around(4, (1, 1), Some((4, 4)), false), [0; 0]);
+    }
 
     #[test]
     fn frames_further_away_are_fainter() {
@@ -127,6 +190,7 @@ mod tests {
             opacity: 200,
             fade: 50,
             tint: true,
+            within: None,
         };
         let row = |sprite: &Sprite, frame, skin| {
             let image = sprite.onion_skin(frame, &skin).unwrap();

@@ -4,8 +4,8 @@ use eframe::egui::{self, Align2, Id, Popup, PopupCloseBehavior, Sense, Ui, Vec2,
 use egui_phosphor::regular as icon;
 use serde::{Deserialize, Serialize};
 use sprite_core::{
-    Color, OnionSkin,
-    onion::{AFTER, BEFORE},
+    Color, Direction, OnionSkin,
+    onion::{AFTER, Around, BEFORE},
 };
 
 use super::{App, Command, theme};
@@ -28,6 +28,8 @@ pub(super) struct Onion {
     tint: bool,
     only_layer: bool,
     in_front: bool,
+    /// Whether the frames at the other end of a loop show at its ends.
+    looped: bool,
 }
 
 impl Default for Onion {
@@ -41,13 +43,14 @@ impl Default for Onion {
             tint: true,
             only_layer: false,
             in_front: false,
+            looped: true,
         }
     }
 }
 
 /// What the picture of the frames around was made for: the settings, the active
-/// frame, and the layer if it is only about that.
-pub(super) type OnionKey = (Onion, usize, Option<usize>);
+/// frame, the layer if it is only about that, and what the frame loops in.
+pub(super) type OnionKey = (Onion, usize, Option<usize>, Option<Around>);
 
 impl App {
     /// Brings the picture up to date. Returns whether it is another one.
@@ -57,19 +60,20 @@ impl App {
         let shown = onion.on && self.project.playback.is_none();
         let key = shown.then(|| {
             let layer = onion.only_layer.then_some(doc.active_layer());
-            (onion, doc.active_frame(), layer)
+            (onion, doc.active_frame(), layer, onion.looped.then(|| self.loop_around()).flatten())
         });
         if key == self.project.onion && !(frames_changed && shown) {
             return false;
         }
         self.project.onion = key;
-        let image = key.and_then(|(onion, frame, layer)| {
+        let image = key.and_then(|(onion, frame, layer, within)| {
             let skin = OnionSkin {
                 before: onion.before,
                 after: onion.after,
                 opacity: (f32::from(onion.percent) * 2.55).round() as u8,
                 fade: onion.fade,
                 tint: onion.tint,
+                within,
             };
             let sprite = self.project.canvas.dimmed(doc.sprite());
             match layer {
@@ -80,6 +84,17 @@ impl App {
         let shown = (doc.sprite(), doc.active_frame());
         self.project.canvas.set_onion(ctx, image, onion.in_front, shown);
         true
+    }
+
+    /// What the active frame loops in: the frames set for now, or a tag.
+    fn loop_around(&self) -> Option<Around> {
+        let sprite = self.project.doc.sprite();
+        if let Some(frames) = self.looped_section() {
+            return Some(Around { frames, turns: false });
+        }
+        let tag = &sprite.tags()[sprite.looped_tag(self.project.doc.active_frame(), true)?];
+        let turns = matches!(tag.direction, Direction::PingPong | Direction::PingPongReverse);
+        Some(Around { frames: (tag.from, tag.to), turns })
     }
 
     /// Added right to left.
@@ -142,6 +157,7 @@ impl App {
         switch_row(ui, &mut onion.tint, "Tint red and blue");
         switch_row(ui, &mut onion.only_layer, "Only the current layer");
         switch_row(ui, &mut onion.in_front, "In front of the artwork");
+        switch_row(ui, &mut onion.looped, "Go around in loops");
         // Whoever changes something wants to see it.
         onion.on |= *onion != before;
     }
