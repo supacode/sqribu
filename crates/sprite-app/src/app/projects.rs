@@ -526,8 +526,10 @@ impl App {
         std::iter::once(&mut self.project).chain(&mut self.others)
     }
 
-    /// Has every sprite keep to the limit for its undo steps.
+    /// Has every sprite keep to the settings for its undo steps.
     pub(super) fn limit_undo(&mut self) {
+        let branches = self.undo_settings.branches;
+        self.projects_mut().for_each(|project| project.doc.keep_branches(branches));
         // While it is being typed, it may be a small one for a moment.
         if matches!(self.dialog, Some(Dialog::Settings(_))) {
             return;

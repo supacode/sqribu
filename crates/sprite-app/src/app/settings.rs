@@ -6,17 +6,19 @@ use serde::{Deserialize, Serialize};
 use super::{App, enter_pressed, menu::Menu, theme, value_drag::DragSettings, wheel::WheelSettings};
 use crate::widgets::{choices, primary_button, stepper, switch_row};
 
-/// How much memory the undo steps of a sprite may take.
+/// How much memory the undo steps of a sprite may take, and which of them stay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct UndoSettings {
     limited: bool,
     megabytes: usize,
+    /// Whether steps that were undone stay when something new is done.
+    pub(super) branches: bool,
 }
 
 impl Default for UndoSettings {
     fn default() -> Self {
-        Self { limited: false, megabytes: 200 }
+        Self { limited: false, megabytes: 200, branches: false }
     }
 }
 
@@ -130,6 +132,8 @@ impl App {
             number_row(ui, "Back up every", &mut backups.minutes, 1..=60, "minutes");
         }
         let undo = &mut self.undo_settings;
+        switch_row(ui, &mut undo.branches, "Keep steps that were undone")
+            .on_hover_text("Also when something new is done. The undo history goes back to them");
         switch_row(ui, &mut undo.limited, "Limit the memory for undo")
             .on_hover_text("For each sprite. The oldest steps go first");
         if undo.limited {

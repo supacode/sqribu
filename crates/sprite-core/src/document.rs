@@ -6,7 +6,7 @@ use std::{
 use crate::{
     BlendMode, Bounds, Brush, CelRange, Color, Conversion, FillOptions, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
     NewTileset, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, Tag, TileFlips,
-    Symmetry, UserData, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, history::plain_name, memory::Ledger, picture::{ImageBrush, Painting}, tile_drawing::{TileBase, TilesetMode}, cels::{self, Cels}, floating::{Floating, Opaque}, layers::Solo, placement::Enlarged, shape, symmetry::Mirror, trial::Overlay,
+    Symmetry, UserData, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, history::plain_name, memory::Ledger, picture::{ImageBrush, Painting}, tile_drawing::{TileBase, TilesetMode}, cels::{self, Cels}, floating::{Floating, Opaque}, layers::Solo, placement::Enlarged, shape, steps::{StateId, Steps}, symmetry::Mirror, trial::Overlay,
 };
 
 pub(crate) struct PixelChange {
@@ -61,19 +61,7 @@ impl State {
     }
 }
 
-/// One undo step.
-pub(crate) struct Step {
-    pub(crate) name: &'static str,
-    pub(crate) edit: Edit,
-}
-
-impl Step {
-    /// Whether the sprite is the same without it.
-    pub(crate) fn is_harmless(&self) -> bool {
-        matches!(self.edit, Edit::Selection { .. })
-    }
-}
-
+/// What an undo step changes.
 pub(crate) enum Edit {
     /// Pixel or tile writes on one cel, in the order they happened.
     Pixels {
@@ -163,8 +151,9 @@ pub struct Document {
     pub(crate) tileset_mode: TilesetMode,
     /// How the tileset was before the current stroke.
     pub(crate) tile_base: Option<Arc<TileBase>>,
-    pub(crate) undo: Vec<Step>,
-    pub(crate) redo: Vec<Step>,
+    pub(crate) steps: Steps,
+    /// Whether steps that were undone stay when something new is done.
+    pub(crate) branching: bool,
     /// What the next step is called, and those without a name.
     pub(crate) name: Option<&'static str>,
     pub(crate) usual_name: &'static str,
@@ -173,14 +162,12 @@ pub struct Document {
     /// was checked.
     pub(crate) undo_limit: Option<(usize, bool)>,
     pub(crate) ledger: Option<Ledger>,
-    /// How many steps had to go so far.
-    pub(crate) dropped: usize,
     /// The end of a pixel-perfect stroke, until the next commit.
     tip: Option<Tip>,
     /// For selecting it again once nothing is selected.
     pub(crate) last_selection: Option<Arc<Selection>>,
-    /// Undo depth that matches the file on disk; `None` once unreachable.
-    pub(crate) saved_at: Option<usize>,
+    /// The state that matches the file on disk; `None` once unreachable.
+    pub(crate) saved: Option<StateId>,
     pub(crate) changes: Changes,
     /// For turning something repeatedly, until the next commit.
     pub(crate) enlarged: Option<Enlarged>,
@@ -234,17 +221,16 @@ impl Document {
             sketching: false,
             tileset_mode: TilesetMode::default(),
             tile_base: None,
-            undo: Vec::new(),
-            redo: Vec::new(),
+            steps: Steps::default(),
+            branching: false,
             name: None,
             usual_name: "",
             revision: 0,
             undo_limit: None,
             ledger: None,
-            dropped: 0,
             tip: None,
             last_selection: None,
-            saved_at: Some(0),
+            saved: Some(0),
             changes,
             enlarged: None,
             chosen: None,
@@ -563,12 +549,13 @@ impl Document {
     /// The sprite as it was before the edit that is still going on. `None` if
     /// there is nothing unsaved in that.
     pub fn settled_sprite(&self) -> Option<Sprite> {
-        let steps = self.undo.len().saturating_sub(usize::from(self.merge.is_some()));
-        if self.is_unsettled() && self.saved_at == Some(steps) {
+        let now = self.steps.now();
+        let before = self.steps.before().filter(|_| self.merge.is_some()).unwrap_or(now);
+        if self.is_unsettled() && self.saved == Some(before) {
             return None;
         }
         if self.merge.is_some()
-            && let Some(Step { edit: Edit::Structure(before), .. }) = self.undo.last()
+            && let Some(Edit::Structure(before)) = self.steps.step(now).map(|step| &step.edit)
         {
             return Some(before.sprite.clone());
         }
@@ -588,7 +575,7 @@ impl Document {
         self.trailing = None;
         self.tile_base = None;
         self.enlarged = None;
-        if let Some(step) = self.undo.pop() {
+        if let Some(step) = self.steps.take_last() {
             self.forget(&step);
             self.apply_edit(step.edit, true);
         }
@@ -1267,18 +1254,15 @@ impl Document {
 
     /// `plain` is what it is called if there is no better name.
     fn push(&mut self, edit: Edit, plain: &'static str) {
-        if self.saved_at.is_some_and(|saved| saved > self.undo.len()) {
-            // The way there is about to be lost, unless this is the same.
-            self.saved_at = (!self.is_modified()).then_some(self.undo.len());
-        }
-        for step in std::mem::take(&mut self.redo) {
-            self.forget(&step);
+        if !self.branching {
+            self.drop_undone();
         }
         let usual = Some(self.usual_name).filter(|name| !name.is_empty());
         let name = self.name.take().or(usual).unwrap_or(plain);
-        let step = Step { name, edit };
-        self.remember(&step);
-        self.undo.push(step);
+        let step = self.steps.add(name, edit);
+        if let Some(ledger) = &mut self.ledger {
+            ledger.add(step);
+        }
         if let Some((_, unchecked)) = &mut self.undo_limit {
             *unchecked = true;
         }
@@ -1286,26 +1270,46 @@ impl Document {
 
     pub fn undo(&mut self) {
         self.commit();
-        if let Some(step) = self.undo.pop() {
-            let step = self.apply(step, true);
-            self.redo.push(step);
-        }
+        self.step_back();
     }
 
+    /// If there are several ways on, this takes the one that was used last.
     pub fn redo(&mut self) {
         self.commit();
-        if let Some(step) = self.redo.pop() {
-            let step = self.apply(step, false);
-            self.undo.push(step);
+        if let Some(next) = self.steps.next() {
+            self.step_on(next);
         }
     }
 
-    /// Applies a step in either direction and returns the one that reverses it.
-    fn apply(&mut self, step: Step, backwards: bool) -> Step {
-        self.forget(&step);
-        let step = Step { name: step.name, edit: self.apply_edit(step.edit, backwards) };
-        self.remember(&step);
-        step
+    /// Goes to the state that the present one was made from.
+    pub(crate) fn step_back(&mut self) {
+        self.apply(self.steps.now(), true);
+        self.steps.left();
+    }
+
+    /// Goes to a state that was made from the present one.
+    pub(crate) fn step_on(&mut self, next: StateId) {
+        self.apply(next, false);
+        self.steps.entered(next);
+    }
+
+    /// Applies a step in either direction, after which it holds what reverses that.
+    fn apply(&mut self, id: StateId, backwards: bool) {
+        let Some(step) = self.steps.step(id) else {
+            return;
+        };
+        if let Some(ledger) = &mut self.ledger {
+            ledger.remove(step);
+        }
+        let nothing = Edit::Selection { selection: None, floating: None };
+        let edit = self.steps.edit_mut(id).map(|edit| std::mem::replace(edit, nothing));
+        let edit = edit.map(|edit| self.apply_edit(edit, backwards));
+        if let Some((place, edit)) = self.steps.edit_mut(id).zip(edit) {
+            *place = edit;
+        }
+        if let Some((ledger, step)) = self.ledger.as_mut().zip(self.steps.step(id)) {
+            ledger.add(step);
+        }
     }
 
     fn apply_edit(&mut self, mut edit: Edit, backwards: bool) -> Edit {
@@ -1359,35 +1363,29 @@ impl Document {
     }
 
     pub fn can_undo(&self) -> bool {
-        !self.undo.is_empty() || !self.current.is_empty()
+        self.steps.before().is_some() || !self.current.is_empty()
     }
 
     pub fn can_redo(&self) -> bool {
-        !self.redo.is_empty() && self.current.is_empty()
+        self.current.is_empty() && self.steps.next().is_some()
     }
 
     pub fn is_modified(&self) -> bool {
-        let Some(saved) = self.saved_at else {
+        let Some(saved) = self.saved else {
             return true;
         };
-        // What has been done since, or undone.
-        let steps = if saved <= self.undo.len() {
-            &self.undo[saved..]
-        } else {
-            &self.redo[self.redo.len() - (saved - self.undo.len())..]
-        };
-        !self.current.is_empty() || !steps.iter().all(Step::is_harmless)
+        !self.current.is_empty() || !self.is_same(saved, self.steps.now())
     }
 
     pub fn mark_saved(&mut self) {
         self.commit();
-        self.saved_at = Some(self.undo.len());
+        self.saved = Some(self.steps.now());
     }
 
     /// For when the file no longer holds any state that was here.
     pub fn mark_unsaved(&mut self) {
         self.commit();
-        self.saved_at = None;
+        self.saved = None;
     }
 
     /// Goes on with what the file holds now, as one undo step. The active layer
@@ -2353,7 +2351,7 @@ mod tests {
             doc.set_brush([Brush::Square, Brush::Round, Brush::Line][random(3)]);
             doc.set_brush_angle(random(180) as i32 - 90);
             doc.set_tileset_mode(TilesetMode::ALL[random(4)]);
-            let depth = doc.undo.len();
+            let depth = doc.current_step();
             let layer = random(doc.sprite().layers.len());
             let frame = random(doc.sprite().frames.len());
             if random(3) == 0 {
@@ -2364,7 +2362,7 @@ mod tests {
             if random(9) == 0 {
                 doc.set_opaque(Opaque { layers: random(2) == 0, background: random(2) == 0 });
                 doc.cover_again();
-                if doc.undo.len() > depth {
+                if doc.current_step() > depth {
                     states.push(doc.sprite().clone());
                     continue;
                 }
@@ -2693,9 +2691,9 @@ mod tests {
                 }
             }
             doc.commit();
-            assert!(doc.undo.len() <= depth + 1);
-            assert_eq!(doc.redo.len(), 0);
-            if doc.undo.len() > depth {
+            assert!(doc.current_step() <= depth + 1);
+            assert!(!doc.can_redo() && doc.step_count() == doc.current_step());
+            if doc.current_step() > depth {
                 states.push(doc.sprite().clone());
             }
             check(doc.sprite());
