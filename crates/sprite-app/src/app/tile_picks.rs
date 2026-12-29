@@ -7,7 +7,7 @@ use eframe::egui::{self, Modifiers};
 use egui_phosphor::regular as icon;
 use sprite_core::{CopiedTiles, Image, MAX_TILES, Rearranged, Tile};
 
-use super::{App, Command, menu::Menu, picks::Picks};
+use super::{App, Command, Section, menu::Menu, picks::Picks};
 
 /// Which tiles are selected. The empty one is never shown, so places are one less
 /// than the index of a tile.
@@ -46,6 +46,23 @@ impl App {
     pub(super) fn select_tiles(&mut self, tiles: impl IntoIterator<Item = usize>) {
         self.tile_picks.known = self.active_tiles().map(|(tileset, tiles)| (tileset, tiles.to_vec()));
         self.tile_picks.picks.select(tiles.into_iter().filter_map(|index| index.checked_sub(1)));
+    }
+
+    /// Selects the tiles that are placed anywhere, or all others.
+    pub(super) fn select_used_tiles(&mut self, used: bool) {
+        let Some((tileset, tiles)) = self.active_tiles() else {
+            return;
+        };
+        let (count, found) = (tiles.len(), self.project.doc.used_tiles(tileset));
+        let mut wanted = vec![!used; count];
+        found.into_iter().for_each(|index| wanted[index] = used);
+        self.select_tiles((1..count).filter(|index| wanted[*index]));
+        self.swatches.drop_keys();
+        self.layout.set_open(Section::Tileset, true);
+        if self.tile_picks.picks.selected.is_empty() {
+            let which = if used { "No tile is used." } else { "All tiles are used." };
+            self.message(which.into());
+        }
     }
 
     pub(super) fn click_tile(&mut self, place: usize, ring: Option<usize>, modifiers: Modifiers) {
@@ -217,6 +234,9 @@ impl App {
 
     pub(super) fn add_selected_tiles_menu(&self, menu: &mut Menu) {
         let mut inside = Menu::default();
+        self.item(&mut inside, Command::SelectTiles { used: true });
+        self.item(&mut inside, Command::SelectTiles { used: false });
+        inside.separator();
         self.tiles_menu(&mut inside);
         menu.submenu(icon::SELECTION, "Selected Tiles", inside);
     }

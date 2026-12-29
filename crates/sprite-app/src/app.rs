@@ -2265,6 +2265,7 @@ impl App {
             Command::CopyTiles => self.copy_tiles(),
             Command::PasteTiles => self.request_paste_for(command),
             Command::DeleteTiles => self.delete_tiles(),
+            Command::SelectTiles { used } => self.select_used_tiles(used),
             Command::TilesetMode(mode) => self.tileset_mode = mode,
             Command::TilesetProperties => self.edit_tileset(),
             Command::Play => self.toggle_playback(ctx, false),

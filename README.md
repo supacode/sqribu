@@ -134,6 +134,7 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Tiles** in the Tileset section are selected like the colors of the palette: by dragging
   over them, or with Cmd or Shift when clicking. Cmd X, C and V work with them, also between
   tilesets and sprites, and Delete removes them. A picture from elsewhere is cut into tiles.
+  "Select Unused Tiles" in the menu of the section finds those that no tilemap has.
   Drag selected tiles to put them somewhere else, or with Alt to copy them. The artwork
   looks the same after that.
 - **Drawing**: Shift-click with the pencil or eraser draws a line from where the

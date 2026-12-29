@@ -1610,6 +1610,31 @@ fn moving_and_copying_tiles_by_dragging() {
 }
 
 #[test]
+fn unused_tiles_can_be_selected_and_deleted() {
+    let mut harness = harness();
+    let colors = tiles_to_arrange(&mut harness, 5);
+    let select = |harness: &mut Harness<'_, Option<App>>, label: &str| {
+        click(harness, "Tileset menu");
+        harness.get_by_role_and_label(Role::Button, "Selected Tiles").click();
+        harness.run();
+        entry(harness, label);
+    };
+    select(&mut harness, "Select Unused Tiles");
+    harness.get_by_label("All tiles are used.");
+    click(&mut harness, "OK");
+    // The first two are gone from the canvas, by placing others there.
+    click_tile(&mut harness, 5, Modifiers::NONE);
+    stroke(&mut harness, (1, 1), (9, 1));
+    select(&mut harness, "Select Used Tiles");
+    assert_eq!(app(&harness).selected_tiles(), [3, 4, 5]);
+    select(&mut harness, "Select Unused Tiles");
+    assert_eq!(app(&harness).selected_tiles(), [1, 2]);
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert_eq!(tile_colors(&harness), colors[2..]);
+    assert_eq!(app(&harness).document().sprite().color_at(0, 0, 0), Some(colors[4]));
+}
+
+#[test]
 fn tiles_on_the_clipboard() {
     let mut harness = harness();
     let colors = tiles_to_arrange(&mut harness, 5);
