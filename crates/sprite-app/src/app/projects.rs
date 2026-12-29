@@ -25,6 +25,7 @@ use super::{
     onion::OnionKey,
     outside::Known,
     select::Outline,
+    slice_picks::MoreSlices,
     tiles::Atlas,
     playback::Playback,
     timeline::Thumbnails,
@@ -87,8 +88,9 @@ pub(super) struct Project {
     pub(super) onion: Option<OnionKey>,
     /// Where the last stroke ended, and whether it was made of tiles.
     pub(super) last_point: Option<((i32, i32), bool)>,
-    /// The selected slice, and its name while that is being typed.
+    /// The active slice, and its name while that is being typed.
     pub(super) slice: Option<usize>,
+    pub(super) more_slices: MoreSlices,
     pub(super) slice_name: Option<(usize, String)>,
     /// Whether to start typing the name.
     pub(super) focus_slice_name: bool,
@@ -135,6 +137,7 @@ impl Project {
             onion: None,
             last_point: None,
             slice: None,
+            more_slices: MoreSlices::default(),
             slice_name: None,
             focus_slice_name: false,
             playback: None,

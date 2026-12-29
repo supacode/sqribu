@@ -240,7 +240,9 @@ pub(super) enum Command {
     EditTag(usize),
     DeleteTag(usize),
 
-    // These are about the selected slice.
+    SelectSlices,
+    DeselectSlices,
+    // These are about the selected slices.
     RenameSlice,
     DuplicateSlice,
     ToggleNineSlice,
@@ -861,6 +863,8 @@ impl Command {
             Self::NewTag => "New Tag…",
             Self::EditTag(_) => "Edit Tag…",
             Self::DeleteTag(_) => "Delete Tag",
+            Self::SelectSlices => "Select All Slices",
+            Self::DeselectSlices => "Deselect Slices",
             Self::RenameSlice => "Rename Slice",
             Self::DuplicateSlice => "Duplicate Slice",
             Self::ToggleNineSlice => "Add / Remove 9-Slice",
@@ -953,8 +957,8 @@ impl Command {
             Self::DuplicateSprite { merged: false } => icon::COPY,
             Self::DuplicateSprite { merged: true } => icon::STACK_SIMPLE,
             Self::Clear => icon::ERASER,
-            Self::SelectAll => icon::SELECTION_ALL,
-            Self::Deselect => icon::SELECTION_SLASH,
+            Self::SelectAll | Self::SelectSlices => icon::SELECTION_ALL,
+            Self::Deselect | Self::DeselectSlices => icon::SELECTION_SLASH,
             Self::Reselect => icon::SELECTION,
             Self::InvertSelection => icon::SELECTION_INVERSE,
             Self::ReshapeSelection(reshape) => match reshape {
@@ -1301,6 +1305,8 @@ impl App {
         let selected = self.selected_slice().is_some();
         match command {
             Command::Clear => Command::DeleteSlice,
+            Command::SelectAll if self.can_run(Command::SelectSlices) => Command::SelectSlices,
+            Command::Deselect if selected => Command::DeselectSlices,
             Command::RenameLayer if selected => Command::RenameSlice,
             Command::DuplicateLayer if selected => Command::DuplicateSlice,
             Command::LayerProperties if selected => Command::SliceProperties,
@@ -1400,7 +1406,9 @@ impl App {
                 sprite.frames().len() > 1
             }
             Command::EditTag(index) | Command::DeleteTag(index) => index < sprite.tags().len(),
-            Command::RenameSlice
+            Command::SelectSlices => !sprite.slices().is_empty(),
+            Command::RenameSlice => self.selected_slices().len() == 1,
+            Command::DeselectSlices
             | Command::DuplicateSlice
             | Command::SliceProperties
             | Command::DeleteSlice => {
@@ -1408,9 +1416,9 @@ impl App {
             }
             Command::ToggleNineSlice | Command::TogglePivot => self.slice_key().is_some(),
             Command::ChangeSliceFromHere => {
-                self.slice_key().is_some_and(|key| key.frame != doc.active_frame())
+                self.selected_slice_keys().iter().any(|(_, key)| key.frame != doc.active_frame())
             }
-            Command::ExportSlice => self.slice_region().is_some(),
+            Command::ExportSlice => self.selected_slices().len() == 1 && self.slice_region().is_some(),
             Command::FlipTileX | Command::FlipTileY => self.current_tile() != Tile::EMPTY,
             Command::CutTiles | Command::CopyTiles | Command::DeleteTiles | Command::TileProperties => !self.chosen_tiles().is_empty(),
             Command::PasteTiles => self.has_room_for_tiles(),

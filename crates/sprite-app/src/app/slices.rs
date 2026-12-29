@@ -3,12 +3,12 @@
 use std::{collections::HashSet, path::Path};
 
 use eframe::egui::{
-    self, Align, Align2, CursorIcon, FontId, Layout, Painter, Pos2, Rect, Stroke, StrokeKind, Ui,
+    self, Align, Align2, CursorIcon, FontId, Layout, Modifiers, Painter, Pos2, Rect, Stroke, StrokeKind, Ui,
     Vec2, pos2, vec2,
 };
 use sprite_core::{Bounds, Region, Slice, SliceKey, Sprite};
 
-use super::{App, PNG, Section, Tool, export::{Export, file_safe}, theme};
+use super::{App, Command, PNG, Section, Tool, export::{Export, file_safe}, theme};
 use crate::widgets::{color32, divider, numbers, trash_button};
 
 /// How far from a handle the pointer may be, in points.
@@ -32,6 +32,10 @@ pub(super) struct SliceDrag {
     pub(super) start: (i32, i32),
     /// The slice and how it was at the start. `None` until created.
     slice: Option<(usize, SliceKey)>,
+    /// Those that go along with it.
+    others: Vec<(usize, SliceKey)>,
+    /// The one to select if it was only a click.
+    clicked: Option<usize>,
 }
 
 /// The part of a slice that can be exported.
@@ -52,6 +56,7 @@ pub(super) fn on_canvas(bounds: Bounds, sprite: &Sprite) -> Option<Region> {
 }
 
 impl App {
+    /// The active one, if several are selected.
     pub(super) fn selected_slice(&self) -> Option<usize> {
         self.project.slice.filter(|i| *i < self.project.doc.sprite().slices().len())
     }
@@ -63,13 +68,15 @@ impl App {
         let key = |i: usize| slices[i].visible_key(frame).copied();
         let screen = |key: &SliceKey| self.project.canvas.screen_rect(key.bounds, self.canvas_rect);
 
-        // The selected one shows handles, so it goes first.
-        if let Some((index, key)) = self.selected_slice().and_then(|i| Some((i, key(i)?)))
-            && let Some((x, y, _)) = handles(screen(&key))
-                .into_iter()
-                .find(|(_, _, handle)| (*handle - pos).abs().max_elem() <= REACH)
-        {
-            return Some((index, key, Grab::Resize(x, y)));
+        // The selected ones show handles, so they go first.
+        for index in self.selected_slice().into_iter().chain(self.selected_slices()) {
+            if let Some(key) = key(index)
+                && let Some((x, y, _)) = handles(screen(&key))
+                    .into_iter()
+                    .find(|(_, _, handle)| (*handle - pos).abs().max_elem() <= REACH)
+            {
+                return Some((index, key, Grab::Resize(x, y)));
+            }
         }
         let (x, y) = self.project.canvas.pixel_at(pos, self.canvas_rect);
         (0..slices.len())
@@ -95,7 +102,18 @@ impl App {
     }
 
     pub(super) fn select_slice_at(&mut self, pos: Pos2) {
-        self.project.slice = self.slice_under(pos).map(|(index, _, _)| index);
+        let found = self.slice_under(pos).map(|(index, _, _)| index);
+        self.activate_slice(found);
+    }
+
+    /// Leaves the others selected if it is one of them.
+    fn activate_slice(&mut self, index: Option<usize>) {
+        if index.is_some_and(|index| self.selected_slices().contains(&index)) {
+            self.project.slice = index;
+        } else {
+            self.project.doc.commit();
+            self.select_slices(index);
+        }
     }
 
     /// Lets the name of the selected slice be typed.
@@ -105,37 +123,36 @@ impl App {
     }
 
     pub(super) fn duplicate_slice(&mut self) {
-        if let Some(index) = self.selected_slice() {
-            self.project.slice = Some(self.project.doc.duplicate_slice(index));
-        }
+        let copies = self.project.doc.duplicate_slices(&self.selected_slices());
+        self.select_slices(copies);
     }
 
     pub(super) fn toggle_nine_slice(&mut self) {
-        if let (Some(index), Some(mut key)) = (self.selected_slice(), self.slice_key()) {
+        if let Some(before) = self.slice_key() {
+            let mut key = before;
             key.center = match key.center {
                 Some(_) => None,
                 None => Some(middle(key.bounds)),
             };
-            self.project.doc.set_slice_key(index, key);
+            self.change_slices(&before, &key);
             self.project.doc.commit();
         }
     }
 
     pub(super) fn toggle_pivot(&mut self) {
-        if let (Some(index), Some(mut key)) = (self.selected_slice(), self.slice_key()) {
+        if let Some(before) = self.slice_key() {
+            let mut key = before;
             key.pivot = match key.pivot {
                 Some(_) => None,
                 None => Some((key.bounds.width / 2, key.bounds.height / 2)),
             };
-            self.project.doc.set_slice_key(index, key);
+            self.change_slices(&before, &key);
             self.project.doc.commit();
         }
     }
 
     pub(super) fn change_slice_from_here(&mut self) {
-        if let Some(index) = self.selected_slice() {
-            self.project.doc.add_slice_key(index);
-        }
+        self.project.doc.add_slice_keys(&self.selected_slices());
     }
 
     pub(super) fn export_slice(&mut self) {
@@ -156,11 +173,9 @@ impl App {
     }
 
     pub(super) fn delete_slice(&mut self) {
-        if let Some(index) = self.selected_slice() {
-            self.project.doc.remove_slice(index);
-            self.project.slice = None;
-            self.project.slice_name = None;
-        }
+        self.project.doc.remove_slices(&self.selected_slices());
+        self.select_slices([]);
+        self.project.slice_name = None;
     }
 
     pub(super) fn slice_cursor(&self, pos: Pos2) -> CursorIcon {
@@ -174,18 +189,39 @@ impl App {
         }
     }
 
-    pub(super) fn grab_slice(&mut self, pos: Pos2) -> SliceDrag {
+    pub(super) fn grab_slice(&mut self, pos: Pos2, modifiers: Modifiers) -> SliceDrag {
         let start = self.project.canvas.pixel_at(pos, self.canvas_rect);
-        let found = self.slice_under(pos);
-        self.project.slice = found.map(|(index, _, _)| index);
-        SliceDrag {
-            grab: found.map_or(Grab::Create, |(_, _, grab)| grab),
-            start,
-            slice: found.map(|(index, key, _)| (index, key)),
+        let mut found = self.slice_under(pos);
+        let mut clicked = None;
+        let mut grab = found.map_or(Grab::Create, |(_, _, grab)| grab);
+        match found {
+            Some((index, ..)) if modifiers.shift => {
+                grab = Grab::Move;
+                self.click_slice(index, modifiers, false);
+                // Those that are left do not move with one that was let go of.
+                found = found.filter(|_| self.selected_slices().contains(&index));
+            }
+            Some((index, _, Grab::Move)) => {
+                self.activate_slice(Some(index));
+                clicked = Some(index);
+            }
+            _ => self.activate_slice(found.map(|(index, ..)| index)),
+        }
+        let slice = found.map(|(index, key, _)| (index, key));
+        let others = self.selected_slice_keys().into_iter();
+        let others = others.filter(|(index, key)| !key.bounds.is_empty() && Some(*index) != slice.map(|(index, _)| index));
+        SliceDrag { grab, start, slice, others: others.collect(), clicked }
+    }
+
+    /// When the button is let go of.
+    pub(super) fn drop_slice(&mut self, drag: &SliceDrag) {
+        if let Some(index) = drag.clicked {
+            self.select_slices([index]);
         }
     }
 
     pub(super) fn drag_slice(&mut self, drag: &mut SliceDrag, pixel: (i32, i32)) {
+        drag.clicked = drag.clicked.filter(|_| pixel == drag.start);
         let grid = self.snap_grid();
         let sprite = self.project.doc.sprite();
         let inside = |(x, y): (i32, i32)| {
@@ -197,9 +233,9 @@ impl App {
         let (from, to) = grid.map_or((drag.start, pixel), |grid| grid.snap_box(drag.start, pixel));
         let new = Bounds::around(inside(from), inside(to));
         let Some((index, before)) = drag.slice else {
-            if pixel != drag.start {
+            if pixel != drag.start && matches!(drag.grab, Grab::Create) {
                 let index = self.project.doc.add_slice(new);
-                self.project.slice = Some(index);
+                self.select_slices([index]);
                 let key = self.project.doc.sprite().slices()[index].keys()[0];
                 drag.slice = Some((index, key));
             }
@@ -218,24 +254,29 @@ impl App {
             let to = grid.closest((edge.0 + delta.0, edge.1 + delta.1));
             (to.0 - edge.0, to.1 - edge.1)
         });
-        let bounds = match drag.grab {
-            Grab::Create => new,
-            Grab::Move => Bounds {
-                x: before.bounds.x + delta.0,
-                y: before.bounds.y + delta.1,
-                ..before.bounds
-            },
-            Grab::Resize(x, y) => resized(before.bounds, (x, y), delta),
+        let changed = |(index, before): (usize, SliceKey)| {
+            let bounds = match drag.grab {
+                Grab::Create => new,
+                Grab::Move => Bounds {
+                    x: before.bounds.x + delta.0,
+                    y: before.bounds.y + delta.1,
+                    ..before.bounds
+                },
+                Grab::Resize(x, y) => resized(before.bounds, (x, y), delta),
+            };
+            (index, SliceKey { bounds, ..before })
         };
-        self.project.doc.set_slice_key(index, SliceKey { bounds, ..before });
+        let all = std::iter::once((index, before)).chain(drag.others.iter().copied());
+        let keys: Vec<_> = all.map(changed).collect();
+        self.project.doc.set_slice_keys(&keys);
     }
 
     pub(super) fn paint_slices(&self, painter: &Painter) {
         let frame = self.project.doc.active_frame();
-        // Only that tool can do something with the selected one.
-        let marked = self.selected_slice().filter(|_| self.tool == Tool::Slice);
+        // Only that tool can do something with the selected ones.
+        let marked = if self.tool == Tool::Slice { self.selected_slices() } else { Vec::new() };
         for (index, slice) in self.project.doc.sprite().slices().iter().enumerate() {
-            let selected = marked == Some(index);
+            let selected = marked.contains(&index);
             if let Some(key) = slice.visible_key(frame) {
                 self.paint_slice(painter, slice, key, selected);
             }
@@ -293,18 +334,22 @@ impl App {
     }
 
     pub(super) fn slices_buttons(&mut self, ui: &mut Ui) {
-        let selected = self.selected_slice();
+        let selected = self.selected_slices().len();
         let count = self.project.doc.sprite().slices().len();
         ui.add_space(6.0);
-        let text = if count == 1 { "1 slice".into() } else { format!("{count} slices") };
+        let text = match (selected, count) {
+            (_, 1) => "1 slice".into(),
+            (0 | 1, _) => format!("{count} slices"),
+            _ => format!("{selected} of {count} slices"),
+        };
         ui.colored_label(theme::colors().muted, text);
-        if trash_button(ui, "Delete slice", selected.is_some()) {
+        if trash_button(ui, if selected > 1 { "Delete selected slices" } else { "Delete slice" }, selected > 0) {
             self.delete_slice();
         }
     }
 
     pub(super) fn slices_section(&mut self, ui: &mut Ui) {
-        let selected = self.selected_slice();
+        let selected = self.selected_slices();
         if self.project.doc.sprite().slices().is_empty() {
             let hint = "Drag on the canvas with the slice tool to mark a part of the sprite.";
             ui.colored_label(theme::colors().muted, hint);
@@ -320,12 +365,14 @@ impl App {
                     for index in 0..self.project.doc.sprite().slices().len() {
                         let slice = &self.project.doc.sprite().slices()[index];
                         let text = slice.text.clone();
-                        let button = egui::Button::selectable(selected == Some(index), &slice.name)
+                        let button = egui::Button::selectable(selected.contains(&index), &slice.name)
                             .truncate()
                             .min_size(vec2(0.0, 28.0));
                         let response = ui.add(button);
-                        if response.clicked() || response.secondary_clicked() {
-                            self.project.slice = Some(index);
+                        if response.clicked() {
+                            self.click_slice(index, ui.input(|i| i.modifiers), true);
+                        } else if response.secondary_clicked() {
+                            self.activate_slice(Some(index));
                         }
                         self.context_menu(&response, Self::slice_menu);
                         if !text.is_empty() {
@@ -334,13 +381,13 @@ impl App {
                     }
                 });
             });
-        if let Some(index) = selected {
+        if let Some(index) = self.selected_slice() {
             divider(ui);
             self.slice_fields(ui, index);
         }
     }
 
-    fn slice_fields(&mut self, ui: &mut Ui, index: usize) {
+    fn slice_name_field(&mut self, ui: &mut Ui, index: usize) {
         let slice = &self.project.doc.sprite().slices()[index];
         let typing = self.project.slice_name.take().filter(|(i, _)| *i == index);
         let mut name = typing.map_or_else(|| slice.name.clone(), |(_, name)| name);
@@ -353,18 +400,26 @@ impl App {
         if std::mem::take(&mut self.project.focus_slice_name) {
             response.request_focus();
         }
-        let frame = self.project.doc.active_frame();
-        let key = slice.key(frame).copied();
         if response.has_focus() {
             self.project.slice_name = Some((index, name));
         } else if response.lost_focus() && !name.trim().is_empty() {
             self.project.doc.rename_slice(index, name.trim());
         }
+    }
 
-        let Some(mut key) = key else {
+    fn slice_fields(&mut self, ui: &mut Ui, index: usize) {
+        let which = self.selected_slices();
+        if which.len() == 1 {
+            self.slice_name_field(ui, index);
+        } else {
+            let text = format!("{} slices, changed together", which.len());
+            ui.colored_label(theme::colors().muted, text);
+        }
+        let Some(before) = self.slice_key() else {
             ui.colored_label(theme::colors().muted, "Not on this frame yet.");
             return;
         };
+        let mut key = before;
         let bounds = &mut key.bounds;
         numbers(
             ui,
@@ -400,26 +455,28 @@ impl App {
         if let Some((x, y)) = &mut key.pivot {
             numbers(ui, &mut [("X", x, -LIMIT..=LIMIT), ("Y", y, -LIMIT..=LIMIT)]);
         }
-        self.project.doc.set_slice_key(index, key);
+        self.change_slices(&before, &key);
 
         if self.project.doc.sprite().frames().len() > 1 {
             ui.add_space(4.0);
-            let text = format!("Set on frame {}, lasts until changed.", self.frame_number(key.frame));
-            ui.colored_label(theme::colors().muted, text);
+            if which.len() == 1 {
+                let text = format!("Set on frame {}, lasts until changed.", self.frame_number(key.frame));
+                ui.colored_label(theme::colors().muted, text);
+            }
             let button = egui::Button::new("Change from this frame on");
             if ui
-                .add_enabled(key.frame != frame, button)
+                .add_enabled(self.can_run(Command::ChangeSliceFromHere), button)
                 .on_hover_text("Lets the slice move or resize during the animation")
                 .clicked()
             {
-                self.project.doc.add_slice_key(index);
+                self.change_slice_from_here();
             }
         }
     }
 }
 
 /// The part of a slice that stretches, unless chosen otherwise.
-fn middle(bounds: Bounds) -> Bounds {
+pub(super) fn middle(bounds: Bounds) -> Bounds {
     let (width, height) = (bounds.width, bounds.height);
     Bounds {
         x: width / 3,

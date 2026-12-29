@@ -3374,6 +3374,102 @@ fn slice_menu_and_keys() {
     assert!(!app(&harness).document().active_cel().is_blank());
 }
 
+/// Three slices of 4 × 4 pixels, one after the other from the top left corner.
+fn three_slices(harness: &mut Harness<'static, Option<App>>) {
+    press(harness, Modifiers::NONE, Key::S);
+    for x in [0, 8, 16] {
+        stroke(harness, (x, 4), (x + 3, 7));
+    }
+}
+
+fn slice_corners(harness: &Harness<'_, Option<App>>, frame: usize) -> Vec<(i32, i32)> {
+    let slices = app(harness).document().sprite().slices().iter();
+    slices.map(|slice| slice.key(frame).unwrap().bounds).map(|bounds| (bounds.x, bounds.y)).collect()
+}
+
+fn click_pixel(harness: &mut Harness<'_, Option<App>>, (x, y): (i32, i32), modifiers: Modifiers) {
+    let pos = at(harness, x, y);
+    harness.event(Event::ModifiersChanged(modifiers));
+    harness.event(Event::PointerMoved(pos));
+    for pressed in [true, false] {
+        harness.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers });
+        harness.run();
+    }
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    harness.run();
+}
+
+#[test]
+fn several_slices_are_selected_and_changed_together() {
+    let mut harness = harness();
+    three_slices(&mut harness);
+    let selected = |harness: &Harness<'_, Option<App>>| app(harness).selected_slices();
+    assert_eq!(selected(&harness), [2]);
+    // On the canvas.
+    click_pixel(&mut harness, (1, 5), Modifiers::SHIFT);
+    assert_eq!(selected(&harness), [0, 2]);
+    click_pixel(&mut harness, (17, 5), Modifiers::SHIFT);
+    assert_eq!(selected(&harness), [0]);
+    click_pixel(&mut harness, (9, 5), Modifiers::SHIFT);
+    assert_eq!(selected(&harness), [0, 1]);
+
+    // Dragging one takes the other along, in one step.
+    stroke(&mut harness, (1, 5), (3, 9));
+    assert_eq!(slice_corners(&harness, 0), [(2, 8), (10, 8), (16, 4)]);
+    assert_eq!(selected(&harness), [0, 1]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(slice_corners(&harness, 0), [(0, 4), (8, 4), (16, 4)]);
+    // So does an edge.
+    let corner = at(&harness, 11, 7).lerp(at(&harness, 12, 8), 0.45);
+    let target = corner + (at(&harness, 2, 1) - at(&harness, 0, 0));
+    drag_to(&mut harness, corner, target);
+    let sizes = |harness: &Harness<'_, Option<App>>| {
+        let slices = app(harness).document().sprite().slices().iter();
+        slices.map(|slice| slice.keys()[0].bounds).map(|bounds| (bounds.width, bounds.height)).collect::<Vec<_>>()
+    };
+    assert_eq!(sizes(&harness), [(6, 5), (6, 5), (4, 4)]);
+    // A click selects only that one.
+    click_pixel(&mut harness, (1, 5), Modifiers::NONE);
+    assert_eq!(selected(&harness), [0]);
+
+    // In the list, and all of them.
+    harness.get_by_label("Slice 3").click_modifiers(Modifiers::SHIFT);
+    harness.run();
+    assert_eq!(selected(&harness), [0, 1, 2]);
+    harness.get_by_label("Slice 2").click_modifiers(Modifiers::COMMAND);
+    harness.run();
+    assert_eq!(selected(&harness), [0, 2]);
+    press(&mut harness, Modifiers::COMMAND, Key::D);
+    assert!(selected(&harness).is_empty());
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    assert_eq!(selected(&harness), [0, 1, 2]);
+    assert!(app(&harness).document().selection().is_none());
+
+    // Everything in the section and the dialog goes for all.
+    click(&mut harness, "Pivot");
+    assert!(app(&harness).document().sprite().slices().iter().all(|slice| slice.keys()[0].pivot.is_some()));
+    press(&mut harness, Modifiers::SHIFT, Key::F2);
+    harness.get_by_label("Properties of 3 slices");
+    type_into(&mut harness, Role::MultilineTextInput, "Text", "door");
+    click(&mut harness, "Apply");
+    let slices = app(&harness).document().sprite().slices().to_vec();
+    assert!(slices.iter().all(|slice| slice.text == "door"));
+    assert_ne!(slices[0].color, slices[1].color);
+
+    press(&mut harness, Modifiers::COMMAND, Key::J);
+    assert_eq!(selected(&harness), [3, 4, 5]);
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert_eq!(app(&harness).document().sprite().slices(), slices);
+    let pos = at(&harness, 17, 5);
+    right_click(&mut harness, pos);
+    entry(&mut harness, "Select All Slices");
+    right_click(&mut harness, pos);
+    entry(&mut harness, "Delete 3 Slices");
+    assert!(app(&harness).document().sprite().slices().is_empty());
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(app(&harness).document().sprite().slices(), slices);
+}
+
 #[test]
 fn swatch_menu_and_swatches_for_the_right_button() {
     let mut harness = harness();

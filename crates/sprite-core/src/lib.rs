@@ -60,6 +60,7 @@ mod sheet;
 mod shrinking;
 mod sketch;
 mod slice;
+mod slices;
 mod sprite;
 mod sprite_properties;
 mod steady;
