@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::{Bounds, CelRange, Document, Image, Selection, document::Merge};
+use crate::{Area, Bounds, CelRange, Document, Image, Selection, document::Merge};
 
 /// The artwork of one cel being moved.
 struct Moving {
@@ -14,6 +14,8 @@ struct Moving {
     corner: (i32, i32),
     /// The size of what is moved, in pixels.
     unit: (i32, i32),
+    /// Of a reference picture, which stays as it is otherwise.
+    area: Option<Area>,
 }
 
 /// Artwork about to be moved, for [`Document::shift`].
@@ -42,7 +44,7 @@ fn multiple(a: i32, b: i32) -> i32 {
 
 impl Document {
     /// The cels of a range that can be moved, each only once if linked. Groups
-    /// stand for everything in them.
+    /// stand for everything in them. The background stays.
     fn cels_to_shift(&self, range: &CelRange) -> Vec<(usize, usize)> {
         let sprite = self.sprite();
         if !range.fits(sprite) {
@@ -52,7 +54,8 @@ impl Document {
             range.layers().contains(&layer) || sprite.parents(layer).any(|group| range.layers().contains(&group))
         };
         let layers = (0..sprite.layers.len()).filter(|layer| {
-            chosen(*layer) && !sprite.layers[*layer].is_group() && !sprite.is_locked(*layer)
+            let moves = !sprite.layers[*layer].is_group() && !sprite.is_background(*layer);
+            chosen(*layer) && moves && !sprite.is_locked(*layer)
         });
         let layers: Vec<_> = layers.collect();
         // Hidden ones only go along with others.
@@ -86,6 +89,8 @@ impl Document {
             let Some((place, content)) = layers[layer].cels[frame].whole() else {
                 continue;
             };
+            let area = layers[layer].is_reference().then(|| layers[layer].area(frame));
+            let place = area.map_or(place, Area::bounds);
             let unit = layers[layer].tileset().map_or((1, 1), |tileset| {
                 let tileset = &self.sprite().tilesets[tileset];
                 (tileset.tile_width() as i32, tileset.tile_height() as i32)
@@ -98,7 +103,7 @@ impl Document {
             };
             around = Some(around.map_or(painted, |other| other.union(painted)));
             step = (multiple(step.0, unit.0), multiple(step.1, unit.1));
-            cels.push(Moving { layer, frame, content, corner: (place.x, place.y), unit });
+            cels.push(Moving { layer, frame, content, corner: (place.x, place.y), unit, area });
         }
         let selection = self.selection().cloned();
         Some(Shift { cels, painted: around?, step, selection })
@@ -127,6 +132,10 @@ impl Document {
         self.edit(Some(Merge::Shift), |state| {
             for cel in &shift.cels {
                 let cels = &mut state.sprite.layers[cel.layer].cels;
+                if let Some(area) = cel.area {
+                    cels.set_area(cel.frame, area.moved(by));
+                    continue;
+                }
                 let size = (cels[cel.frame].width(), cels[cel.frame].height());
                 let corner = (cel.corner.0 + by.0 / cel.unit.0, cel.corner.1 + by.1 / cel.unit.1);
                 cels[cel.frame] = Arc::new(Image::placed(size, corner, &cel.content));

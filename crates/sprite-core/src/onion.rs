@@ -42,8 +42,10 @@ impl Sprite {
     }
 
     /// The frames around `frame`, merged into one picture. `None` if there are
-    /// none.
+    /// none. The background is left out, as nothing would shine through it.
     pub fn onion_skin(&self, frame: usize, skin: &OnionSkin) -> Option<Image> {
+        let mut sprite = self.clone();
+        sprite.layers[0].visible &= !self.has_background();
         let mut picture: Option<Vec<Color>> = None;
         // The closest ones go on top.
         for distance in (1..=skin.before.max(skin.after)).rev() {
@@ -55,7 +57,7 @@ impl Sprite {
                     continue;
                 };
                 let opacity = usize::from(skin.opacity) * (count + 1 - distance) / count;
-                let image = self.flatten(other);
+                let image = sprite.flatten(other);
                 let picture =
                     picture.get_or_insert_with(|| vec![TRANSPARENT; image.pixels().len()]);
                 for (under, color) in picture.iter_mut().zip(image.pixels()) {

@@ -141,6 +141,8 @@ pub(crate) enum Merge {
     Float,
     /// Moving everything on some layers.
     Shift,
+    /// Moving or scaling a reference picture.
+    Reference,
 }
 
 /// The last point of a pixel-perfect stroke. It goes if it turns out to be the
@@ -196,6 +198,8 @@ pub struct Document {
     pub(crate) enlarged: Option<Enlarged>,
     /// For showing other layers again, see [`Self::solo_layers`].
     pub(crate) solo: Option<Solo>,
+    /// What shows where the background has nothing else.
+    pub(crate) background: Color,
     /// The sprite as it is, while another one is shown in its place.
     pub(crate) previewed: Option<Box<Sprite>>,
 }
@@ -211,7 +215,7 @@ impl Document {
             all_frames: true,
         };
         // The topmost layer that can be drawn on.
-        let layer = sprite.layers.iter().rposition(|l| !l.is_group());
+        let layer = sprite.layers.iter().rposition(Layer::is_artwork);
         let layer = layer.unwrap_or(sprite.layers.len() - 1);
         Self {
             state: State {
@@ -239,6 +243,7 @@ impl Document {
             changes,
             enlarged: None,
             solo: None,
+            background: [0, 0, 0, 255],
             previewed: None,
         }
     }
@@ -262,7 +267,7 @@ impl Document {
 
     pub fn can_draw(&self) -> bool {
         let State { sprite, layer, .. } = &self.state;
-        !sprite.layers[*layer].is_group() && sprite.is_visible(*layer) && !sprite.is_locked(*layer)
+        sprite.layers[*layer].is_artwork() && sprite.is_visible(*layer) && !sprite.is_locked(*layer)
     }
 
     /// The tileset of the active layer, if that is a tilemap.
@@ -765,6 +770,10 @@ impl Document {
         if let Some(tileset) = tileset.filter(|_| !self.tile_mode) {
             return self.keep_inking(|doc| doc.write_into_tile(tileset, x, y, after));
         }
+        let after = match self.sprite().is_background(self.active_layer()) {
+            true => self.sprite().pixel_over(self.background, after, 255),
+            false => after,
+        };
         let State {
             sprite,
             layer,
@@ -1187,12 +1196,16 @@ impl Document {
             state.frame += 1;
             let frame = sprite.frames[from].clone();
             sprite.frames.insert(state.frame, frame);
-            for Layer { cels, continuous, .. } in &mut sprite.layers {
-                if copy && *continuous {
+            for layer in &mut sprite.layers {
+                // References are for all frames, unless they are not linked.
+                let linked = layer.continuous && (copy || layer.is_reference());
+                let cels = &mut layer.cels;
+                if linked {
                     cels.insert_link(state.frame, from);
                 } else if copy {
                     cels.insert(state.frame, Arc::clone(&cels[from]), cels.opacity(from));
                     cels.set_z_index(state.frame, cels.z_index(from));
+                    cels.set_area(state.frame, cels.area(from));
                 } else {
                     cels.insert(state.frame, cels::blank_like(&cels[from]), 255);
                 }
@@ -1262,7 +1275,14 @@ impl Document {
             self.merge = merge;
         }
         self.state.floating = None;
-        change(&mut self.state);
+        if merge == Some(Merge::Tiles) {
+            // These come one for each pixel, and never change the background.
+            change(&mut self.state);
+        } else {
+            let known = self.state.sprite.background_images();
+            change(&mut self.state);
+            self.state.sprite.settle_background(self.background, &known);
+        }
         self.everything_changed();
     }
 
@@ -1461,7 +1481,7 @@ pub const LABEL_COLORS: [Color; 6] = [
 ];
 
 /// "`kind` n" for the first n from `first` up that is not taken.
-fn unused_name(kind: &str, first: usize, taken: impl Fn(&str) -> bool) -> String {
+pub(crate) fn unused_name(kind: &str, first: usize, taken: impl Fn(&str) -> bool) -> String {
     (first..)
         .map(|n| format!("{kind} {n}"))
         .find(|name| !taken(name))
@@ -1487,7 +1507,7 @@ pub(crate) fn copy_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
 pub(crate) fn new_layer(sprite: &Sprite, kind: LayerKind, name: &str, level: u16) -> Layer {
     let (width, height) = match kind {
         LayerKind::Image => (sprite.width, sprite.height),
-        LayerKind::Group => (1, 1),
+        LayerKind::Group | LayerKind::Reference => (1, 1),
         LayerKind::Tilemap { tileset } => {
             sprite.tilesets[tileset].grid_size(sprite.width, sprite.height)
         }
@@ -1508,6 +1528,7 @@ pub(crate) fn new_layer(sprite: &Sprite, kind: LayerKind, name: &str, level: u16
         collapsed: false,
         cels: Cels::new(Arc::new(Image::new(width, height)), sprite.frames.len()),
         continuous: false,
+        background: false,
     }
 }
 

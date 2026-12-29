@@ -210,7 +210,7 @@ impl Sprite {
         let frames = cels.map_or(0..=self.frames.len() - 1, CelRange::frames);
         let layers = (0..self.layers.len()).filter(|layer| {
             let open = self.is_visible(*layer) && !self.is_locked(*layer);
-            open && !self.layers[*layer].is_group() && chosen(*layer)
+            open && self.layers[*layer].is_artwork() && chosen(*layer)
         });
         let found = layers.flat_map(|layer| {
             let cels = &self.layers[layer].cels;
@@ -371,7 +371,10 @@ impl Document {
 
     fn adjusted(&self, by: &Adjustment, shown: Option<usize>) -> Sprite {
         let selection = self.selection().map(|selection| &**selection);
-        self.without_preview().adjusted(by, selection, shown)
+        let before = self.without_preview();
+        let mut sprite = before.adjusted(by, selection, shown);
+        sprite.settle_background(self.background, &before.background_images());
+        sprite
     }
 
     /// Changes the colours as one undo step.

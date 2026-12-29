@@ -99,6 +99,9 @@ pub(super) enum Command {
     // These are about the selected layers, or the active one.
     NewLayer,
     NewTilemap,
+    /// With a picture from a file.
+    NewReference,
+    FitReference,
     RenameLayer,
     DuplicateLayer,
     /// With what is selected of the artwork.
@@ -106,6 +109,9 @@ pub(super) enum Command {
     MergeLayers,
     FlattenLayers { visible_only: bool },
     SoloLayer,
+    MakeBackground,
+    /// Makes the background a layer like the others.
+    FreeBackground,
     ToggleLayerVisible,
     ToggleLayerLocked,
     ToggleLayerContinuous,
@@ -545,6 +551,8 @@ impl Command {
             },
             Self::NewLayer => "New Layer",
             Self::NewTilemap => "New Tilemap Layer…",
+            Self::NewReference => "New Reference Layer…",
+            Self::FitReference => "Fit Reference to Canvas",
             Self::RenameLayer => "Rename Layer",
             Self::DuplicateLayer => "Duplicate Layer",
             Self::LayerFromSelection { cut: false } => "New Layer via Copy",
@@ -553,6 +561,8 @@ impl Command {
             Self::FlattenLayers { visible_only: false } => "Flatten Layers",
             Self::FlattenLayers { visible_only: true } => "Flatten Visible Layers",
             Self::SoloLayer => "Show Only This Layer",
+            Self::MakeBackground => "Convert to Background",
+            Self::FreeBackground => "Convert to Normal Layer",
             Self::ToggleLayerVisible => "Show / Hide Layer",
             Self::ToggleLayerLocked => "Lock / Unlock Layer",
             Self::ToggleLayerContinuous => "Link Cels in New Frames",
@@ -682,6 +692,8 @@ impl Command {
             Self::ConvertToRgb => icon::DROP_HALF,
             Self::NewLayer | Self::NewEmptyFrame => icon::PLUS,
             Self::NewTilemap => icon::GRID_FOUR,
+            Self::NewReference => icon::IMAGE,
+            Self::FitReference => icon::ARROWS_IN,
             Self::RenameLayer | Self::RenameSlice => icon::TEXTBOX,
             // A new frame starts as a copy of the active one.
             Self::DuplicateLayer | Self::DuplicateSlice | Self::NewFrame => icon::COPY,
@@ -691,6 +703,8 @@ impl Command {
             Self::MergeLayers => icon::ARROWS_MERGE,
             Self::FlattenLayers { .. } => icon::STACK_SIMPLE,
             Self::SoloLayer => icon::EYEGLASSES,
+            Self::MakeBackground => icon::SELECTION_BACKGROUND,
+            Self::FreeBackground => icon::STACK_PLUS,
             Self::ToggleLayerLocked => icon::LOCK_SIMPLE,
             Self::ToggleLayerContinuous | Self::LinkCels => icon::LINK_SIMPLE,
             Self::DuplicateCels { linked: false } => icon::COPY_SIMPLE,
@@ -940,6 +954,13 @@ impl App {
             Command::MergeLayers => doc.can_merge_layers(&self.selected_layers()),
             Command::FlattenLayers { visible_only } => doc.can_flatten(visible_only),
             Command::SoloLayer => sprite.layers().len() > 1,
+            Command::NewReference => doc.can_add_reference(),
+            Command::FitReference => doc.reference_area().is_some(),
+            Command::MakeBackground => doc.can_make_background(doc.active_layer()),
+            Command::FreeBackground => {
+                sprite.is_background(doc.active_layer()) && !sprite.is_locked(doc.active_layer())
+            }
+            Command::Group => doc.can_group_layers(&self.selected_layers()),
             Command::Ungroup => doc.can_ungroup(),
             Command::DeleteLayer => doc.can_remove_layers(&self.selected_layers()),
             Command::ToggleLayerContinuous => self.layers_are(|layer| !layer.is_group()),
@@ -947,7 +968,7 @@ impl App {
             Command::LinkCels => doc.can_link_cels(&self.selected_cels()),
             Command::UnlinkCels => doc.can_unlink_cels(&self.selected_cels()),
             Command::ClearCels => doc.can_clear_cels(&self.selected_cels()),
-            Command::CelForward | Command::CelBackward => doc.can_change_cels(&self.selected_cels()),
+            Command::CelForward | Command::CelBackward => doc.can_arrange_cels(&self.selected_cels()),
             Command::ResetCelOrder => doc.can_reset_cel_order(&self.selected_cels()),
             Command::Play | Command::DeleteFrame | Command::UseDurationForAll => {
                 sprite.frames().len() > 1

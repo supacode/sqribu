@@ -2,6 +2,7 @@
 
 mod around;
 mod aseprite;
+mod background;
 mod blend;
 pub mod brand;
 mod brush;
@@ -29,6 +30,7 @@ mod picture;
 mod placement;
 mod playing;
 mod png_io;
+mod reference;
 mod scaling;
 mod selecting;
 mod selection;
@@ -67,6 +69,7 @@ pub use palette_file::{PaletteError, PaletteFormat, palette_from_image};
 pub use picture::{BrushError, BrushImage, ImageBrush, MAX_BRUSH_IMAGE, Pattern};
 pub use placement::Placement;
 pub use png_io::{PngError, decode_png, encode_png};
+pub use reference::{Area, Piece};
 pub use scaling::Scaling;
 pub use selecting::{MAX_RESHAPE, Reshape};
 pub use selection::{Combine, Selection};

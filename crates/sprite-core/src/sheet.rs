@@ -140,7 +140,7 @@ impl Sprite {
         let whole = options.layer.map(|layer| self.layer_shown_alone(layer));
         let whole = whole.as_ref().unwrap_or(self);
         let layers: Vec<Option<usize>> = if options.split_layers {
-            let drawn = |i: &usize| !whole.layers[*i].is_group() && whole.is_visible(*i);
+            let drawn = |i: &usize| whole.layers[*i].is_artwork() && whole.is_visible(*i);
             (0..whole.layers.len()).filter(drawn).map(Some).collect()
         } else {
             vec![None]
@@ -708,7 +708,8 @@ fn layers(sprite: &Sprite, options: &SheetOptions) -> Vec<String> {
     let single = options.layer.map(|layer| sprite.layer_shown_alone(layer));
     let sprite = single.as_ref().unwrap_or(sprite);
     let mut listed: Vec<usize> = Vec::new();
-    for layer in (0..sprite.layers.len()).filter(|layer| sprite.is_visible(*layer)) {
+    for layer in (0..sprite.layers.len())
+        .filter(|layer| sprite.is_visible(*layer) && !sprite.layers[*layer].is_reference()) {
         let mut chain: Vec<usize> = sprite.parents(layer).collect();
         chain.reverse();
         chain.push(layer);

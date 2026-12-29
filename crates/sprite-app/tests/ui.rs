@@ -836,6 +836,101 @@ fn merging_layers_and_making_them_from_artwork() {
 }
 
 #[test]
+fn the_background_has_no_holes() {
+    let pixel = |harness: &Harness<'_, Option<App>>, x: i32, y: i32| {
+        app(harness).document().active_cel().get(x, y).unwrap()
+    };
+    let mut harness = harness();
+    stroke(&mut harness, (4, 4), (10, 4));
+    let color = app(&harness).primary();
+    click(&mut harness, "New layer");
+    menu(&mut harness, "Layer", "Convert to Background");
+    assert_eq!(layer_names(&harness), ["Background", "Layer 1"]);
+    let background = pixel(&harness, 0, 0);
+    assert!(background[3] == 255 && background != color);
+
+    // It stays below the others.
+    drag(&mut harness, "Background", "Layer 1");
+    drag(&mut harness, "Layer 1", "Background");
+    assert_eq!(layer_names(&harness), ["Background", "Layer 1"]);
+    click(&mut harness, "Background");
+    press(&mut harness, Modifiers::COMMAND, Key::G);
+    assert_eq!(layer_names(&harness).len(), 2);
+
+    // The eraser draws with the other color, whichever that is now.
+    stroke(&mut harness, (20, 20), (20, 20));
+    press(&mut harness, Modifiers::NONE, Key::E);
+    stroke(&mut harness, (20, 20), (20, 20));
+    assert_eq!(pixel(&harness, 20, 20), background);
+    press(&mut harness, Modifiers::NONE, Key::X);
+    stroke(&mut harness, (21, 20), (21, 20));
+    assert_eq!(pixel(&harness, 21, 20), color);
+
+    menu(&mut harness, "Layer", "Convert to Normal Layer");
+    assert_eq!(layer_names(&harness), ["Layer 2", "Layer 1"]);
+    stroke(&mut harness, (21, 20), (21, 20));
+    assert_eq!(pixel(&harness, 21, 20), TRANSPARENT);
+}
+
+/// A sprite with a background, a reference and some artwork, and two frames.
+fn with_reference() -> Harness<'static, Option<App>> {
+    let file = std::env::temp_dir().join(format!("sprite-reference-{:?}.png", std::thread::current().id()));
+    let bounds = (64, 32);
+    let pixels = (0..bounds.0 * bounds.1).map(|i| {
+        let (x, y) = (i % bounds.0, i / bounds.0);
+        if (x / 4 + y / 4) % 2 == 0 { [40, 120, 200, 255] } else { [x as u8 * 4, 200, y as u8 * 8, 255] }
+    });
+    let image = sprite_core::Image::from_pixels(bounds.0, bounds.1, pixels.collect());
+    std::fs::write(&file, sprite_core::encode_png(&image).unwrap()).unwrap();
+    let mut harness = harness();
+    stroke(&mut harness, (6, 6), (25, 12));
+    click(&mut harness, "New layer");
+    menu(&mut harness, "Layer", "Convert to Background");
+    press(&mut harness, Modifiers::ALT, Key::N);
+    click(&mut harness, "Layer 1");
+    press(&mut harness, Modifiers::NONE, Key::V);
+    for _ in 0..4 {
+        press(&mut harness, Modifiers::NONE, Key::ArrowDown);
+    }
+    harness.state_mut().as_mut().unwrap().add_reference(&file);
+    harness.run();
+    std::fs::remove_file(&file).unwrap();
+    harness
+}
+
+#[test]
+fn references_can_be_moved_and_scaled() {
+    let mut harness = with_reference();
+    let layers = layer_names(&harness);
+    assert_eq!((layers.len(), layers[0].as_str(), layers[2].as_str()), (3, "Background", "Layer 1"));
+    assert_eq!(app(&harness).tool(), Tool::Move);
+    let area = |harness: &Harness<'_, Option<App>>| {
+        let area = app(harness).document().reference_area().unwrap();
+        (area.x, area.y, area.width, area.height)
+    };
+    assert_eq!(area(&harness), (0.0, 8.0, 32.0, 16.0));
+    let before = app(&harness).document().sprite().flatten(1);
+    stroke(&mut harness, (10, 15), (12, 12));
+    assert_eq!(area(&harness), (2.0, 5.0, 32.0, 16.0));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+
+    // The lower right corner, to half the size.
+    let half = Vec2::splat(app(&harness).sprite_rect().width() / 64.0);
+    let (from, to) = (at(&harness, 31, 23) + half, at(&harness, 15, 15) + half);
+    drag_to(&mut harness, from, to);
+    let (x, y, width, height) = area(&harness);
+    assert_eq!((x, y), (0.0, 8.0));
+    assert!((width - 16.0).abs() < 0.2 && (height - 8.0).abs() < 0.1, "{width} {height}");
+    menu(&mut harness, "Layer", "Fit Reference to Canvas");
+    assert_eq!(area(&harness), (0.0, 8.0, 32.0, 16.0));
+
+    // It cannot be drawn on, and is not part of the picture.
+    press(&mut harness, Modifiers::NONE, Key::B);
+    stroke(&mut harness, (3, 3), (9, 3));
+    assert_eq!(app(&harness).document().sprite().flatten(1), before);
+}
+
+#[test]
 fn blend_modes_from_the_list() {
     let mut harness = harness();
     choose(&mut harness, "Blend");
@@ -3700,4 +3795,29 @@ fn screenshots() {
     click(&mut harness, "Cancel");
     press(&mut harness, Modifiers::COMMAND, Key::E);
     save(&mut harness, "export-small.png");
+}
+
+/// The same for backgrounds and references.
+#[test]
+fn reference_screenshots() {
+    let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") else {
+        return;
+    };
+    let folder = std::path::PathBuf::from(folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let save = |harness: &mut Harness<'static, Option<App>>, name: &str| {
+        harness.render().unwrap().save(folder.join(name)).unwrap();
+    };
+    let mut harness = with_reference();
+    save(&mut harness, "reference.png");
+    click(&mut harness, "Onion skin");
+    save(&mut harness, "reference-onion.png");
+    // While drawing, only a part of what is around the reference is redrawn.
+    click(&mut harness, "Layer 1");
+    press(&mut harness, Modifiers::NONE, Key::B);
+    stroke(&mut harness, (4, 28), (28, 14));
+    save(&mut harness, "reference-stroke.png");
+    click(&mut harness, "Background");
+    click(&mut harness, "Hide Layer 1");
+    save(&mut harness, "background.png");
 }

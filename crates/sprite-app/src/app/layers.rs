@@ -65,7 +65,8 @@ impl App {
             self.new_tilemap();
         }
         let hint = self.hint(ui.ctx(), Command::Group);
-        if icon_button(ui, icon::FOLDER_PLUS, "Group layer", &hint, true).clicked() {
+        let groups = self.project.doc.can_group_layers(&self.selected_layers());
+        if icon_button(ui, icon::FOLDER_PLUS, "Group layer", &hint, groups).clicked() {
             self.project.doc.group_layers(&self.selected_layers());
         }
         let layers = self.selected_layers();
@@ -104,29 +105,35 @@ impl App {
             });
 
         let layer = self.project.doc.active_layer();
-        ui.horizontal(|ui| {
-            let label = label_column(ui, "Blend");
-            let current = self.project.doc.sprite().layers()[layer].blend;
-            let mut menu = Menu::default();
-            for group in BLEND_GROUPS {
-                menu.separator();
-                for mode in *group {
-                    menu.choice(mode.name(), *mode == current, *mode as usize);
+        // The background has nothing to blend with, and references do not.
+        let layers = self.project.doc.sprite().without_background(&self.selected_layers());
+        let fades = !layers.is_empty();
+        let blends = layers.iter().any(|layer| !self.project.doc.sprite().layers()[*layer].is_reference());
+        ui.add_enabled_ui(blends, |ui| {
+            ui.horizontal(|ui| {
+                let label = label_column(ui, "Blend");
+                let current = self.project.doc.sprite().layers()[layer].blend;
+                let mut menu = Menu::default();
+                for group in BLEND_GROUPS {
+                    menu.separator();
+                    for mode in *group {
+                        menu.choice(mode.name(), *mode == current, *mode as usize);
+                    }
                 }
-            }
-            let width = ui.available_width();
-            if let Some(mode) = self.drop_down(ui, "blend mode", width, label, menu) {
-                self.project.doc.set_layers_blend(&self.selected_layers(), BlendMode::ALL[mode]);
-            }
+                let width = ui.available_width();
+                if let Some(mode) = self.drop_down(ui, "blend mode", width, label, menu) {
+                    self.project.doc.set_layers_blend(&self.selected_layers(), BlendMode::ALL[mode]);
+                }
+            });
         });
         let opacity = self.project.doc.sprite().layers()[layer].opacity;
-        if let Some(opacity) = opacity_row(ui, "Opacity", opacity, true) {
+        if let Some(opacity) = opacity_row(ui, "Opacity", opacity, fades) {
             self.project.doc.set_layers_opacity(&self.selected_layers(), opacity);
         }
         let cels = self.selected_cels();
         let frame = self.project.doc.active_frame();
         let opacity = self.project.doc.sprite().layers()[layer].cel_opacity(frame);
-        let enabled = self.project.doc.can_change_cels(&cels);
+        let enabled = self.project.doc.can_arrange_cels(&cels);
         if let Some(opacity) = opacity_row(ui, "Cel", opacity, enabled) {
             self.project.doc.set_cel_opacity(&cels, opacity);
         }
@@ -193,6 +200,7 @@ impl App {
         let (name, visible, locked) = (layer.name.clone(), layer.visible, layer.locked);
         let (kind, collapsed, level) = (layer.kind, layer.collapsed, layer.level);
         let showing = self.project.doc.sprite().is_visible(index);
+        let is_background = self.project.doc.sprite().is_background(index);
         let chosen = self.selected_layers();
         let selected = chosen.contains(&index);
 
@@ -255,6 +263,16 @@ impl App {
         text.max.x -= 34.0;
         let color = if showing { theme::colors().text } else { theme::colors().muted };
         match kind {
+            LayerKind::Image if is_background => {
+                let place = button(text.left() + 7.0);
+                paint_icon(ui.painter(), place, icon::SELECTION_BACKGROUND, 15.0, color);
+                text.min.x += 20.0;
+            }
+            LayerKind::Reference => {
+                let place = button(text.left() + 7.0);
+                paint_icon(ui.painter(), place, icon::IMAGE, 15.0, color);
+                text.min.x += 20.0;
+            }
             LayerKind::Image => {}
             LayerKind::Group => {
                 let (icon, label) = if collapsed {
@@ -340,7 +358,11 @@ impl App {
             return;
         };
         let sprite = self.project.doc.sprite();
-        let layers = self.selected_layers();
+        let several = self.selected_layers().len() > 1;
+        let layers = sprite.without_background(&self.selected_layers());
+        if layers.is_empty() {
+            return;
+        }
         let moving = sprite.with_contents(&layers);
         let mut others = self.layer_rows();
         others.retain(|row| !moving[*row]);
@@ -364,7 +386,7 @@ impl App {
         }
         let level = (wanted.max(0.0) as u16).min(deepest);
         let moved = self.project.doc.move_layers(&layers, to, level);
-        if layers.len() > 1 {
+        if several {
             self.keep_layers(moved);
         }
     }

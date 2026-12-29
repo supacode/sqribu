@@ -11,7 +11,7 @@ use std::{
 };
 
 use crate::{
-    Bounds, Document, Image, Layer, LayerKind, MAX_SIZE, MAX_TILES, Pixel, Scaling, Selection,
+    Area, Bounds, Document, Image, Layer, LayerKind, MAX_SIZE, MAX_TILES, Pixel, Scaling, Selection,
     SliceKey, Sprite, TRANSPARENT, Tile, Tileset, Transform, image::reachable, scaling,
     slice::MAX_EXTENT,
 };
@@ -174,7 +174,7 @@ impl Sprite {
         let mut done: HashMap<(Option<usize>, *const Image), Arc<Image>> = HashMap::new();
         let blank = Arc::new(Image::new(size.0, size.1));
         let mut layers = self.layers.clone();
-        for layer in layers.iter_mut().filter(|layer| !layer.is_group()) {
+        for layer in layers.iter_mut().filter(|layer| layer.is_artwork()) {
             let tileset = layer.tileset();
             for cel in layer.cels.iter_mut() {
                 // The old sprite keeps the images alive, so this stays unique.
@@ -240,7 +240,7 @@ impl Sprite {
 
     /// Whether any artwork reaches past the canvas.
     pub fn has_outside(&self) -> bool {
-        let mut layers = self.layers.iter().filter(|layer| !layer.is_group());
+        let mut layers = self.layers.iter().filter(|layer| layer.is_artwork());
         layers.any(|layer| layer.cels.iter().any(|cel| cel.has_outside()))
     }
 
@@ -301,6 +301,10 @@ impl Sprite {
                 Ok(on(cel, cells))
             },
         )?;
+        new.map_references(
+            |_| None,
+            |area| area.moved((bounds.x.saturating_neg(), bounds.y.saturating_neg())),
+        );
         new.map_slices(|mut key| {
             let within = |position: i32| position.clamp(-MAX_EXTENT, MAX_EXTENT);
             key.bounds.x = within(key.bounds.x - bounds.x);
@@ -406,6 +410,11 @@ impl Sprite {
                 tiles.cut(&image)
             },
         )?;
+        let (across, down) = (ratio(size.0, old.0), ratio(size.1, old.1));
+        new.map_references(
+            |_| None,
+            |area| Area::new(area.x * across, area.y * down, area.width * across, area.height * down),
+        );
         new.map_slices(|key| scaled_key(key, old, size));
         Ok(new)
     }
@@ -460,6 +469,7 @@ impl Sprite {
                 tiles.cut(&transform.image(&picture, false))
             },
         )?;
+        new.turn_references(transform, (self.width, self.height));
         new.map_slices(|key| {
             let within = (key.bounds.width, key.bounds.height);
             let pivot = key.pivot.map(|(x, y)| {
@@ -487,7 +497,7 @@ impl Sprite {
     fn content(&self) -> Option<Bounds> {
         let mut seen = HashSet::new();
         let mut found: Option<crate::Region> = None;
-        for layer in self.layers.iter().filter(|layer| !layer.is_group()) {
+        for layer in self.layers.iter().filter(|layer| layer.is_artwork()) {
             for cel in layer.cels.iter().filter(|cel| !cel.is_blank()) {
                 let tileset = layer.tileset();
                 if !seen.insert((tileset, Arc::as_ptr(cel))) {
@@ -640,7 +650,7 @@ impl Document {
     }
 
     pub fn can_trim(&self) -> bool {
-        let mut layers = self.sprite().layers().iter().filter(|layer| !layer.is_group());
+        let mut layers = self.sprite().layers().iter().filter(|layer| layer.is_artwork());
         layers.any(|layer| layer.cels.iter().any(|cel| cel.has_inside()))
     }
 
@@ -735,7 +745,7 @@ mod tests {
 
     fn check_grids(doc: &Document) {
         let sprite = doc.sprite();
-        for layer in sprite.layers().iter().filter(|layer| !layer.is_group()) {
+        for layer in sprite.layers().iter().filter(|layer| layer.is_artwork()) {
             let size = layer.tileset().map_or((sprite.width, sprite.height), |i| {
                 sprite.tilesets[i].grid_size(sprite.width, sprite.height)
             });
