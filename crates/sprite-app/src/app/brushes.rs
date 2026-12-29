@@ -15,6 +15,7 @@ use sprite_core::{
 use super::{
     App, Command, Dialog, Drag, Ink, Tool,
     commands::TRANSFORMS,
+    freehand::Freehand,
     inks::Kind,
     theme,
 };
@@ -103,6 +104,7 @@ struct Keeps {
     right: bool,
     ink: bool,
     shades: bool,
+    /// Or any other way of getting from one place to the next.
     pixel_perfect: bool,
 }
 
@@ -147,6 +149,8 @@ pub(super) struct SavedBrush {
     opacity: u8,
     shade: Vec<Color>,
     pixel_perfect: bool,
+    #[serde(default)]
+    dots: bool,
 }
 
 impl SavedBrush {
@@ -465,7 +469,8 @@ impl App {
             ink: self.ink.kind,
             opacity: self.ink.opacity,
             shade: self.ink.shade.clone(),
-            pixel_perfect: self.pixel_perfect,
+            pixel_perfect: self.freehand == Freehand::PixelPerfect,
+            dots: self.freehand == Freehand::Dots,
         };
         if self.brushes.saved.len() <= place {
             self.brushes.saved.resize(place + 1, None);
@@ -517,7 +522,11 @@ impl App {
             self.ink.shade = saved.shade;
         }
         if keeps.pixel_perfect {
-            self.pixel_perfect = saved.pixel_perfect;
+            self.freehand = match (saved.pixel_perfect, saved.dots) {
+                (true, _) => Freehand::PixelPerfect,
+                (_, true) => Freehand::Dots,
+                _ => Freehand::Connected,
+            };
         }
     }
 
@@ -708,7 +717,7 @@ impl App {
             &mut [
                 (&mut keeps.ink, "Ink"),
                 (&mut keeps.shades, "Shades"),
-                (&mut keeps.pixel_perfect, "Pixel-perfect"),
+                (&mut keeps.pixel_perfect, "Kind of line"),
             ],
         ] {
             ui.horizontal(|ui| {

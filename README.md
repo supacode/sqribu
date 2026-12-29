@@ -91,8 +91,9 @@ Reloading is an undo step, so nothing that was drawn is lost.
   Tilemap…" in the Layer menu cuts a layer you have drawn into tiles, on all frames, with
   a new tileset or one you already have. "Convert to Normal Layer" does the opposite.
 - **Drawing**: Shift-click with the pencil or eraser draws a line from where the
-  last stroke ended; with Cmd too it has even steps. Pixel-perfect, in the bar
-  above, leaves out the corners of steps. Brushes are square, round
+  last stroke ended; with Cmd too it has even steps. Three buttons in the bar above say
+  how strokes go on: connected, pixel-perfect, which leaves out the corners of steps, or
+  as dots, with gaps where the pointer is fast. Brushes are square, round
   or a thin line, up to 64 pixels wide. Lines and squares can be turned by an angle.
 - **Symmetry**: the butterfly at the bottom right, or the View menu, mirrors
   everything you draw, erase and fill: left and right, top and bottom, and at both
@@ -133,7 +134,12 @@ Reloading is an undo step, so nothing that was drawn is lost.
   has the settings.
 - **Shapes**: drag with the line, rectangle or ellipse tool. Rectangles and
   ellipses also come filled, each next to its outlined tool. Hold Shift for squares,
-  circles, and lines with even steps.
+  circles, and lines with even steps. More keys work once you have started to drag: Cmd
+  draws from the middle, Space moves the shape, and Alt turns rectangles and ellipses,
+  with Shift by angles that suit pixels. Rectangles can have round corners: set how round
+  in the bar above, or hold C while dragging.
+- **Replacing a color by hand**: drag with the right button of the eraser. It turns the
+  left color into the right one and leaves all others alone.
 - **Tools** that are alike share a button in the bar below the canvas, marked with a
   small corner. Click it for the others, or press it and let go on one of them.
 - **Inks** decide what drawing does to the pixels that are there. The button is in the
@@ -273,6 +279,9 @@ On Windows and Linux, use Ctrl for Cmd.
 | Curve, Contour, Polygon           | K, D, Shift D                             |
 | Spray                             | Shift B                                   |
 | Square, circle or even line       | Shift with those tools                    |
+| Shape from the middle / move it   | Cmd / Space while dragging                |
+| Turn a shape / round its corners  | Alt / C while dragging                    |
+| Replace the left with the right color | Right drag with the eraser            |
 | Marquee, oval marquee             | M, Shift M                                |
 | Lasso, polygon lasso              | Q, Shift Q                                |
 | Magic Wand                        | W                                         |

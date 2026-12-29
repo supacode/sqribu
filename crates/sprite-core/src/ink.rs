@@ -27,6 +27,8 @@ pub enum Ink {
     /// Goes to the next one in a list of colors instead of using the color that
     /// is drawn with, or `back` to the one before. Other colors stay.
     Shade { colors: Arc<[Color]>, back: bool },
+    /// Replaces only what looks like a color.
+    Replace { color: Color },
 }
 
 /// What there was when a stroke began, and what became of it.
@@ -137,6 +139,10 @@ impl Ink {
             Self::Copy => return pixel,
             Self::Simple => blend(under, color, 255, BlendMode::Normal),
             Self::Compose { opacity } => blend(under, color, *opacity, BlendMode::Normal),
+            Self::Replace { color } => {
+                let same = under == *color || (under[3] == 0 && color[3] == 0);
+                return if same { pixel } else { before };
+            }
             Self::LockAlpha { .. } if under[3] == 0 => under,
             Self::LockAlpha { opacity } => {
                 let [r, g, b, _] = blend(under, color, *opacity, BlendMode::Normal);
@@ -210,6 +216,23 @@ mod tests {
         assert_eq!(drawn(compose(255), TRANSPARENT), [RED, TRANSPARENT]);
         assert_eq!(drawn(Ink::LockAlpha { opacity: 255 }, BLUE), [BLUE, TRANSPARENT]);
         assert_eq!(drawn(Ink::LockAlpha { opacity: 128 }, BLUE), [MIXED, TRANSPARENT]);
+    }
+
+    #[test]
+    fn replacing_one_color() {
+        assert_eq!(drawn(Ink::Replace { color: RED }, BLUE), [BLUE, TRANSPARENT]);
+        assert_eq!(drawn(Ink::Replace { color: RED }, FAINT_BLUE), [FAINT_BLUE, TRANSPARENT]);
+        assert_eq!(drawn(Ink::Replace { color: BLUE }, FAINT_BLUE), [RED, TRANSPARENT]);
+        // It does not matter which color has been made transparent.
+        assert_eq!(drawn(Ink::Replace { color: [9, 9, 9, 0] }, BLUE), [RED, BLUE]);
+
+        let mut doc = half_red();
+        doc.convert_to_indexed();
+        doc.set_ink(Ink::Replace { color: RED });
+        let blue = doc.sprite().pixel_for(BLUE, None);
+        let shown = doc.sprite().resolve(blue);
+        doc.line((0, 0), (3, 0), 1, blue);
+        assert_eq!([at(&doc, 0), at(&doc, 3)], [shown, TRANSPARENT]);
     }
 
     #[test]

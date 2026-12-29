@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use crate::{Bounds, Selection, shape};
+use crate::{Bounds, Selection, figure::rows, shape};
 
 /// Largest width of a brush.
 pub const MAX_BRUSH: i32 = 64;
@@ -151,13 +151,7 @@ impl Turned {
 
 /// The rows of the largest ellipse within `bounds`.
 pub(crate) fn filled_ellipse(bounds: Bounds) -> Vec<Bounds> {
-    let mut rows = vec![(i32::MAX, i32::MIN); bounds.height as usize];
-    for (x, y) in shape::ellipse(bounds) {
-        let (start, end) = &mut rows[(y - bounds.y) as usize];
-        (*start, *end) = ((*start).min(x), (*end).max(x));
-    }
-    let rows = (bounds.y..).zip(rows);
-    rows.map(|(y, (start, end))| Bounds::around((start, y), (end, y))).collect()
+    rows(shape::ellipse(bounds))
 }
 
 #[cfg(test)]

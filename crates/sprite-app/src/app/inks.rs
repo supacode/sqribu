@@ -104,10 +104,19 @@ impl App {
         }
     }
 
+    /// Whether a button turns the left color into the right one, wherever the
+    /// eraser finds it.
+    pub(super) fn replaces_color(&self, secondary: bool) -> bool {
+        self.tool == Tool::Eraser && secondary && !self.project.doc.places_tiles()
+    }
+
     /// Prepares drawing with a button.
     pub(super) fn dip_ink(&mut self, secondary: bool) {
         let opacity = (u32::from(self.ink.opacity) * 255 / 100) as u8;
         let ink = match self.ink_kind() {
+            _ if self.replaces_color(secondary) => {
+                Ink::Replace { color: self.project.doc.sprite().resolve(self.pixel(false)) }
+            }
             Kind::Simple => Ink::Simple,
             Kind::Compose => Ink::Compose { opacity },
             Kind::Copy => Ink::Copy,
