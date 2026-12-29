@@ -4386,6 +4386,28 @@ fn a_folder_shows_and_opens_its_files() {
 }
 
 #[test]
+fn all_folders_collapse_at_once() {
+    let folder = art_folder("collapse");
+    std::fs::create_dir_all(folder.join("enemies/bosses")).unwrap();
+    std::fs::copy(folder.join("hero.aseprite"), folder.join("enemies/bosses/dragon.aseprite")).unwrap();
+    let mut harness = harness();
+    open_folder(&mut harness, &folder);
+    let closed = files(&harness);
+    click_file(&mut harness, "enemies");
+    click_file(&mut harness, "bosses");
+    assert!(files(&harness).contains(&"dragon.aseprite".to_owned()));
+    if let Some(shots) = std::env::var_os("SPRITE_SCREENSHOTS") {
+        harness.render().unwrap().save(std::path::Path::new(&shots).join("files-open.png")).unwrap();
+    }
+    click(&mut harness, "Collapse all folders");
+    assert_eq!(files(&harness), closed);
+    // The ones inside are closed too.
+    click_file(&mut harness, "enemies");
+    assert!(!files(&harness).contains(&"dragon.aseprite".to_owned()));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn looking_through_files_takes_one_tab() {
     let folder = art_folder("previews");
     for (name, size) in [("a", 8), ("b", 12), ("c", 20)] {
