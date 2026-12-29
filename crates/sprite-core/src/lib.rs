@@ -46,6 +46,7 @@ mod tag;
 mod tile;
 mod transform;
 mod user_data;
+mod uuid;
 
 pub use around::{Directions, MAX_DESPECKLE};
 pub use aseprite::{AsepriteError, Loaded, decode_aseprite, encode_aseprite, is_aseprite};
@@ -88,3 +89,4 @@ pub use tag::{Direction, Tag};
 pub use tile::{MAX_TILE_SIZE, MAX_TILES, Tile, Tileset};
 pub use transform::Transform;
 pub use user_data::{Decimal, Properties, UserData, Value};
+pub use uuid::Uuid;

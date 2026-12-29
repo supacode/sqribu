@@ -98,6 +98,8 @@ impl Row {
 pub(super) struct UserDataDialog {
     layers: Vec<usize>,
     title: String,
+    /// If it is about one layer that has one.
+    id: Option<String>,
     /// What the active layer had.
     before: UserData,
     color: Option<Color>,
@@ -112,6 +114,7 @@ impl UserDataDialog {
         Self {
             layers,
             title,
+            id: None,
             color: data.color,
             text: data.text.clone(),
             rows: data.properties.iter().map(|(name, value)| Row::new(name, value)).collect(),
@@ -150,8 +153,10 @@ impl App {
             1 => format!("Properties of {}", layer.name),
             count => format!("Properties of {count} layers"),
         };
-        let data = layer.user_data.clone();
-        self.dialog = Some(Dialog::UserData(Box::new(UserDataDialog::new(title, layers, data))));
+        let (data, id) = (layer.user_data.clone(), layer.id().filter(|_| layers.len() == 1));
+        let mut dialog = UserDataDialog::new(title, layers, data);
+        dialog.id = id.map(|id| id.to_string());
+        self.dialog = Some(Dialog::UserData(Box::new(dialog)));
     }
 
     pub(super) fn user_data_dialog(&mut self, ui: &mut Ui, dialog: &mut UserDataDialog) -> bool {
@@ -214,6 +219,19 @@ impl App {
             muted(ui, properties.as_ref().err().map_or(" ", String::as_str));
         }
         ui.add_space(8.0);
+
+        if let Some(id) = &dialog.id {
+            ui.horizontal(|ui| {
+                muted(ui, "ID");
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if icon_button(ui, icon::COPY, "Copy ID", "", true).clicked() {
+                        ui.ctx().copy_text(id.clone());
+                    }
+                    ui.add(egui::Label::new(egui::RichText::new(id).monospace()).selectable(true));
+                });
+            });
+            ui.add_space(8.0);
+        }
 
         let command = ui.input(|i| i.modifiers.command);
         // In the text, it starts a new line.

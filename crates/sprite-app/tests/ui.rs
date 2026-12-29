@@ -1067,6 +1067,24 @@ fn layers_have_a_color_a_text_and_properties() {
 }
 
 #[test]
+fn layers_can_have_ids() {
+    let mut harness = harness();
+    let id = |harness: &Harness<'_, Option<App>>, layer: usize| app(harness).document().sprite().layers()[layer].id();
+    press(&mut harness, Modifiers::SHIFT, Key::F2);
+    assert!(harness.query_by_label("Copy ID").is_none());
+    click(&mut harness, "Cancel");
+    menu(&mut harness, "Sprite", "Unique Layer IDs");
+    let first = id(&harness, 0).unwrap();
+    press(&mut harness, Modifiers::SHIFT, Key::F2);
+    harness.get_by_label(&first.to_string());
+    click(&mut harness, "Copy ID");
+    click(&mut harness, "Cancel");
+    press(&mut harness, Modifiers::COMMAND, Key::J);
+    assert_eq!(id(&harness, 0), Some(first));
+    assert!(id(&harness, 1).is_some_and(|copy| copy != first));
+}
+
+#[test]
 fn slices_with_the_slice_tool() {
     let mut harness = harness();
     press(&mut harness, Modifiers::NONE, Key::S);
@@ -3957,6 +3975,9 @@ fn reference_screenshots() {
     click(&mut harness, "Layer 1");
     press(&mut harness, Modifiers::SHIFT, Key::F2);
     save(&mut harness, "layer-properties-empty.png");
+    click(&mut harness, "Cancel");
+    menu(&mut harness, "Sprite", "Unique Layer IDs");
+    press(&mut harness, Modifiers::SHIFT, Key::F2);
     click(&mut harness, "Layer color 2");
     type_into(&mut harness, Role::MultilineTextInput, "Text", "Drawn by hand");
     for (index, (name, kind, value)) in

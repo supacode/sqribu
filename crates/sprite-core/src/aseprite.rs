@@ -8,7 +8,7 @@ use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 use crate::{
     Area, BlendMode, Bounds, Color, ColorMode, Direction, Frame, Image, LABEL_COLORS, Layer, LayerKind,
     MAX_INDEXED, MAX_SIZE, MAX_TILES, Pixel, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Tile, Tileset, UserData, canvas::{picture_at, picture_of}, cels::Cels, color_mode::index_pixel, slice::MAX_EXTENT,
+    Tile, Tileset, UserData, Uuid, canvas::{picture_at, picture_of}, cels::Cels, color_mode::index_pixel, slice::MAX_EXTENT,
 };
 
 mod user_data;
@@ -214,6 +214,7 @@ pub fn decode_aseprite(bytes: &[u8]) -> Result<Loaded> {
                 _ => ColorMode::Rgb,
             },
             blend_groups: flags & 2 != 0,
+            layer_ids: flags & 4 != 0,
             ..Sprite::new(1, 1)
         },
         blank: Arc::new(Image::new(width, height)),
@@ -333,6 +334,8 @@ impl Loader {
                 return Ok(());
             }
         };
+        // All zeros stand for none.
+        let id = if self.sprite.layer_ids { Some(data.array()?).filter(|id| *id != [0; 16]) } else { None };
         let is_group = kind == LayerKind::Group;
         self.deepest = level.saturating_add(u16::from(is_group));
 
@@ -374,6 +377,7 @@ impl Loader {
             continuous: flags & 16 != 0 && !is_group,
             background,
             user_data: UserData::default(),
+            id: id.map(Uuid),
         });
         Ok(())
     }
@@ -824,6 +828,7 @@ impl Loader {
             layer.cels = Cels::new(self.blank, self.sprite.frames.len());
             self.sprite.layers.push(layer);
         }
+        self.sprite.settle_layer_ids();
         Loaded {
             sprite: self.sprite,
             unsupported: self.unsupported.into_iter().collect(),
@@ -866,8 +871,8 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
         ColorMode::Indexed { transparent } => Some(transparent),
     };
     put16(&mut out, if transparent.is_some() { 8 } else { 32 });
-    // Layer opacity is valid, and maybe that of groups.
-    put32(&mut out, 1 | u32::from(sprite.blend_groups) << 1);
+    // Layer opacity is valid, and maybe that of groups. Layers may have IDs.
+    put32(&mut out, 1 | u32::from(sprite.blend_groups) << 1 | u32::from(sprite.layer_ids) << 2);
     put16(&mut out, sprite.frames[0].duration_ms);
     out.extend([0; 4 + 4]);
     out.push(transparent.unwrap_or(0));
@@ -1011,6 +1016,9 @@ fn layer_chunk(layer: &Layer) -> Vec<u8> {
     put_string(&mut body, &layer.name);
     if let Some(tileset) = layer.tileset() {
         put32(&mut body, tileset as u32);
+    }
+    if let Some(id) = layer.id {
+        body.extend(id.0);
     }
     chunk(LAYER, &body)
 }
