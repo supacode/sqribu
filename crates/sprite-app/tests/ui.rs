@@ -4197,3 +4197,67 @@ fn recent_files_and_folders_are_in_the_menu() {
     assert!(harness.query_by_role_and_label(Role::Button, "hero.aseprite").is_none());
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+/// Goes to another program and back.
+fn look_away(harness: &mut Harness<'_, Option<App>>) {
+    for focused in [false, true] {
+        harness.input_mut().focused = focused;
+        harness.run();
+    }
+}
+
+#[test]
+fn changes_by_other_programs_are_noticed() {
+    let folder = art_folder("outside");
+    let hero = folder.join("hero.aseprite");
+    let write = |size| {
+        let sprite = sprite_core::Sprite::new(size, size);
+        std::fs::write(&hero, sprite_core::encode_aseprite(&sprite)).unwrap();
+    };
+    let width = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().width();
+    let mut harness = harness();
+    harness.state_mut().as_mut().unwrap().open(hero.clone());
+    harness.run();
+    look_away(&mut harness);
+    assert!(harness.query_by_label("Reload").is_none());
+
+    stroke(&mut harness, (1, 1), (5, 5));
+    write(20);
+    look_away(&mut harness);
+    click(&mut harness, "Reload");
+    assert!(width(&harness) == 20 && !app(&harness).document().is_modified());
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert!(width(&harness) == 16 && app(&harness).document().is_modified());
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    assert_eq!(width(&harness), 20);
+
+    // Keeping it needs saving, which then needs no other question.
+    write(24);
+    look_away(&mut harness);
+    click(&mut harness, "Keep This Version");
+    assert!(width(&harness) == 20 && app(&harness).document().is_modified());
+    look_away(&mut harness);
+    assert!(harness.query_by_label("Reload").is_none());
+    press(&mut harness, Modifiers::COMMAND, Key::S);
+    assert!(!app(&harness).document().is_modified());
+
+    // Tabs in the back wait until they are gone to.
+    new_sprite(&mut harness, "64");
+    write(28);
+    look_away(&mut harness);
+    assert!(harness.query_by_label("Reload").is_none());
+    click(&mut harness, "hero.aseprite");
+    click(&mut harness, "Reload");
+    assert_eq!(width(&harness), 28);
+
+    // Changed while in front: closing and saving goes on after the question.
+    stroke(&mut harness, (1, 1), (5, 5));
+    write(32);
+    press(&mut harness, Modifiers::COMMAND, Key::W);
+    click(&mut harness, "Save changes");
+    click(&mut harness, "Replace");
+    assert!(!tabs(&harness).contains(&"hero.aseprite".to_owned()));
+    let saved = sprite_core::decode_aseprite(&std::fs::read(&hero).unwrap()).unwrap();
+    assert_eq!(saved.sprite.width(), 28);
+    std::fs::remove_dir_all(&folder).unwrap();
+}

@@ -19,6 +19,7 @@ mod menus;
 mod moving;
 mod neighbors;
 mod onion;
+mod outside;
 mod palettes;
 mod projects;
 mod recent;
@@ -68,6 +69,7 @@ use layout::{Layout, Moving, Resizing, Section};
 use menu::Menu;
 use menus::Opening;
 use onion::Onion;
+use outside::{Known, Outside};
 use palettes::{OwnPreset, PaletteChoice};
 use projects::Project;
 use recent::Recent;
@@ -294,6 +296,8 @@ enum Dialog {
     /// The color, text and custom properties of layers.
     UserData(Box<UserDataDialog>),
     Unsaved(Pending),
+    /// The showing sprite's file was changed by something else.
+    Outside(Outside),
     Shortcuts,
     Message(String),
 }
@@ -380,6 +384,8 @@ pub struct App {
     /// The other open ones, in the order of their tabs, and where the showing
     /// one goes among them.
     others: Vec<Project>,
+    /// The project whose file was last looked at for changes by others.
+    looked_outside: Option<u64>,
     position: usize,
     last_id: u64,
     dragged_tab: Option<Id>,
@@ -477,6 +483,7 @@ impl App {
             ctx: ctx.clone(),
             project: Project::placeholder(ctx, 0),
             others: Vec::new(),
+            looked_outside: None,
             position: 0,
             last_id: 0,
             dragged_tab: None,
@@ -666,6 +673,7 @@ impl App {
             .show(ui, |ui| self.top_bar(ui, &mut command));
         self.advance_playback(&ctx);
         self.follow_files(&ctx);
+        self.look_outside(self.drag.is_some() || ctx.input(|i| i.pointer.any_down()));
         self.redraw(&ctx);
         self.around_sections(ui, &mut command);
         let gutter = theme::GUTTER as i8;
@@ -1802,7 +1810,7 @@ impl App {
             Command::PreviousTab => self.step_project(false),
             Command::Quit => self.proceed(Pending::Quit { from: 0 }, ctx),
             Command::Save => {
-                self.save(self.project.path.clone());
+                self.save_own(None);
             }
             Command::SaveAs => {
                 self.save(None);
@@ -2052,35 +2060,28 @@ impl App {
                 return self.fail("open", &path, &e.to_string());
             }
         };
-        if !is_aseprite(&bytes) {
-            match decode_png(&bytes) {
-                Ok(image) => {
-                    self.recent.add_file(&path);
-                    self.add_project(Sprite::from_image(image), Some(path), None);
-                }
-                Err(e) => self.fail("open", &path, &e.to_string()),
-            }
-            return;
+        let (sprite, unsupported) = match decode(&bytes) {
+            Ok(loaded) => loaded,
+            Err(e) => return self.fail("open", &path, &e),
+        };
+        self.recent.add_file(&path);
+        if unsupported.is_empty() {
+            self.add_project(sprite, Some(path), None);
+            self.project.known = Some(Known::new(&bytes));
+        } else {
+            // Without a path, saving cannot overwrite the original.
+            self.explain_copy(&path, &unsupported);
+            self.add_project(sprite, None, Some(copy_name(&path)));
         }
-        match decode_aseprite(&bytes) {
-            Ok(loaded) if loaded.unsupported.is_empty() => {
-                self.recent.add_file(&path);
-                self.add_project(loaded.sprite, Some(path), None);
-            }
-            Ok(loaded) => {
-                self.recent.add_file(&path);
-                // Without a path, saving cannot overwrite the original.
-                let name = format!("{} copy.aseprite", stem(&path));
-                self.message(format!(
-                    "{} was opened as a copy, so your original file stays safe.\n\n\
-                     It uses features {APP_NAME} can't keep yet: {}.",
-                    path.file_name().unwrap_or_default().to_string_lossy(),
-                    loaded.unsupported.join(", ")
-                ));
-                self.add_project(loaded.sprite, None, Some(name));
-            }
-            Err(e) => self.fail("open", &path, &e.to_string()),
-        }
+    }
+
+    fn explain_copy(&mut self, path: &Path, unsupported: &[&'static str]) {
+        self.message(format!(
+            "{} was opened as a copy, so your original file stays safe.\n\n\
+             It uses features {APP_NAME} can't keep yet: {}.",
+            path.file_name().unwrap_or_default().to_string_lossy(),
+            unsupported.join(", ")
+        ));
     }
 
     /// Saves to `path`, or asks where if `None`. Returns whether it was saved.
@@ -2120,8 +2121,13 @@ impl App {
         } else {
             Err("PNG can't hold everything in this sprite. Save as .aseprite, or use Export.".into())
         };
-        match bytes.and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string())) {
-            Ok(()) => {
+        let written = bytes.and_then(|bytes| {
+            std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+            Ok(Known::new(&bytes))
+        });
+        match written {
+            Ok(known) => {
+                self.project.known = Some(known);
                 self.project.doc.mark_saved();
                 self.recent.add_file(&path);
                 self.wrote(&path);
@@ -2207,6 +2213,7 @@ impl App {
                     Dialog::Tag { index, tag } => self.tag_dialog(ui, *index, tag),
                     Dialog::UserData(data) => self.user_data_dialog(ui, data),
                     Dialog::Unsaved(pending) => self.unsaved_dialog(ui, *pending),
+                    Dialog::Outside(about) => self.outside_dialog(ui, *about),
                     Dialog::Shortcuts => self.shortcuts_dialog(ui),
                     Dialog::Message(message) => {
                         ui.label(message.as_str());
@@ -2275,7 +2282,7 @@ impl App {
         ui.add_space(12.0);
         ui.horizontal(|ui| {
             if primary_button(ui, "Save changes").clicked() {
-                if self.save(self.project.path.clone()) {
+                if self.save_own(Some(pending)) {
                     self.proceed(pending, ui.ctx());
                 }
                 return true;
@@ -2376,6 +2383,21 @@ fn tool_hint(ui: &mut egui::Ui, hint: &str) {
 fn has_extension(path: &Path, extensions: &[&str]) -> bool {
     path.extension()
         .is_some_and(|e| extensions.iter().any(|known| e.eq_ignore_ascii_case(known)))
+}
+
+/// Reads a sprite, and names what in it would not be kept when saving.
+fn decode(bytes: &[u8]) -> Result<(Sprite, Vec<&'static str>), String> {
+    if is_aseprite(bytes) {
+        let loaded = decode_aseprite(bytes).map_err(|e| e.to_string())?;
+        return Ok((loaded.sprite, loaded.unsupported));
+    }
+    let image = decode_png(bytes).map_err(|e| e.to_string())?;
+    Ok((Sprite::from_image(image), Vec::new()))
+}
+
+/// For what cannot be saved to its own file.
+fn copy_name(path: &Path) -> String {
+    format!("{} copy.aseprite", stem(path))
 }
 
 fn stem(path: &Path) -> String {

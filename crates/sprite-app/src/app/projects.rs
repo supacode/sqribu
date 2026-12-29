@@ -20,6 +20,7 @@ use super::{
     export::{GifSettings, SheetSettings},
     menu::{Entry, Menu},
     onion::OnionKey,
+    outside::Known,
     select::Outline,
     tiles::Atlas,
     timeline::{Playback, Thumbnails},
@@ -41,6 +42,8 @@ pub(super) struct Project {
     id: u64,
     pub(super) doc: Document,
     pub(super) path: Option<PathBuf>,
+    /// What is in that file, as far as this app knows.
+    pub(super) known: Option<Known>,
     /// Suggested file name while there is no path.
     pub(super) name: String,
     /// Whether it was only made because there has to be one. Opening something
@@ -85,6 +88,7 @@ impl Project {
             canvas: Canvas::new(ctx, doc.sprite()),
             doc,
             path,
+            known: None,
             name,
             placeholder: false,
             thumbnails: Thumbnails::default(),
@@ -121,6 +125,19 @@ impl Project {
     pub(super) fn file_name(&self) -> String {
         let name = self.path.as_deref().and_then(Path::file_name);
         name.map_or(self.name.clone(), |n| n.to_string_lossy().into_owned())
+    }
+
+    pub(super) fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// Lets go of what points into the sprite, before another one replaces it.
+    pub(super) fn forget_places(&mut self) {
+        self.corners = None;
+        self.last_point = None;
+        self.slice = None;
+        self.cels = None;
+        self.layers = None;
     }
 
     fn is_unused(&self) -> bool {
@@ -207,7 +224,7 @@ impl App {
     }
 
     /// Finishes what only makes sense while the current sprite is showing.
-    fn leave_project(&mut self) {
+    pub(super) fn leave_project(&mut self) {
         self.end_drag();
         self.rename = None;
         self.reorder = None;
