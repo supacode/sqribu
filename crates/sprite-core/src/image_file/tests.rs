@@ -18,6 +18,13 @@ fn artwork() -> Document {
     doc
 }
 
+/// Without holes, and with opaque colors only.
+fn solid() -> Document {
+    let image = artwork().sprite().flatten(0);
+    let image = image.map(|color| if color[3] == 255 { color } else { [1, 2, 3, 255] });
+    Document::from_sprite(Sprite::from_image(image))
+}
+
 fn open(bytes: &[u8]) -> Sprite {
     decode_image(bytes, "").unwrap().1.sprite
 }
@@ -32,7 +39,9 @@ fn files() -> Vec<(&'static str, Vec<u8>)> {
     indexed.convert_to_indexed();
     let mut files = vec![
         ("gif", encode_gif(artwork().sprite(), &[0], &GifOptions::default()).unwrap()),
+        ("bmp", ImageFormat::Bmp.encode(solid().sprite()).unwrap()),
         ("png", ImageFormat::Png.encode(indexed.sprite()).unwrap()),
+        ("tga", ImageFormat::Tga.encode(indexed.sprite()).unwrap()),
     ];
     let extension = |format: ImageFormat| format.extensions()[0];
     files.extend(writable().map(|format| (extension(format), format.encode(artwork().sprite()).unwrap())));
@@ -42,7 +51,7 @@ fn files() -> Vec<(&'static str, Vec<u8>)> {
 #[test]
 fn colors_come_back_from_every_format_that_can_be_saved() {
     for format in writable() {
-        for sprite in [artwork(), Document::new(3, 2)].map(|doc| doc.sprite().clone()) {
+        for sprite in [artwork(), solid(), Document::new(3, 2)].map(|doc| doc.sprite().clone()) {
             assert!(format.can_hold(&sprite));
             let bytes = format.encode(&sprite).unwrap();
             let (found, loaded) = decode_image(&bytes, format.extensions()[0]).unwrap();
@@ -58,11 +67,17 @@ fn indexed_sprites_keep_their_palette() {
     let mut doc = artwork();
     doc.convert_to_indexed();
     let sprite = doc.sprite();
-    assert_eq!(&open_as(&ImageFormat::Png.encode(sprite).unwrap(), ImageFormat::Png), sprite);
+    for format in [ImageFormat::Png, ImageFormat::Tga] {
+        let again = open_as(&format.encode(sprite).unwrap(), format);
+        assert_eq!(&again, sprite, "{format:?}");
+    }
+    assert!(!ImageFormat::Qoi.can_hold(sprite) && !ImageFormat::Bmp.can_hold(sprite));
+    let error = ImageFormat::Bmp.encode(sprite).unwrap_err();
+    assert!(error.to_string().contains("BMP can't hold everything"));
 }
 
 #[test]
-fn small_palettes_come_back() {
+fn small_palettes_come_back_from_all_formats_with_palettes() {
     for count in [1, 2, 3, 16, 17, 255, 256] {
         let palette: Vec<Color> = (0..count).map(|i| [i as u8, 255 - i as u8, 9, 255]).collect();
         // The last ones are not used, or there would be no room for transparency.
@@ -71,14 +86,16 @@ fn small_palettes_come_back() {
         assert!(sprite.is_indexed());
         let added = usize::from(count < 256);
         assert_eq!(sprite.palette().len(), count + added);
-        let bytes = ImageFormat::Png.encode(&sprite).unwrap();
-        let again = open_as(&bytes, ImageFormat::Png);
-        assert_eq!(again.flatten(0), sprite.flatten(0), "{count}");
-        assert!(again.is_indexed());
-        // Nothing is added to the file, however often it is saved.
-        assert_eq!(ImageFormat::Png.encode(&again).unwrap(), bytes, "{count}");
-        if count < 256 {
-            assert_eq!(again, sprite, "{count}");
+        for format in [ImageFormat::Png, ImageFormat::Tga, ImageFormat::Bmp] {
+            let bytes = format.encode(&sprite).unwrap();
+            let again = open_as(&bytes, format);
+            assert_eq!(again.flatten(0), sprite.flatten(0), "{format:?} with {count}");
+            assert!(again.is_indexed());
+            // Nothing is added to the file, however often it is saved.
+            assert_eq!(format.encode(&again).unwrap(), bytes, "{format:?} with {count}");
+            if count < 256 {
+                assert_eq!(again, sprite, "{format:?} with {count}");
+            }
         }
     }
 }
@@ -103,11 +120,72 @@ fn full_palettes_without_transparency_become_colors() {
 fn only_flat_sprites_can_be_held() {
     let mut doc = artwork();
     assert!(writable().all(|format| format.can_hold(doc.sprite())));
-    assert!(ImageFormat::ALL.iter().filter(|format| format.can_hold(doc.sprite())).count() == 1);
+    assert!(ImageFormat::ALL.iter().filter(|format| format.can_hold(doc.sprite())).count() == 4);
     assert_eq!(ImageFormat::Gif.encode(doc.sprite()), Err(ImageError::CannotWrite(ImageFormat::Gif)));
     doc.add_frame(false);
     assert!(!writable().any(|format| format.can_hold(doc.sprite())));
-    assert_eq!(ImageFormat::Png.encode(doc.sprite()), Err(ImageError::CannotHold(ImageFormat::Png)));
+    assert_eq!(ImageFormat::Qoi.encode(doc.sprite()), Err(ImageError::CannotHold(ImageFormat::Qoi)));
+}
+
+#[test]
+fn packed_and_flipped_tga() {
+    let mut header = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 24, 0];
+    let rows = [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4];
+    let first = |header: &[u8]| {
+        let bytes = [header, &rows].concat();
+        open_as(&bytes, ImageFormat::Tga).flatten(0).pixels().iter().map(|pixel| pixel[0]).collect::<Vec<_>>()
+    };
+    // From the bottom, then from the top, and from the right.
+    assert_eq!(first(&header), [3, 4, 1, 2]);
+    header[17] = 0x20;
+    assert_eq!(first(&header), [1, 2, 3, 4]);
+    header[17] = 0x10;
+    assert_eq!(first(&header), [4, 3, 2, 1]);
+    // Anything may be in a TGA, but not everything is one.
+    assert_eq!(decode_image(b"hello there, this is some text", "tga").unwrap_err(), ImageError::Unreadable(ImageFormat::Tga));
+}
+
+fn bmp(bits: u16, compression: u32, size: (i32, i32), palette: &[Color], data: &[u8]) -> Vec<u8> {
+    let mut out = b"BM".to_vec();
+    let start = 54 + palette.len() as u32 * 4;
+    for number in [0, 0, start, 40, size.0 as u32, size.1 as u32] {
+        out.extend(number.to_le_bytes());
+    }
+    out.extend([1, 0]);
+    out.extend(bits.to_le_bytes());
+    for number in [compression, 0, 0, 0, palette.len() as u32, 0] {
+        out.extend(number.to_le_bytes());
+    }
+    out.extend(palette.iter().flat_map(|[r, g, b, _]| [*b, *g, *r, 0]));
+    out.extend(data);
+    out
+}
+
+#[test]
+fn bitmaps_of_other_programs() {
+    let palette = [RED, BLUE, [9, 9, 9, 255]];
+    let numbers = |bytes: &[u8]| {
+        let sprite = open(bytes);
+        sprite.layers()[0].cel(0).pixels().iter().map(|pixel| pixel[0]).collect::<Vec<_>>()
+    };
+    // From the bottom and from the top.
+    let data = [0b0100_0000, 0, 0, 0, 0b1100_0000, 0, 0, 0];
+    assert_eq!(numbers(&bmp(1, 0, (2, 2), &palette[..2], &data)), [1, 1, 0, 1]);
+    assert_eq!(numbers(&bmp(1, 0, (2, -2), &palette[..2], &data)), [0, 1, 1, 1]);
+    // Runs, single ones, a jump and the end.
+    let runs = [3, 1, 0, 0, 0, 3, 2, 1, 2, 0, 0, 2, 1, 1, 1, 2, 0, 1];
+    assert_eq!(numbers(&bmp(8, 1, (4, 3), &palette, &runs)), [0, 0, 0, 0, 2, 1, 2, 0, 1, 1, 1, 0]);
+    let runs = [3, 0x12, 0, 0, 0, 3, 0x21, 0x20, 0, 1];
+    assert_eq!(numbers(&bmp(4, 2, (4, 2), &palette, &runs)), [2, 1, 2, 0, 1, 2, 1, 0]);
+    // Without any opacity it is not meant.
+    let sprite = open(&bmp(32, 0, (2, 1), &[], &[1, 2, 3, 0, 4, 5, 6, 0]));
+    assert_eq!(sprite.flatten(0).pixels(), [[3, 2, 1, 255], [6, 5, 4, 255]]);
+    let sprite = open(&bmp(32, 0, (2, 1), &[], &[1, 2, 3, 0, 4, 5, 6, 80]));
+    assert_eq!(sprite.flatten(0).get(1, 0), Some([6, 5, 4, 80]));
+    let masks = [0, 0xF8, 0, 0, 0xE0, 7, 0, 0, 0x1F, 0, 0, 0, 0xE0, 7, 0x1F, 0];
+    let mut bytes = bmp(16, 3, (2, 1), &[], &masks);
+    bytes[10] = 66;
+    assert_eq!(open(&bytes).flatten(0).pixels(), [[0, 255, 0, 255], BLUE]);
 }
 
 fn durations(sprite: &Sprite) -> Vec<u16> {
@@ -227,6 +305,10 @@ fn half_a_file_is_an_error() {
 #[test]
 fn huge_images_are_refused() {
     let huge = |result: Result<(ImageFormat, Loaded)>| matches!(result, Err(ImageError::TooLarge { .. }));
+    assert!(huge(decode_image(&bmp(24, 0, (5000, 2), &[], &[]), "")));
+    assert!(huge(decode_image(&bmp(24, 0, (i32::MAX, i32::MIN), &[], &[]), "")));
+    assert!(huge(decode_image(b"qoif\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x04\0", "")));
+    assert!(huge(decode_image(&[0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 32, 0], "tga")));
     let mut wide = gif(&[(0, &[1], 1, None)]);
     wide[7] = 0x20;
     assert!(huge(decode_image(&wide, "")));

@@ -1,8 +1,11 @@
 //! Pictures in files of other programs: what they open as, and which sprites
 //! they can hold.
 
+mod bmp;
 mod gif;
+mod qoi;
 mod reader;
+mod tga;
 
 use std::{fmt, sync::Arc};
 
@@ -18,6 +21,9 @@ const MAX_PIXELS: u64 = 1 << 27;
 pub enum ImageFormat {
     Png,
     Gif,
+    Bmp,
+    Tga,
+    Qoi,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -29,6 +35,8 @@ pub enum ImageError {
     Damaged,
     TooLarge { width: u32, height: u32 },
     TooLong,
+    /// A rare kind of the format.
+    Unsupported(&'static str),
     /// What the decoder says about it.
     Other(String),
     /// Something in the sprite would get lost.
@@ -46,6 +54,7 @@ impl fmt::Display for ImageError {
                 write!(f, "The image is {width}×{height}; the limit is {MAX_SIZE}×{MAX_SIZE}.")
             }
             Self::TooLong => f.write_str("The animation is too large to be opened."),
+            Self::Unsupported(what) => write!(f, "Images with {what} can't be opened."),
             Self::Other(error) => f.write_str(error),
             Self::CannotHold(format) => write!(
                 f,
@@ -75,12 +84,15 @@ impl From<PngError> for ImageError {
 type Result<T> = std::result::Result<T, ImageError>;
 
 impl ImageFormat {
-    pub const ALL: [Self; 2] = [Self::Png, Self::Gif];
+    pub const ALL: [Self; 5] = [Self::Png, Self::Gif, Self::Bmp, Self::Tga, Self::Qoi];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Png => "PNG",
             Self::Gif => "GIF",
+            Self::Bmp => "BMP",
+            Self::Tga => "TGA",
+            Self::Qoi => "QOI",
         }
     }
 
@@ -88,6 +100,9 @@ impl ImageFormat {
         match self {
             Self::Png => &["png"],
             Self::Gif => &["gif"],
+            Self::Bmp => &["bmp"],
+            Self::Tga => &["tga"],
+            Self::Qoi => &["qoi"],
         }
     }
 
@@ -96,18 +111,20 @@ impl ImageFormat {
         Self::ALL.into_iter().find(|format| format.extensions().iter().any(is_one))
     }
 
-    /// Goes by how the file starts.
+    /// Goes by how the file starts. TGA files have nothing to tell them by.
     fn recognize(bytes: &[u8]) -> Option<Self> {
         Some(match bytes {
             [0x89, b'P', b'N', b'G', ..] => Self::Png,
             [b'G', b'I', b'F', b'8', ..] => Self::Gif,
+            [b'B', b'M', ..] => Self::Bmp,
+            [b'q', b'o', b'i', b'f', ..] => Self::Qoi,
             _ => return None,
         })
     }
 
     /// Whether sprites can be saved in it.
     pub fn can_write(self) -> bool {
-        self == Self::Png
+        matches!(self, Self::Png | Self::Bmp | Self::Tga | Self::Qoi)
     }
 
     /// Whether nothing of the artwork would get lost by saving in it.
@@ -115,7 +132,20 @@ impl ImageFormat {
         if !self.can_write() || !sprite.is_flat() {
             return false;
         }
-        !sprite.is_indexed() || sprite.palette.len() <= MAX_INDEXED
+        let ColorMode::Indexed { transparent } = sprite.color_mode else {
+            return true;
+        };
+        let fits = sprite.palette.len() <= MAX_INDEXED;
+        match self {
+            Self::Qoi => false,
+            // Colors of its palette are always opaque.
+            Self::Bmp => {
+                let others = sprite.palette.iter().enumerate().filter(|(index, _)| *index != usize::from(transparent));
+                let mut pixels = sprite.layers[0].cel(0).pixels().iter();
+                fits && others.into_iter().all(|(_, color)| color[3] == 255) && pixels.all(|pixel| pixel[3] != 0)
+            }
+            _ => fits,
+        }
     }
 
     pub fn encode(self, sprite: &Sprite) -> Result<Vec<u8>> {
@@ -126,9 +156,22 @@ impl ImageFormat {
             return Err(ImageError::CannotHold(self));
         }
         if let ColorMode::Indexed { transparent } = sprite.color_mode {
-            return Ok(png_io::encode_numbers(&Numbers::of(sprite, transparent))?);
+            let picture = Numbers::of(sprite, transparent);
+            return match self {
+                Self::Png => Ok(png_io::encode_numbers(&picture)?),
+                Self::Bmp => Ok(bmp::encode_numbers(&picture)),
+                Self::Tga => Ok(tga::encode_numbers(&picture)),
+                _ => Err(ImageError::CannotHold(self)),
+            };
         }
-        Ok(encode_png(&sprite.flatten(0))?)
+        let image = sprite.flatten(0);
+        match self {
+            Self::Png => Ok(encode_png(&image)?),
+            Self::Bmp => Ok(bmp::encode(&image)),
+            Self::Tga => Ok(tga::encode(&image)),
+            Self::Qoi => Ok(qoi::encode(&image)),
+            _ => Err(ImageError::CannotWrite(self)),
+        }
     }
 
     /// Reads up to `most` frames.
@@ -143,6 +186,9 @@ impl ImageFormat {
                 picture.into_sprite()
             }
             Self::Gif => gif::decode(bytes, most)?,
+            Self::Bmp => bmp::decode(bytes)?.into_sprite(),
+            Self::Tga => tga::decode(bytes)?.into_sprite(),
+            Self::Qoi => qoi::decode(bytes)?.into_sprite(),
         };
         Ok(Loaded { sprite, unsupported })
     }
@@ -151,13 +197,14 @@ impl ImageFormat {
 /// The format of a file, by what is in it or else by its extension.
 fn format_of(bytes: &[u8], extension: &str) -> Result<ImageFormat> {
     match (ImageFormat::recognize(bytes), ImageFormat::from_extension(extension)) {
-        (Some(format), _) => Ok(format),
+        (Some(format), _) | (None, Some(format @ ImageFormat::Tga)) => Ok(format),
         (None, Some(format)) => Err(ImageError::Unreadable(format)),
         (None, None) => Err(ImageError::Unknown),
     }
 }
 
-/// Reads an image of any format, whatever its extension says.
+/// Reads an image of any format. The extension only matters where the contents
+/// do not tell.
 pub fn decode_image(bytes: &[u8], extension: &str) -> Result<(ImageFormat, Loaded)> {
     let format = format_of(bytes, extension)?;
     Ok((format, format.decode(bytes, MAX_FRAMES)?))
@@ -179,6 +226,14 @@ fn checked(width: u32, height: u32) -> Result<(u32, u32)> {
     Ok((width, height))
 }
 
+/// Some programs leave the opacity at 0 everywhere, when they mean that there is
+/// none. A picture without any color is just empty.
+fn fix_opacity(colors: &mut [Color]) {
+    if colors.iter().all(|color| color[3] == 0) && colors.iter().any(|color| *color != TRANSPARENT) {
+        colors.iter_mut().for_each(|color| color[3] = 255);
+    }
+}
+
 /// A picture as it is in a file.
 pub(crate) enum Picture {
     Colors(Image),
@@ -187,6 +242,10 @@ pub(crate) enum Picture {
 }
 
 impl Picture {
+    pub(crate) fn colors((width, height): (u32, u32), pixels: Vec<Color>) -> Self {
+        Self::Colors(Image::from_pixels(width, height, pixels))
+    }
+
     /// The first palette entry that is transparent becomes the one for that.
     pub(crate) fn indexed((width, height): (u32, u32), numbers: &[u8], palette: Vec<Color>) -> Self {
         let clear = palette.iter().take(MAX_INDEXED).position(|color| color[3] == 0);

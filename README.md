@@ -8,14 +8,15 @@ lines, curves, rectangles, ellipses, contours, polygons, gradients, blur, jumble
 
 ## Files
 
-Sprites are saved as `.aseprite`, so they open in Aseprite too. PNG files can be
-opened, and saved as long as they have one layer and one frame.
+Sprites are saved as `.aseprite`, so they open in Aseprite too. PNG, BMP, TGA
+and QOI files can be opened, and saved as long as they have one layer and one frame.
 GIF files can only be opened, so saving asks for a new file.
 Animated ones keep their frames and durations. Any frame, or all
 of them as a sprite sheet, can be exported as PNG.
 
 Images with a palette, such as indexed PNG files, open as indexed sprites. Indexed sprites
-are saved with their palette as PNG.
+are saved with their palette as PNG, or as BMP and TGA. BMP can't have transparent
+pixels then, and QOI has no palette, so saving asks for another file in those cases.
 
 Files using features Sprite does not have yet (grayscale color, custom properties
 of tilesets or the sprite, animation in PNG files, and so on) open as a copy, which protects the original.
@@ -31,7 +32,7 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Tabs**: every sprite opens in its own tab, with its own undo history. Drag
   tabs to reorder them; the middle mouse button closes them. A dot marks unsaved
   changes.
-- **Folders**: File → Open Folder (Cmd Shift O) lists the sprites, PNG and GIF files, and palettes
+- **Folders**: File → Open Folder (Cmd Shift O) lists the sprites, images and palettes
   of a project in the Files section, with small pictures. Any folder will do, and nothing
   is added to it. Click a sprite to look at it, or a palette to use its colors in the open
   sprite. A sprite you only look at has its name in italics, and the next one takes its
@@ -100,7 +101,7 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Background**: "Convert to Background" in the Layer menu turns a layer into one
   without holes, below all others. Whatever is erased, moved away or added to the canvas
   gets the right color there. It cannot be moved or blended, until it is converted back.
-- **References**: "New Reference Layer…" adds a picture (PNG, GIF or Aseprite) to go by while
+- **References**: "New Reference Layer…" adds a picture (any file that opens) to go by while
   drawing, on all frames. It keeps its own resolution and is not part of the artwork, so
   it is not exported. With the move tool, drag it to move it and its corners to scale it.
 - **Tilemaps**: a tilemap layer is drawn on in two ways. "Pixels" changes the
