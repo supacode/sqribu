@@ -39,6 +39,9 @@ pub(super) fn with<R>(use_it: impl FnOnce(&mut App) -> mlua::Result<R>) -> mlua:
     // there, which its closure can't use otherwise. There is only one reference made
     // of it at a time, as the pointer is gone until this one ends.
     let app = unsafe { &mut *app };
+    if app.scripts.signals.watch.ends.take() {
+        return Err(mlua::Error::runtime("Stopped"));
+    }
     let result = use_it(app);
     app.notice_events_of_script();
     result

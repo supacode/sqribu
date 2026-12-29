@@ -263,6 +263,8 @@ impl App {
     /// are one script for the user, who may allow it things: its `folder` with this
     /// `content`. Without that it has to ask each time.
     pub(in crate::app) fn start_plugin(&mut self, title: &str, number: u64, folder: PathBuf, content: Option<String>, sources: Vec<(String, Vec<u8>)>, preferences: Option<Vec<u8>>) -> Option<u64> {
+        // The debugger can show them before they have stopped anywhere.
+        sources.iter().for_each(|(name, source)| self.keep_source(name, &String::from_utf8_lossy(source)));
         let start = || -> mlua::Result<(Function, MultiValue)> {
             let real = access::real(&folder)?;
             // The number is no content that anything has, now or in the next run.
@@ -333,6 +335,8 @@ impl App {
         let end = Instant::now() + limit;
         // Another one may be on a break.
         let (stop, until) = (signals.stop.take(), signals.until.take());
+        // The debugger would keep it from ending.
+        let holds = signals.watch.hold(true);
         let windows = self.scripts.windows.len();
         signals.end.set(Some(end));
         let run = || -> mlua::Result<R> {
@@ -362,6 +366,7 @@ impl App {
         };
         let result = { run }();
         signals.end.set(None);
+        signals.watch.hold(holds);
         let was_too_long = signals.stop.replace(stop);
         signals.until.set(until);
         signals.on_break.set(false);

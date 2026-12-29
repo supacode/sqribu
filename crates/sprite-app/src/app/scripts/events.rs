@@ -362,7 +362,8 @@ impl App {
     /// Has the listeners of all that has happened run next.
     pub(super) fn queue_listeners(&mut self) {
         self.scripts.signals.tells.set(false);
-        if !self.scripts.heard.is_waiting() {
+        // They wait as well for a script that the debugger has stopped.
+        if !self.scripts.heard.is_waiting() || self.scripts.debugger.stopped.is_some() {
             return;
         }
         let mut runs = Vec::new();
@@ -421,7 +422,8 @@ impl App {
     pub(in crate::app) fn run_told(&mut self, command: Command, ctx: &eframe::egui::Context) {
         let events = &mut self.scripts.heard;
         let name = (!events.listeners.is_empty()).then(|| commands::name_of(command)).flatten();
-        let Some(name) = name.filter(|_| events.hears(About::App, Kind::BeforeCommand)) else {
+        let waits = self.scripts.debugger.stopped.is_some();
+        let Some(name) = name.filter(|_| events.hears(About::App, Kind::BeforeCommand) && !waits) else {
             self.run(command, ctx);
             return self.scripts.heard.ran(name);
         };

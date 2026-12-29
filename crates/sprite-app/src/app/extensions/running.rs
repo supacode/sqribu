@@ -286,7 +286,9 @@ impl App {
         };
         let running = &self.extensions.scripted.running[place];
         let (number, title, lua) = (running.number, running.title.clone(), running.lua);
-        for exit in running.exits.clone() {
+        let exits = running.exits.clone();
+        lua.into_iter().for_each(|lua| self.end_stopped(lua));
+        for exit in exits {
             if let Err(problem) = self.say_farewell(number, &exit, FAREWELL) {
                 self.scripts.print(format!("{title}: {problem}"), true);
             }
@@ -517,6 +519,59 @@ mod tests {
         settle(&mut app);
         let text = printed(&mut app);
         assert!(text.contains("The one: __pref.lua:1:") && text.ends_with("one\tnil\tnil"), "{text}");
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn the_debugger_stops_in_extensions() {
+        let script = "function init(plugin)
+               plugin:newCommand{ id='Go', title='Go', onclick=function()
+                 print('begins')
+                 print('ends')
+               end, onenabled=function()
+                 return coroutine.wrap(function()
+                   return true
+                 end)()
+               end }
+             end
+             function exit()
+               print('bye')
+             end";
+        let (mut app, folder) = with("debugger", &[("one", script)]);
+        let chunk = app.scripts.debugger.known_files().into_iter().find(|chunk| chunk.ends_with("main.lua")).unwrap();
+        app.toggle_debugger();
+        app.scripts.debugger.show(&chunk, None);
+        // In what has to end at once it does not stop.
+        [4, 7, 12].into_iter().for_each(|line| app.toggle_breakpoint(line));
+        app.ask_extensions();
+        assert!(app.scripts.debugger.stopped.is_none() && app.extensions.scripted.commands().all(|command| command.enabled));
+        let go = |app: &mut App| {
+            let place = app.extensions.scripted.command_named("Go").unwrap().place;
+            app.run_extension_command(place);
+            (0..20).for_each(|_| app.follow_scripts(&app.ctx.clone()));
+        };
+        go(&mut app);
+        assert_eq!(app.scripts.debugger.frame().map(|frame| frame.line), Some(4));
+        // Turning it off ends the script, and nothing of it is left.
+        app.turn_extension("one", false);
+        assert!(app.scripts.is_idle() && !app.scripts.debugger.known_files().is_empty());
+        assert_eq!(printed(&mut app), "begins\nStopped\nbye");
+
+        app.turn_extension("one", true);
+        settle(&mut app);
+        go(&mut app);
+        app.go_on_debugging(scripts::Next::Continue);
+        settle(&mut app);
+        assert_eq!(printed(&mut app), "begins\nends");
+
+        // It also stops where a start goes wrong.
+        app.turn_extension("one", false);
+        fs::write(folder.join("one/main.lua"), "function init()\n  error('no')\nend").unwrap();
+        app.turn_extension("one", true);
+        (0..20).for_each(|_| app.follow_scripts(&app.ctx.clone()));
+        assert_eq!(app.scripts.debugger.stopped.as_ref().map(|stopped| &stopped.why).cloned().map(|why| matches!(why, scripts::Why::Error(text) if text.contains("no"))), Some(true));
+        app.turn_extension("one", false);
+        assert!(app.scripts.is_idle());
         fs::remove_dir_all(folder).unwrap();
     }
 

@@ -122,7 +122,7 @@ impl App {
             } else if said.is_some() || frames > PATIENCE {
                 let owner = access::number_of(&run.lua());
                 self.scripts.clipboard.said = Some((owner, said.clone().unwrap_or_default()));
-                self.scripts.ready.push_front(run);
+                self.scripts.queue_first(run);
                 continue;
             }
             self.scripts.clipboard.waiting.push((run, frames + 1));

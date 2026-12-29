@@ -650,6 +650,15 @@ Scripts in Lua work on the sprite and on Sprite itself.
   itself then, or with File → Scripts → Console. Errors say in which line they are. The field
   below runs a line of Lua and shows what it comes to, and the arrow keys bring back earlier
   ones. It can be copied, cleared, moved and resized.
+- **Debugger**: File → Scripts → Debugger opens a window that goes through scripts line by line.
+  While it is on, scripts stop at their first line, at breakpoints, which are set beside a line,
+  and at errors that they don't catch. Continue, Step Into, Step Over, Step Out and Stop go on
+  from there, and Pause stops one that is running. The window shows the functions that have
+  called each other, and the variables of each, with what is in tables and objects. The field
+  below runs Lua at that place, which can read and change the variables: `count = 0`. Everything
+  else of Sprite can be used meanwhile, but other scripts wait. Breakpoints stay until Sprite is
+  closed. Within functions that something like `table.sort` calls, scripts can't stop; the
+  console says so.
 - **One line of Lua**: type it after a `@` in Run Command (Ctrl Space), such as
   `@app.sprite.width`.
 - **Commands**: `app.command.SpriteSize{ ui=false, width=64, height=64 }` does what the menus do,

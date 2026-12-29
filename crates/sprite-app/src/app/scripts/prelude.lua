@@ -59,6 +59,49 @@ function pcall(...)
   return unlessStopped(host.catch(...))
 end
 
+-- For the debugger, while that is on: which coroutine goes on, and what went wrong
+-- while the functions that have called each other are still there.
+local plainResume = resume
+local isWatched = false
+
+local function noteProblem(thread, ok, problem, ...)
+  if not ok and isWatched then host.note(problem, false, thread) end
+  return ok, problem, ...
+end
+
+function host.debug(on)
+  isWatched = on
+  resume = not on and plainResume or function(thread, ...)
+    if not host.watch(thread) then return plainResume(thread, ...) end
+    return noteProblem(thread, plainResume(thread, ...))
+  end
+end
+
+local close = coroutine.close
+
+function coroutine.close(thread)
+  if isWatched then host.watch(thread) end
+  return close(thread)
+end
+
+-- Calls a function of a script like `host.catch`. If it `ends` there, the script does not
+-- get to know of an error.
+function host.try(ends, f, ...)
+  if not isWatched then return host.catch(f, ...) end
+  return readable(catchWith(f, function(problem)
+    if isWatched then host.note(problem, ends) end
+    return problem
+  end, ...))
+end
+
+function host.watched(f)
+  return function(...)
+    local results = pack(host.try(true, f, ...))
+    if not results[1] then error(results[2], 0) end
+    return unpack(results, 2, results.n)
+  end
+end
+
 function xpcall(f, handler, ...)
   return unlessStopped(catchWith(f, function(problem)
     if host.is_stopping() then return problem end
@@ -81,7 +124,7 @@ function app.transaction(label, f)
   if f == nil then label, f = nil, label end
   if type(f) ~= "function" then error("app.transaction() needs a function", 2) end
   local group = host.start_group()
-  local results = pack(host.catch(f))
+  local results = pack(host.try(false, f))
   host.end_group(group, results[1], label)
   if not results[1] then error(results[2], 0) end
   return unpack(results, 2, results.n)
@@ -96,7 +139,7 @@ end
 -- the event.
 function host.tell(listener, event)
   if event.tileIndex and event.layer then event.tileset = event.layer.tileset end
-  local ok, problem = pcall(listener, event)
+  local ok, problem = host.try(true, listener, event)
   if host.is_stopping() then error(problem, 0) end
   if not ok then host.print_error(problem) end
 end
@@ -196,7 +239,8 @@ end
 -- Starts the scripts of an extension. If one fails, the others still get their turn.
 function host.start_plugin(plugin, title, preferences, sources)
   local function try(f, ...)
-    local ok, problem = pcall(f, ...)
+    local ok, problem = host.try(true, f, ...)
+    if host.is_stopping() then error(problem, 0) end
     if not ok then host.print_error(title .. ": " .. tostring(problem)) end
     return ok, problem
   end
@@ -288,8 +332,33 @@ WebSocket = guarded(host.new_socket)
 -- ends, or the same would be said again and again.
 function host.receive(socket, f, ...)
   if not host.socket_listens(socket) then return end
-  local ok, problem = host.catch(f, ...)
+  local ok, problem = host.try(true, f, ...)
   if ok then return end
   host.stop_socket(socket)
   error(problem, 0)
+end
+
+-- What is typed at a script that has stopped finds its variables, and can set them.
+function host.scope(known, set, globals)
+  return setmetatable({}, {
+    __index = function(_, name)
+      local held = known[name]
+      if held then return held[1] end
+      return globals[name]
+    end,
+    __newindex = function(_, name, value)
+      local held = known[name]
+      if not held then globals[name] = value return end
+      held[1] = value
+      set(name, value)
+    end,
+    __metatable = false,
+  })
+end
+
+function host.evaluate(line)
+  local results = pack(line())
+  if results.n == 0 then return end
+  for i = 1, results.n do results[i] = tostring(results[i]) end
+  host.evaluated(table.concat(results, "\t"))
 end

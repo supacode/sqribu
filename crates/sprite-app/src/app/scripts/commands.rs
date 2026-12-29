@@ -73,7 +73,7 @@ const COMMANDS: &[(&str, Does)] = &[
     ("CopyTiles", Calls(changing::copy_tiles)),
     ("CropSprite", Calls(changing::crop)),
     ("Cut", Calls(changing::cut)),
-    ("Debugger", Missing),
+    ("Debugger", Shows(Command::ToggleDebugger)),
     ("DeselectMask", Is(Command::Deselect)),
     ("Despeckle", Calls(effects::despeckle)),
     ("DeveloperConsole", Shows(Command::ToggleConsole)),
@@ -228,7 +228,7 @@ const COMMANDS: &[(&str, Does)] = &[
 
 /// Those that there needs to be no sprite for.
 const WITHOUT_SPRITE: &[&str] = &[
-    "AdvancedMode", "ChangeBrush", "ChangeColor", "ClearRecentFiles", "ContiguousFill", "DeveloperConsole", "DiscardBrush",
+    "AdvancedMode", "ChangeBrush", "ChangeColor", "ClearRecentFiles", "ContiguousFill", "Debugger", "DeveloperConsole", "DiscardBrush",
     "Exit", "FullscreenMode", "KeyboardShortcuts", "NewFile", "OpenFile", "OpenScriptFolder", "Options", "PixelPerfectMode",
     "Refresh", "ReopenClosedFile", "RunCommand", "RunScript", "SetColorSelector", "SetInkType", "SetPaletteEntrySize",
     "SwapCheckerboardColors", "SwitchColors", "Timeline",

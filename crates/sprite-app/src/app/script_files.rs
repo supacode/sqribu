@@ -71,6 +71,20 @@ impl ScriptFiles {
         found
     }
 
+    /// Where all scripts of the folder are.
+    pub(super) fn paths(&self) -> impl Iterator<Item = PathBuf> {
+        let there = self.folder.iter().flat_map(|folder| {
+            let names = self.names.iter().enumerate().filter(|(place, _)| self.is_there(*place));
+            names.map(|(_, name)| files::join(folder, Path::new(name)))
+        });
+        there.collect::<Vec<_>>().into_iter()
+    }
+
+    /// The one that has run last.
+    pub(super) fn last(&self) -> Option<PathBuf> {
+        self.last.clone()
+    }
+
     fn is_there(&self, place: usize) -> bool {
         fn has(folder: &Folder, place: usize) -> bool {
             folder.scripts.contains(&place) || folder.folders.iter().any(|folder| has(folder, place))
@@ -121,6 +135,7 @@ impl App {
         self.item(&mut menu, Command::RunScriptFile);
         self.item(&mut menu, Command::RunLastScript);
         self.check_item(&mut menu, self.scripts.console.open, Command::ToggleConsole);
+        self.check_item(&mut menu, self.scripts.debugger.open, Command::ToggleDebugger);
         menu.separator();
         self.item(&mut menu, Command::OpenScriptsFolder);
         self.item(&mut menu, Command::RescanScripts);
