@@ -5,6 +5,18 @@ const RED: Color = [255, 0, 0, 255];
 const BLUE: Color = [0, 0, 255, 255];
 const FAINT: Color = [10, 200, 30, 90];
 
+/// 8×8 pixels in one color, more or less.
+const JPEG: &str = "ffd8ffe000104a46494600010100000100010000ffdb0043000d090a0b0a080d0b0a0b0e0e0d0f13201513121213271c1e17202e\
+    2931302e292d2c333a4a3e333646372c2d405741464c4e525352323e5a615a50604a51524fffdb0043010e0e0e131113261515264f352d354f4f4f4f\
+    4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4fffc00011080008000803\
+    012200021101031101ffc4001500010100000000000000000000000000000005ffc40014100100000000000000000000000000000000ffc400150101\
+    0100000000000000000000000000000506ffc40014110100000000000000000000000000000000ffda000c03010002110311003f008c00d573ffd9";
+
+fn hex(text: &str) -> Vec<u8> {
+    let digits: Vec<u8> = text.chars().filter_map(|c| c.to_digit(16)).map(|digit| digit as u8).collect();
+    digits.chunks(2).map(|pair| pair[0] << 4 | pair[1]).collect()
+}
+
 /// With runs, single pixels, faint ones and holes.
 fn artwork() -> Document {
     let mut doc = Document::new(19, 7);
@@ -38,7 +50,11 @@ fn files() -> Vec<(&'static str, Vec<u8>)> {
     let mut indexed = artwork();
     indexed.convert_to_indexed();
     let mut files = vec![
+        ("jpg", hex(JPEG)),
+        ("webp", animated_webp(&[(RED, 40), (BLUE, 0)])),
         ("gif", encode_gif(artwork().sprite(), &[0], &GifOptions::default()).unwrap()),
+        ("pcx", pcx()),
+        ("ico", icon(&[(16, 8), (32, 24)])),
         ("bmp", ImageFormat::Bmp.encode(solid().sprite()).unwrap()),
         ("png", ImageFormat::Png.encode(indexed.sprite()).unwrap()),
         ("tga", ImageFormat::Tga.encode(indexed.sprite()).unwrap()),
@@ -121,7 +137,7 @@ fn only_flat_sprites_can_be_held() {
     let mut doc = artwork();
     assert!(writable().all(|format| format.can_hold(doc.sprite())));
     assert!(ImageFormat::ALL.iter().filter(|format| format.can_hold(doc.sprite())).count() == 4);
-    assert_eq!(ImageFormat::Gif.encode(doc.sprite()), Err(ImageError::CannotWrite(ImageFormat::Gif)));
+    assert_eq!(ImageFormat::Jpeg.encode(doc.sprite()), Err(ImageError::CannotWrite(ImageFormat::Jpeg)));
     doc.add_frame(false);
     assert!(!writable().any(|format| format.can_hold(doc.sprite())));
     assert_eq!(ImageFormat::Qoi.encode(doc.sprite()), Err(ImageError::CannotHold(ImageFormat::Qoi)));
@@ -188,8 +204,116 @@ fn bitmaps_of_other_programs() {
     assert_eq!(open(&bytes).flatten(0).pixels(), [[0, 255, 0, 255], BLUE]);
 }
 
+fn icon(sizes: &[(u8, u16)]) -> Vec<u8> {
+    let mut out = vec![0, 0, 1, 0, sizes.len() as u8, 0];
+    let mut pictures: Vec<u8> = Vec::new();
+    for (size, bits) in sizes {
+        let (side, start) = (usize::from(*size), 6 + sizes.len() * 16 + pictures.len());
+        let palette: &[Color] = if *bits == 8 { &[RED, BLUE] } else { &[] };
+        // The upper half is transparent.
+        let row = side * usize::from(*bits / 8);
+        let mut data = vec![1; row * side];
+        data.extend((0..side).flat_map(|y| [if y < side / 2 { 0 } else { 255 }; 4]));
+        let picture = &bmp(*bits, 0, (side as i32, side as i32 * 2), palette, &data)[14..];
+        out.extend([*size, *size, 0, 0, 1, 0]);
+        out.extend(bits.to_le_bytes());
+        out.extend((picture.len() as u32).to_le_bytes());
+        out.extend((start as u32).to_le_bytes());
+        pictures.extend(picture);
+    }
+    out.extend(pictures);
+    out
+}
+
+#[test]
+fn the_largest_picture_of_an_icon_is_opened() {
+    let sprite = open(&icon(&[(8, 24), (32, 24), (16, 8)]));
+    assert_eq!((sprite.width(), sprite.height()), (32, 32));
+    let image = sprite.flatten(0);
+    assert_eq!((image.get(5, 15), image.get(5, 16)), (Some(TRANSPARENT), Some([1, 1, 1, 255])));
+    let sprite = open(&icon(&[(16, 8)]));
+    assert!(sprite.is_indexed());
+    assert_eq!((sprite.color_at(0, 3, 7), sprite.color_at(0, 3, 8)), (Some(TRANSPARENT), Some(BLUE)));
+    // Large ones are PNG files.
+    let png = ImageFormat::Png.encode(artwork().sprite()).unwrap();
+    let mut bytes = vec![0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 32, 0];
+    bytes.extend((png.len() as u32).to_le_bytes());
+    bytes.extend([22, 0, 0, 0]);
+    bytes.extend(png);
+    assert_eq!(open(&bytes).flatten(0), artwork().sprite().flatten(0));
+}
+
+/// 3×2 pixels with a palette of 256 colors.
+fn pcx() -> Vec<u8> {
+    let mut out = vec![10, 5, 1, 8, 0, 0, 0, 0, 2, 0, 1, 0];
+    out.resize(65, 0);
+    out.extend([1, 4, 0, 1, 0]);
+    out.resize(128, 0);
+    // The last one is higher than what marks runs.
+    out.extend([0xC2, 7, 1, 0, 0xC1, 200, 0xC3, 0]);
+    out.push(12);
+    out.extend((0..=255).flat_map(|i| [i, 0, 255 - i]));
+    out
+}
+
+#[test]
+fn pcx_with_and_without_planes() {
+    let sprite = open(&pcx());
+    let image = sprite.flatten(0);
+    assert_eq!(image.pixels()[..4], [[7, 0, 248, 255], [7, 0, 248, 255], [1, 0, 254, 255], [200, 0, 55, 255]]);
+
+    let mut bytes = pcx();
+    bytes.truncate(128);
+    bytes[65] = 3;
+    bytes.extend((0..2 * 3 * 4).map(|i| i * 2));
+    let image = open(&bytes).flatten(0);
+    assert_eq!((image.get(0, 0), image.get(2, 1)), (Some([0, 8, 16, 255]), Some([28, 36, 44, 255])));
+}
+
+fn chunk(name: &[u8; 4], content: &[u8]) -> Vec<u8> {
+    let mut out = name.to_vec();
+    out.extend((content.len() as u32).to_le_bytes());
+    out.extend(content);
+    out.resize(out.len().next_multiple_of(2), 0);
+    out
+}
+
+/// 4×4 pixels, each frame in one color.
+fn animated_webp(frames: &[(Color, u8)]) -> Vec<u8> {
+    let mut content = b"WEBP".to_vec();
+    content.extend(chunk(b"VP8X", &[0b1_0010, 0, 0, 0, 3, 0, 0, 3, 0, 0]));
+    content.extend(chunk(b"ANIM", &[0; 6]));
+    for (color, duration) in frames {
+        let mut still = Vec::new();
+        let encoder = image_webp::WebPEncoder::new(&mut still);
+        encoder.encode(&color.repeat(16), 4, 4, image_webp::ColorType::Rgba8).unwrap();
+        let mut frame = vec![0, 0, 0, 0, 0, 0, 3, 0, 0, 3, 0, 0, *duration, 0, 0, 0];
+        // After the header of the file.
+        frame.extend(&still[12..]);
+        content.extend(chunk(b"ANMF", &frame));
+    }
+    chunk(b"RIFF", &content)
+}
+
 fn durations(sprite: &Sprite) -> Vec<u16> {
     sprite.frames().iter().map(|frame| frame.duration_ms).collect()
+}
+
+#[test]
+fn animated_webp_has_frames() {
+    let sprite = open(&animated_webp(&[(RED, 40), (BLUE, 0), (BLUE, 7)]));
+    assert_eq!(durations(&sprite), [40, 100, 7]);
+    let colors = [0, 1, 2].map(|frame| sprite.color_at(frame, 3, 3).unwrap());
+    assert_eq!(colors, [RED, BLUE, BLUE]);
+    assert_eq!(decode_still(&animated_webp(&[(RED, 40), (BLUE, 0)]), "").unwrap().frames().len(), 1);
+}
+
+#[test]
+fn jpeg_is_opaque() {
+    let sprite = open(&hex(JPEG));
+    assert_eq!((sprite.width(), sprite.height()), (8, 8));
+    let [r, g, b, a] = sprite.color_at(0, 4, 4).unwrap();
+    assert!(r.abs_diff(200) < 9 && g.abs_diff(40) < 9 && b.abs_diff(30) < 9 && a == 255);
 }
 
 fn animation() -> Document {
