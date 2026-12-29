@@ -331,7 +331,7 @@ impl Sprite {
     }
 
     /// With other edges. Artwork outside of them is kept, or `cut` off.
-    fn with_canvas(&self, bounds: Bounds, cut: bool) -> Result<Self, CanvasError> {
+    pub(crate) fn with_canvas(&self, bounds: Bounds, cut: bool) -> Result<Self, CanvasError> {
         let size = (bounds.width as u32, bounds.height as u32);
         self.check_size(size, 1.0, |set| (set.tile_width, set.tile_height))?;
         let on = |image: &Image, bounds: Bounds| {

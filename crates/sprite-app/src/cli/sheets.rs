@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use sprite_core::{Sheet, SheetData, SheetLayout, SheetLists, SheetOptions, SheetPart, SheetTrim, Sprite};
 
-use super::{job::{Done, Job, failure}, options::Flag, values::{choice, number}, writing::Target};
+use super::{Failure, choosing::Chosen, job::{Done, Job, Settings, failure}, options::Flag, values::{choice, number}, writing::Target};
 
 #[derive(Default)]
 pub(super) struct SheetSettings {
@@ -26,10 +26,51 @@ pub(super) struct SheetSettings {
 struct Item {
     /// Its position.
     open: usize,
+    /// The options at that time.
+    settings: Settings,
+}
+
+/// The layers and frames of a file that go in the sheet, or its tiles.
+struct Taken {
+    open: usize,
+    sprite: Sprite,
+    tag: Option<usize>,
     split_layers: bool,
     split_tags: bool,
-    /// The tiles of its visible tilemaps instead of its frames.
+    split_grid: bool,
     tiles: bool,
+}
+
+impl Item {
+    fn take(&self, sprite: &Sprite) -> Result<Vec<Taken>, String> {
+        let settings = &self.settings;
+        let Chosen { mut sprite, one_layer, mut tag } = settings.choose(sprite)?;
+        if settings.range.is_some() {
+            let mut frames = settings.frames(&sprite, tag, true)?;
+            frames.sort_unstable();
+            frames.dedup();
+            // Tags that are not on these frames are gone then.
+            let (first, last) = (frames[0], frames[frames.len() - 1]);
+            tag = tag.map(|tag| {
+                sprite.tags()[..tag].iter().filter(|tag| tag.from <= last && first <= tag.to).count()
+            });
+            sprite = sprite.with_frames(&frames);
+        }
+        let taken = |sprite, tiles: bool| Taken {
+            open: self.open,
+            sprite,
+            tag: tag.filter(|_| !tiles),
+            // A single one is worth being named.
+            split_layers: !tiles && (settings.split_layers || one_layer),
+            split_tags: !tiles && settings.split_tags,
+            split_grid: !tiles && settings.split_grid,
+            tiles,
+        };
+        if settings.export_tileset {
+            return Ok(tiles(&sprite).into_iter().map(|sprite| taken(sprite, true)).collect());
+        }
+        Ok(vec![taken(sprite, false)])
+    }
 }
 
 const LAYOUTS: [(&str, SheetLayout); 5] = [
@@ -86,15 +127,14 @@ const MOST: u32 = 16_384;
 
 impl Job<'_> {
     /// Notes what the file that was just opened adds to the sheet.
-    pub(super) fn add_to_sheet(&mut self) {
-        let settings = &self.settings;
-        self.sheet.items.push(Item {
-            open: self.opened.len() - 1,
-            split_layers: settings.split_layers,
-            split_tags: settings.split_tags,
-            tiles: settings.export_tileset,
-        });
-        self.used_settings(|flag| flag != Flag::Crop);
+    pub(super) fn add_to_sheet(&mut self) -> Done {
+        let open = self.opened.len() - 1;
+        let item = Item { open, settings: self.settings.clone() };
+        // Shows mistakes in names before anything is written.
+        item.take(self.opened[open].doc.sprite()).map_err(|e| self.opened[open].failed(&e))?;
+        self.sheet.items.push(item);
+        self.used_settings(|flag| !matches!(flag, Flag::Crop | Flag::Slice | Flag::SplitSlices | Flag::PlaySubtags));
+        Ok(())
     }
 
     /// Makes the sheet, if there is to be one.
@@ -108,21 +148,24 @@ impl Job<'_> {
         }
         let options = self.sheet_options(&settings);
         let files: Vec<String> = self.opened.iter().map(|open| open.path.to_string_lossy().into_owned()).collect();
-        let sprites: Vec<(&Item, Sprite)> = settings.items.iter().flat_map(|item| {
-            let sprite = self.opened[item.open].doc.sprite();
-            let sprites = if item.tiles { tiles(sprite) } else { vec![sprite.clone()] };
-            sprites.into_iter().map(move |sprite| (item, sprite))
-        }).collect();
-        let parts: Vec<SheetPart> = sprites.iter().map(|(item, sprite)| SheetPart {
-            sprite,
-            file: &files[item.open],
+        let mut taken = Vec::new();
+        for item in &settings.items {
+            let open = &self.opened[item.open];
+            taken.extend(item.take(open.doc.sprite()).map_err(|e| open.failed(&e))?);
+        }
+        if options.trim == SheetTrim::Sprite && taken.iter().any(|part| part.split_grid) {
+            return Err(Failure::Usage("--split-grid takes whole cells, which --trim-sprite can't cut off.".into()));
+        }
+        let parts: Vec<SheetPart> = taken.iter().map(|part| SheetPart {
+            sprite: &part.sprite,
+            file: &files[part.open],
             pattern: self.settings.pattern.as_deref().unwrap_or_default(),
             layer: None,
-            tag: None,
-            split_layers: item.split_layers && !item.tiles,
-            split_tags: item.split_tags,
-            split_grid: false,
-            tiles: item.tiles,
+            tag: part.tag,
+            split_layers: part.split_layers,
+            split_tags: part.split_tags,
+            split_grid: part.split_grid,
+            tiles: part.tiles,
         }).collect();
 
         let failed = |error: &dyn ToString| failure(format!("Could not make the sheet: {}", error.to_string()));
@@ -342,6 +385,46 @@ mod tests {
         assert_eq!(folder.read("s.png").flatten(0).get(4, 0), Some(BLUE));
         folder.add("walk.aseprite", &walk());
         assert!(folder.fails("--export-tileset @walk.aseprite --sheet @s.png").contains("There is nothing to export."));
+    }
+
+    #[test]
+    fn choosing_parts() {
+        let folder = Folder::new("sheet-parts");
+        folder.add("hero.aseprite", &parts());
+        for (options, expected) in [
+            ("--layer Layer*2", ""),
+            ("--tag b", "hero #b 0.aseprite|hero #b 1.aseprite"),
+            ("--tag b --frame-range 1,9", "hero #b.aseprite"),
+            ("--frame-range 2,1", "hero 0.aseprite|hero 1.aseprite"),
+            ("--frame-range 0,1 --split-tags", "hero #a.aseprite|hero #b.aseprite"),
+            ("--frame-range 2,2 --split-grid", "hero.aseprite|hero.aseprite (2)|hero.aseprite (3)|hero.aseprite (4)"),
+        ] {
+            if expected.is_empty() {
+                assert!(folder.fails(&format!("{options} @hero.aseprite --sheet @s.png")).contains("There is no layer"));
+                continue;
+            }
+            let mut doc = parts();
+            doc.set_grid(sprite_core::Grid { x: 0, y: 0, width: 4, height: 4 });
+            folder.add("hero.aseprite", &doc);
+            let data = folder.batch(&format!("{options} @hero.aseprite --sheet @s.png --list-tags"));
+            assert_eq!(names(&data).join("|"), expected, "{options}");
+        }
+        // Spaces separate arguments in these tests.
+        let mut doc = parts();
+        doc.rename_layer(1, "top");
+        folder.add("hero.aseprite", &doc);
+        let data = folder.batch("--layer top --ignore-layer nothing @hero.aseprite --sheet @s.png --trim --list-layers");
+        assert_eq!(names(&data)[0], "hero (top) 0.aseprite");
+        assert_eq!(data.matches("\"blendMode\"").count(), 1);
+        for (options, error) in [
+            ("--tag none @hero.aseprite", "@hero.aseprite: There is no tag “none”."),
+            ("--frame-range 3,5 @hero.aseprite", "@hero.aseprite: It has none of the frames in --frame-range."),
+        ] {
+            let found = folder.fails(&format!("{options} --sheet @no.png"));
+            assert!(found.contains(error), "{found}");
+        }
+        let (_, _, err) = folder.run("-b --slice a @hero.aseprite --sheet @s.png");
+        assert!(err.contains("--slice changed nothing"), "{err}");
     }
 
     #[test]

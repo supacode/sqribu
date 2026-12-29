@@ -1,5 +1,6 @@
 //! The sprite document model. Knows nothing about windows or UI.
 
+mod along_slice;
 mod around;
 mod arranging;
 mod aseprite;

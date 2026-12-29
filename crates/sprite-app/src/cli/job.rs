@@ -43,6 +43,15 @@ pub(super) struct Settings {
     pub(super) split_layers: bool,
     pub(super) split_tags: bool,
     pub(super) export_tileset: bool,
+    pub(super) split_slices: bool,
+    pub(super) split_grid: bool,
+    pub(super) layers: Vec<String>,
+    pub(super) ignored_layers: Vec<String>,
+    pub(super) all_layers: bool,
+    pub(super) tag: Option<String>,
+    pub(super) range: Option<(usize, usize)>,
+    pub(super) play_subtags: bool,
+    pub(super) slice: Option<String>,
     pub(super) colors: Colors,
 }
 
@@ -113,6 +122,15 @@ impl<'a> Job<'a> {
             Flag::SplitLayers => settings.split_layers = true,
             Flag::SplitTags => settings.split_tags = true,
             Flag::ExportTileset => settings.export_tileset = true,
+            Flag::SplitSlices => settings.split_slices = true,
+            Flag::SplitGrid => settings.split_grid = true,
+            Flag::Layer => settings.layers.push(value.to_owned()),
+            Flag::IgnoreLayer => settings.ignored_layers.push(value.to_owned()),
+            Flag::AllLayers => settings.all_layers = true,
+            Flag::Tag => settings.tag = Some(value.to_owned()),
+            Flag::FrameRange => settings.range = Some(super::choosing::range(value)?),
+            Flag::PlaySubtags => settings.play_subtags = true,
+            Flag::Slice => settings.slice = Some(value.to_owned()),
             Flag::Trim => settings.trim = true,
             Flag::TrimSprite => settings.trim_sprite = true,
             Flag::TrimByGrid => (settings.trim, settings.trim_by_grid) = (true, true),
@@ -125,10 +143,12 @@ impl<'a> Job<'a> {
             }
             _ => return self.sheet.follow(flag, value),
         }
-        // Sheets look at the others when everything is done.
-        let is_before_files = matches!(flag, Flag::SplitLayers | Flag::SplitTags | Flag::ExportTileset | Flag::OneFrame);
-        let not_for_sheets = matches!(flag, Flag::Crop | Flag::DitheringAlgorithm | Flag::DitheringMatrix);
-        if is_before_files || not_for_sheets || !self.exporting {
+        // Sheets look at these when everything is done.
+        let is_for_the_end = matches!(
+            flag,
+            Flag::Trim | Flag::TrimSprite | Flag::TrimByGrid | Flag::IgnoreEmpty | Flag::FilenameFormat | Flag::Overwrite
+        );
+        if !is_for_the_end || !self.exporting {
             self.waiting.push(flag);
         }
         Ok(())
@@ -187,11 +207,13 @@ impl<'a> Job<'a> {
             }
         };
         let sprite = if self.settings.one_frame { sprite.with_frames(&[0]) } else { sprite };
+        let sprite = if self.settings.all_layers { with_all_layers(sprite) } else { sprite };
+        self.used_settings(|flag| matches!(flag, Flag::OneFrame | Flag::AllLayers));
         let (width, height, frames) = (sprite.width(), sprite.height(), sprite.frames().len());
         self.say(&format!("Opened {}: {width} × {height}, frames: {frames}", path.display()));
         self.opened.push(Opened { path: path.to_owned(), doc: Document::from_sprite(sprite), has_palette });
         if self.exporting {
-            self.add_to_sheet();
+            self.add_to_sheet()?;
         }
         Ok(())
     }
@@ -219,4 +241,9 @@ impl<'a> Job<'a> {
         }
         Ok(series.sprite(DURATION))
     }
+}
+
+fn with_all_layers(mut sprite: Sprite) -> Sprite {
+    (0..sprite.layers().len()).for_each(|layer| sprite.show_layer(layer, true));
+    sprite
 }

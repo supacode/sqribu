@@ -32,6 +32,15 @@ pub(super) enum Flag {
     SplitLayers,
     SplitTags,
     ExportTileset,
+    SplitSlices,
+    SplitGrid,
+    Layer,
+    IgnoreLayer,
+    AllLayers,
+    Tag,
+    PlaySubtags,
+    FrameRange,
+    Slice,
     MergeDuplicates,
     BorderPadding,
     ShapePadding,
@@ -78,11 +87,21 @@ pub(super) const OPTIONS: &[Description] = &[
     short('b', option(Flag::Batch, "batch", "", "Do what the other options say, without a window")),
     short('v', option(Flag::Verbose, "verbose", "", "Say what is being done")),
     section("Opening, before the files it is for", option(Flag::OneFrame, "oneframe", "", "Read only the first frame")),
+    option(Flag::AllLayers, "all-layers", "", "Show all layers, also hidden ones"),
+    section("Choosing, before --save-as, or before the files\nif it is for a sheet", option(Flag::Layer, "layer", "<name>",
+        "Take only this layer or group. Can be given several\ntimes, and be a path such as arm/hand or arm/*")),
+    option(Flag::IgnoreLayer, "ignore-layer", "<name>", "Leave out a layer or group"),
+    option(Flag::Tag, "tag", "<name>", "Take only the frames of a tag"),
+    option(Flag::FrameRange, "frame-range", "<from>,<to>", "Take only these frames, counted from 0 or from the\nstart of the --tag"),
+    option(Flag::PlaySubtags, "play-subtags", "", "Take the frames in the order that tags play them"),
+    option(Flag::Slice, "slice", "<name>", "Save only what is in a slice"),
     option(Flag::SplitLayers, "split-layers", "", "Take each visible layer on its own"),
     option(Flag::SplitTags, "split-tags", "", "Take each tag on its own"),
     option(Flag::ExportTileset, "export-tileset", "", "Take the tiles of visible tilemaps, for sheets"),
+    option(Flag::SplitGrid, "split-grid", "", "Take each cell of the grid on its own, for sheets"),
+    option(Flag::SplitSlices, "split-slices", "", "Save each slice on its own"),
     section("Saving, after the files", option(Flag::SaveAs, "save-as", "<file>",
-        "Save the last file, or all with a pattern such as\n{title}_{frame1}.png")),
+        "Save the last file, or all with a pattern such as\n{title}_{frame1}.png. With {layer}, {group}, {tag}\nor {slice}, each of them is saved on its own")),
     option(Flag::FilenameFormat, "filename-format", "<pattern>",
         "Names of images. Can have {path}, {title}, {name},\n{extension}, {frame}, {tagframe} and {duration}.\n{frame001} counts from 1 with three digits"),
     option(Flag::IgnoreEmpty, "ignore-empty", "", "Leave out empty frames"),
@@ -120,7 +139,7 @@ pub(super) const OPTIONS: &[Description] = &[
 ];
 
 /// Other names of options.
-const ALIASES: [(&str, &str); 1] = [("h", "help")];
+const ALIASES: [(&str, &str); 3] = [("h", "help"), ("import-layer", "layer"), ("frame-tag", "tag")];
 
 /// Those that scripts may have, but do not work here, and why.
 const UNSUPPORTED: [(&[&str], &str); 3] = [
