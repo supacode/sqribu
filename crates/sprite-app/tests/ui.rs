@@ -8540,6 +8540,23 @@ fn exporting_a_jpeg() {
     assert!(std::iter::zip(corner, right).all(|(a, b)| a.abs_diff(b) < 12), "{corner:?} {right:?}");
 }
 
+#[test]
+fn icons_have_a_largest_size() {
+    let mut harness = animated();
+    press(&mut harness, Modifiers::COMMAND, Key::P);
+    click(&mut harness, "Double-Wide");
+    click(&mut harness, "Apply");
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::E);
+    choose(&mut harness, "Format");
+    entry(&mut harness, "ICO");
+    choose(&mut harness, "Size");
+    harness.get_by_role_and_label(Role::CheckBox, "8 ×").click();
+    harness.run();
+    harness.get_by_label("Preview, 256 × 256 px");
+    click(&mut harness, "Keep pixels double-wide");
+    harness.get_by_label("Icons can't be larger than 256 × 256 pixels.");
+}
+
 fn export_menu(harness: &mut Harness<'_, Option<App>>, label: &str) {
     harness.get_by_role_and_label(Role::Button, "File").click();
     harness.run();
@@ -8794,6 +8811,8 @@ fn exporting_a_gif() {
     type_into(&mut harness, Role::SpinButton, "Quality", "20");
     // The name decides, as far as it can.
     assert_eq!(read(&mut harness, "tag").0, ImageFormat::WebP);
+    let (format, loaded) = read(&mut harness, "tag.ico");
+    assert_eq!((format, loaded.sprite.width(), loaded.sprite.frames().len()), (ImageFormat::Ico, 128, 3));
     assert_eq!(read(&mut harness, "tag.gif").0, ImageFormat::Gif);
 }
 

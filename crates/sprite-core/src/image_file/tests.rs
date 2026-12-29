@@ -243,6 +243,66 @@ fn the_largest_picture_of_an_icon_is_opened() {
     assert_eq!(open(&bytes).flatten(0), artwork().sprite().flatten(0));
 }
 
+#[test]
+fn all_pictures_of_an_icon_are_frames() {
+    let sizes = |bytes: &[u8]| {
+        let sprite = open(bytes);
+        let regions = (0..sprite.frames().len()).map(|frame| sprite.flatten(frame).painted_region().unwrap());
+        // The upper half of each is empty.
+        regions.map(|region| (region.x, region.y, region.width, region.height)).collect::<Vec<_>>()
+    };
+    let bytes = icon(&[(8, 24), (32, 24), (16, 8)]);
+    assert_eq!(sizes(&bytes), [(0, 16, 32, 16), (0, 8, 16, 8), (0, 4, 8, 4)]);
+    assert!(!open(&bytes).is_indexed());
+    assert!(open(&icon(&[(8, 8), (16, 8)])).is_indexed());
+    assert_eq!(decode_still(&bytes, "").unwrap().frames().len(), 1);
+
+    // One that can't be read does not hide the others.
+    let mut damaged = bytes.clone();
+    damaged[6 + 12..][..4].copy_from_slice(&[255; 4]);
+    let loaded = decode_image(&damaged, "").unwrap().1;
+    assert_eq!((loaded.sprite.frames().len(), loaded.unsupported), (2, vec!["pictures that are damaged"]));
+    // Many small entries for the same large picture.
+    let mut huge = vec![0, 0, 1, 0, 100, 0];
+    let png = ImageFormat::Png.encode(&Sprite::new(4096, 4096)).unwrap();
+    for _ in 0..100 {
+        huge.extend([0, 0, 0, 0, 1, 0, 32, 0]);
+        huge.extend((png.len() as u32).to_le_bytes());
+        huge.extend((6 + 1600_u32).to_le_bytes());
+    }
+    huge.extend(png);
+    assert_eq!(decode_image(&huge, "").unwrap_err(), ImageError::TooLong);
+}
+
+#[test]
+fn icons_come_back() {
+    let options = WriteOptions::default();
+    let mut indexed = artwork();
+    // Faint colors would not fit in a palette there.
+    indexed.stamp(12, 6, 1, RED);
+    indexed.commit();
+    indexed.convert_to_indexed();
+    for (sprite, is_indexed) in [(artwork().sprite(), false), (indexed.sprite(), true)] {
+        let bytes = ImageFormat::Ico.export(sprite, &options).unwrap();
+        let again = open(&bytes);
+        assert_eq!((again.flatten(0), again.is_indexed()), (sprite.flatten(0), is_indexed));
+    }
+    // Large ones are PNG files inside.
+    let large = AnimationOptions { scale: 13, ..AnimationOptions::default() };
+    let doc = animation();
+    for options in [large, AnimationOptions::default()] {
+        let bytes = ImageFormat::Ico.export_animation(doc.sprite(), &[0, 1, 2, 3], &options).unwrap();
+        let again = open(&bytes);
+        assert_eq!((again.frames().len(), again.width()), (4, 6 * options.scale));
+        for frame in 0..4 {
+            assert_eq!(again.color_at(frame, frame as i32 * options.scale as i32, options.scale as i32), Some(RED));
+        }
+    }
+    let size = |width| ImageFormat::Ico.export(&Sprite::new(width, 1), &options);
+    assert_eq!(open(&size(256).unwrap()).width(), 256);
+    assert!(size(257).unwrap_err().to_string().contains("256 × 256"));
+}
+
 /// 3×2 pixels with a palette of 256 colors.
 fn pcx() -> Vec<u8> {
     let mut out = vec![10, 5, 1, 8, 0, 0, 0, 0, 2, 0, 1, 0];

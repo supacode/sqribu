@@ -34,7 +34,7 @@ pub(crate) fn series_of(path: &Path) -> Option<Vec<(u32, PathBuf)>> {
     if series.len() < 2 {
         return None;
     }
-    let may_move = matches!(format, ImageFormat::Gif | ImageFormat::WebP);
+    let may_move = matches!(format, ImageFormat::Gif | ImageFormat::WebP | ImageFormat::Ico);
     if may_move && read(path).is_ok_and(|(sprite, _)| sprite.frames().len() > 1) {
         return None;
     }

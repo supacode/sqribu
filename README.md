@@ -11,7 +11,8 @@ lines, curves, rectangles, ellipses, contours, polygons, gradients, blur, jumble
 Sprites are saved as `.aseprite`, so they open in Aseprite too. PNG, BMP, TGA
 and QOI files can be opened, and saved as long as they have one layer and one frame.
 GIF, JPEG, WebP, ICO and PCX files can only be opened, so saving asks for a new file.
-Animated GIF and WebP files keep their frames and durations. Any frame can be exported
+Animated GIF and WebP files keep their frames and durations. All pictures of an ICO file
+become frames, the largest first. Any frame can be exported
 as an image, and all of them as a sprite sheet or an animated GIF or WebP.
 
 Images with a palette, such as indexed PNG files, open as indexed sprites. Indexed sprites
@@ -451,8 +452,8 @@ often they are made, and turns them off.
 - **Swatch size**: small, medium or large, with "Swatch Size" in the Palette menu.
 - **Number of colors**: "Number of Colors" in the Palette menu adds black at the end of the
   palette or removes the last colors.
-- **Frames as images** (File → Export): export the current frame as PNG, JPEG, WebP, BMP, TGA or
-  QOI, with everything visible or a single layer. It can be enlarged up to 20 times, or reduced to
+- **Frames as images** (File → Export): export the current frame as PNG, JPEG, WebP, BMP, TGA,
+  QOI or ICO, with everything visible or a single layer. It can be enlarged up to 20 times, or reduced to
   a half or less. Indexed sprites keep their palette where the format allows it, and the
   dialog says so where it does not. JPEG has a quality to choose, and a color for what is
   transparent.
@@ -465,6 +466,7 @@ often they are made, and turns them off.
   are kept exactly; with more, each frame gets its own. Pixels of a GIF are either
   opaque or fully transparent, so choose a background for artwork with faint colors.
   WebP has all colors and opacities, exactly or, if you switch "Lossless" off, in smaller files.
+  As an ICO, every frame is one of the pictures of the icon.
 - **Sprite sheets** (File → Export): as a strip, in rows or columns, or packed tightly,
   with borders, spacing, trimming, extruded edges and merged duplicates. JSON data
   in the format of Aseprite can go next to the image, with tags, layers and slices.
