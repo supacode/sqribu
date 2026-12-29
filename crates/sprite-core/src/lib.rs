@@ -103,7 +103,7 @@ pub use sheet::{
 };
 pub use slice::{Bounds, Slice, SliceKey};
 pub use sprite::{Frame, Layer, LayerKind, MAX_FRAMES, MAX_LAYERS, Sprite};
-pub use sprite_properties::SpriteProperties;
+pub use sprite_properties::{PixelShape, SpriteProperties};
 pub use steady::Steady;
 pub use symmetry::Symmetry;
 pub use tag::{Direction, Tag};

@@ -66,8 +66,10 @@ pub struct Dim {
 }
 
 pub struct Canvas {
-    /// Screen points per sprite pixel.
+    /// Screen points per sprite pixel, along its shorter side.
     zoom: f32,
+    /// The size of a pixel in relation to that.
+    pixel: Vec2,
     /// Offset of the sprite's centre from the viewport's centre, in points.
     pan: Vec2,
     fit_next_frame: bool,
@@ -102,6 +104,7 @@ impl Canvas {
         let checker = ColorImage::new([2, 2], vec![a, b, b, a]);
         Self {
             zoom: 1.0,
+            pixel: pixel_size(sprite),
             pan: Vec2::ZERO,
             fit_next_frame: true,
             fitted: true,
@@ -124,6 +127,9 @@ impl Canvas {
 
     /// Redraws part of a frame, or all of it if the sprite changed size.
     pub fn upload(&mut self, ctx: &egui::Context, sprite: &Sprite, frame: usize, region: Region) {
+        // The view was about another shape.
+        self.fit_next_frame |= self.pixel != pixel_size(sprite);
+        self.pixel = pixel_size(sprite);
         let whole = self.size != size_of(sprite) || region == sprite.full_region();
         if self.size != size_of(sprite) || region == sprite.full_region() {
             // The view was about what is no longer there.
@@ -236,6 +242,11 @@ impl Canvas {
         self.zoom
     }
 
+    /// Screen points per sprite pixel in both directions.
+    pub fn scale(&self) -> Vec2 {
+        self.pixel * self.zoom
+    }
+
     /// Centre the sprite at the largest zoom that shows all of it.
     pub fn fit(&mut self) {
         self.fit_next_frame = true;
@@ -254,7 +265,7 @@ impl Canvas {
         if !jump && !(self.gliding && settled) {
             return false;
         }
-        let room = clear.size() * 0.92 / self.size;
+        let room = clear.size() * 0.92 / (self.size * self.pixel);
         let max = room.x.min(room.y);
         let fitting = LEVELS.iter().rev().find(|level| **level <= max);
         let zoom = *fitting.unwrap_or(&LEVELS[0]);
@@ -300,7 +311,7 @@ impl Canvas {
     }
 
     pub fn sprite_rect(&self, viewport: Rect) -> Rect {
-        let size = self.size * self.zoom;
+        let size = self.size * self.scale();
         // Whole points keep the pixel edges crisp.
         let min = viewport.center() + self.pan - size / 2.0;
         Rect::from_min_size(min.round(), size)
@@ -308,31 +319,31 @@ impl Canvas {
 
     /// The sprite pixel under a screen position; may lie outside the sprite.
     pub fn pixel_at(&self, pos: Pos2, viewport: Rect) -> (i32, i32) {
-        let p = (pos - self.sprite_rect(viewport).min) / self.zoom;
+        let p = (pos - self.sprite_rect(viewport).min) / self.scale();
         (p.x.floor() as i32, p.y.floor() as i32)
     }
 
     /// The same, but with fractions of a pixel.
     pub fn position_at(&self, pos: Pos2, viewport: Rect) -> (f64, f64) {
-        let p = (pos - self.sprite_rect(viewport).min) / self.zoom;
+        let p = (pos - self.sprite_rect(viewport).min) / self.scale();
         (p.x.into(), p.y.into())
     }
 
     /// The other way around.
     pub fn screen_position(&self, (x, y): (f64, f64), viewport: Rect) -> Pos2 {
-        self.sprite_rect(viewport).min + vec2(x as f32, y as f32) * self.zoom
+        self.sprite_rect(viewport).min + vec2(x as f32, y as f32) * self.scale()
     }
 
     /// Where part of the sprite is on screen.
     pub fn screen_rect(&self, bounds: Bounds, viewport: Rect) -> Rect {
-        let min = vec2(bounds.x as f32, bounds.y as f32) * self.zoom;
-        let size = vec2(bounds.width as f32, bounds.height as f32) * self.zoom;
+        let min = vec2(bounds.x as f32, bounds.y as f32) * self.scale();
+        let size = vec2(bounds.width as f32, bounds.height as f32) * self.scale();
         Rect::from_min_size(self.sprite_rect(viewport).min + min, size)
     }
 
     /// The sprite on its own, scaled to fit inside `rect`.
     pub fn paint_preview(&self, painter: &egui::Painter, rect: Rect) {
-        let size = self.size;
+        let size = self.size * self.pixel;
         let scale = (rect.width() / size.x).min(rect.height() / size.y);
         // Enlarge only by whole steps so every pixel stays the same size.
         let scale = if scale > 1.0 { scale.floor() } else { scale };
@@ -404,12 +415,12 @@ impl Canvas {
 
         if let Some(color) = pixels.filter(|_| self.zoom >= GRID_FROM_ZOOM) {
             let line = Stroke::new(1.0, color);
-            paint_grid(painter, rect.min, area, viewport, Vec2::splat(self.zoom), line);
+            paint_grid(painter, rect.min, area, viewport, self.scale(), line);
         }
         if let Some(GridLines { grid, color }) = lines {
-            let step = vec2(grid.width as f32, grid.height as f32) * self.zoom;
+            let step = vec2(grid.width as f32, grid.height as f32) * self.scale();
             if step.min_elem() >= CELL_FROM {
-                let corner = rect.min + vec2(grid.x as f32, grid.y as f32) * self.zoom;
+                let corner = rect.min + vec2(grid.x as f32, grid.y as f32) * self.scale();
                 paint_grid(painter, corner, rect, viewport, step, Stroke::new(1.0, color));
             }
         }
@@ -426,7 +437,7 @@ impl Canvas {
         lines: &[[(i32, i32); 2]],
     ) {
         let corner = self.sprite_rect(viewport).min;
-        let on_screen = |(x, y): (i32, i32)| corner + vec2(x as f32, y as f32) * self.zoom;
+        let on_screen = |(x, y): (i32, i32)| corner + vec2(x as f32, y as f32) * self.scale();
         for (width, color) in [(3.0, Color32::BLACK), (1.0, Color32::WHITE)] {
             for line in lines {
                 let [a, b] = line.map(on_screen);
@@ -474,6 +485,12 @@ fn flatten_piece(sprite: &Sprite, frame: usize, region: Region, onion: Option<&I
 
 fn size_of(sprite: &Sprite) -> Vec2 {
     vec2(sprite.width() as f32, sprite.height() as f32)
+}
+
+/// How large the pixels of a sprite are shown, in relation to their shorter side.
+pub fn pixel_size(sprite: &Sprite) -> Vec2 {
+    let (width, height) = sprite.pixel_shape().size();
+    vec2(width as f32, height as f32)
 }
 
 pub fn to_texture(image: &Image) -> ColorImage {

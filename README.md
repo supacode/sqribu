@@ -104,7 +104,8 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Sprite properties** (Cmd P) has the size and color mode, and a color, a text and custom
   properties for the sprite as a whole. In an indexed sprite, it is also where to choose the
   palette entry that means transparent. The artwork keeps its look: what was drawn with that
-  entry goes to another one.
+  entry goes to another one. Pixels can be double-wide or double-high, as on old computers.
+  The canvas and all previews show them that way; exported images have square ones.
 - **Layer IDs**: "Unique Layer IDs" in the Sprite menu gives every layer an ID that stays
   the same when it is renamed or moved, for programs that read the file. The layer
   properties show it. Copies of layers get their own.

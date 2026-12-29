@@ -1,13 +1,13 @@
 //! The dialog for what belongs to the sprite as a whole.
 
 use eframe::egui::{Grid, ScrollArea, Ui, Vec2};
-use sprite_core::{MAX_INDEXED, SpriteProperties, TRANSPARENT};
+use sprite_core::{MAX_INDEXED, PixelShape, SpriteProperties, TRANSPARENT};
 
 use super::{
     App, Dialog, dialog_buttons, enter_pressed, theme,
     user_data::{Notes, Subject, named},
 };
-use crate::widgets::swatch;
+use crate::widgets::{choices, swatch};
 
 /// How tall the list of custom properties gets before it scrolls.
 const LIST_HEIGHT: f32 = 148.0;
@@ -19,14 +19,16 @@ const COLORS_HEIGHT: f32 = 60.0;
 
 pub(super) struct SpriteDialog {
     transparent: Option<u8>,
+    pixel_shape: PixelShape,
     notes: Notes,
 }
 
 impl App {
     pub(super) fn edit_sprite_properties(&mut self) {
         self.project.playback = None;
-        let SpriteProperties { user_data, transparent } = self.project.doc.sprite().properties();
-        self.dialog = Some(Dialog::Sprite(Box::new(SpriteDialog { transparent, notes: Notes::new(user_data) })));
+        let SpriteProperties { user_data, transparent, pixel_shape } = self.project.doc.sprite().properties();
+        let dialog = SpriteDialog { transparent, pixel_shape, notes: Notes::new(user_data) };
+        self.dialog = Some(Dialog::Sprite(Box::new(dialog)));
     }
 
     pub(super) fn sprite_properties_dialog(&mut self, ui: &mut Ui, dialog: &mut SpriteDialog) -> bool {
@@ -39,13 +41,20 @@ impl App {
             self.transparent_color(ui, index);
             ui.add_space(8.0);
         }
+        ui.colored_label(theme::colors().muted, "Pixels")
+            .on_hover_text("Only how they are shown. Exported images have square ones");
+        let selected = PixelShape::ALL.iter().position(|shape| *shape == dialog.pixel_shape);
+        if let Some(choice) = choices(ui, &["Square", "Double-Wide", "Double-High"], selected, 6.0) {
+            dialog.pixel_shape = PixelShape::ALL[choice];
+        }
+        ui.add_space(8.0);
         let enter = self.notes_fields(ui, &mut dialog.notes, Subject::Sprite, LIST_HEIGHT) && enter;
 
         let (confirm, cancel) = dialog_buttons(ui, "Apply", enter);
         if confirm
             && let Some(user_data) = dialog.notes.data()
         {
-            let new = SpriteProperties { user_data, transparent: dialog.transparent };
+            let new = SpriteProperties { user_data, transparent: dialog.transparent, pixel_shape: dialog.pixel_shape };
             if new.transparent != self.project.doc.sprite().properties().transparent {
                 self.palette_moved();
             }

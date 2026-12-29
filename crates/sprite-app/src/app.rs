@@ -2634,8 +2634,8 @@ fn menu_style(ui: &mut egui::Ui) {
 }
 
 /// The shape of a sprite that size, drawn as an empty canvas. Returns where that
-/// is.
-fn size_preview(ui: &mut egui::Ui, width: u32, height: u32) -> Rect {
+/// is. `pixel` is how large its pixels are in relation to each other's sides.
+fn size_preview(ui: &mut egui::Ui, width: u32, height: u32, pixel: Vec2) -> Rect {
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), 156.0), Sense::hover());
     let painter = ui.painter();
@@ -2644,7 +2644,7 @@ fn size_preview(ui: &mut egui::Ui, width: u32, height: u32) -> Rect {
     let caption = 28.0;
     let mut room = rect.shrink(14.0);
     room.max.y = rect.bottom() - caption;
-    let size = vec2(width as f32, height as f32);
+    let size = vec2(width as f32, height as f32) * pixel;
     let scale = (room.width() / size.x).min(room.height() / size.y);
     let canvas = Rect::from_center_size(room.center(), (size * scale).max(Vec2::splat(1.0)));
     // One square per pixel, or per 2, 4, 8… pixels once those get too small.

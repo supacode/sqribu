@@ -141,8 +141,8 @@ impl App {
 
     /// The position of a corner between cells on screen.
     fn corner_on_screen(&self, x: f32, y: f32) -> Pos2 {
-        let (zoom, unit) = (self.project.canvas.zoom(), self.project.doc.cell_size());
-        self.sprite_rect().min + vec2(x * unit.0 as f32, y * unit.1 as f32) * zoom
+        let (scale, unit) = (self.project.canvas.scale(), self.project.doc.cell_size());
+        self.sprite_rect().min + vec2(x * unit.0 as f32, y * unit.1 as f32) * scale
     }
 
     /// What the straight lines can be dragged by: at their upper and left ends,
@@ -176,7 +176,7 @@ impl App {
     pub(super) fn drag_axis(&mut self, axis: Axis, pos: Pos2) {
         let doc = &mut self.project.doc;
         let sprite = self.project.canvas.sprite_rect(self.canvas_rect);
-        let cells = (pos - sprite.min) / self.project.canvas.zoom();
+        let cells = (pos - sprite.min) / self.project.canvas.scale();
         let (unit, mut center) = (doc.cell_size(), doc.symmetry_center());
         // To the closest half of a cell.
         let snap = |at: f32, unit: i32, size: u32| {

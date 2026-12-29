@@ -37,7 +37,7 @@ impl App {
     /// Adds a layer with the picture in a file, ready to be put into place.
     pub fn add_reference(&mut self, path: &Path) {
         match images::read_picture(path) {
-            Ok(image) => {
+            Ok((image, _)) => {
                 self.project.doc.add_reference(&stem(path), &image);
                 self.tool = Tool::Move;
             }
