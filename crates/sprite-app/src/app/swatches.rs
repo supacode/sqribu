@@ -456,6 +456,12 @@ impl App {
         self.select_swatches([]);
     }
 
+    pub(super) fn make_gradient(&mut self, by_hue: bool) {
+        let selected = self.selected_colors();
+        self.project.doc.make_gradient(&selected, by_hue);
+        self.select_swatches(selected);
+    }
+
     pub(super) fn resize_palette(&mut self, count: usize) {
         let moved = self.project.doc.resize_palette(count);
         self.follow_colors(&moved);
@@ -500,6 +506,10 @@ impl App {
         self.item(menu, Command::CutColors);
         self.item(menu, Command::CopyColors);
         self.item(menu, Command::PasteColors { after: None });
+        menu.separator();
+        for by_hue in [false, true] {
+            self.item(menu, Command::ColorGradient { by_hue });
+        }
         menu.separator();
         let label = if count > 1 { format!("Delete {count} Colors") } else { "Delete Color".to_owned() };
         self.item_as(menu, &label, Command::DeleteColors);

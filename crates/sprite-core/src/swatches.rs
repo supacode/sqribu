@@ -6,7 +6,11 @@ use std::{
     sync::Arc,
 };
 
-use crate::{Color, ColorMode, Document, MAX_INDEXED, Pixel, Sprite, TRANSPARENT, color_mode::index_pixel};
+use crate::{
+    Color, ColorMode, Document, HueModel, MAX_INDEXED, Pixel, Sprite, TRANSPARENT,
+    color_mode::index_pixel,
+    hue::{from_hue, to_hue},
+};
 
 /// Where the entries of a palette are after a change.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -192,6 +196,43 @@ impl Document {
         })
     }
 
+    /// The entries for a gradient from the first to the last one given. Of only
+    /// two, it is all between them. What means transparent does not take part.
+    fn gradient_places(&self, which: &[usize]) -> Vec<usize> {
+        let sprite = self.sprite();
+        let mut places: Vec<usize> = sprite.removable(which).into_iter().collect();
+        places.sort_unstable();
+        if let [first, last] = places[..] {
+            places = (first..=last).filter(|place| !sprite.is_transparent_index(*place)).collect();
+        }
+        places
+    }
+
+    pub fn can_make_gradient(&self, which: &[usize]) -> bool {
+        self.gradient_places(which).len() > 2
+    }
+
+    /// Changes the palette entries between the first and the last one in even
+    /// steps, as they are or by hue, the shorter way around. The pixels keep
+    /// their entries.
+    pub fn make_gradient(&mut self, which: &[usize], by_hue: bool) {
+        let places = self.gradient_places(which);
+        self.rearrange(|sprite| {
+            let former = sprite.all_former_colors();
+            let mut palette = sprite.palette.to_vec();
+            if let [first, between @ .., last] = &places[..] {
+                let ends = (palette[*first], palette[*last]);
+                for (step, place) in between.iter().enumerate() {
+                    let share = (step + 1) as f64 / (between.len() + 1) as f64;
+                    palette[*place] = mixed(ends, share, by_hue);
+                }
+            }
+            sprite.palette = palette.into();
+            sprite.keep_former(former);
+            Rearranged::default()
+        });
+    }
+
     /// Whether the palette of an indexed sprite was changed without the artwork.
     pub fn can_remap_artwork(&self) -> bool {
         self.sprite().former_colors.is_some()
@@ -240,6 +281,26 @@ impl Document {
         }
         (0..count).filter(|i| used.get(*i) == Some(&true) || sprite.is_transparent_index(*i)).collect()
     }
+}
+
+/// A colour between two others.
+fn mixed((from, to): (Color, Color), share: f64, by_hue: bool) -> Color {
+    let between = |a: f64, b: f64| a + (b - a) * share;
+    let channel = |i: usize| between(from[i].into(), to[i].into()).round() as u8;
+    if !by_hue {
+        return std::array::from_fn(channel);
+    }
+    let [mut start, mut end] = [from, to].map(|[r, g, b, _]| to_hue([r, g, b], HueModel::Hsv));
+    // Grays have no hue of their own.
+    if start[1] == 0.0 {
+        start[0] = end[0];
+    } else if end[1] == 0.0 {
+        end[0] = start[0];
+    }
+    let turn = (end[0] - start[0] + 180.0).rem_euclid(360.0) - 180.0;
+    let hue = (start[0] + turn * share).rem_euclid(360.0);
+    let [r, g, b] = from_hue([hue, between(start[1], end[1]), between(start[2], end[2])], HueModel::Hsv);
+    [r, g, b, channel(3)]
 }
 
 #[cfg(test)]
@@ -447,6 +508,49 @@ mod tests {
         assert!(!doc.is_modified());
         doc.resize_palette(1);
         assert_eq!((doc.sprite().palette(), row(&doc)), (&[GRAY][..], vec![RED]));
+    }
+
+    #[test]
+    fn gradients() {
+        const PINK: Color = [255, 0, 100, 255];
+        let mut doc = plain(&[RED, GRAY, GREEN, GRAY, [0, 0, 255, 55]]);
+        // Of two, it is all between them.
+        doc.make_gradient(&[4, 0], false);
+        let even = [RED, [191, 0, 64, 205], [128, 0, 128, 155], [64, 0, 191, 105], [0, 0, 255, 55]];
+        assert_eq!(doc.sprite().palette(), even);
+        doc.undo();
+        // Otherwise the others stay.
+        doc.make_gradient(&[0, 1, 4], false);
+        assert_eq!(doc.sprite().palette(), [RED, even[2], GREEN, GRAY, even[4]]);
+        assert!(!doc.can_make_gradient(&[1, 2]) && !doc.can_make_gradient(&[1]) && !doc.can_make_gradient(&[]));
+
+        // The hue goes the shorter way, also across red.
+        let mut doc = plain(&[RED, GRAY, GREEN]);
+        doc.make_gradient(&[0, 2], true);
+        assert_eq!(doc.sprite().palette()[1], [255, 255, 0, 255]);
+        let mut doc = plain(&[PINK, GRAY, [255, 100, 0, 255]]);
+        doc.make_gradient(&[0, 2], true);
+        assert_eq!(doc.sprite().palette()[1], RED);
+        // From gray, there is only the other one.
+        let mut doc = plain(&[[100, 100, 100, 255], RED, [0, 0, 100, 255]]);
+        doc.make_gradient(&[0, 2], true);
+        assert_eq!(doc.sprite().palette()[1], [50, 50, 100, 255]);
+    }
+
+    #[test]
+    fn gradients_of_indexed_sprites() {
+        let mut doc = indexed(&[RED, GREEN, GRAY, BLUE]);
+        doc.move_palette_colors(&[0], 3, true);
+        assert_eq!(doc.sprite().palette(), [RED, GREEN, TRANSPARENT, GRAY, BLUE]);
+        assert!(!doc.can_make_gradient(&[1, 2, 3]));
+        doc.make_gradient(&[0, 4], false);
+        let colors = [RED, [170, 0, 85, 255], [85, 0, 170, 255], BLUE];
+        assert_eq!(row(&doc), colors);
+        assert_eq!(doc.sprite().palette()[2], TRANSPARENT);
+        assert!(doc.can_remap_artwork());
+        doc.undo();
+        assert_eq!(row(&doc), [RED, GREEN, GRAY, BLUE]);
+        assert!(!doc.can_remap_artwork());
     }
 
     /// Everything with what is transparent in the middle, on two layers, one of

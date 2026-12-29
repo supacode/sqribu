@@ -5248,6 +5248,31 @@ fn unused_colors_can_be_selected_and_deleted() {
 }
 
 #[test]
+fn gradients_between_colors() {
+    let mut harness = harness();
+    let before = palette(&harness);
+    click_color(&mut harness, 1, Modifiers::NONE);
+    click_color(&mut harness, 5, Modifiers::SHIFT);
+    let pos = color_at(&harness, 3);
+    right_click(&mut harness, pos);
+    entry(&mut harness, "Make Gradient");
+    let after = palette(&harness);
+    let middle = std::array::from_fn(|i| ((f32::from(before[1][i]) + f32::from(before[5][i])) / 2.0).round() as u8);
+    assert_eq!((after[1], after[3], after[5]), (before[1], middle, before[5]));
+    assert_eq!((&after[..1], &after[6..]), (&before[..1], &before[6..]));
+    // They stay selected, for trying the other one.
+    assert_eq!(app(&harness).selected_colors(), [1, 2, 3, 4, 5]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(palette(&harness), before);
+    click_color(&mut harness, 1, Modifiers::NONE);
+    click_color(&mut harness, 5, Modifiers::COMMAND);
+    menu(&mut harness, "Palette", "Selected Colors");
+    entry(&mut harness, "Make Hue Gradient");
+    assert_ne!(palette(&harness)[2..5], before[2..5]);
+    assert_ne!(palette(&harness)[2..5], after[2..5]);
+}
+
+#[test]
 fn palette_with_the_transparent_color_in_the_middle() {
     let mut harness = harness();
     stroke(&mut harness, (3, 3), (5, 3));

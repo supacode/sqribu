@@ -521,6 +521,8 @@ fn symbol(icon: &str) -> &'static str {
         icon::FRAME_CORNERS => "viewfinder",
         icon::ARROWS_IN => "arrow.down.right.and.arrow.up.left",
         icon::PAINT_ROLLER => "arrow.triangle.swap",
+        icon::GRADIENT => "square.righthalf.filled",
+        icon::RAINBOW => "rainbow",
         icon::CIRCLE_HALF => "circle.righthalf.filled",
         icon::SUN_DIM => "sun.min",
         icon::SLIDERS_HORIZONTAL => "slider.horizontal.3",

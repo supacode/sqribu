@@ -121,6 +121,8 @@ pub(super) enum Command {
     ToggleKeepArtwork,
     /// Gives the artwork the entries that look like the former ones.
     RemapArtwork,
+    /// Changes the colors between the first and the last selected one.
+    ColorGradient { by_hue: bool },
     /// Those that the artwork has, or all others.
     SelectColors { used: bool },
     /// Whether every layer has an ID that is saved with it.
@@ -700,6 +702,8 @@ impl Command {
             Self::PasteColors { .. } => "Paste Colors",
             Self::ToggleKeepArtwork => "Keep Artwork When Moving Colors",
             Self::RemapArtwork => "Remap Artwork to Its Former Colors",
+            Self::ColorGradient { by_hue: false } => "Make Gradient",
+            Self::ColorGradient { by_hue: true } => "Make Hue Gradient",
             Self::SelectColors { used: true } => "Select Used Colors",
             Self::SelectColors { used: false } => "Select Unused Colors",
             Self::ToggleLayerIds => "Unique Layer IDs",
@@ -938,6 +942,8 @@ impl Command {
             Self::PasteColors { .. } => icon::CLIPBOARD,
             Self::ToggleKeepArtwork => icon::LINK_SIMPLE,
             Self::RemapArtwork => icon::PAINT_ROLLER,
+            Self::ColorGradient { by_hue: false } => icon::GRADIENT,
+            Self::ColorGradient { by_hue: true } => icon::RAINBOW,
             Self::SelectColors { used: true } => icon::SELECTION_ALL,
             Self::SelectColors { used: false } => icon::SELECTION,
             Self::SortPalette(_) => icon::SORT_ASCENDING,
@@ -1262,6 +1268,7 @@ impl App {
             Command::CutColors => self.can_run(Command::CopyColors) && self.can_run(Command::DeleteColors),
             Command::CopyColors => !self.chosen_colors().is_empty(),
             Command::PasteColors { .. } => doc.can_add_palette_color(),
+            Command::ColorGradient { .. } => doc.can_make_gradient(&self.selected_colors()),
             Command::RemapArtwork => doc.can_remap_artwork(),
             Command::DuplicateLayer => doc.can_duplicate_layers(&self.selected_layers()),
             Command::LayerFromSelection { cut } => doc.can_make_layer(&self.selected_layers(), cut),
