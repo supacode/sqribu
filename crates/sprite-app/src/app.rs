@@ -148,6 +148,7 @@ const DISPLAY_KEY: &str = "display";
 const PICKER_KEY: &str = "color picker";
 /// The palettes that the user has kept.
 const PRESETS_KEY: &str = "palette presets";
+const KEEPS_ARTWORK_KEY: &str = "keep artwork when moving colors";
 /// The lists of colors for shading that the user has kept.
 const SHADES_KEY: &str = "shades";
 const BRUSHES_KEY: &str = "brushes";
@@ -566,6 +567,9 @@ pub struct App {
     /// Palettes that the user has kept.
     presets: Vec<OwnPreset>,
     swatches: Swatches,
+    /// Whether indexed artwork looks the same after moving colors, rather than
+    /// keeping its positions in the palette.
+    keeps_artwork: bool,
     dialog: Option<Dialog>,
     quitting: bool,
     title: String,
@@ -658,6 +662,7 @@ impl App {
             rename: None,
             presets: Vec::new(),
             swatches: Swatches::default(),
+            keeps_artwork: true,
             dialog: None,
             quitting: false,
             title: String::new(),
@@ -708,6 +713,9 @@ impl App {
         }
         if let Some(presets) = eframe::get_value(storage, PRESETS_KEY) {
             self.presets = presets;
+        }
+        if let Some(keeps) = eframe::get_value(storage, KEEPS_ARTWORK_KEY) {
+            self.keeps_artwork = keeps;
         }
         if let Some(shades) = eframe::get_value(storage, SHADES_KEY) {
             self.ink.saved = shades;
@@ -1992,6 +2000,10 @@ impl App {
             }
             Command::DeletePaletteColor(index) => self.remove_palette_color(index),
             Command::DeleteColors => self.delete_colors(),
+            Command::CutColors => self.cut_colors(),
+            Command::CopyColors => self.copy_colors(),
+            Command::PasteColors { .. } => self.request_paste_for(command),
+            Command::ToggleKeepArtwork => self.keeps_artwork = !self.keeps_artwork,
             Command::SelectColors { used } => self.select_used_colors(used),
             Command::ZoomIn => self.project.canvas.zoom_step(true, self.canvas_rect, center),
             Command::ZoomOut => self.project.canvas.zoom_step(false, self.canvas_rect, center),
@@ -2507,6 +2519,7 @@ impl eframe::App for App {
         eframe::set_value(storage, CONVERSION_KEY, &self.conversion);
         eframe::set_value(storage, NEW_KEY, &self.new_sprite);
         eframe::set_value(storage, PRESETS_KEY, &self.presets);
+        eframe::set_value(storage, KEEPS_ARTWORK_KEY, &self.keeps_artwork);
         eframe::set_value(storage, SHADES_KEY, &self.ink.saved);
         eframe::set_value(storage, BRUSHES_KEY, &self.brushes.saved);
         eframe::set_value(storage, RECENT_KEY, &self.recent);

@@ -113,6 +113,12 @@ pub(super) enum Command {
     DeletePaletteColor(usize),
     /// All that are selected, or the one to draw with.
     DeleteColors,
+    CutColors,
+    CopyColors,
+    /// After a color, or else after what is selected or at the end.
+    PasteColors { after: Option<usize> },
+    /// Whether indexed artwork looks the same after moving colors.
+    ToggleKeepArtwork,
     /// Those that the artwork has, or all others.
     SelectColors { used: bool },
     /// Whether every layer has an ID that is saved with it.
@@ -546,6 +552,7 @@ const MOUSE: &[(&str, &str)] = &[
     ("Rename a layer", "Double-click"),
     ("Keep a file from the list open", "Double-click it or its tab"),
     ("Select several layers, files or colors", SEVERAL),
+    ("Copy selected cels or colors", "Alt while dragging"),
     ("Show only one layer", "Alt click its eye"),
     ("Select the artwork of a layer", ARTWORK),
 ];
@@ -685,6 +692,10 @@ impl Command {
             Self::EditPaletteColor(_) => "Edit Color",
             Self::DeletePaletteColor(_) => "Delete Color",
             Self::DeleteColors => "Delete Colors",
+            Self::CutColors => "Cut Colors",
+            Self::CopyColors => "Copy Colors",
+            Self::PasteColors { .. } => "Paste Colors",
+            Self::ToggleKeepArtwork => "Keep Artwork When Moving Colors",
             Self::SelectColors { used: true } => "Select Used Colors",
             Self::SelectColors { used: false } => "Select Unused Colors",
             Self::ToggleLayerIds => "Unique Layer IDs",
@@ -916,6 +927,10 @@ impl Command {
             Self::LoadPalette => icon::FOLDER_OPEN,
             Self::SavePalette => icon::FLOPPY_DISK,
             Self::PaletteFromSprite => icon::IMAGE_SQUARE,
+            Self::CutColors => icon::SCISSORS,
+            Self::CopyColors => icon::COPY,
+            Self::PasteColors { .. } => icon::CLIPBOARD,
+            Self::ToggleKeepArtwork => icon::LINK_SIMPLE,
             Self::SelectColors { used: true } => icon::SELECTION_ALL,
             Self::SelectColors { used: false } => icon::SELECTION,
             Self::SortPalette(_) => icon::SORT_ASCENDING,
@@ -1122,7 +1137,7 @@ impl App {
                         Event::Paste(text) => Some(text.as_str()),
                         _ => None,
                     };
-                    if self.paste_files(text) {
+                    if self.paste_files(text) || self.paste_colors(text) {
                         continue;
                     }
                     self.paste(image);
@@ -1236,7 +1251,10 @@ impl App {
             Command::AddToPalette(_) => doc.can_add_palette_color(),
             Command::EditPaletteColor(index) => !sprite.is_transparent_index(index),
             Command::DeletePaletteColor(index) => doc.can_remove_palette_color(index),
-            Command::DeleteColors => doc.can_remove_palette_colors(&self.colors_to_delete()),
+            Command::DeleteColors => doc.can_remove_palette_colors(&self.chosen_colors()),
+            Command::CutColors => self.can_run(Command::CopyColors) && self.can_run(Command::DeleteColors),
+            Command::CopyColors => !self.chosen_colors().is_empty(),
+            Command::PasteColors { .. } => doc.can_add_palette_color(),
             Command::DuplicateLayer => doc.can_duplicate_layers(&self.selected_layers()),
             Command::LayerFromSelection { cut } => doc.can_make_layer(&self.selected_layers(), cut),
             Command::MergeLayers => doc.can_merge_layers(&self.selected_layers()),

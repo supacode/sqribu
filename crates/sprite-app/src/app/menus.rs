@@ -744,6 +744,7 @@ impl App {
         menu.separator();
         self.item(menu, Command::EditPaletteColor(index));
         self.item(menu, Command::CopyHex(color));
+        self.item(menu, Command::PasteColors { after: Some(index) });
         menu.separator();
         self.item(menu, Command::DeletePaletteColor(index));
     }

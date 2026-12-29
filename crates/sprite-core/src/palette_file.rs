@@ -173,6 +173,41 @@ impl PaletteFormat {
     }
 }
 
+/// Hex codes to use in other programs, one per line. Colours that are not opaque
+/// have their opacity at the end.
+pub fn colors_to_text(colors: &[Color]) -> String {
+    let codes = colors.iter().map(|[r, g, b, a]| match a {
+        255 => format!("#{r:02X}{g:02X}{b:02X}"),
+        _ => format!("#{r:02X}{g:02X}{b:02X}{a:02X}"),
+    });
+    codes.collect::<Vec<_>>().join("\n")
+}
+
+/// The colours in a text: every hex code with a number sign, or codes without
+/// one if there is nothing else.
+pub fn colors_from_text(text: &str) -> Vec<Color> {
+    let color = |digits: &str| -> Option<Color> {
+        if !matches!(digits.len(), 6 | 8) || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let value = u32::from_str_radix(digits, 16).ok()?;
+        Some(if digits.len() == 6 { value << 8 | 255 } else { value }.to_be_bytes())
+    };
+    let marked: Vec<Color> = text
+        .split('#')
+        .skip(1)
+        .filter_map(|part| {
+            let end = part.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(part.len());
+            color(&part[..end])
+        })
+        .collect();
+    if !marked.is_empty() {
+        return marked;
+    }
+    let words = text.split(|c: char| c.is_whitespace() || c == ',').filter(|word| !word.is_empty());
+    words.map(color).collect::<Option<_>>().unwrap_or_default()
+}
+
 /// Every colour of an image, in the order they appear in.
 pub fn palette_from_image(image: &Image) -> Result<Vec<Color>, PaletteError> {
     let mut seen = HashSet::new();
@@ -258,6 +293,20 @@ mod tests {
         col[..3].copy_from_slice(&[63, 32, 0]);
         assert_eq!(PaletteFormat::Col.decode(&col).unwrap()[0], [255, 130, 0, 255]);
         assert_eq!(PaletteFormat::Act.decode(&[5; 768]).unwrap().len(), 256);
+    }
+
+    #[test]
+    fn colors_as_text() {
+        let colors = [[255, 128, 0, 255], [1, 2, 3, 4], [0; 4]];
+        let text = colors_to_text(&colors);
+        assert_eq!(text, "#FF8000\n#01020304\n#00000000");
+        assert_eq!(colors_from_text(&text), colors);
+        assert_eq!(colors_from_text("ff8000, 0A0b0C\r\n"), [[255, 128, 0, 255], [10, 11, 12, 255]]);
+        let css = "a { color: #ff8000; border: 1px solid #010203;} /* see #12 */";
+        assert_eq!(colors_from_text(css), [[255, 128, 0, 255], [1, 2, 3, 255]]);
+        for text in ["", "a facade", "#123", "#ff80001", "faced é", "12345é"] {
+            assert_eq!(colors_from_text(text), [] as [Color; 0], "{text}");
+        }
     }
 
     #[test]

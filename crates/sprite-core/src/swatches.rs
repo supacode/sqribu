@@ -5,13 +5,15 @@ use std::{
     sync::Arc,
 };
 
-use crate::{Color, ColorMode, Document, Pixel, Sprite, color_mode::index_pixel};
+use crate::{Color, ColorMode, Document, MAX_INDEXED, Pixel, Sprite, color_mode::index_pixel};
 
 /// Where the entries of a palette are after a change.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Rearranged {
     /// The new place of each old entry, or `None` if it is gone.
     pub places: Vec<Option<usize>>,
+    /// Where new ones are.
+    pub added: Vec<usize>,
 }
 
 impl Sprite {
@@ -46,7 +48,30 @@ impl Sprite {
                 self.map_pixels(|pixel| if pixel[3] == 0 { pixel } else { pixels[usize::from(pixel[0])] });
             }
         }
-        Rearranged { places }
+        let added = (0..entries.len()).filter(|new| entries[*new].1.is_none()).collect();
+        Rearranged { places, added }
+    }
+
+    /// The same for entries of which none are gone. Unless `keep_artwork`, pixels
+    /// keep their positions in the palette instead of their look, and what means
+    /// transparent keeps its own.
+    fn reorder_palette(&mut self, mut entries: Vec<(Color, Option<usize>)>, keep_artwork: bool) -> Rearranged {
+        let ColorMode::Indexed { transparent } = self.color_mode else {
+            return self.rebuild_palette(&entries);
+        };
+        if keep_artwork {
+            return self.rebuild_palette(&entries);
+        }
+        let fixed = usize::from(transparent);
+        if let Some(now) = entries.iter().position(|(_, before)| *before == Some(fixed)) {
+            let entry = entries.remove(now);
+            entries.insert(fixed, entry);
+        }
+        // What only refers to places does not care about them.
+        self.color_mode = ColorMode::Rgb;
+        let rearranged = self.rebuild_palette(&entries);
+        self.color_mode = ColorMode::Indexed { transparent };
+        rearranged
     }
 
     /// All entries, for [`Self::rebuild_palette`].
@@ -81,6 +106,36 @@ impl Document {
                 entries.retain(|(_, place)| place.is_none_or(|place| !gone.contains(&place)));
             }
             sprite.rebuild_palette(&entries)
+        })
+    }
+
+    /// Moves palette entries next to each other, to before the one at a place.
+    /// The artwork of an indexed sprite looks the same if it is to be kept, and
+    /// otherwise keeps its positions in the palette.
+    pub fn move_palette_colors(&mut self, which: &[usize], before: usize, keep_artwork: bool) -> Rearranged {
+        self.rearrange(|sprite| {
+            let is_moved = |(_, place): &(Color, Option<usize>)| place.is_some_and(|place| which.contains(&place));
+            let mut start = sprite.entries();
+            let end = start.split_off(before.min(start.len()));
+            let (moved, mut entries): (Vec<_>, Vec<_>) = start.into_iter().partition(is_moved);
+            let (more, end): (Vec<_>, Vec<_>) = end.into_iter().partition(is_moved);
+            entries.extend(moved.into_iter().chain(more).chain(end));
+            sprite.reorder_palette(entries, keep_artwork)
+        })
+    }
+
+    /// Adds as many colours as there is room for, before the entry at a place.
+    /// See [`Self::move_palette_colors`] for the artwork. Indexed sprites have only
+    /// one entry for what is transparent, so colours that are get left out.
+    pub fn insert_palette_colors(&mut self, colors: &[Color], before: usize, keep_artwork: bool) -> Rearranged {
+        self.rearrange(|sprite| {
+            let mut entries = sprite.entries();
+            let room = MAX_INDEXED.saturating_sub(entries.len());
+            let fits = colors.iter().filter(|color| color[3] != 0 || !sprite.is_indexed());
+            let end = entries.split_off(before.min(entries.len()));
+            entries.extend(fits.take(room).map(|color| (*color, None)));
+            entries.extend(end);
+            sprite.reorder_palette(entries, keep_artwork)
         })
     }
 
@@ -174,6 +229,59 @@ mod tests {
         assert!(doc.sprite().is_transparent_index(0));
         assert_eq!(doc.sprite().palette(), [TRANSPARENT, BLUE]);
         assert_eq!(row(&doc), [BLUE, TRANSPARENT]);
+    }
+
+    #[test]
+    fn moving_colors_keeps_the_artwork() {
+        let mut doc = indexed(&[RED, GREEN, BLUE, NAVY, GRAY]);
+        let moved = doc.move_palette_colors(&[5, 2], 1, true);
+        assert_eq!(doc.sprite().palette(), [TRANSPARENT, GREEN, GRAY, RED, BLUE, NAVY]);
+        assert_eq!(moved.places, [0, 3, 1, 4, 5, 2].map(Some));
+        assert_eq!((row(&doc), moved.added), (vec![RED, GREEN, BLUE, NAVY, GRAY], vec![]));
+        // Also what is transparent.
+        doc.move_palette_colors(&[0, 4], 6, true);
+        assert_eq!(doc.sprite().palette(), [GREEN, GRAY, RED, NAVY, TRANSPARENT, BLUE]);
+        assert!(doc.sprite().is_transparent_index(4));
+        assert_eq!(row(&doc), [RED, GREEN, BLUE, NAVY, GRAY]);
+        doc.undo();
+        doc.undo();
+        doc.mark_saved();
+        // To where they are.
+        doc.move_palette_colors(&[2, 3], 3, true);
+        doc.move_palette_colors(&[2, 3], 4, false);
+        assert!(!doc.is_modified());
+    }
+
+    #[test]
+    fn moving_colors_without_the_artwork() {
+        let mut doc = indexed(&[RED, GREEN, BLUE]);
+        let moved = doc.move_palette_colors(&[0, 3], 0, false);
+        // What is transparent stays.
+        assert_eq!(doc.sprite().palette(), [TRANSPARENT, BLUE, RED, GREEN]);
+        assert!(doc.sprite().is_transparent_index(0));
+        assert_eq!(moved.places, [0, 2, 3, 1].map(Some));
+        assert_eq!(row(&doc), [BLUE, RED, GREEN]);
+        doc.undo();
+        let moved = doc.insert_palette_colors(&[GRAY], 0, false);
+        assert_eq!((moved.added, doc.sprite().palette()[1]), (vec![1], GRAY));
+        assert_eq!(row(&doc), [GRAY, RED, GREEN]);
+    }
+
+    #[test]
+    fn inserting_colors() {
+        let mut doc = indexed(&[RED, GREEN]);
+        let moved = doc.insert_palette_colors(&[GRAY, TRANSPARENT, NAVY], 0, true);
+        assert_eq!(doc.sprite().palette(), [GRAY, NAVY, TRANSPARENT, RED, GREEN]);
+        assert_eq!((moved.places, moved.added), ([2, 3, 4].map(Some).to_vec(), vec![0, 1]));
+        assert!(doc.sprite().is_transparent_index(2));
+        assert_eq!(row(&doc), [RED, GREEN]);
+        // As many as fit.
+        let moved = doc.insert_palette_colors(&[BLUE; 300], 9, true);
+        assert_eq!((moved.added.len(), doc.sprite().palette().len()), (251, 256));
+        assert!(doc.insert_palette_colors(&[BLUE], 0, true).added.is_empty());
+        let mut doc = plain(&[RED]);
+        doc.insert_palette_colors(&[TRANSPARENT, GRAY], 1, false);
+        assert_eq!(doc.sprite().palette(), [RED, TRANSPARENT, GRAY]);
     }
 
     #[test]

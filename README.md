@@ -320,6 +320,11 @@ Reloading is an undo step, so nothing that was drawn is lost.
   are for the colors then, until you click elsewhere. The Palette menu selects the colors
   that the artwork uses, or those it does not use. In an indexed sprite, artwork in
   deleted colors takes the closest ones that are left.
+- **Moving and copying colors**: drag selected colors to another place in the palette, or
+  the color you just clicked. With Alt they are copied. Cut, copy and paste work between
+  sprites, and as hex codes with other programs; pasted colors go after the selected
+  ones. Artwork in an indexed sprite looks the same after that, unless you switch off
+  "Keep Artwork When Moving Colors" in the Palette menu.
 - **Frames as images** (File → Export): export the current frame as PNG, BMP, TGA or QOI, with
   everything visible or a single layer. It can be enlarged up to 20 times, or reduced to
   a half or less. Indexed sprites keep their palette where the format allows it, and the
@@ -485,6 +490,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Move / copy selected cels         | Drag them / with Alt                      |
 | Bring cel forward / send backward | Alt Up / Alt Down                         |
 | Select several colors             | Shift-click, Cmd-click or drag            |
+| Move / copy selected colors       | Drag them / with Alt                      |
 | New tag                           | Alt T                                     |
 | Previous / next frame             | Left / Right                              |
 | First / last frame                | Home / End                                |

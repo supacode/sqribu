@@ -65,23 +65,6 @@ impl PaletteOrder {
 }
 
 impl Sprite {
-    /// Moves palette entries, without changing how anything looks. `order` has
-    /// the old position for each new one.
-    fn arrange_palette(&mut self, order: &[usize]) {
-        self.palette = order.iter().map(|old| self.palette[*old]).collect();
-        if let ColorMode::Indexed { transparent } = &mut self.color_mode {
-            let mut moved = [0; MAX_INDEXED];
-            for (new, old) in order.iter().enumerate() {
-                moved[*old] = new as u8;
-            }
-            *transparent = moved[usize::from(*transparent)];
-            self.map_pixels(|pixel| match pixel[3] {
-                0 => pixel,
-                _ => index_pixel(moved[usize::from(pixel[0])]),
-            });
-        }
-    }
-
     /// Exchanges the palette. In an indexed sprite, pixels either keep their
     /// position in it, as far as there still is one, or take the closest colour.
     fn replace_palette(&mut self, colors: &[Color], keep_positions: bool) {
@@ -226,7 +209,8 @@ impl Document {
         if let Some(index) = (0..count).find(fixed) {
             positions.insert(index, index);
         }
-        sprite.arrange_palette(&positions);
+        let entries: Vec<_> = positions.iter().map(|old| (sprite.palette[*old], Some(*old))).collect();
+        sprite.rebuild_palette(&entries);
         self.change_palette(sprite);
     }
 
