@@ -2,7 +2,7 @@
 
 use std::{collections::HashSet, fmt, sync::Arc};
 
-use crate::{Image, ImageError, ImageFormat, PixelShape, Sprite, WriteOptions, image_file::on_background, scaling::nearest, sheet::{Named, named}};
+use crate::{Image, ImageError, ImageFormat, PixelShape, Sprite, WriteOptions, scaling::nearest, sheet::{Named, named}};
 
 /// Largest width or height.
 const MAX_SIDE: u64 = 16_384;
@@ -212,7 +212,7 @@ impl Stills {
     pub fn look(&self, frame: usize, scale: StillScale, format: ImageFormat) -> Result<Image, ImageError> {
         let picture = self.picture(frame, scale)?;
         format.check_size(picture.width(), picture.height())?;
-        Ok(if format.needs_background() { on_background(&picture, self.options.background) } else { picture })
+        Ok(if format.needs_background() { picture.on_background(self.options.background) } else { picture })
     }
 
     /// Keeps the palette if the format can, and if all colors are in there.

@@ -60,6 +60,10 @@ fn files() -> Vec<(&'static str, Vec<u8>)> {
         ("tga", ImageFormat::Tga.encode(indexed.sprite()).unwrap()),
     ];
     let extension = |format: ImageFormat| format.extensions()[0];
+    let order = [0, 1, 2, 3];
+    let moving = ImageFormat::ALL.into_iter().filter(|format| format.can_export_animation());
+    let options = AnimationOptions::default();
+    files.extend(moving.map(|format| (extension(format), format.export_animation(animation().sprite(), &order, &options).unwrap())));
     files.extend(writable().map(|format| (extension(format), format.encode(artwork().sprite()).unwrap())));
     files
 }
@@ -259,7 +263,8 @@ fn all_pictures_of_an_icon_are_frames() {
 
     // One that can't be read does not hide the others.
     let mut damaged = bytes.clone();
-    damaged[6 + 12..][..4].copy_from_slice(&[255; 4]);
+    let start = usize::from(damaged[6 + 12]);
+    damaged[start..start + 40].fill(255);
     let loaded = decode_image(&damaged, "").unwrap().1;
     assert_eq!((loaded.sprite.frames().len(), loaded.unsupported), (2, vec!["pictures that are damaged"]));
     // Many small entries for the same large picture.
@@ -338,7 +343,7 @@ fn pcx_comes_back_with_a_background() {
     for (sprite, is_indexed) in [(artwork().sprite(), false), (indexed.sprite(), true)] {
         let bytes = ImageFormat::Pcx.export(sprite, &options).unwrap();
         let again = open_as(&bytes, ImageFormat::Pcx);
-        assert_eq!(again.flatten(0), on_background(&sprite.flatten(0), options.background));
+        assert_eq!(again.flatten(0), sprite.flatten(0).on_background(options.background));
         assert_eq!(again.is_indexed(), is_indexed);
     }
     // Everything has its old number, also what was transparent.
@@ -500,6 +505,45 @@ fn exported_webp_comes_back() {
 }
 
 #[test]
+fn exported_flc_comes_back() {
+    let doc = animation();
+    let mut indexed = Document::from_sprite(doc.sprite().clone());
+    indexed.convert_to_indexed();
+    let background = [9, 80, 70, 255];
+    let write = WriteOptions { background, ..WriteOptions::default() };
+    for sprite in [doc.sprite(), indexed.sprite()] {
+        for scale in [1, 7] {
+            let options = AnimationOptions { scale, write, ..AnimationOptions::default() };
+            let bytes = ImageFormat::Flic.export_animation(sprite, &[0, 1, 1, 2, 3], &options).unwrap();
+            let again = open_as(&bytes, ImageFormat::Flic);
+            // Frames that look the same become one.
+            assert_eq!(durations(&again), [50, 200, 150, 200]);
+            assert!(again.is_indexed());
+            for frame in 0..4 {
+                let expected = sprite.flatten(frame).on_background(background);
+                assert_eq!(again.flatten(frame), crate::scaling::nearest(&expected, 6 * scale, 4 * scale));
+            }
+        }
+    }
+    let options = AnimationOptions { write, ..AnimationOptions::default() };
+    let again = open(&ImageFormat::Flic.export_animation(indexed.sprite(), &[0], &options).unwrap());
+    let palette = indexed.sprite().palette();
+    assert_eq!(again.palette()[1..palette.len()], palette[1..]);
+    assert_eq!(again.palette()[0], background);
+}
+
+#[test]
+fn flc_with_many_colors_has_several_palettes() {
+    let pixels = |blue: u8| (0..200).map(|i| [(i % 20) as u8 * 5, (i / 20) as u8 * 5, blue, 255]).collect();
+    let mut sprite = Sprite::from_image(Image::from_pixels(20, 10, pixels(0)));
+    sprite.layers[0].cels = Cels::of(vec![sprite.layers[0].cels[0].clone(), Arc::new(Image::from_pixels(20, 10, pixels(9)))]);
+    sprite.frames.push(Frame::default());
+    let again = open(&ImageFormat::Flic.export_animation(&sprite, &[0, 1], &AnimationOptions::default()).unwrap());
+    assert!(!again.is_indexed());
+    assert_eq!([0, 1].map(|frame| again.flatten(frame)), [0, 1].map(|frame| sprite.flatten(frame)));
+}
+
+#[test]
 fn lossy_webp_keeps_the_transparency() {
     let sprite = artwork().sprite().clone();
     let write = |quality: u8, lossless: bool| {
@@ -605,6 +649,10 @@ fn huge_images_are_refused() {
     let mut wide = gif(&[(0, &[1], 1, None)]);
     wide[7] = 0x20;
     assert!(huge(decode_image(&wide, "")));
+
+    let mut flic = ImageFormat::Flic.export_animation(animation().sprite(), &[0], &AnimationOptions::default()).unwrap();
+    flic[9] = 0x20;
+    assert!(huge(decode_image(&flic, "")));
 
     // Small files that would need a lot of memory.
     let mut long = gif(&vec![(0, &[1][..], 2, Some(0)); 40]);

@@ -159,7 +159,7 @@ impl Clock {
 }
 
 /// The colours that numbers in a picture stand for.
-struct Table {
+pub(crate) struct Table {
     colors: Vec<Color>,
     /// The number that leaves a pixel as it is.
     clear: Option<u8>,
@@ -167,7 +167,7 @@ struct Table {
 }
 
 impl Table {
-    fn new(colors: Vec<Color>, clear: Option<u8>) -> Self {
+    pub(crate) fn new(colors: Vec<Color>, clear: Option<u8>) -> Self {
         let mut numbers = HashMap::new();
         for (index, color) in colors.iter().enumerate() {
             if clear != Some(index as u8) {
@@ -190,8 +190,12 @@ impl Table {
         Self::new(colors, clear)
     }
 
+    pub(crate) fn colors(&self) -> &[Color] {
+        &self.colors
+    }
+
     /// The number of a colour, or of the one closest to it.
-    fn number(&mut self, color: Color) -> u8 {
+    pub(crate) fn number(&mut self, color: Color) -> u8 {
         if let Some(number) = self.numbers.get(&color) {
             return *number;
         }

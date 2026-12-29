@@ -2,6 +2,7 @@
 //! they can hold.
 
 mod bmp;
+mod flic;
 mod gif;
 mod ico;
 mod jpeg;
@@ -22,7 +23,6 @@ use crate::{
 };
 
 pub use writing::{AnimationOptions, WriteOptions};
-pub(crate) use writing::on_background;
 
 /// Most pixels of all frames together.
 const MAX_PIXELS: u64 = 1 << 27;
@@ -39,6 +39,8 @@ pub enum ImageFormat {
     /// Each of its pictures is a frame.
     Ico,
     Pcx,
+    /// Both FLI and FLC.
+    Flic,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -99,7 +101,7 @@ impl From<PngError> for ImageError {
 type Result<T> = std::result::Result<T, ImageError>;
 
 impl ImageFormat {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Png,
         Self::Gif,
         Self::Jpeg,
@@ -109,6 +111,7 @@ impl ImageFormat {
         Self::Qoi,
         Self::Ico,
         Self::Pcx,
+        Self::Flic,
     ];
 
     pub fn name(self) -> &'static str {
@@ -122,6 +125,7 @@ impl ImageFormat {
             Self::Qoi => "QOI",
             Self::Ico => "ICO",
             Self::Pcx => "PCX",
+            Self::Flic => "FLC",
         }
     }
 
@@ -136,6 +140,7 @@ impl ImageFormat {
             Self::Qoi => &["qoi"],
             Self::Ico => &["ico"],
             Self::Pcx => &["pcx", "pcc"],
+            Self::Flic => &["flc", "fli"],
         }
     }
 
@@ -155,6 +160,7 @@ impl ImageFormat {
             [b'q', b'o', b'i', b'f', ..] => Self::Qoi,
             [0, 0, 1, 0, ..] => Self::Ico,
             [10, 0..=5, 0..=1, 1 | 2 | 4 | 8, ..] => Self::Pcx,
+            [_, _, _, _, 0x11 | 0x12, 0xAF, ..] => Self::Flic,
             _ => return None,
         })
     }
@@ -236,6 +242,7 @@ impl ImageFormat {
                 sprite
             }
             Self::Pcx => pcx::decode(bytes)?.into_sprite(),
+            Self::Flic => flic::decode(bytes, most)?,
         };
         Ok(Loaded { sprite, unsupported })
     }
