@@ -448,9 +448,9 @@ impl App {
     }
 
     /// What the app has for all sprites together. That is about how the window looks,
-    /// so without one scripts have it to themselves.
+    /// so without one scripts have it to themselves, but filling goes by the grid.
     fn view_setting(&mut self, name: &str, slot: &Slot<'_>) -> Found {
-        if self.scripts.headless {
+        if self.scripts.headless && !matches!(name, "show.grid" | "grid.snap") {
             return Ok(None);
         }
         let (grid, pixels, onion) = (&mut self.grid_view.grid, &mut self.grid_view.pixels, &mut self.onion);
@@ -789,12 +789,12 @@ mod tests {
 
     #[test]
     fn views_are_only_changed_with_a_window() {
-        let source = "local all = app.preferences.document() all.show.grid = true all.onionskin.prev_frames = 3 print(all.show.grid)";
+        let source = "local all = app.preferences.document() all.show.layer_edges = true all.onionskin.prev_frames = 3 print(all.show.layer_edges)";
         let (app, text) = ran(source);
-        assert_eq!((text.as_str(), app.grid_view.grid.on, app.onion.before), ("true", false, 1));
+        assert_eq!((text.as_str(), app.display.artwork, app.onion.before), ("true", false, 1));
         let mut app = App::new(&Context::default());
         app.run_lua(source);
         app.finish_scripts();
-        assert_eq!((app.grid_view.grid.on, app.onion.before), (true, 3));
+        assert_eq!((app.display.artwork, app.onion.before), (true, 3));
     }
 }

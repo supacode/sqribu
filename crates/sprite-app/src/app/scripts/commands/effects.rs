@@ -95,7 +95,8 @@ pub(super) fn hue_saturation(app: &mut App, params: &Params) -> bool {
     }
     .unwrap_or("hsl");
     let is_hsv = mode.starts_with("hsv");
-    let light = if is_hsv && params.has("value") { "value" } else { "lightness" };
+    let names = if is_hsv { ["value", "lightness"] } else { ["lightness", "value"] };
+    let light = names[usize::from(!params.has(names[0]))];
     let effect = Effect::HueSaturation {
         model: if is_hsv { HueModel::Hsv } else { HueModel::Hsl },
         adds: mode.ends_with("add"),
