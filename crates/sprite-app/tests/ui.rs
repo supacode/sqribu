@@ -118,6 +118,39 @@ fn new_sprite(harness: &mut Harness<'_, Option<App>>, size: &str) {
 }
 
 #[test]
+fn new_sprites_have_a_color_mode_and_a_background() {
+    let sprite = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().clone();
+    let mut harness = harness();
+    press(&mut harness, Modifiers::COMMAND, Key::N);
+    click(&mut harness, "64");
+    click(&mut harness, "Indexed");
+    click(&mut harness, "Current");
+    click(&mut harness, "Create");
+    let color = app(&harness).primary();
+    let made = sprite(&harness);
+    assert_eq!((made.width(), made.is_indexed(), made.has_background()), (64, true, true));
+    assert_eq!(made.color_at(0, 63, 63), Some(color));
+
+    // The next one is the same, also after a restart.
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut second = self::harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    press(&mut second, Modifiers::COMMAND, Key::N);
+    click(&mut second, "White");
+    click(&mut second, "Create");
+    let made = sprite(&second);
+    assert_eq!((made.width(), made.is_indexed()), (64, true));
+    assert_eq!(made.color_at(0, 0, 0), Some([255; 4]));
+    press(&mut second, Modifiers::COMMAND, Key::N);
+    click(&mut second, "RGB");
+    click(&mut second, "None");
+    click(&mut second, "Create");
+    let made = sprite(&second);
+    assert!(!made.is_indexed() && !made.has_background() && made.flatten(0).is_blank());
+}
+
+#[test]
 fn sprites_open_in_tabs() {
     let mut harness = harness();
     let blank = |harness: &Harness<'_, Option<App>>| app(harness).document().active_cel().is_blank();

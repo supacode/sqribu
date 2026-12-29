@@ -1,0 +1,135 @@
+//! The dialog for a new sprite.
+
+use std::path::{Path, PathBuf};
+
+use eframe::egui::Ui;
+use serde::{Deserialize, Serialize};
+use sprite_core::{Color, Document, MAX_SIZE, Sprite};
+
+use super::{App, Dialog, dialog_buttons, enter_pressed, size_fields, size_preview, theme};
+use crate::widgets::{choices, color32};
+
+/// Square sizes offered for a new sprite.
+const SIZE_PRESETS: [u32; 5] = [16, 32, 64, 128, 256];
+
+/// What a new sprite is filled with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+enum Background {
+    #[default]
+    Transparent,
+    White,
+    Black,
+    /// The one that is drawn with.
+    Current,
+}
+
+/// What stays the same until the next time.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(super) struct NewSettings {
+    /// That of the last one, if there was any.
+    size: Option<[u32; 2]>,
+    indexed: bool,
+    background: Background,
+}
+
+fn new_sprite(width: u32, height: u32, indexed: bool, background: Option<Color>) -> Sprite {
+    let mut doc = Document::new(width, height);
+    if let Some(color) = background {
+        doc.set_background_color(color);
+        doc.make_background(0);
+    }
+    if indexed {
+        doc.convert_to_indexed();
+    }
+    doc.sprite().clone()
+}
+
+impl App {
+    /// Opens the dialog, for a file in that folder or a sprite without one.
+    pub(super) fn ask_for_new_sprite(&mut self, folder: Option<PathBuf>) {
+        let sprite = self.project.doc.sprite();
+        let size = self.new_sprite.size.unwrap_or([sprite.width(), sprite.height()]);
+        let [width, height] = size.map(|side| side.clamp(1, MAX_SIZE));
+        self.dialog = Some(Dialog::New { width, height, folder });
+    }
+
+    /// What the background is filled with, if there is one.
+    fn new_background(&self) -> Option<Color> {
+        match self.new_sprite.background {
+            Background::Transparent => None,
+            Background::White => Some([255; 4]),
+            Background::Black => Some([0, 0, 0, 255]),
+            Background::Current => {
+                let [r, g, b, a] = self.primary();
+                (a != 0).then_some([r, g, b, 255])
+            }
+        }
+    }
+
+    pub(super) fn new_dialog(&mut self, ui: &mut Ui, width: &mut u32, height: &mut u32, folder: Option<&Path>) -> bool {
+        let enter = enter_pressed(ui.ctx());
+        let muted = theme::colors().muted;
+        ui.heading("New sprite");
+        ui.add_space(4.0);
+        let canvas = size_preview(ui, *width, *height);
+        if let Some(color) = self.new_background() {
+            ui.painter().rect_filled(canvas, 0.0, color32(color));
+        }
+        ui.add_space(4.0);
+
+        let labels = SIZE_PRESETS.map(|size| size.to_string());
+        let labels = labels.each_ref().map(String::as_str);
+        let selected = SIZE_PRESETS.iter().position(|size| (*width, *height) == (*size, *size));
+        if let Some(choice) = choices(ui, &labels, selected, 6.0) {
+            (*width, *height) = (SIZE_PRESETS[choice], SIZE_PRESETS[choice]);
+        }
+        ui.add_space(4.0);
+        let fields = [("Width", &mut *width), ("Height", &mut *height)];
+        size_fields(ui, fields, MAX_SIZE);
+        ui.add_space(8.0);
+
+        let settings = &mut self.new_sprite;
+        ui.colored_label(muted, "Color mode");
+        if let Some(choice) = choices(ui, &["RGB", "Indexed"], Some(settings.indexed.into()), 6.0) {
+            settings.indexed = choice == 1;
+        }
+        ui.add_space(4.0);
+        ui.colored_label(muted, "Background");
+        let kinds = [Background::Transparent, Background::White, Background::Black, Background::Current];
+        let selected = kinds.iter().position(|kind| *kind == settings.background);
+        if let Some(choice) = choices(ui, &["None", "White", "Black", "Current"], selected, 6.0) {
+            settings.background = kinds[choice];
+        }
+        ui.add_space(12.0);
+
+        let (create, cancel) = dialog_buttons(ui, "Create", enter);
+        if create {
+            self.new_sprite.size = Some([*width, *height]);
+            let sprite = new_sprite(*width, *height, self.new_sprite.indexed, self.new_background());
+            match folder {
+                Some(folder) => self.new_file(folder, &sprite),
+                None => self.add_project(sprite, None, None),
+            }
+        }
+        create || cancel
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_sprites_are_as_asked_for() {
+        assert_eq!(new_sprite(3, 5, false, None), Sprite::new(3, 5));
+        let color = [12, 34, 56, 255];
+        for indexed in [false, true] {
+            let sprite = new_sprite(3, 5, indexed, Some(color));
+            assert_eq!((sprite.width(), sprite.height(), sprite.is_indexed()), (3, 5, indexed));
+            assert!(sprite.has_background());
+            assert!(sprite.flatten(0).pixels().iter().all(|pixel| *pixel == color));
+        }
+        assert!(new_sprite(3, 5, true, None).flatten(0).is_blank());
+    }
+}

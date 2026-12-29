@@ -36,6 +36,8 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Tabs**: every sprite opens in its own tab, with its own undo history. Drag
   tabs to reorder them; the middle mouse button closes them. A dot marks unsaved
   changes.
+- **New sprites** (Cmd N) are RGB or indexed, and transparent or with a background in white,
+  black or the color you draw with. Sprite suggests what you took the last time.
 - **Folders**: File → Open Folder (Cmd Shift O) lists the sprites, images and palettes
   of a project in the Files section, with small pictures. Any folder will do, and nothing
   is added to it. Click a sprite to look at it, or a palette to use its colors in the open
