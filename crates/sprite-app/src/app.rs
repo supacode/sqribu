@@ -427,6 +427,7 @@ enum Dialog {
     SpriteSize(SpriteSize),
     CanvasSize(CanvasSize),
     Effect(Box<EffectDialog>),
+    InsertText(Box<text::TextDialog>),
     Palette(PaletteChoice),
     Gif(GifPreview),
     Sheet(SheetPreview),
@@ -2219,6 +2220,7 @@ impl App {
             Command::Paste | Command::PasteAsSprite | Command::PasteAsLayer | Command::PasteAsReference => {
                 self.request_paste_for(command);
             }
+            Command::InsertText => self.ask_for_text(),
             Command::FillSelection | Command::StrokeSelection => {
                 self.project.playback = None;
                 let pixel = self.pixel(false);
@@ -2713,6 +2715,7 @@ impl App {
                     Dialog::SpriteSize(size) => self.sprite_size_dialog(ui, size),
                     Dialog::CanvasSize(size) => self.canvas_size_dialog(ui, size),
                     Dialog::Effect(effect) => self.effect_dialog(ui, effect),
+                    Dialog::InsertText(about) => self.insert_text_dialog(ui, about),
                     Dialog::Palette(choice) => self.palette_dialog(ui, choice),
                     Dialog::Gif(preview) => self.gif_dialog(ui, preview),
                     Dialog::Sheet(preview) => self.sheet_dialog(ui, preview),

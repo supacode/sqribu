@@ -489,6 +489,12 @@ impl App {
         self.ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
     }
 
+    /// Everything that is on screen, even past the edges of the sprite.
+    pub(super) fn pixels_in_view(&self) -> Bounds {
+        let pixel_at = |pos| self.project.canvas.pixel_at(pos, self.canvas_rect);
+        Bounds::around(pixel_at(self.canvas_rect.min), pixel_at(self.canvas_rect.max))
+    }
+
     /// Pastes the image on the clipboard, or what was copied here last if that
     /// has something else.
     pub(super) fn paste(&mut self, image: Option<&ColorImage>) {
@@ -537,8 +543,7 @@ impl App {
             self.tool = Tool::Move;
             return self.ctx.request_repaint();
         }
-        let pixel_at = |pos| self.project.canvas.pixel_at(pos, self.canvas_rect);
-        let view = Bounds::around(pixel_at(self.canvas_rect.min), pixel_at(self.canvas_rect.max));
+        let view = self.pixels_in_view();
         if command == Command::PasteAsLayer {
             self.project.doc.paste_as_layer(clip, view);
         } else {

@@ -10,7 +10,7 @@ use egui_phosphor::regular as icon;
 use sprite_core::Image;
 
 use super::{
-    Parts,
+    Parts, TextSettings,
     fonts::Fonts,
     typeset::{Look, Typeset},
 };
@@ -46,38 +46,11 @@ impl App {
             return tool_hint(ui, "Text is made of pixels, not tiles");
         }
         ui.spacing_mut().item_spacing.x = 6.0;
-        self.font_field(ui);
-        let settings = &mut self.text.settings;
-        let size = egui::DragValue::new(&mut settings.size).range(1..=MAX_SIZE).speed(0.2).suffix(" px");
-        let size = ui.add_sized(vec2(56.0, 28.0), size).on_hover_text("How large the letters are");
-        size.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, "Text size"));
-        ui.scope(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            for (on, icon, label, hint) in [
-                (&mut settings.bold, icon::TEXT_B, "Bold", ""),
-                (&mut settings.italic, icon::TEXT_ITALIC, "Italic", ""),
-                (&mut settings.smooth, icon::CIRCLE_HALF, "Smooth edges", "with colors in between"),
-            ] {
-                if toggle_button(ui, icon, label, hint, *on, true).clicked() {
-                    *on = !*on;
-                }
-            }
-        });
-        let layout = egui::Layout::left_to_right(egui::Align::Center);
-        let kinds = [(Parts::Fill, "Fill"), (Parts::Outline, "Outline"), (Parts::Both, "Both")];
-        ui.allocate_ui_with_layout(vec2(186.0, 30.0), layout, |ui| {
-            ui.set_width(186.0);
-            let selected = kinds.iter().position(|(parts, _)| *parts == settings.parts);
-            if let Some(choice) = choices(ui, &kinds.map(|(_, name)| name), selected, 4.0) {
-                settings.parts = kinds[choice].0;
-            }
-        });
-        if settings.parts != Parts::Fill {
-            let width = egui::DragValue::new(&mut settings.outline).range(1..=MAX_OUTLINE).speed(0.05).suffix(" px");
-            let width = ui.add_sized(vec2(48.0, 28.0), width);
-            let width = width.on_hover_text("How wide the outline is. With both, it has the right color");
-            width.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, "Outline width"));
-        }
+        let mut settings = std::mem::take(&mut self.text.settings);
+        self.font_field(ui, "font of the text", 132.0, &mut settings);
+        settings.size_field(ui);
+        settings.look_fields(ui);
+        self.text.settings = settings;
         ui.add_space(GAP);
         tool_hint(ui, match self.project.typing {
             Some(_) => "Enter or a click next to it finishes, Shift-Enter starts a line, Esc cancels",
@@ -85,10 +58,9 @@ impl App {
         });
     }
 
-    fn font_field(&mut self, ui: &mut Ui) {
-        let id = Id::unique("font of the text");
-        let button = drop_down_button(ui, id, 132.0, &self.text.settings.family);
-        let family = self.text.settings.family.clone();
+    pub(super) fn font_field(&mut self, ui: &mut Ui, id: &str, width: f32, settings: &mut TextSettings) {
+        let button = drop_down_button(ui, Id::unique(id), width, &settings.family);
+        let family = settings.family.clone();
         button.widget_info(|| {
             let mut info = WidgetInfo::labeled(Role::ComboBox, true, "Font");
             info.current_text_value = Some(family.clone());
@@ -109,7 +81,46 @@ impl App {
                 chosen
             });
         if let Some(chosen) = chosen.and_then(|shown| shown.inner) {
-            self.text.settings.family = chosen;
+            settings.family = chosen;
+        }
+    }
+}
+
+/// The fields that the dialog for text has too.
+impl TextSettings {
+    pub(super) fn size_field(&mut self, ui: &mut Ui) {
+        let size = egui::DragValue::new(&mut self.size).range(1..=MAX_SIZE).speed(0.2).suffix(" px");
+        let size = ui.add_sized(vec2(56.0, 28.0), size).on_hover_text("How large the letters are");
+        size.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, "Text size"));
+    }
+
+    pub(super) fn look_fields(&mut self, ui: &mut Ui) {
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            for (on, icon, label, hint) in [
+                (&mut self.bold, icon::TEXT_B, "Bold", ""),
+                (&mut self.italic, icon::TEXT_ITALIC, "Italic", ""),
+                (&mut self.smooth, icon::CIRCLE_HALF, "Smooth edges", "with colors in between"),
+            ] {
+                if toggle_button(ui, icon, label, hint, *on, true).clicked() {
+                    *on = !*on;
+                }
+            }
+        });
+        let layout = egui::Layout::left_to_right(egui::Align::Center);
+        let kinds = [(Parts::Fill, "Fill"), (Parts::Outline, "Outline"), (Parts::Both, "Both")];
+        ui.allocate_ui_with_layout(vec2(186.0, 30.0), layout, |ui| {
+            ui.set_width(186.0);
+            let selected = kinds.iter().position(|(parts, _)| *parts == self.parts);
+            if let Some(choice) = choices(ui, &kinds.map(|(_, name)| name), selected, 4.0) {
+                self.parts = kinds[choice].0;
+            }
+        });
+        if self.parts != Parts::Fill {
+            let width = egui::DragValue::new(&mut self.outline).range(1..=MAX_OUTLINE).speed(0.05).suffix(" px");
+            let width = ui.add_sized(vec2(48.0, 28.0), width);
+            let width = width.on_hover_text("How wide the outline is. With both, it has the right color");
+            width.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, "Outline width"));
         }
     }
 }
