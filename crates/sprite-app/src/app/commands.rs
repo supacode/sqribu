@@ -84,6 +84,8 @@ pub(super) enum Command {
     },
     EditPaletteColor(usize),
     DeletePaletteColor(usize),
+    /// Whether every layer has an ID that is saved with it.
+    ToggleLayerIds,
     ConvertToIndexed,
     ConvertToRgb,
     PalettePresets,
@@ -541,6 +543,7 @@ impl Command {
             }
             Self::EditPaletteColor(_) => "Edit Color",
             Self::DeletePaletteColor(_) => "Delete Color",
+            Self::ToggleLayerIds => "Unique Layer IDs",
             Self::ConvertToIndexed => "Convert to Indexed Color",
             Self::ConvertToRgb => "Convert to RGB Color",
             Self::PalettePresets => "Palette Presets…",
@@ -703,7 +706,7 @@ impl Command {
                 }
             }
             Self::SwapColors => icon::ARROWS_LEFT_RIGHT,
-            Self::CopyHex(_) => icon::HASH,
+            Self::CopyHex(_) | Self::ToggleLayerIds => icon::HASH,
             Self::AddToPalette(_) => icon::PLUS,
             Self::EditPaletteColor(_) | Self::EditTag(_) => icon::PENCIL_SIMPLE,
             Self::ConvertToIndexed => icon::PALETTE,

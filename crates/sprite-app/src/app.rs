@@ -1948,6 +1948,10 @@ impl App {
                 let result = self.project.doc.transform_sprite(transform);
                 self.reshaped(result);
             }
+            Command::ToggleLayerIds => {
+                let on = self.project.doc.sprite().has_layer_ids();
+                self.project.doc.set_layer_ids(!on);
+            }
             Command::ConvertToIndexed => self.project.doc.convert_to_indexed(),
             Command::ConvertToRgb => self.project.doc.convert_to_rgb(),
             Command::NewFrame => self.add_frame(true),

@@ -1,7 +1,7 @@
 use std::{cmp::Reverse, ops::Range, sync::Arc};
 
 use crate::{
-    BlendMode, Color, ColorMode, Image, Pixel, Region, Slice, TRANSPARENT, Tag, Tile, Tileset, UserData,
+    BlendMode, Color, ColorMode, Image, Pixel, Region, Slice, TRANSPARENT, Tag, Tile, Tileset, UserData, Uuid,
     blend::{blend, scale_u8}, cels::Cels, palette,
 };
 
@@ -54,6 +54,8 @@ pub struct Layer {
     /// See [`Sprite::is_background`].
     pub(crate) background: bool,
     pub user_data: UserData,
+    /// See [`Sprite::has_layer_ids`].
+    pub(crate) id: Option<Uuid>,
 }
 
 impl Layer {
@@ -86,6 +88,11 @@ impl Layer {
         self.cels.links(frame)
     }
 
+    /// What tells the layer apart from all others, if this sprite has that.
+    pub fn id(&self) -> Option<Uuid> {
+        self.id
+    }
+
     pub fn is_group(&self) -> bool {
         self.kind == LayerKind::Group
     }
@@ -116,6 +123,8 @@ pub struct Sprite {
     /// below, which gives it an opacity and blend mode. Otherwise groups only
     /// organize layers. A setting of the whole file in Aseprite.
     pub(crate) blend_groups: bool,
+    /// See [`Self::has_layer_ids`]. Also a setting of the file.
+    pub(crate) layer_ids: bool,
 }
 
 impl Sprite {
@@ -140,6 +149,7 @@ impl Sprite {
                 continuous: false,
                 background: false,
                 user_data: UserData::default(),
+                id: None,
             }],
             frames: vec![Frame::default()],
             palette: palette::DEFAULT.into(),
@@ -148,6 +158,7 @@ impl Sprite {
             tags: Vec::new(),
             slices: Vec::new(),
             blend_groups: false,
+            layer_ids: false,
         }
     }
 
@@ -197,6 +208,7 @@ impl Sprite {
             && layer.cel_opacity(0) == 255
             && layer.z_index(0) == 0
             && layer.blend == BlendMode::Normal
+            && !self.layer_ids
             && !self.is_indexed()
             && self.tags.is_empty()
             && self.slices.is_empty()

@@ -66,6 +66,9 @@ File → Open Recent has the last files and folders.
   timeline, a text, which shows when you point at the layer, and custom properties:
   named values for games and scripts that read the file. Layers without a color show that
   of their group. With several layers selected, only what you change goes to all of them.
+- **Layer IDs**: "Unique Layer IDs" in the Sprite menu gives every layer an ID that stays
+  the same when it is renamed or moved, for programs that read the file. The layer
+  properties show it. Copies of layers get their own.
 - **Background**: "Convert to Background" in the Layer menu turns a layer into one
   without holes, below all others. Whatever is erased, moved away or added to the canvas
   gets the right color there. It cannot be moved or blended, until it is converted back.
