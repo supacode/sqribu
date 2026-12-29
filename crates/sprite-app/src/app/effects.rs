@@ -204,7 +204,7 @@ impl App {
                     }
                 });
                 ui.add_space(4.0);
-                dialog.picker.ui(ui, if dialog.picks_new { to } else { from });
+                dialog.picker.square_ui(ui, if dialog.picks_new { to } else { from });
                 ui.add_space(4.0);
                 let mut value = (*tolerance).into();
                 amount(ui, "Tolerance", &mut value, 0..=255, "");
@@ -223,7 +223,7 @@ impl App {
                     two_colors(ui, ends, &mut dialog.picks_new);
                 });
                 ui.add_space(4.0);
-                dialog.picker.ui(ui, if dialog.picks_new { background } else { color });
+                dialog.picker.square_ui(ui, if dialog.picks_new { background } else { color });
                 ui.add_space(4.0);
                 let text = if dialog.picks_new {
                     "Counts as empty, like what is transparent. Click the canvas to pick it."

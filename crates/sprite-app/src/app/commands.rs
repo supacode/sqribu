@@ -81,6 +81,11 @@ pub(super) enum Command {
         index: usize,
         secondary: bool,
     },
+    /// Draws with a color that need not be in the palette.
+    UseColor {
+        color: Color,
+        secondary: bool,
+    },
     EditPaletteColor(usize),
     DeletePaletteColor(usize),
     /// Whether every layer has an ID that is saved with it.
@@ -553,7 +558,7 @@ impl Command {
             Self::SwapColors => "Swap Colors",
             Self::CopyHex(_) => "Copy Hex Code",
             Self::AddToPalette(_) => "Add to Palette",
-            Self::UsePaletteColor { secondary, .. } => {
+            Self::UsePaletteColor { secondary, .. } | Self::UseColor { secondary, .. } => {
                 if secondary {
                     "Use as Right Color"
                 } else {
@@ -724,7 +729,9 @@ impl Command {
             Self::TurnBrush { clockwise: false } => icon::ARROW_COUNTER_CLOCKWISE,
             Self::TurnBrush { clockwise: true } => icon::ARROW_CLOCKWISE,
             Self::NewBrush | Self::UseBrush(_) => icon::PAINT_BRUSH,
-            Self::Pick { secondary } | Self::UsePaletteColor { secondary, .. } => {
+            Self::Pick { secondary }
+            | Self::UsePaletteColor { secondary, .. }
+            | Self::UseColor { secondary, .. } => {
                 if secondary {
                     icon::MOUSE_RIGHT_CLICK
                 } else {

@@ -120,6 +120,7 @@ const RIGHT_CLICK_KEY: &str = "right-click menus";
 const ONION_KEY: &str = "onion skin";
 const DIMMING_KEY: &str = "dim other layers";
 const GRID_KEY: &str = "grid";
+const PICKER_KEY: &str = "color picker";
 /// The palettes that the user has kept.
 const PRESETS_KEY: &str = "palette presets";
 /// The lists of colors for shading that the user has kept.
@@ -617,6 +618,9 @@ impl App {
         }
         if let Some(grid) = eframe::get_value(storage, GRID_KEY) {
             self.grid_view = grid;
+        }
+        if let Some(view) = eframe::get_value(storage, PICKER_KEY) {
+            self.picker.view = view;
         }
         if let Some(settings) = eframe::get_value(storage, TEXT_KEY) {
             self.text.settings = settings;
@@ -1209,7 +1213,7 @@ impl App {
         });
         let mut ink = *self.edited_ink();
         let before = ink.color;
-        self.picker.ui(ui, &mut ink.color);
+        let harmony = self.picker.ui(ui, &mut ink.color);
         if ink.color != before {
             let fixed = |i: &usize| self.project.doc.sprite().is_transparent_index(*i);
             ink.index = ink
@@ -1220,6 +1224,22 @@ impl App {
             }
             *self.edited_ink() = ink;
         }
+        for (response, color) in harmony {
+            if response.clicked() {
+                self.use_color(color, false);
+            }
+            if self.right_click_menus {
+                self.context_menu(&response, |app, menu| app.harmony_menu(menu, color));
+            } else if response.secondary_clicked() {
+                self.use_color(color, true);
+            }
+        }
+    }
+
+    /// Draws with a color from now on, wherever it is from.
+    fn use_color(&mut self, color: Color, secondary: bool) {
+        self.editing_secondary = secondary;
+        *self.edited_ink() = Ink { color, index: None };
     }
 
     fn palette_section(&mut self, ui: &mut egui::Ui) {
@@ -1939,6 +1959,7 @@ impl App {
             Command::UsePaletteColor { index, secondary } => {
                 self.use_palette_color(index, secondary);
             }
+            Command::UseColor { color, secondary } => self.use_color(color, secondary),
             Command::EditPaletteColor(index) => {
                 self.use_palette_color(index, false);
                 self.editing_palette = true;
@@ -2463,6 +2484,7 @@ impl eframe::App for App {
         eframe::set_value(storage, ONION_KEY, &self.onion);
         eframe::set_value(storage, DIMMING_KEY, &self.dimming);
         eframe::set_value(storage, GRID_KEY, &self.grid_view);
+        eframe::set_value(storage, PICKER_KEY, &self.picker.view);
         eframe::set_value(storage, TEXT_KEY, &self.text.settings);
         eframe::set_value(storage, PRESETS_KEY, &self.presets);
         eframe::set_value(storage, SHADES_KEY, &self.ink.saved);
