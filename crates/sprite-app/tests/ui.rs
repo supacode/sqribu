@@ -4847,6 +4847,166 @@ impl eframe::Storage for Settings {
     fn flush(&mut self) {}
 }
 
+/// Clicks a file with keys held.
+fn click_file_with(harness: &mut Harness<'_, Option<App>>, name: &str, modifiers: Modifiers) {
+    let pos = harness.get_by_role_and_label(Role::TreeItem, name).rect().center();
+    harness.event(Event::ModifiersChanged(modifiers));
+    for pressed in [true, false] {
+        harness.event(Event::PointerMoved(pos));
+        harness.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers });
+        harness.run();
+    }
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    harness.run();
+}
+
+/// The names of the selected files.
+fn chosen(harness: &Harness<'_, Option<App>>) -> Vec<String> {
+    let names = app(harness).selected_files().iter().map(|path| path.file_name().unwrap());
+    names.map(|name| name.to_string_lossy().into_owned()).collect()
+}
+
+fn shot(harness: &mut Harness<'_, Option<App>>, name: &str) {
+    if let Some(shots) = std::env::var_os("SPRITE_SCREENSHOTS") {
+        harness.render().unwrap().save(std::path::Path::new(&shots).join(name)).unwrap();
+    }
+}
+
+/// With two more files, whose names are the other way around.
+fn several_files(test: &str) -> (Harness<'static, Option<App>>, std::path::PathBuf) {
+    let folder = art_folder(test);
+    for name in ["file test", "test file"] {
+        std::fs::copy(folder.join("hero.aseprite"), folder.join(format!("{name}.aseprite"))).unwrap();
+    }
+    let mut harness = harness();
+    harness.state_mut().as_mut().unwrap().open_folder(folder.clone());
+    wait_for_files(&mut harness, &SEVERAL_FILES);
+    (harness, folder)
+}
+
+const SEVERAL_FILES: [&str; 5] = ["enemies", "dusk.hex", "file test.aseprite", "hero.aseprite", "test file.aseprite"];
+
+#[test]
+fn selecting_and_renaming_several_files() {
+    let (mut harness, folder) = several_files("several");
+    // A click alone opens it. More are added without opening them.
+    click_file(&mut harness, "file test.aseprite");
+    harness.run();
+    assert_eq!((chosen(&harness), tabs(&harness)), (vec!["file test.aseprite".to_owned()], vec!["file test.aseprite".to_owned()]));
+    click_file_with(&mut harness, "test file.aseprite", Modifiers::COMMAND);
+    assert_eq!(chosen(&harness), ["file test.aseprite", "test file.aseprite"]);
+    assert_eq!(tabs(&harness).len(), 1);
+    // A range starts where the last click was, and can be made shorter.
+    click_file_with(&mut harness, "enemies", Modifiers::SHIFT);
+    assert_eq!(chosen(&harness), SEVERAL_FILES);
+    click_file_with(&mut harness, "hero.aseprite", Modifiers::SHIFT);
+    assert_eq!(chosen(&harness), ["hero.aseprite", "test file.aseprite"]);
+    click_file_with(&mut harness, "hero.aseprite", Modifiers::COMMAND);
+    click_file_with(&mut harness, "file test.aseprite", Modifiers::COMMAND);
+    assert_eq!(chosen(&harness), ["file test.aseprite", "test file.aseprite"]);
+
+    right_click_file(&mut harness, "test file.aseprite");
+    shot(&mut harness, "files-menu.png");
+    entry(&mut harness, "Rename 2 Items");
+    harness.run();
+    harness.event(Event::Text("new_file.aseprite".into()));
+    harness.run();
+    shot(&mut harness, "files-rename.png");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    let renamed = ["enemies", "dusk.hex", "hero.aseprite", "new_file_1.aseprite", "new_file_2.aseprite"];
+    wait_for_files(&mut harness, &renamed);
+    harness.run();
+    assert_eq!(chosen(&harness), renamed[3..]);
+    assert_eq!(tabs(&harness), ["new_file_1.aseprite"]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    wait_for_files(&mut harness, &SEVERAL_FILES);
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    wait_for_files(&mut harness, &renamed);
+
+    // Once something is drawn, the keys are for that.
+    stroke(&mut harness, (3, 3), (5, 3));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert!(app(&harness).document().active_cel().is_blank());
+    wait_for_files(&mut harness, &renamed);
+
+    // Copies go next to the originals.
+    click_file_with(&mut harness, "hero.aseprite", Modifiers::COMMAND);
+    click_file_with(&mut harness, "dusk.hex", Modifiers::SHIFT);
+    harness.event(Event::Copy);
+    harness.run();
+    let text = ["dusk.hex", "hero.aseprite"].map(|name| folder.join(name).display().to_string()).join("\n");
+    harness.event(Event::Paste(text));
+    harness.run();
+    wait_for_files(&mut harness, &[
+        "enemies", "dusk 2.hex", "dusk.hex", "hero 2.aseprite", "hero.aseprite", "new_file_1.aseprite", "new_file_2.aseprite",
+    ]);
+    // Everything can be selected, and nothing goes to the trash without asking.
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    harness.run();
+    assert_eq!(chosen(&harness).len(), 7);
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    harness.get_by_label("Move 7 items to the trash?");
+    shot(&mut harness, "files-trash.png");
+    click(&mut harness, "Cancel");
+    assert!(folder.join("hero 2.aseprite").exists());
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn dragging_files_to_a_folder() {
+    let (mut harness, folder) = several_files("dragging");
+    let row = |harness: &Harness<'_, Option<App>>, name: &str| {
+        harness.get_by_role_and_label(Role::TreeItem, name).rect().center()
+    };
+    let drag = |harness: &mut Harness<'_, Option<App>>, name: &str, to: Pos2, picture: &str| {
+        let from = row(harness, name);
+        button(harness, from, true);
+        for step in 1..=4 {
+            harness.event(Event::PointerMoved(from.lerp(to, step as f32 / 4.0)));
+            harness.run();
+        }
+        shot(harness, picture);
+        button(harness, to, false);
+    };
+    click_file_with(&mut harness, "file test.aseprite", Modifiers::COMMAND);
+    click_file_with(&mut harness, "hero.aseprite", Modifiers::SHIFT);
+    let to = row(&harness, "enemies");
+    drag(&mut harness, "hero.aseprite", to, "files-drag.png");
+    click(&mut harness, "Cancel");
+    assert!(folder.join("hero.aseprite").exists());
+
+    drag(&mut harness, "hero.aseprite", to, "files-drag.png");
+    click(&mut harness, "Don't ask again");
+    shot(&mut harness, "files-move.png");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    let moved = ["enemies", "bat.aseprite", "file test.aseprite", "hero.aseprite", "dusk.hex", "test file.aseprite"];
+    wait_for_files(&mut harness, &moved);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    let back = ["enemies", "bat.aseprite", "dusk.hex", "file test.aseprite", "hero.aseprite", "test file.aseprite"];
+    wait_for_files(&mut harness, &back);
+
+    // The next time it moves right away. Escape still cancels.
+    let (from, to) = (row(&harness, "dusk.hex"), row(&harness, "bat.aseprite"));
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(to));
+    harness.run();
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    button(&mut harness, to, false);
+    assert!(folder.join("dusk.hex").exists());
+    drag(&mut harness, "dusk.hex", to, "files-drag-one.png");
+    wait_for_files(&mut harness, &["enemies", "bat.aseprite", "dusk.hex", "file test.aseprite", "hero.aseprite", "test file.aseprite"]);
+    assert!(folder.join("enemies/dusk.hex").exists());
+    // Next to all others is the open folder itself.
+    let below = row(&harness, "test file.aseprite") + Vec2::new(0.0, 40.0);
+    drag(&mut harness, "bat.aseprite", below, "files-drag-out.png");
+    assert!(folder.join("bat.aseprite").exists());
+
+    let mut settings = Settings::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut settings);
+    assert_eq!(eframe::get_value::<bool>(&settings, "move files without asking"), Some(true));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 #[test]
 fn the_folder_and_its_tabs_come_back() {
     let folder = art_folder("session");

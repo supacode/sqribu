@@ -1,21 +1,27 @@
 //! Moving files to the trash of the system, where they can be brought back.
+//! Only macOS tells where they are then.
 
-use std::{io, path::Path};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 #[cfg(target_os = "macos")]
-pub(super) fn discard(path: &Path) -> io::Result<()> {
+pub(super) fn discard(path: &Path) -> io::Result<Option<PathBuf>> {
     use objc2_foundation::{NSFileManager, NSString, NSURL};
 
     let text = path.to_str().ok_or(io::ErrorKind::InvalidFilename)?;
     let url = NSURL::fileURLWithPath(&NSString::from_str(text));
     let manager = NSFileManager::defaultManager();
+    let mut trashed = None;
     manager
-        .trashItemAtURL_resultingItemURL_error(&url, None)
-        .map_err(|e| io::Error::other(e.localizedDescription().to_string()))
+        .trashItemAtURL_resultingItemURL_error(&url, Some(&mut trashed))
+        .map_err(|e| io::Error::other(e.localizedDescription().to_string()))?;
+    Ok(trashed.and_then(|url| url.path()).map(|path| path.to_string().into()))
 }
 
 #[cfg(target_os = "windows")]
-pub(super) fn discard(path: &Path) -> io::Result<()> {
+pub(super) fn discard(path: &Path) -> io::Result<Option<PathBuf>> {
     use std::os::windows::process::CommandExt as _;
 
     /// Without a console window.
@@ -31,14 +37,14 @@ pub(super) fn discard(path: &Path) -> io::Result<()> {
     command.args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT]);
     // Not in the script, where the name could mean something.
     command.env("SPRITE_DISCARD", path).creation_flags(CREATE_NO_WINDOW);
-    finish(command)
+    finish(command).map(|()| None)
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-pub(super) fn discard(path: &Path) -> io::Result<()> {
+pub(super) fn discard(path: &Path) -> io::Result<Option<PathBuf>> {
     let mut command = std::process::Command::new("gio");
     command.arg("trash").arg("--").arg(path);
-    finish(command)
+    finish(command).map(|()| None)
 }
 
 #[cfg(not(target_os = "macos"))]
