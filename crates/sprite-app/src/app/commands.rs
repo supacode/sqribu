@@ -39,6 +39,8 @@ pub(super) enum Command {
     ExportGif,
     ExportSheet,
     ExportTileset,
+    /// With the same settings and files.
+    RepeatExport,
     CloseTab,
     CloseAllTabs,
     NextTab,
@@ -319,6 +321,7 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::ExportFrame, &[command_shift(Key::E)]),
             (Command::ExportGif, &[command_alt(Key::E)]),
             (Command::ExportSheet, &[command(Key::E)]),
+            (Command::RepeatExport, &[command_shift(Key::X)]),
             (Command::CloseTab, &[command(Key::W)]),
             (Command::CloseAllTabs, &[command_shift(Key::W)]),
             (Command::NextTab, &[ctrl(Key::Tab)]),
@@ -602,6 +605,7 @@ impl Command {
             Self::ExportFrames => "Export Frames as Images…",
             Self::ExportGif => "Export Animated GIF…",
             Self::ExportSheet => "Export Sprite Sheet…",
+            Self::RepeatExport => "Repeat Last Export",
             Self::ExportTileset => "Export Tileset…",
             Self::CloseTab => "Close",
             Self::CloseAllTabs => "Close All",
@@ -836,6 +840,7 @@ impl Command {
             Self::ExportFrames => icon::IMAGES,
             Self::ExportGif => icon::GIF,
             Self::ExportSheet => icon::SQUARES_FOUR,
+            Self::RepeatExport => icon::REPEAT,
             Self::ExportTileset => icon::GRID_FOUR,
             Self::CloseTab => icon::X,
             Self::CloseAllTabs => icon::X_SQUARE,
@@ -1187,6 +1192,7 @@ impl App {
         match command {
             Command::CloseFolder => self.files.folder().is_some(),
             Command::ReopenTab => self.can_reopen_tab(),
+            Command::RepeatExport => self.project.last_export.is_some(),
             Command::ExportTileset => !sprite.tilesets().is_empty(),
             Command::Undo => {
                 doc.can_undo() || self.project.corners.is_some() || self.project.typing.is_some()

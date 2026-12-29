@@ -1,12 +1,14 @@
 //! The slice tool: drawing, moving and describing slices.
 
+use std::{collections::HashSet, path::Path};
+
 use eframe::egui::{
     self, Align, Align2, CursorIcon, FontId, Layout, Painter, Pos2, Rect, Stroke, StrokeKind, Ui,
     Vec2, pos2, vec2,
 };
-use sprite_core::{Bounds, Region, Slice, SliceKey};
+use sprite_core::{Bounds, Region, Slice, SliceKey, Sprite};
 
-use super::{App, Section, Tool, theme};
+use super::{App, PNG, Section, Tool, export::{Export, file_safe}, theme};
 use crate::widgets::{color32, divider, numbers, trash_button};
 
 /// How far from a handle the pointer may be, in points.
@@ -30,6 +32,23 @@ pub(super) struct SliceDrag {
     pub(super) start: (i32, i32),
     /// The slice and how it was at the start. `None` until created.
     slice: Option<(usize, SliceKey)>,
+}
+
+/// The part of a slice that can be exported.
+pub(super) fn on_canvas(bounds: Bounds, sprite: &Sprite) -> Option<Region> {
+    let within = |start: i32, length: i32, limit: u32| {
+        let end = start.saturating_add(length).clamp(0, limit as i32);
+        let start = start.clamp(0, limit as i32);
+        (end > start).then_some((start as u32, (end - start) as u32))
+    };
+    let (x, width) = within(bounds.x, bounds.width, sprite.width())?;
+    let (y, height) = within(bounds.y, bounds.height, sprite.height())?;
+    Some(Region {
+        x,
+        y,
+        width,
+        height,
+    })
 }
 
 impl App {
@@ -72,21 +91,7 @@ impl App {
 
     /// The part of the sprite that the selected slice covers.
     pub(super) fn slice_region(&self) -> Option<Region> {
-        let bounds = self.slice_key()?.bounds;
-        let sprite = self.project.doc.sprite();
-        let within = |start: i32, length: i32, limit: u32| {
-            let end = start.saturating_add(length).clamp(0, limit as i32);
-            let start = start.clamp(0, limit as i32);
-            (end > start).then_some((start as u32, (end - start) as u32))
-        };
-        let (x, width) = within(bounds.x, bounds.width, sprite.width())?;
-        let (y, height) = within(bounds.y, bounds.height, sprite.height())?;
-        Some(Region {
-            x,
-            y,
-            width,
-            height,
-        })
+        on_canvas(self.slice_key()?.bounds, self.project.doc.sprite())
     }
 
     pub(super) fn select_slice_at(&mut self, pos: Pos2) {
@@ -134,12 +139,19 @@ impl App {
     }
 
     pub(super) fn export_slice(&mut self) {
-        if let (Some(index), Some(region)) = (self.selected_slice(), self.slice_region()) {
-            let sprite = self.project.doc.sprite();
-            let image = sprite.flatten_region(self.project.doc.active_frame(), region);
-            // Names may have characters that files cannot.
-            let name = sprite.slices()[index].name.replace(['/', '\\', ':'], "-");
-            self.export(&image, &format!("-{name}"));
+        if let (Some(index), Some(_)) = (self.selected_slice(), self.slice_region()) {
+            let name = file_safe(&self.project.doc.sprite().slices()[index].name);
+            if let Some(path) = self.ask_where(&format!("-{name}"), "PNG image", PNG) {
+                self.write_slice(&path);
+            }
+        }
+    }
+
+    /// Writes the selected slice as a PNG.
+    pub fn write_slice(&mut self, path: &Path) {
+        if let Some(slice) = self.selected_slice() {
+            let frame = self.project.doc.active_frame();
+            self.export_to(Export::Slice { slice, frame }, path, &HashSet::new(), false);
         }
     }
 

@@ -1,9 +1,10 @@
 //! The dialogs for exporting animated GIFs, sprite sheets and tilesets, and frames as
 //! images.
 
+mod repeat;
 mod stills;
 
-use std::{path::{Path, PathBuf}, rc::Rc, time::Duration};
+use std::{collections::HashSet, path::{Path, PathBuf}, rc::Rc, time::Duration};
 
 use eframe::egui::{
     self, Align2, Color32, ColorImage, FontId, Rect, Sense, TextureHandle, TextureOptions, Ui,
@@ -22,7 +23,9 @@ use crate::{
     widgets::{check_box, checker, choices, color32},
 };
 
-pub(super) use stills::{Replacing, StillPreview, StillSettings};
+pub(super) use repeat::{Export, LastExport, Replacing};
+use repeat::{Failure, NewFile};
+pub(super) use stills::{StillPreview, StillSettings};
 
 const GIF: &[&str] = &["gif"];
 const JSON: &str = "json";
@@ -298,20 +301,17 @@ impl App {
 
     /// Writes a GIF the way the dialog was set last.
     pub fn write_gif(&mut self, path: &Path) {
-        let gif = &self.project.gif;
+        let gif = self.project.gif.clone();
+        let background = gif.background(self.secondary.color);
+        self.export_to(Export::Gif(gif, background), path, &HashSet::new(), false);
+    }
+
+    fn gif_file(&self, gif: &GifSettings, background: Option<Color>) -> Result<Vec<u8>, String> {
         let sprite = gif.sprite(self.project.doc.sprite());
-        let options = GifOptions {
-            background: gif.background(self.secondary.color),
-            ..gif.options
-        };
-        let written = match gif.order(&sprite) {
-            Some(order) => encode_gif(&sprite, &order, &options)
-                .map_err(|e| e.to_string())
-                .and_then(|bytes| std::fs::write(path, bytes).map_err(|e| e.to_string())),
+        let options = GifOptions { background, ..gif.options };
+        match gif.order(&sprite) {
+            Some(order) => encode_gif(&sprite, &order, &options).map_err(|e| e.to_string()),
             None => Err("The tags repeat too often for a GIF.".into()),
-        };
-        if let Err(e) = written {
-            self.fail("export", path, &e);
         }
     }
 
@@ -547,22 +547,17 @@ impl App {
     /// to it.
     pub fn write_sheet(&mut self, path: &Path) {
         let settings = self.project.sheet.clone();
-        self.write_sheet_with(path, &settings);
+        self.export_to(Export::Sheet(settings), path, &HashSet::new(), false);
     }
 
     /// The same for a tileset.
     pub fn write_tileset(&mut self, path: &Path) {
         let settings = self.project.tile_sheet.clone();
-        self.write_sheet_with(path, &settings);
+        self.export_to(Export::Sheet(settings), path, &HashSet::new(), false);
     }
 
-    fn write_sheet_with(&mut self, path: &Path, settings: &SheetSettings) {
-        if let Err((path, error)) = self.try_write_sheet(path, settings) {
-            self.fail("export", &path, &error);
-        }
-    }
-
-    fn try_write_sheet(&self, path: &Path, settings: &SheetSettings) -> Result<(), (PathBuf, String)> {
+    /// The image of a sheet, and its data. `asked` is whether that can be replaced.
+    fn sheet_files(&self, path: &Path, settings: &SheetSettings, asked: bool) -> Result<Vec<NewFile>, Failure> {
         let SheetSettings { tileset, options, data, pattern, tag_pattern } = settings;
         let tiles = tileset.map(|tileset| self.project.doc.sprite().tiles_as_frames(tileset));
         let sprite = tiles.as_ref().unwrap_or(self.project.doc.sprite());
@@ -570,12 +565,12 @@ impl App {
         let sheet = sprite.sheet(options).map_err(|e| failed(path, &e))?;
         let bytes = encode_png(&sheet.image()).map_err(|e| failed(path, &e))?;
         let Some(format) = data else {
-            return std::fs::write(path, bytes).map_err(|e| failed(path, &e));
+            return Ok(vec![(path.to_owned(), bytes)]);
         };
 
         let data_path = path.with_extension(JSON);
         // The system has only asked about replacing the image.
-        if data_path.exists() && !is_sheet_data(&data_path) {
+        if !asked && data_path.exists() && !is_sheet_data(&data_path) {
             let error = "This file is there already and is not data of a sprite sheet. \
                          Choose another name for the sheet.";
             return Err(failed(&data_path, &error));
@@ -588,8 +583,7 @@ impl App {
             tags: if tag_pattern.trim().is_empty() { TAG_NAME } else { tag_pattern },
         };
         let text = sheet.data(sprite, options, *format, names);
-        std::fs::write(path, bytes).map_err(|e| failed(path, &e))?;
-        std::fs::write(&data_path, text).map_err(|e| failed(&data_path, &e))
+        Ok(vec![(path.to_owned(), bytes), (data_path, text.into_bytes())])
     }
 
     /// For the name of a file with only a tag in it.
@@ -599,7 +593,7 @@ impl App {
         if name.is_empty() { name } else { format!("-{name}") }
     }
 
-    fn ask_where(&self, suffix: &str, kind: &str, extensions: &[&str]) -> Option<PathBuf> {
+    pub(super) fn ask_where(&self, suffix: &str, kind: &str, extensions: &[&str]) -> Option<PathBuf> {
         let name = stem(Path::new(&self.project.file_name()));
         rfd::FileDialog::new()
             .set_title("Export")
@@ -713,7 +707,7 @@ fn sheet_data(ui: &mut Ui, sprite: &Sprite, tiles: bool, settings: &mut SheetSet
 }
 
 /// Names may have characters that files cannot.
-fn file_safe(name: &str) -> String {
+pub(super) fn file_safe(name: &str) -> String {
     name.replace(['/', '\\', ':'], "-")
 }
 

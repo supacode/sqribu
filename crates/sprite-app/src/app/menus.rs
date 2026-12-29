@@ -93,6 +93,8 @@ impl App {
         self.item(&mut export, Command::ExportGif);
         self.item(&mut export, Command::ExportSheet);
         self.item(&mut export, Command::ExportTileset);
+        export.separator();
+        self.item(&mut export, Command::RepeatExport);
         menu.submenu(icon::EXPORT, "Export", export);
         menu.separator();
         self.item(menu, Command::CloseTab);

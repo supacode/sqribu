@@ -26,6 +26,11 @@ impl Known {
         Self { contents: hasher.finish(), stamp: None }
     }
 
+    /// Whether the file still holds that.
+    pub(super) fn is_in(&self, path: &Path) -> bool {
+        std::fs::read(path).is_ok_and(|bytes| Self::new(&bytes).contents == self.contents)
+    }
+
     /// What the file holds now, if that is something else. A file that is gone
     /// or can't be read has nothing to offer instead.
     fn newer(&mut self, path: &Path) -> Option<Self> {
