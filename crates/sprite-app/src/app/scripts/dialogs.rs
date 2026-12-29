@@ -1179,7 +1179,11 @@ mod tests {
 
     #[test]
     fn without_a_window_there_are_no_dialogs() {
-        assert_eq!(printed("print(Dialog(), Dialog{ title='T' }, Dialog 'T')"), "nil\tnil\tnil");
+        let source = "print(Dialog(), Dialog{ title='T' }, Dialog 'T')
+            app.tip('x') app.refresh()
+            print(app.window, app.uiScale, app.theme.dimension.nothing, app.theme.color.text.alpha, app.theme.styleMetrics)";
+        let text = printed(source);
+        assert!(text.starts_with("nil\tnil\tnil\nnil\t1\t0\t255\tfunction"), "{text}");
     }
 
     #[test]

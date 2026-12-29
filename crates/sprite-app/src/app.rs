@@ -1148,6 +1148,7 @@ impl App {
         self.ask_about_profiles();
         self.show_script_windows(&ctx);
         self.show_dialog(&ctx);
+        self.show_script_tip(&ctx);
         self.paint_drop_hint(&ctx);
         self.tidy_layer_selection();
         self.tidy_frame_selection();

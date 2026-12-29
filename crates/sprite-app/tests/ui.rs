@@ -9361,6 +9361,7 @@ fn odd_script_dialogs_do_no_harm() {
            pcall(d.show, d, { wait=false, bounds=value })
            if not pcall(d.show, d, { wait=false }) then error('round ' .. round) end
            d:show{ wait=false, bounds=Rectangle(-50000, 50000, 2000000000, 1) }:repaint()
+           pcall(app.tip, value, value)
          end
          last = Dialog('Last') last:show{ wait=false }",
     );
@@ -9373,15 +9374,17 @@ fn odd_script_dialogs_do_no_harm() {
 }
 
 #[test]
-fn large_script_dialogs_scroll() {
+fn large_script_dialogs_scroll_and_tips_go_away() {
     let mut harness = harness();
     let source = "dlg = Dialog('Long')
         for i = 1, 60 do dlg:entry{ label='Line ' .. i .. ':' } end
-        dlg:button{ text='At The End' }:show{ wait=false }";
+        dlg:button{ text='At The End' }:show{ wait=false }
+        app.tip('Saved it', 0.5)";
     run_lua(&mut harness, source);
     let rect = harness.ctx.content_rect();
     let last = |harness: &Harness<'_, Option<App>>| harness.get_by_role_and_label(Role::Button, "At The End").rect();
     assert!(last(&harness).top() > rect.bottom());
+    harness.get_by_label("Saved it");
     picture_of_dialog(&mut harness, "script-long");
     harness.hover_at(harness.get_by_label("Line 5:").rect().center());
     harness.event(Event::MouseWheel {
@@ -9395,6 +9398,7 @@ fn large_script_dialogs_scroll() {
         harness.step();
     }
     assert!(last(&harness).bottom() < rect.bottom());
+    assert!(harness.query_by_label("Saved it").is_none());
     click(&mut harness, "At The End");
     assert!(harness.query_by_label("Long").is_none());
 }

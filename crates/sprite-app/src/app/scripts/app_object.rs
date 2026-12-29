@@ -1,10 +1,12 @@
 //! The global `app` of scripts.
 
-use mlua::{Lua, MetaMethod, UserData, UserDataFields, UserDataMethods, Value};
+use mlua::{Lua, MetaMethod, MultiValue, UserData, UserDataFields, UserDataMethods, Value};
 
 use super::{
     host,
+    looks::{AppWindow, Theme},
     parts::{LayerRef, SpriteRef, or_nil},
+    tips,
 };
 
 /// What `app` is made of. Values that are not from here can be added to it, which
@@ -28,6 +30,13 @@ impl UserData for AppObject {
             });
         }
         fields.add_field_method_get("isUIAvailable", |_, _| host::with(|app| Ok(!app.scripts.headless)));
+        fields.add_field_method_get("theme", |_, _| Ok(Theme));
+        // Dialogs have the same units as the interface, whatever its scale.
+        fields.add_field_method_get("uiScale", |_, _| Ok(1));
+        fields.add_field_method_get("window", |lua, _| {
+            let headless = host::with(|app| Ok(app.scripts.headless))?;
+            or_nil(lua, (!headless).then_some(AppWindow))
+        });
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
@@ -43,6 +52,13 @@ impl UserData for AppObject {
                 Ok(())
             })
         });
+        methods.add_function("refresh", |_, _: MultiValue| {
+            host::with(|app| {
+                app.ctx.request_repaint();
+                Ok(())
+            })
+        });
+        methods.add_function("tip", |_, values: MultiValue| tips::tip(&values));
         // What scripts and the prelude have added themselves.
         methods.add_meta_function(MetaMethod::Index, |lua, (_, name): (Value, Value)| added(lua)?.raw_get::<Value>(name));
         methods.add_meta_function(MetaMethod::NewIndex, |lua, (_, name, value): (Value, Value, Value)| {

@@ -670,6 +670,10 @@ no key is a shortcut. Enter presses the button with `focus=true`, Esc closes the
 the script waits for, and a letter after `&` presses its button together with Alt. Dialogs with
 more in them than fits into the window scroll. If a function of a dialog fails, that is said once.
 
+`Timer{ interval=0.5, ontick=... }` calls a function again and again until `stop()`. `app.tip()`
+shows a text for a moment, and `app.theme` has the colors of the interface and a few sizes, for
+dialogs that fit in.
+
 ## Command line
 
 ```sh

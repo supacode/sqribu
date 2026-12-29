@@ -7,7 +7,13 @@ local function call(owner, name, event)
   local functions = host.functions(owner)
   local f = functions[name]
   if not f then return end
+  -- One that waits for the user is not called by its timer again.
+  if name == "ontick" then
+    if functions.is_ticking then return end
+    functions.is_ticking = true
+  end
   local ok, problem = pcall(f, event)
+  functions.is_ticking = nil
   if ok then return end
   problem = tostring(problem)
   local known = functions.problems or {}

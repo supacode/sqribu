@@ -14,6 +14,7 @@ mod geometry;
 mod host;
 mod ids;
 mod lists;
+mod looks;
 mod notes;
 mod palettes;
 mod parts;
@@ -24,6 +25,8 @@ mod sprite_parts;
 mod stand_in;
 mod tags;
 mod tilesets;
+mod timers;
+mod tips;
 
 use std::{
     cell::Cell,
@@ -103,8 +106,10 @@ pub(super) struct Scripts {
     ready: VecDeque<Run>,
     /// Its dialogs that are open, the last one on top.
     windows: Vec<dialogs::Open>,
-    /// What its dialogs have functions for, in this order.
+    /// What its dialogs and timers have functions for, in this order.
     events: VecDeque<dialogs::Event>,
+    timers: Vec<AnyUserData>,
+    tip: Option<tips::Tip>,
     /// Whether there is no window, and so nobody to ask.
     pub(super) headless: bool,
     pub(super) lines: VecDeque<Line>,
@@ -197,6 +202,7 @@ fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
     palettes::install(&lua)?;
     selections::install(&lua)?;
     tilesets::install(&lua)?;
+    timers::install(&lua)?;
 
     let host = lua.create_table()?;
     host.set("is_request", lua.create_function(|_, value: Value| Ok(value.as_userdata().is_some_and(|data| data.is::<Request>())))?)?;
@@ -377,6 +383,7 @@ impl App {
 
     /// Goes on with the scripts, once in every frame.
     pub(super) fn follow_scripts(&mut self, ctx: &Context) {
+        self.follow_timers(ctx);
         let is_free = matches!(self.dialog, None | Some(Dialog::Script)) && self.drag.is_none();
         let start = Instant::now();
         while is_free && start.elapsed() < SLICE {
