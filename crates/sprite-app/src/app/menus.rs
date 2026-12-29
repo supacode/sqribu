@@ -649,7 +649,18 @@ impl App {
     }
 
     pub(super) fn preview_menu(&self, menu: &mut Menu) {
-        self.play_item(menu);
+        self.play_preview_item(menu);
+        let mut playback = Menu::default();
+        self.preview_playback_menu(&mut playback);
+        menu.submenu(icon::SLIDERS_HORIZONTAL, "Playback", playback);
+        menu.separator();
+        for command in [
+            Command::ZoomPreview { closer: true },
+            Command::ZoomPreview { closer: false },
+            Command::FitPreview,
+        ] {
+            self.item(menu, command);
+        }
         menu.separator();
         self.item(menu, Command::ExportFrame);
         self.item(menu, Command::ExportGif);

@@ -12,6 +12,7 @@ use super::{
     effects::EffectKind,
     menu::{Entry, Menu},
     playback::speed_label,
+    viewer::ViewerSetting,
     symmetry::Axis,
     theme,
 };
@@ -192,6 +193,10 @@ pub(super) enum Command {
     TogglePlayAllFrames,
     TogglePlayInnerTags,
     ToggleReturnOnStop,
+    PlayPreview,
+    SetUpPreview(ViewerSetting),
+    ZoomPreview { closer: bool },
+    FitPreview,
     NewTag,
     EditTag(usize),
     DeleteTag(usize),
@@ -421,6 +426,7 @@ const BINDINGS: &[(&str, &[Binding])] = &[
         &[
             (Command::Play, &[key(Key::Enter)]),
             (Command::PlayOnce, &[shift(Key::Enter)]),
+            (Command::PlayPreview, &[key(Key::F7)]),
             (Command::PreviousFrame, &[key(Key::ArrowLeft)]),
             (Command::NextFrame, &[key(Key::ArrowRight)]),
             (Command::FirstFrame, &[key(Key::Home)]),
@@ -722,6 +728,16 @@ impl Command {
             Self::TogglePlayAllFrames => "Ignore Tags and Loop All Frames",
             Self::TogglePlayInnerTags => "Follow Tags Inside and Repeats",
             Self::ToggleReturnOnStop => "Return to Starting Frame on Stop",
+            Self::PlayPreview => "Play / Pause the Preview",
+            Self::SetUpPreview(setting) => match setting {
+                ViewerSetting::Speed(percent) => speed_label(percent),
+                ViewerSetting::AllFrames => Self::TogglePlayAllFrames.label(),
+                ViewerSetting::InnerTags => Self::TogglePlayInnerTags.label(),
+                ViewerSetting::Once => "Stop at the End",
+            },
+            Self::ZoomPreview { closer: true } => "Zoom In",
+            Self::ZoomPreview { closer: false } => "Zoom Out",
+            Self::FitPreview => "Fit to Preview",
             Self::NewTag => "New Tag…",
             Self::EditTag(_) => "Edit Tag…",
             Self::DeleteTag(_) => "Delete Tag",
@@ -898,6 +914,16 @@ impl Command {
             Self::TogglePlayAllFrames => icon::ARROWS_CLOCKWISE,
             Self::TogglePlayInnerTags => icon::TAG,
             Self::ToggleReturnOnStop => icon::ARROW_U_UP_LEFT,
+            Self::PlayPreview => icon::PLAY,
+            Self::SetUpPreview(setting) => match setting {
+                ViewerSetting::Speed(_) => icon::TIMER,
+                ViewerSetting::AllFrames => Self::TogglePlayAllFrames.icon(),
+                ViewerSetting::InnerTags => Self::TogglePlayInnerTags.icon(),
+                ViewerSetting::Once => Self::PlayOnce.icon(),
+            },
+            Self::ZoomPreview { closer: true } => Self::ZoomIn.icon(),
+            Self::ZoomPreview { closer: false } => Self::ZoomOut.icon(),
+            Self::FitPreview => Self::Fit.icon(),
             Self::NewTag => icon::TAG,
             Self::ToggleNineSlice => icon::GRID_NINE,
             Self::TogglePivot => icon::CROSSHAIR_SIMPLE,
@@ -1186,7 +1212,8 @@ impl App {
             Command::ReverseCels => doc.can_reverse_cels(&self.selected_cels()),
             // Without them there is nothing inside.
             Command::TogglePlayInnerTags => !self.playback.all_frames,
-            Command::Play | Command::PlayOnce | Command::AskForFrame | Command::DeleteFrame | Command::UseDurationForAll => {
+            Command::SetUpPreview(setting) => self.can_set_up_preview(setting),
+            Command::Play | Command::PlayOnce | Command::PlayPreview | Command::AskForFrame | Command::DeleteFrame | Command::UseDurationForAll => {
                 sprite.frames().len() > 1
             }
             Command::EditTag(index) | Command::DeleteTag(index) => index < sprite.tags().len(),

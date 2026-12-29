@@ -198,6 +198,7 @@ impl App {
             }
             // These only change what it looks like, or what is seen of it.
             Command::SwapColors | Command::ZoomIn | Command::ZoomOut | Command::Fit => {}
+            Command::PlayPreview | Command::SetUpPreview(_) | Command::ZoomPreview { .. } | Command::FitPreview => {}
             _ => self.finish_typing(),
         }
         false

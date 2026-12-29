@@ -5,7 +5,7 @@ use sprite_core::{Image, Region, Shrinking};
 
 /// How many smaller versions to have at most. The last one is a hundredth of the
 /// picture or less, and nothing is ever shown that small.
-const SMALLER: usize = 7;
+pub const SMALLER: usize = 7;
 
 /// How to get pictures ready.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,7 +25,7 @@ impl Default for Quality {
 }
 
 impl Quality {
-    fn options(self) -> TextureOptions {
+    pub fn options(self) -> TextureOptions {
         // Goes on beyond the edges, for repeating the sprite.
         let sharp = TextureOptions::NEAREST_REPEAT;
         if self.smooth { TextureOptions { minification: TextureFilter::Linear, ..sharp } } else { sharp }
