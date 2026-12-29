@@ -11,6 +11,7 @@ mod pcx;
 mod qoi;
 mod reader;
 mod tga;
+mod web;
 mod webp;
 mod webp_writer;
 mod writing;
@@ -22,6 +23,7 @@ use crate::{
     cels::Cels, color_mode::index_pixel, encode_png, png_io,
 };
 
+pub use web::css_page;
 pub use writing::{AnimationOptions, WriteOptions};
 
 /// Most pixels of all frames together.
@@ -41,6 +43,9 @@ pub enum ImageFormat {
     Pcx,
     /// Both FLI and FLC.
     Flic,
+    /// Can only be written, like CSS.
+    Svg,
+    Css,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -78,11 +83,10 @@ impl fmt::Display for ImageError {
                 "{} can't hold everything in this sprite. Save as .aseprite, or use Export.",
                 format.name()
             ),
-            Self::CannotWrite(format) => write!(
-                f,
-                "{} files can be opened, but not saved. Save as .aseprite, or use Export.",
-                format.name()
-            ),
+            Self::CannotWrite(format) => {
+                let but = if format.can_read() { "files can be opened, but not saved" } else { "files can't be saved" };
+                write!(f, "{} {but}. Save as .aseprite, or use Export.", format.name())
+            }
         }
     }
 }
@@ -101,7 +105,7 @@ impl From<PngError> for ImageError {
 type Result<T> = std::result::Result<T, ImageError>;
 
 impl ImageFormat {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::Png,
         Self::Gif,
         Self::Jpeg,
@@ -112,6 +116,8 @@ impl ImageFormat {
         Self::Ico,
         Self::Pcx,
         Self::Flic,
+        Self::Svg,
+        Self::Css,
     ];
 
     pub fn name(self) -> &'static str {
@@ -126,6 +132,8 @@ impl ImageFormat {
             Self::Ico => "ICO",
             Self::Pcx => "PCX",
             Self::Flic => "FLC",
+            Self::Svg => "SVG",
+            Self::Css => "CSS",
         }
     }
 
@@ -141,6 +149,8 @@ impl ImageFormat {
             Self::Ico => &["ico"],
             Self::Pcx => &["pcx", "pcc"],
             Self::Flic => &["flc", "fli"],
+            Self::Svg => &["svg"],
+            Self::Css => &["css"],
         }
     }
 
@@ -163,6 +173,11 @@ impl ImageFormat {
             [_, _, _, _, 0x11 | 0x12, 0xAF, ..] => Self::Flic,
             _ => return None,
         })
+    }
+
+    /// Whether its files can be opened.
+    pub fn can_read(self) -> bool {
+        !matches!(self, Self::Svg | Self::Css)
     }
 
     /// Whether sprites can be saved in it. See also [`Self::can_export`].
@@ -243,6 +258,7 @@ impl ImageFormat {
             }
             Self::Pcx => pcx::decode(bytes)?.into_sprite(),
             Self::Flic => flic::decode(bytes, most)?,
+            Self::Svg | Self::Css => return Err(ImageError::Unknown),
         };
         Ok(Loaded { sprite, unsupported })
     }
@@ -250,7 +266,8 @@ impl ImageFormat {
 
 /// The format of a file, by what is in it or else by its extension.
 fn format_of(bytes: &[u8], extension: &str) -> Result<ImageFormat> {
-    match (ImageFormat::recognize(bytes), ImageFormat::from_extension(extension)) {
+    let named = ImageFormat::from_extension(extension).filter(|format| format.can_read());
+    match (ImageFormat::recognize(bytes), named) {
         (Some(format), _) | (None, Some(format @ ImageFormat::Tga)) => Ok(format),
         (None, Some(format)) => Err(ImageError::Unreadable(format)),
         (None, None) => Err(ImageError::Unknown),

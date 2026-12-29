@@ -1,7 +1,7 @@
 //! Writing pictures for other programs, in more formats than sprites can be saved
 //! in, as something may get lost.
 
-use super::{ImageError, ImageFormat, Numbers, Result, flic, ico, jpeg_writer, pcx, webp_writer};
+use super::{ImageError, ImageFormat, Numbers, Result, flic, ico, jpeg_writer, pcx, web, webp_writer};
 use crate::{BlendMode, Color, ColorMode, Image, MAX_INDEXED, PixelShape, Sprite, StillScale, blend::blend, scaling::nearest, still::too_large};
 
 /// What some formats leave a choice about. Each one only looks at what it knows.
@@ -15,18 +15,22 @@ pub struct WriteOptions {
     pub quality: u8,
     /// Whether a WebP has the exact colors.
     pub lossless: bool,
+    /// How large a pixel is on a web page, for SVG and CSS.
+    pub pixel_size: u32,
+    /// Whether CSS has variables for sizes, and for the colors of a palette.
+    pub variables: bool,
 }
 
 impl Default for WriteOptions {
     fn default() -> Self {
-        Self { background: [255; 4], quality: 90, lossless: true }
+        Self { background: [255; 4], quality: 90, lossless: true, pixel_size: 1, variables: false }
     }
 }
 
 impl ImageFormat {
     /// Whether single pictures can be exported in it.
     pub fn can_export(self) -> bool {
-        self.can_write() || matches!(self, Self::Jpeg | Self::WebP | Self::Ico | Self::Pcx)
+        self.can_write() || matches!(self, Self::Jpeg | Self::WebP | Self::Ico | Self::Pcx | Self::Svg | Self::Css)
     }
 
     /// Whether its files have no transparent pixels, so that they need a
@@ -44,7 +48,7 @@ impl ImageFormat {
         let fits = sprite.is_flat() && sprite.palette.len() <= MAX_INDEXED;
         match self {
             // The background becomes part of the palette.
-            Self::Pcx => fits,
+            Self::Pcx | Self::Css => fits,
             Self::Ico => fits && ico::is_solid(&sprite.palette, transparent),
             _ => self.can_hold(sprite),
         }
@@ -52,7 +56,11 @@ impl ImageFormat {
 
     /// Fails if a picture is too large for the format.
     pub(crate) fn check_size(self, width: u32, height: u32) -> Result<()> {
-        if self == Self::Ico { ico::check(width, height) } else { Ok(()) }
+        match self {
+            Self::Ico => ico::check(width, height),
+            Self::Css => web::check_css(width, height),
+            _ => Ok(()),
+        }
     }
 
     /// The first frame as a picture, also in formats that can't hold everything.
@@ -68,6 +76,9 @@ impl ImageFormat {
             && self.keeps_palette(sprite)
         {
             let mut picture = Numbers::of(sprite, transparent);
+            if self == Self::Css {
+                return web::css(&web::Shadows::Numbers(&picture), options);
+            }
             if self == Self::Pcx {
                 picture.palette.iter_mut().for_each(|color| *color = in_front(*color, options.background));
                 return Ok(pcx::encode_numbers(&picture));
@@ -83,6 +94,8 @@ impl ImageFormat {
             }
             Self::Pcx => Ok(pcx::encode(&image.on_background(options.background))),
             Self::WebP => webp_writer::encode(&image, options),
+            Self::Svg => web::svg(&image, options),
+            Self::Css => web::css(&web::Shadows::Colors(&image), options),
             _ => self.encode(&Sprite::from_image(image)),
         }
     }

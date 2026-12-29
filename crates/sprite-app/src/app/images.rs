@@ -18,13 +18,13 @@ pub(crate) fn format(path: &Path) -> Option<ImageFormat> {
 
 /// The extensions of everything that opens as a sprite.
 pub(super) fn extensions() -> Vec<&'static str> {
-    let images = ImageFormat::ALL.iter().flat_map(|format| format.extensions());
+    let images = ImageFormat::ALL.iter().filter(|format| format.can_read()).flat_map(|format| format.extensions());
     ASEPRITE.iter().chain(images).copied().collect()
 }
 
 /// Whether a file has a sprite or an image in it, going by its name.
 pub(super) fn is_sprite(path: &Path) -> bool {
-    has_extension(path, ASEPRITE) || format(path).is_some()
+    has_extension(path, ASEPRITE) || format(path).is_some_and(ImageFormat::can_read)
 }
 
 /// Reads a sprite, and names what in it would not be kept when saving.
@@ -84,7 +84,7 @@ mod tests {
     fn only_some_files_can_be_saved_over() {
         let mut doc = Document::new(4, 4);
         let fit = |doc: &Document| {
-            let names = ["a.png", "a.TGA", "a.gif", "a.jpg", "a.webp", "a.ico", "a.pcx", "a.aseprite", "a"];
+            let names = ["a.png", "a.TGA", "a.gif", "a.jpg", "a.webp", "a.ico", "a.pcx", "a.svg", "a.aseprite", "a"];
             names.into_iter().filter(|name| fits(doc.sprite(), Path::new(name))).collect::<Vec<_>>()
         };
         assert_eq!(fit(&doc), ["a.png", "a.TGA", "a.aseprite", "a"]);
@@ -94,5 +94,6 @@ mod tests {
         assert_eq!(formats_for(doc.sprite()).count(), 0);
         assert!(encode(doc.sprite(), Path::new("a.jpg")).is_err());
         assert!(is_sprite(Path::new("x/photo.JPEG")) && !is_sprite(Path::new("notes.txt")));
+        assert!(!is_sprite(Path::new("logo.svg")) && !extensions().contains(&"css"));
     }
 }

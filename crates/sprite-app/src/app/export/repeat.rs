@@ -155,7 +155,12 @@ impl App {
             }
             Export::Frames(_) => Ok(Vec::new()),
         };
-        bytes.map(|bytes| vec![(place.to_owned(), bytes)]).map_err(|e| (place.to_owned(), e))
+        let bytes = bytes.map_err(|e| (place.to_owned(), e))?;
+        let mut files = vec![(place.to_owned(), bytes)];
+        if let Export::Frame(settings, _) = export {
+            files.extend(settings.page(place));
+        }
+        Ok(files)
     }
 
     fn names_in(&self, export: &mut Export) -> Names {
@@ -197,8 +202,9 @@ impl App {
     fn places_of(&self, export: &Export, place: &Path) -> Result<Vec<PathBuf>, String> {
         Ok(match export {
             Export::Frames(settings) => {
-                self.still_names(settings)?.into_iter().map(|name| place.join(name)).collect()
+                settings.with_pages(self.still_names(settings)?.into_iter().map(|name| place.join(name)).collect())
             }
+            Export::Frame(settings, _) => settings.with_pages(vec![place.to_owned()]),
             Export::Sheet(settings) if settings.data.is_some() => {
                 vec![place.to_owned(), place.with_extension(super::JSON)]
             }

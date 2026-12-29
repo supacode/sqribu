@@ -7,15 +7,15 @@ use std::{
 };
 
 use eframe::egui::{DragValue, TextureHandle, TextureOptions, Ui};
-use sprite_core::{ImageFormat, StillFrames, StillScale, Stills, WriteOptions};
+use sprite_core::{Image, ImageFormat, StillFrames, StillScale, Stills, WriteOptions, css_page};
 
 use super::{
     App, DIALOG_GAP, Dialog, MARKS, dialog_buttons, enter_pressed, explain, number_field, paint_picture, pattern_field,
     picture_box, reduced, shape_box, shape_of, stem, theme,
 };
 use super::choices::{Behind, Part};
-use super::repeat::{Export, Failure, Replacing};
-use crate::app::outside::Known;
+use super::repeat::{Export, Failure, NewFile, Replacing};
+use crate::{app::outside::Known, widgets::check_box};
 
 /// Those that can be written.
 fn formats() -> impl Iterator<Item = ImageFormat> {
@@ -44,6 +44,8 @@ pub(in crate::app) struct StillSettings {
     /// The background there is that of `behind`.
     pub(super) options: WriteOptions,
     behind: Behind,
+    /// Whether CSS comes with an HTML file that shows it.
+    page: bool,
 }
 
 impl Default for StillSettings {
@@ -58,7 +60,29 @@ impl Default for StillSettings {
             pattern: String::new(),
             options: WriteOptions::default(),
             behind: Behind::default(),
+            page: false,
         }
+    }
+}
+
+impl StillSettings {
+    /// The HTML file that goes with an image.
+    pub(super) fn page(&self, image: &Path) -> Option<NewFile> {
+        let name = image.file_name()?.to_string_lossy();
+        (self.page && self.format == ImageFormat::Css).then(|| (image.with_extension("html"), css_page(&name)))
+    }
+
+    /// All files that there will be for these images.
+    pub(super) fn with_pages(&self, mut images: Vec<PathBuf>) -> Vec<PathBuf> {
+        let pages: Vec<PathBuf> = images.iter().filter_map(|image| self.page(image)).map(|(path, _)| path).collect();
+        images.extend(pages);
+        images
+    }
+
+    /// How large an image looks, in pixels of the screen.
+    fn shown_size(&self, image: &Image) -> (u32, u32) {
+        let times = if matches!(self.format, ImageFormat::Svg | ImageFormat::Css) { self.options.pixel_size } else { 1 };
+        (image.width() * times, image.height() * times)
     }
 }
 
@@ -219,6 +243,9 @@ impl App {
         });
         shape_box(ui, self.project.doc.sprite(), &mut settings.shape);
         self.format_fields(ui, settings.format, &mut settings.options, &mut settings.behind);
+        if settings.format == ImageFormat::Css {
+            check_box(ui, &mut settings.page, "Add an HTML page").on_hover_text("Shows the image in a browser. It has the same name and ends with .html");
+        }
     }
 
     /// The settings of the dialog, with the right color of now.
@@ -243,7 +270,8 @@ impl App {
             let picture = picture.and_then(|picture| names.map(|names| (picture, names)));
             preview.result = Some(picture.map(|(image, names)| {
                 let texture = ui.ctx().load_texture("still", reduced(&image), TextureOptions::NEAREST);
-                let size = format!("{} × {} px", image.width(), image.height());
+                let (width, height) = settings.shown_size(&image);
+                let size = format!("{width} × {height} px");
                 let caption = match names.len() {
                     0 => size,
                     1 => format!("1 image, {size}"),
@@ -290,6 +318,13 @@ impl App {
                 return self.fail("export", &path, "This file is there already. Choose another name.");
             }
         }
+        if let Some((page, bytes)) = settings.page(&path)
+            && page.symlink_metadata().is_ok()
+            && std::fs::read(&page).ok().is_none_or(|there| there != bytes)
+        {
+            // The system has only asked about the CSS.
+            return self.fail("export", &page, "This file is there already. Choose another name for the CSS file.");
+        }
         let frame = self.project.doc.active_frame();
         // The dialog has told about the format that was chosen there.
         let loses_palette = settings.format != self.project.stills.format
@@ -304,7 +339,7 @@ impl App {
     pub fn write_frames(&mut self, folder: &Path) {
         let settings = self.still_settings();
         let paths: Vec<PathBuf> = match self.still_names(&settings) {
-            Ok(names) => names.iter().map(|name| folder.join(name)).collect(),
+            Ok(names) => settings.with_pages(names.iter().map(|name| folder.join(name)).collect()),
             Err(e) => return self.fail("export to", folder, &e),
         };
         match self.already_there(&paths) {
@@ -339,6 +374,10 @@ impl App {
             let written = stills.file(first + index, settings.scale, settings.format).map_err(|e| e.to_string());
             let written = written.and_then(|file| {
                 write_file(&path, &file.bytes, there.contains(&path)).map_err(|e| e.to_string())?;
+                if let Some((page, bytes)) = settings.page(&path) {
+                    write_file(&page, &bytes, there.contains(&page)).map_err(|e| e.to_string())?;
+                    files.push((page, Known::new(&bytes)));
+                }
                 Ok((Known::new(&file.bytes), file.lost_palette))
             });
             match written {
@@ -378,7 +417,7 @@ fn palette_note(ui: &mut Ui, preview: &StillPreview, format: ImageFormat) {
     if preview.loses_palette {
         ui.add_space(4.0);
         let why = match format {
-            ImageFormat::Qoi | ImageFormat::Jpeg | ImageFormat::WebP => &format!("{} files have no palette.", format.name()),
+            ImageFormat::Qoi | ImageFormat::Jpeg | ImageFormat::WebP | ImageFormat::Svg => &format!("{} files have no palette.", format.name()),
             ImageFormat::Ico => "Not all colors fit in the palette of an ICO file.",
             ImageFormat::Bmp => "BMP files with a palette can't be transparent.",
             _ => "Some colors are not in the palette.",
