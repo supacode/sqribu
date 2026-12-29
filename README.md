@@ -117,6 +117,12 @@ Reloading is an undo step, so nothing that was drawn is lost.
   only what is connected. Behind the button next to that: going through corners,
   and looking at all visible layers, for coloring below or above line art. Filling
   stays inside the selection.
+- **Choosing colors**: the button at the bottom of the Color section switches between a
+  square, a wheel and sliders. The sliders are for RGB, HSV, HSL or gray, with numbers to
+  type. The wheel can be that of light or of paint, where red is across from green, and
+  can have steps. It also shows colors that go together, such as complementary or triadic
+  ones, as swatches. Click them like those of the palette; they stay as they are until you
+  choose another color. All of this is remembered.
 - **Picking colors**: with the eyedropper, the bar above has what a click takes: the
   color with or without its opacity, only the opacity, a gray as light as the color, or the
   closest color in the palette. The rest stays as it was. Next to it is where to look: at all

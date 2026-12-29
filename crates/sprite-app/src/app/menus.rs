@@ -662,6 +662,16 @@ impl App {
         self.item(menu, Command::SwapColors);
     }
 
+    /// For a color that goes with the one in use.
+    pub(super) fn harmony_menu(&self, menu: &mut Menu, color: Color) {
+        for secondary in [false, true] {
+            self.item(menu, Command::UseColor { color, secondary });
+        }
+        menu.separator();
+        self.item(menu, Command::CopyHex(color));
+        self.item(menu, Command::AddToPalette(color));
+    }
+
     pub(super) fn swatch_menu(
         &self,
         menu: &mut Menu,

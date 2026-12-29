@@ -506,6 +506,148 @@ fn hue_strip_changes_the_drawing_color() {
     assert!(r < g && g.abs_diff(b) <= 2 && a == 255, "{r} {g} {b}");
 }
 
+/// Chooses in the popup of the color picker, which stays open.
+fn choose_colors_with(harness: &mut Harness<'_, Option<App>>, choices: &[(Role, &str)]) {
+    if harness.query_by_role_and_label(Role::Button, "Sliders").is_none() {
+        harness.get_by_label("How to choose colors").click();
+        harness.run();
+    }
+    for (role, choice) in choices {
+        harness.get_by_role_and_label(*role, choice).click();
+        harness.run();
+        harness.get_by_role_and_label(Role::Button, "Sliders");
+    }
+}
+
+fn close_popup(harness: &mut Harness<'_, Option<App>>) {
+    press(harness, Modifiers::NONE, Key::Escape);
+}
+
+/// Clicks somewhere on something, by shares of its size.
+fn click_at(harness: &mut Harness<'_, Option<App>>, label: &str, x: f32, y: f32) {
+    let rect = harness.get_by_label(label).rect();
+    let pos = rect.lerp_inside(Vec2::new(x, y));
+    button(harness, pos, true);
+    button(harness, pos, false);
+}
+
+fn set_hex(harness: &mut Harness<'_, Option<App>>, hex: &str) {
+    type_into(harness, Role::ColorWell, "Hex color", hex);
+    press(harness, Modifiers::NONE, Key::Enter);
+}
+
+#[test]
+fn the_wheel_has_hues_around_white() {
+    let mut harness = harness();
+    set_hex(&mut harness, "FF0000");
+    choose_colors_with(&mut harness, &[(Role::Button, "Wheel")]);
+    close_popup(&mut harness);
+    assert!(harness.query_by_label("Hue").is_none());
+    let picked = |harness: &Harness<'_, Option<App>>| app(harness).primary();
+    let wheel = "Hue and saturation";
+    // Green is on top. Next to the wheel is like its edge.
+    click_at(&mut harness, wheel, 0.5, 0.0);
+    assert_eq!(picked(&harness), [0, 255, 0, 255]);
+    click_at(&mut harness, wheel, 0.5, 0.5);
+    let [r, g, b, _] = picked(&harness);
+    assert!(r.min(g).min(b) > 250, "{r} {g} {b}");
+
+    // Black keeps its place on the wheel.
+    click_at(&mut harness, wheel, 0.5, 0.0);
+    click_at(&mut harness, "Brightness", 0.0, 0.5);
+    assert_eq!(picked(&harness), [0, 0, 0, 255]);
+    click_at(&mut harness, "Brightness", 1.0, 0.5);
+    assert_eq!(picked(&harness), [0, 255, 0, 255]);
+
+    // In steps, there are only so many colors.
+    choose_colors_with(&mut harness, &[(Role::Switch, "In steps")]);
+    close_popup(&mut harness);
+    click_at(&mut harness, wheel, 0.53, 0.22);
+    assert_eq!(picked(&harness), [102, 255, 102, 255]);
+}
+
+#[test]
+fn harmonies_are_swatches_for_both_buttons() {
+    let mut harness = harness();
+    set_hex(&mut harness, "FF0000");
+    choose_colors_with(&mut harness, &[(Role::Button, "Wheel"), (Role::RadioButton, "Triadic")]);
+    let shown = |harness: &Harness<'_, Option<App>>, hex: &str| {
+        // The palette is above.
+        let wheel = harness.get_by_label("Hue and saturation").rect();
+        let swatches = harness.query_all_by_label(hex).map(|node| node.rect());
+        swatches.filter(|rect| wheel.y_range().contains(rect.center().y)).map(|r| r.center()).next()
+    };
+    for hex in ["#FF0000", "#00FF00", "#0000FF"] {
+        assert!(shown(&harness, hex).is_some(), "{hex}");
+    }
+    // For paint, green is not where it is for light.
+    choose_colors_with(&mut harness, &[(Role::Button, "Paint (RYB)")]);
+    close_popup(&mut harness);
+    assert!(shown(&harness, "#00FF00").is_none());
+    let yellow = shown(&harness, "#FFFF00").unwrap();
+    let blue = shown(&harness, "#0000FF").unwrap();
+
+    // They stay as they are while picking from them.
+    button(&mut harness, yellow, true);
+    button(&mut harness, yellow, false);
+    assert_eq!(app(&harness).primary(), [255, 255, 0, 255]);
+    assert_eq!(shown(&harness, "#0000FF"), Some(blue));
+
+    right_click(&mut harness, blue);
+    entry(&mut harness, "Use as Right Color");
+    assert_eq!(app(&harness).primary(), [255, 255, 0, 255]);
+    menu(&mut harness, "Edit", "Right-Click Opens Menus");
+    let red = shown(&harness, "#FF0000").unwrap();
+    right_click(&mut harness, red);
+    press(&mut harness, Modifiers::NONE, Key::X);
+    assert_eq!(app(&harness).primary(), [255, 0, 0, 255]);
+
+    // Another color has others that go with it.
+    set_hex(&mut harness, "00FF00");
+    assert!(shown(&harness, "#0000FF").is_none());
+}
+
+#[test]
+fn sliders_have_numbers_and_keep_the_hue() {
+    let mut harness = harness();
+    set_hex(&mut harness, "336699");
+    choose_colors_with(&mut harness, &[(Role::Button, "Sliders")]);
+    close_popup(&mut harness);
+    let set = |harness: &mut Harness<'_, Option<App>>, name: &str, value: &str| {
+        type_into(harness, Role::SpinButton, name, value);
+        press(harness, Modifiers::NONE, Key::Enter);
+        app(harness).primary()
+    };
+    assert_eq!(set(&mut harness, "Red", "255"), [255, 102, 153, 255]);
+    assert_eq!(set(&mut harness, "Red", "51"), [51, 102, 153, 255]);
+    click(&mut harness, "HSV");
+    assert_eq!(set(&mut harness, "Value", "0"), [0, 0, 0, 255]);
+    assert_eq!(set(&mut harness, "Value", "60"), [51, 102, 153, 255]);
+    click(&mut harness, "HSL");
+    assert_eq!(set(&mut harness, "Lightness", "100"), [255, 255, 255, 255]);
+    assert_eq!(set(&mut harness, "Lightness", "40"), [51, 102, 153, 255]);
+    click(&mut harness, "Gray");
+    assert_eq!(set(&mut harness, "Gray", "80"), [80, 80, 80, 255]);
+    click(&mut harness, "HSV");
+    assert_eq!(set(&mut harness, "Saturation", "100"), [0, 40, 80, 255]);
+}
+
+#[test]
+fn how_to_choose_colors_is_kept_between_runs() {
+    let mut first = harness();
+    choose_colors_with(&mut first, &[(Role::Button, "Wheel"), (Role::RadioButton, "Square")]);
+    let mut storage = Memory::default();
+    eframe::App::save(first.state_mut().as_mut().unwrap(), &mut storage);
+
+    let mut second = harness();
+    second.get_by_label("Hue");
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    second.run();
+    second.get_by_label("Hue and saturation");
+    choose_colors_with(&mut second, &[]);
+    second.get_by_label("Harmony: Square");
+}
+
 fn click(harness: &mut Harness<'_, Option<App>>, label: &str) {
     harness.get_by_label(label).click();
     harness.run();

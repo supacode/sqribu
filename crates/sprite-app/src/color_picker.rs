@@ -1,4 +1,10 @@
-//! Inline colour picker: saturation/value square, hue and alpha strips, hex.
+//! Inline colour picker: a square with a hue strip, a wheel, or sliders. Below are
+//! opacity and hex.
+
+mod shade;
+mod sliders;
+mod view;
+mod wheel;
 
 use eframe::egui::{
     self, Color32, Mesh, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2,
@@ -6,55 +12,110 @@ use eframe::egui::{
 };
 use sprite_core::Color;
 
+use shade::{Shade, from_hsv};
+use view::{Mode, View};
+
 use crate::{
     theme,
     widgets::{checker, color32},
 };
 
+/// Of the square and the wheel.
+const HEIGHT: f32 = 132.0;
 const STRIP_HEIGHT: f32 = 12.0;
 
-/// Hue, saturation and value, each `0.0..=1.0`.
-type Hsv = [f32; 3];
-
-/// Remembers hue and saturation, which greys and black cannot store in RGB.
 #[derive(Default)]
 pub struct ColorPicker {
-    hsv: Hsv,
+    /// How to choose colours.
+    pub view: View,
+    shade: Shade,
+    /// What the harmony started from, as hue, saturation and value.
+    first: [f64; 3],
     shown: Color,
     hex: Option<String>,
 }
 
 impl ColorPicker {
-    pub fn ui(&mut self, ui: &mut Ui, color: &mut Color) {
-        if *color != self.shown {
-            self.hsv = keep_lost_parts(to_hsv(*color), self.hsv);
-            self.shown = *color;
+    /// All ways to choose a colour. Returns the swatches of those that go together
+    /// with it, for whoever knows what to do with them.
+    pub fn ui(&mut self, ui: &mut Ui, color: &mut Color) -> Vec<(Response, Color)> {
+        self.follow(*color);
+        let mut swatches = Vec::new();
+        let changed = match self.view.mode {
+            Mode::Square => self.square(ui) | self.hue_strip(ui),
+            Mode::Wheel => {
+                let (changed, harmony) = self.wheel(ui, *color);
+                swatches = harmony;
+                changed | self.brightness_strip(ui)
+            }
+            Mode::Sliders => {
+                self.sliders(ui, color);
+                false
+            }
+        };
+        self.finish(ui, color, changed, true);
+        swatches
+    }
+
+    /// Only the square, for where there are other things to set.
+    pub fn square_ui(&mut self, ui: &mut Ui, color: &mut Color) {
+        self.follow(*color);
+        let changed = self.square(ui) | self.hue_strip(ui);
+        self.finish(ui, color, changed, false);
+    }
+
+    /// Notices when the colour was changed elsewhere.
+    fn follow(&mut self, color: Color) {
+        if color != self.shown {
+            let [r, g, b, _] = color;
+            // It may still be one of a harmony, so that stays for now.
+            self.shade.set_rgb([r, g, b]);
+            self.shown = color;
         }
-        let mut changed = self.square(ui);
-        changed |= self.hue_strip(ui);
+    }
+
+    /// The opacity and the row at the bottom.
+    fn finish(&mut self, ui: &mut Ui, color: &mut Color, changed: bool, all: bool) {
         if changed {
-            let [r, g, b] = to_rgb(self.hsv);
-            *color = [r, g, b, color[3]];
+            color[..3].copy_from_slice(&self.shade.rgb());
         }
-        alpha_strip(ui, color);
+        if !all || self.view.mode != Mode::Sliders {
+            alpha_strip(ui, color, ui.available_width());
+        }
         self.shown = *color;
-        self.hex_row(ui, color);
+        self.hex_row(ui, color, all);
+    }
+
+    fn set_rgb(&mut self, rgb: [u8; 3]) {
+        self.shade.set_rgb(rgb);
+        self.first = self.shade.hsv();
+    }
+
+    fn set_hsv(&mut self, hsv: [f64; 3]) {
+        self.shade.set_hsv(hsv);
+        self.first = hsv;
+    }
+
+    fn set_hsl(&mut self, hsl: [f64; 3]) {
+        self.shade.set_hsl(hsl);
+        self.first = self.shade.hsv();
     }
 
     fn square(&mut self, ui: &mut Ui) -> bool {
-        let size = vec2(ui.available_width(), 132.0);
+        let size = vec2(ui.available_width(), HEIGHT);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
         name(&response, "Saturation and brightness");
         let changed = if let Some(pos) = response.interact_pointer_pos() {
-            self.hsv[1] = remap_clamp(pos.x, rect.x_range(), 0.0..=1.0);
-            self.hsv[2] = remap_clamp(pos.y, rect.y_range(), 1.0..=0.0);
+            let saturation = remap_clamp(pos.x, rect.x_range(), 0.0..=1.0);
+            let value = remap_clamp(pos.y, rect.y_range(), 1.0..=0.0);
+            self.set_hsv([self.shade.hsv()[0], saturation.into(), value.into()]);
             true
         } else {
             false
         };
 
-        let [hue, saturation, value] = self.hsv;
-        let full = opaque(to_rgb([hue, 1.0, 1.0]));
+        let [hue, saturation, value] = self.shade.hsv();
+        let full = opaque(from_hsv([hue, 1.0, 1.0]));
         let painter = ui.painter();
         let white = Color32::WHITE;
         painter.add(gradient(rect, [white, full, full, white]));
@@ -63,47 +124,46 @@ impl ColorPicker {
         painter.add(gradient(rect, [clear, clear, black, black]));
         round_corners(ui, rect);
         let knob = pos2(
-            lerp(rect.x_range(), saturation),
-            lerp(rect.y_range(), 1.0 - value),
+            lerp(rect.x_range(), saturation as f32),
+            lerp(rect.y_range(), 1.0 - value as f32),
         );
-        paint_knob(ui, knob, opaque(to_rgb(self.hsv)));
+        paint_knob(ui, knob, opaque(self.shade.rgb()));
         changed
     }
 
     fn hue_strip(&mut self, ui: &mut Ui) -> bool {
-        let (rect, response) = strip(ui, "Hue");
-        let changed = if let Some(pos) = response.interact_pointer_pos() {
-            self.hsv[0] = remap_clamp(pos.x, track(rect), 0.0..=1.0);
-            true
-        } else {
-            false
-        };
-
-        for i in 0..6 {
-            let at = |i: i32| i as f32 / 6.0;
-            let part = Rect::from_x_y_ranges(
-                lerp(rect.x_range(), at(i))..=lerp(rect.x_range(), at(i + 1)),
-                rect.y_range(),
-            );
-            let left = opaque(to_rgb([at(i), 1.0, 1.0]));
-            let right = opaque(to_rgb([at(i + 1), 1.0, 1.0]));
-            ui.painter().add(gradient(part, [left, right, right, left]));
+        let pure = |share: f64| from_hsv([share * 360.0, 1.0, 1.0]);
+        let width = ui.available_width();
+        let (response, share) = strip_picks(ui, "Hue", width, pure);
+        let [mut hue, saturation, value] = self.shade.hsv();
+        if let Some(share) = share {
+            hue = share * 360.0;
+            self.set_hsv([hue, saturation, value]);
         }
-        round_corners(ui, rect);
-        let knob = pos2(lerp(track(rect), self.hsv[0]), rect.center().y);
-        paint_knob(ui, knob, opaque(to_rgb([self.hsv[0], 1.0, 1.0])));
-        changed
+        let rect = response.rect;
+        let knob = pos2(lerp(track(rect), (hue / 360.0) as f32), rect.center().y);
+        paint_knob(ui, knob, opaque(pure(hue / 360.0)));
+        share.is_some()
     }
 
-    fn hex_row(&mut self, ui: &mut Ui, color: &mut Color) {
+    fn hex_row(&mut self, ui: &mut Ui, color: &mut Color, all: bool) {
         ui.horizontal(|ui| {
+            const BUTTON: f32 = 30.0;
+            let mut rest = 0.0;
+            if all {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.spacing_mut().button_padding.x = 4.0;
+                rest = BUTTON + 4.0;
+            }
+            // In a narrow section, the opacity still needs some room.
+            let hex_width = (ui.available_width() - rest - 59.0).clamp(40.0, 84.0);
             let [r, g, b, a] = *color;
             let text = self
                 .hex
                 .get_or_insert_with(|| format!("{r:02X}{g:02X}{b:02X}"));
             ui.colored_label(theme::colors().muted, "#");
             let edit = egui::TextEdit::singleline(text)
-                .desired_width(84.0)
+                .desired_width(hex_width)
                 .char_limit(7)
                 .align(egui::Align2::LEFT_CENTER);
             let response = ui.add(edit);
@@ -122,16 +182,20 @@ impl ColorPicker {
             let drag = egui::DragValue::new(&mut percent)
                 .range(0.0..=100.0)
                 .suffix("%");
-            let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
+            let size = vec2(ui.available_width() - rest, ui.spacing().interact_size.y);
             if ui.add_sized(size, drag).on_hover_text("Opacity").changed() {
                 color[3] = (percent * 2.55).round() as u8;
+            }
+            if all {
+                self.view.button(ui);
             }
         });
     }
 }
 
-fn alpha_strip(ui: &mut Ui, color: &mut Color) {
-    let (rect, response) = strip(ui, "Opacity");
+fn alpha_strip(ui: &mut Ui, color: &mut Color, width: f32) -> Response {
+    let response = strip(ui, "Opacity", width);
+    let rect = response.rect;
     if let Some(pos) = response.interact_pointer_pos() {
         color[3] = remap_clamp(pos.x, track(rect), 0.0..=255.0).round() as u8;
     }
@@ -144,13 +208,39 @@ fn alpha_strip(ui: &mut Ui, color: &mut Color) {
     round_corners(ui, rect);
     let knob = pos2(lerp(track(rect), f32::from(a) / 255.0), rect.center().y);
     paint_knob(ui, knob, color32(*color));
+    response
 }
 
-fn strip(ui: &mut Ui, label: &str) -> (Rect, Response) {
-    let size = vec2(ui.available_width(), STRIP_HEIGHT);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+/// A strip of what each point of it stands for, still without a knob. Returns
+/// what was picked, as a share of its length.
+fn strip_picks(
+    ui: &mut Ui,
+    label: &str,
+    width: f32,
+    shown: impl Fn(f64) -> [u8; 3],
+) -> (Response, Option<f64>) {
+    // Hues change evenly within these, and all else does too.
+    const PARTS: u8 = 6;
+    let response = strip(ui, label, width);
+    let rect = response.rect;
+    let pos = response.interact_pointer_pos();
+    let share = pos.map(|pos| remap_clamp(pos.x, track(rect), 0.0..=1.0).into());
+    for i in 0..PARTS {
+        let at = |i: u8| f64::from(i) / f64::from(PARTS);
+        let x = |i: u8| lerp(rect.x_range(), at(i) as f32);
+        let part = Rect::from_x_y_ranges(x(i)..=x(i + 1), rect.y_range());
+        let [left, right] = [i, i + 1].map(|i| opaque(shown(at(i))));
+        ui.painter().add(gradient(part, [left, right, right, left]));
+    }
+    round_corners(ui, rect);
+    (response, share)
+}
+
+fn strip(ui: &mut Ui, label: &str, width: f32) -> Response {
+    let size = vec2(width, STRIP_HEIGHT);
+    let (_, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     name(&response, label);
-    (rect, response)
+    response
 }
 
 /// The range the knob's centre travels, keeping it inside the strip.
@@ -212,67 +302,9 @@ fn parse_hex(text: &str) -> Option<[u8; 3]> {
     Some([r, g, b])
 }
 
-/// Greys have no hue and black has no saturation: reuse the previous ones.
-fn keep_lost_parts(new: Hsv, old: Hsv) -> Hsv {
-    let [hue, saturation, value] = new;
-    if value == 0.0 {
-        [old[0], old[1], value]
-    } else if saturation == 0.0 {
-        [old[0], saturation, value]
-    } else {
-        [hue, saturation, value]
-    }
-}
-
-fn to_hsv([r, g, b, _]: Color) -> Hsv {
-    let [r, g, b] = [r, g, b].map(|c| f32::from(c) / 255.0);
-    let max = r.max(g).max(b);
-    let chroma = max - r.min(g).min(b);
-    let hue = if chroma == 0.0 {
-        0.0
-    } else if max == r {
-        ((g - b) / chroma).rem_euclid(6.0)
-    } else if max == g {
-        (b - r) / chroma + 2.0
-    } else {
-        (r - g) / chroma + 4.0
-    };
-    let saturation = if max == 0.0 { 0.0 } else { chroma / max };
-    [hue / 6.0, saturation, max]
-}
-
-fn to_rgb([hue, saturation, value]: Hsv) -> [u8; 3] {
-    [5.0, 3.0, 1.0].map(|offset| {
-        let k = (offset + hue * 6.0) % 6.0;
-        let c = value - value * saturation * k.min(4.0 - k).clamp(0.0, 1.0);
-        (c * 255.0).round() as u8
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn rgb_survives_hsv() {
-        for r in (0..=255).step_by(15) {
-            for g in (0..=255).step_by(15) {
-                for b in (0..=255).step_by(15) {
-                    assert_eq!(to_rgb(to_hsv([r, g, b, 255])), [r, g, b]);
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn hue_survives_grey_and_black() {
-        let old = [0.6, 0.8, 0.5];
-        assert_eq!(
-            keep_lost_parts(to_hsv([0, 0, 0, 255]), old),
-            [0.6, 0.8, 0.0]
-        );
-        assert_eq!(keep_lost_parts(to_hsv([255; 4]), old), [0.6, 0.0, 1.0]);
-    }
 
     #[test]
     fn hex_accepts_an_optional_hash_only() {
