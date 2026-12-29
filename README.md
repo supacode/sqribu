@@ -556,6 +556,8 @@ sprite --help                      # all options
   sprite -b hero.aseprite --ignore-layer sketch --save-as "{title}-{tag}.gif"
   ```
 
+- **Lists**: `--list-layers`, `--list-layer-hierarchy`, `--list-tags` and `--list-slices` before
+  the files print the names of what is in them, one in each line.
 - **Sprite sheets**: `--sheet` puts the frames of all files in one image, and `--data` says
   in a JSON file where each one is. Both give the same as the export dialog, and have the
   same options: `--sheet-type`, `--trim`, `--extrude`, `--merge-duplicates` and so on. Without

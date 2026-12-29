@@ -9,7 +9,7 @@ use std::{
 
 use sprite_core::{Bounds, Document, ImageSeries, Sprite, is_aseprite};
 
-use super::{Failure, options::{Argument, Flag}, sheets::SheetSettings, changing::Colors};
+use super::{Failure, options::{Argument, Flag}, sheets::SheetSettings, changing::Colors, listing::Lists};
 use crate::app::{images, numbered};
 
 pub(super) type Done<T = ()> = Result<T, Failure>;
@@ -53,6 +53,7 @@ pub(super) struct Settings {
     pub(super) play_subtags: bool,
     pub(super) slice: Option<String>,
     pub(super) colors: Colors,
+    pub(super) lists: Lists,
 }
 
 pub(super) struct Job<'a> {
@@ -137,6 +138,10 @@ impl<'a> Job<'a> {
             Flag::IgnoreEmpty => settings.ignore_empty = true,
             Flag::OneFrame => settings.one_frame = true,
             Flag::Overwrite => settings.overwrite = true,
+            Flag::ListLayers if !self.exporting => settings.lists.layers = true,
+            Flag::ListLayerHierarchy if !self.exporting => settings.lists.hierarchy = true,
+            Flag::ListTags if !self.exporting => settings.lists.tags = true,
+            Flag::ListSlices if !self.exporting => settings.lists.slices = true,
             _ if !self.exporting => {
                 self.note(&format!("--{} changed nothing without --sheet or --data.", flag.name()));
                 return Ok(());
@@ -144,11 +149,7 @@ impl<'a> Job<'a> {
             _ => return self.sheet.follow(flag, value),
         }
         // Sheets look at these when everything is done.
-        let is_for_the_end = matches!(
-            flag,
-            Flag::Trim | Flag::TrimSprite | Flag::TrimByGrid | Flag::IgnoreEmpty | Flag::FilenameFormat | Flag::Overwrite
-        );
-        if !is_for_the_end || !self.exporting {
+        if !flag.is_for_all_saving() || !self.exporting {
             self.waiting.push(flag);
         }
         Ok(())
@@ -215,6 +216,7 @@ impl<'a> Job<'a> {
         if self.exporting {
             self.add_to_sheet()?;
         }
+        self.list();
         Ok(())
     }
 
