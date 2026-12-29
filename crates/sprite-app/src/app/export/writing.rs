@@ -225,4 +225,28 @@ mod tests {
         assert_eq!(names(), 3);
         std::fs::remove_dir_all(&folder).unwrap();
     }
+
+    #[test]
+    fn slices_and_sheets_keep_the_color_profile() {
+        let folder = std::env::temp_dir().join(format!("sprite-profile-exports-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut app = App::new(&Context::default());
+        let profile = sprite_core::ColorProfile::well_known().remove(0);
+        app.project.doc.stamp(0, 0, 1, [200, 40, 30, 255]);
+        app.project.doc.assign_color_profile(&profile);
+        app.project.doc.add_slice(sprite_core::Bounds { x: 0, y: 0, width: 4, height: 4 });
+        for (name, export) in [
+            ("slice.png", Export::Slice { slice: 0, frame: 0 }),
+            ("sheet.png", Export::Sheet(SheetSettings::default())),
+            ("frame.png", Export::Frame(StillSettings::default(), 0)),
+        ] {
+            let path = folder.join(name);
+            let work = app.prepare(&export, &HashSet::new(), false).unwrap().0;
+            assert!(matches!(work.run(&path, &Progress::default()), Ending::Done { .. }), "{name}");
+            let sprite = sprite_core::decode_still(&std::fs::read(&path).unwrap(), "png").unwrap();
+            assert_eq!(sprite.color_profile(), &profile, "{name}");
+            assert_eq!(sprite.flatten(0).get(0, 0), Some([200, 40, 30, 255]), "{name}");
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 }

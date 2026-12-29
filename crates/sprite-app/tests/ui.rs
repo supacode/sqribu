@@ -2151,6 +2151,47 @@ fn sprites_have_properties() {
 }
 
 #[test]
+fn sprites_have_a_color_profile() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 6), (4, 6));
+    let state = |harness: &Harness<'_, Option<App>>| {
+        let sprite = app(harness).document().sprite();
+        (sprite.color_profile().name(), sprite.flatten(0).get(4, 6).unwrap())
+    };
+    let enabled = |harness: &Harness<'_, Option<App>>, label: &str| !harness.get_by_label(label).accesskit_node().is_disabled();
+    let pick = |harness: &mut Harness<'_, Option<App>>, name: &str| {
+        choose(harness, "Color profile");
+        entry_of_dialog(harness, name);
+    };
+    let (name, before) = state(&harness);
+    assert_eq!(name, "sRGB");
+    press(&mut harness, Modifiers::COMMAND, Key::P);
+    assert!(!enabled(&harness, "Assign") && !enabled(&harness, "Convert"));
+    pick(&mut harness, "Display P3");
+    if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+        harness.render().unwrap().save(std::path::Path::new(&folder).join("color-profile.png")).unwrap();
+    }
+    click(&mut harness, "Convert");
+    let (name, color) = state(&harness);
+    assert_eq!(name, "Display P3");
+    assert_ne!(color, before);
+    assert!(!enabled(&harness, "Assign") && !enabled(&harness, "Convert"));
+    // Nothing is known about colors without a profile, so they can't be converted.
+    pick(&mut harness, "None");
+    assert!(enabled(&harness, "Assign") && !enabled(&harness, "Convert"));
+    pick(&mut harness, "Adobe RGB (1998)");
+    click(&mut harness, "Assign");
+    assert_eq!(state(&harness), ("Adobe RGB (1998)".into(), color));
+    click(&mut harness, "Cancel");
+
+    // Each was a step of its own.
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(state(&harness), ("Display P3".into(), color));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(state(&harness), ("sRGB".into(), before));
+}
+
+#[test]
 fn pixels_can_have_any_ratio() {
     let mut harness = harness();
     let ratio = |harness: &Harness<'_, Option<App>>| {

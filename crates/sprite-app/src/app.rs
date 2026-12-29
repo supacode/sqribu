@@ -5,6 +5,7 @@ mod brushes;
 mod cel_pictures;
 mod cels;
 mod checkerboard;
+mod color_profiles;
 mod color_range;
 mod commands;
 mod converting;
