@@ -1,0 +1,579 @@
+//! Lua scripts.
+//!
+//! Each run of a script, or of a function that a script has left behind, is a
+//! coroutine. That way it can stop in the middle to let the window go on: when it
+//! asks the user something (a [`Request`]), and when it takes long. Functions of
+//! ours that call into Lua would be in the way of that, so those are written in Lua
+//! themselves, in `prelude.lua`.
+
+mod app_object;
+mod color;
+mod geometry;
+mod host;
+mod parts;
+
+use std::{
+    cell::Cell,
+    collections::VecDeque,
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+use eframe::egui::{Context, Ui};
+use mlua::{Function, HookTriggers, IntoLuaMulti, Lua, LuaOptions, MetaMethod, MultiValue, StdLib, Table, Thread, UserData, UserDataMethods, Value, VmState};
+use sprite_core::{StepGroup, step_name};
+
+use super::{App, Dialog};
+use crate::widgets::primary_button;
+
+/// How long scripts run before the window gets its turn.
+const SLICE: Duration = Duration::from_millis(80);
+/// How many steps Lua makes until the time is looked at.
+const STEPS: u32 = 5_000;
+/// How many lines the console keeps.
+const MOST_LINES: usize = 2_000;
+
+/// What a script asks the user. It goes on with the answer.
+pub(super) enum Request {
+    Alert(Alert),
+}
+
+impl UserData for Request {}
+
+/// A text with buttons. The answer is which one was clicked, from 1 on, or 0.
+pub(super) struct Alert {
+    title: String,
+    lines: Vec<String>,
+    buttons: Vec<String>,
+}
+
+/// What a script has printed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Line {
+    pub(super) text: String,
+    pub(super) is_error: bool,
+}
+
+/// What the engine tells the running script.
+#[derive(Default)]
+struct Signals {
+    stop: Cell<bool>,
+    /// When it has to let others go on.
+    until: Cell<Option<Instant>>,
+    /// Whether it does that now.
+    on_break: Cell<bool>,
+}
+
+struct Run {
+    title: String,
+    thread: Thread,
+    /// What it gets when it goes on.
+    given: MultiValue,
+    waits: Option<Request>,
+}
+
+#[derive(Default)]
+pub(super) struct Scripts {
+    lua: Option<Lua>,
+    signals: Rc<Signals>,
+    /// The one that is in the middle of something. No other one goes on before it
+    /// has ended or asks for something.
+    busy: Option<Run>,
+    /// Those that wait for an answer. The last one has the dialog.
+    asking: Vec<Run>,
+    ready: VecDeque<Run>,
+    /// Whether there is no window, and so nobody to ask.
+    pub(super) headless: bool,
+    pub(super) lines: VecDeque<Line>,
+    /// What the last script returned, if that is a whole number, and whether one
+    /// has failed.
+    pub(super) result: i64,
+    pub(super) failed: bool,
+}
+
+impl Scripts {
+    /// The Lua of all scripts, which share what is global.
+    pub(super) fn lua(&mut self) -> mlua::Result<Lua> {
+        if let Some(lua) = &self.lua {
+            return Ok(lua.clone());
+        }
+        let lua = new_lua(&self.signals)?;
+        self.lua = Some(lua.clone());
+        Ok(lua)
+    }
+
+    pub(super) fn print(&mut self, text: String, is_error: bool) {
+        self.lines.push_back(Line { text, is_error });
+        while self.lines.len() > MOST_LINES {
+            self.lines.pop_front();
+        }
+    }
+
+    /// Whether a script is in the middle of something or asks something.
+    fn needs_dialog(&self) -> bool {
+        self.busy.is_some() || !self.asking.is_empty()
+    }
+
+    /// Goes on with the script that asked last.
+    fn answer(&mut self, answer: MultiValue) {
+        if let Some(mut run) = self.asking.pop() {
+            (run.given, run.waits) = (answer, None);
+            self.ready.push_front(run);
+        }
+    }
+}
+
+/// Lua with everything that scripts can use.
+fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
+    // Not the files, programs and native code that Lua itself would allow.
+    let libraries = StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::UTF8 | StdLib::COROUTINE | StdLib::OS;
+    // The other choice of `catch_rust_panics` has a `pcall` that can't take breaks.
+    let lua = Lua::new_with(libraries, LuaOptions::new().catch_rust_panics(true))?;
+    let globals = lua.globals();
+    let os: Table = globals.get("os")?;
+    for name in ["execute", "exit", "remove", "rename", "tmpname", "getenv", "setlocale"] {
+        os.set(name, Value::Nil)?;
+    }
+    for name in ["dofile", "loadfile"] {
+        globals.set(name, Value::Nil)?;
+    }
+
+    let own = Rc::clone(signals);
+    lua.set_global_hook(HookTriggers::new().every_nth_instruction(STEPS), move |lua, _| {
+        if own.stop.get() {
+            return Err(mlua::Error::runtime("Stopped"));
+        }
+        if own.until.get().is_none_or(|until| Instant::now() < until) {
+            return Ok(VmState::Continue);
+        }
+        let thread = lua.current_thread();
+        // SAFETY: It only looks at a number of the thread, which is the running one.
+        if unsafe { mlua::ffi::lua_isyieldable(thread.state()) } == 0 {
+            return Ok(VmState::Continue);
+        }
+        own.on_break.set(true);
+        Ok(VmState::Yield)
+    })?;
+
+    geometry::install(&lua)?;
+    color::install(&lua)?;
+    app_object::install(&lua)?;
+
+    let host = lua.create_table()?;
+    host.set("is_request", lua.create_function(|_, value: Value| Ok(value.as_userdata().is_some_and(|data| data.is::<Request>())))?)?;
+    let own = Rc::clone(signals);
+    host.set("takes_break", lua.create_function(move |_, ()| Ok(own.on_break.get()))?)?;
+    host.set("print", lua.create_function(|_, text: mlua::LuaString| {
+        host::with(|app| {
+            app.scripts.print(text.to_string_lossy(), false);
+            Ok(())
+        })
+    })?)?;
+    host.set("start_group", lua.create_function(|_, ()| {
+        host::with(|app| Ok(Group(app.project.id(), Some(app.project.doc.start_group()))))
+    })?)?;
+    host.set("end_group", lua.create_function(|_, (group, worked, name): (mlua::AnyUserData, bool, Option<String>)| {
+        let mut group = group.borrow_mut::<Group>()?;
+        host::with(|app| {
+            // It may have been closed.
+            if let Some((project, steps)) = app.project_with(group.0).zip(group.1.take()) {
+                match worked {
+                    true => project.doc.end_group(steps, step_name(name.as_deref().unwrap_or_default())),
+                    false => project.doc.cancel_group(steps),
+                }
+            }
+            Ok(())
+        })
+    })?)?;
+    host.set("error_text", lua.create_function(|_, error: Value| match error {
+        Value::Error(error) => Ok(Some(error_text(&error))),
+        _ => Ok(None),
+    })?)?;
+    host.set("alert", lua.create_function(|_, options: Value| alert(&options))?)?;
+    lua.load(include_str!("scripts/prelude.lua")).set_name("=prelude").call::<()>(host)?;
+    Ok(lua)
+}
+
+/// A transaction that has not ended, with the number of the project it is in.
+struct Group(u64, Option<StepGroup>);
+
+impl UserData for Group {}
+
+fn alert(options: &Value) -> mlua::Result<Option<Request>> {
+    if host::with(|app| Ok(app.scripts.headless))? {
+        return Ok(None);
+    }
+    let texts = |value: Value| -> mlua::Result<Vec<String>> {
+        match value {
+            Value::Nil => Ok(Vec::new()),
+            Value::Table(list) => list.sequence_values::<Value>().map(|text| text?.to_string()).collect(),
+            text => Ok(vec![text.to_string()?]),
+        }
+    };
+    let (title, lines, mut buttons) = match options {
+        Value::Table(options) => {
+            let title = texts(options.get("title")?)?;
+            (title.concat(), texts(options.get("text")?)?, texts(options.get("buttons")?)?)
+        }
+        Value::Nil => return Ok(None),
+        text => (String::new(), texts(text.clone())?, Vec::new()),
+    };
+    if buttons.is_empty() {
+        buttons.push("OK".into());
+    }
+    Ok(Some(Request::Alert(Alert { title, lines, buttons })))
+}
+
+/// Has scripts get nil for what something does not have, like for tables. Every type
+/// has to have this.
+fn lenient<T, M: UserDataMethods<T>>(methods: &mut M) {
+    methods.add_meta_function(MetaMethod::Index, |_, (_, _): (Value, Value)| Ok(Value::Nil));
+}
+
+/// An error in words, and where in the script it was, without what called it.
+fn error_text(error: &mlua::Error) -> String {
+    let text = error.to_string();
+    let end = text.find("\nstack traceback:").unwrap_or(text.len());
+    let (short, calls) = text.split_at(end);
+    let short = short.trim().trim_start_matches("runtime error: ").trim_start_matches("syntax error: ");
+    // Lua says where its own errors are, but not those of our functions.
+    let place = |line: &str| {
+        let (place, _) = line.trim().split_once(": in ")?;
+        let (chunk, number) = place.rsplit_once(':')?;
+        (chunk != "prelude" && !chunk.starts_with("__mlua") && number.parse::<u32>().is_ok()).then(|| place.to_owned())
+    };
+    match calls.lines().find_map(place) {
+        Some(place) if matches!(error, mlua::Error::CallbackError { .. }) => format!("{place}: {short}"),
+        _ => short.to_owned(),
+    }
+}
+
+impl App {
+    /// Runs a script, as soon as nothing is in the way. `chunk` is what errors call
+    /// it: a path after `@`, or a name after `=`. The `parameters` are what it finds
+    /// in `app.params`.
+    #[cfg_attr(not(test), expect(dead_code, reason = "for the menu and the command line"))]
+    pub(super) fn run_script(&mut self, title: &str, source: &str, chunk: &str, parameters: &[(String, String)]) {
+        let start = || -> mlua::Result<Run> {
+            let lua = self.scripts.lua()?;
+            let params = lua.create_table_from(parameters.iter().map(|(name, value)| (name.as_str(), value.as_str())))?;
+            lua.globals().get::<Value>("app")?.as_userdata().map_or(Ok(()), |app| mlua::ObjectLike::set(app, "params", params))?;
+            // Some start with a line for the shell.
+            let source = if source.starts_with('#') { format!("--{source}") } else { source.to_owned() };
+            let script = lua.load(source).set_name(chunk).set_mode(mlua::chunk::ChunkMode::Text).into_function()?;
+            Ok(Run { title: title.to_owned(), thread: lua.create_thread(script)?, given: MultiValue::new(), waits: None })
+        };
+        let start = { start }();
+        match start {
+            Ok(run) => self.scripts.ready.push_back(run),
+            Err(error) => self.script_failed(title, &error),
+        }
+    }
+
+    /// Runs a function that a script has left to be called later.
+    #[expect(dead_code, reason = "for dialogs, events and timers")]
+    pub(super) fn run_function(&mut self, title: &str, function: Function, given: impl IntoLuaMulti) {
+        let start = self.scripts.lua().and_then(|lua| {
+            let thread = lua.create_thread(function)?;
+            Ok(Run { title: title.to_owned(), thread, given: given.into_lua_multi(&lua)?, waits: None })
+        });
+        match start {
+            Ok(run) => self.scripts.ready.push_back(run),
+            Err(error) => self.script_failed(title, &error),
+        }
+    }
+
+    fn script_failed(&mut self, title: &str, error: &mlua::Error) {
+        let stopped = self.scripts.signals.stop.take();
+        let text = if stopped { "Stopped".to_owned() } else { error_text(error) };
+        self.scripts.failed = true;
+        self.scripts.print(text.clone(), true);
+        if !self.scripts.headless && !stopped {
+            self.message(format!("{title} did not work.\n\n{text}"));
+        }
+    }
+
+    /// Goes on with one script until it is done, asks something or has to take a
+    /// break.
+    fn go_on(&mut self, mut run: Run, slice: Option<Duration>) {
+        let signals = Rc::clone(&self.scripts.signals);
+        signals.on_break.set(false);
+        signals.until.set(slice.map(|slice| Instant::now() + slice));
+        let given = std::mem::take(&mut run.given);
+        let result = host::lend(self, || run.thread.resume::<MultiValue>(given));
+        let values = match result {
+            Ok(values) => values,
+            Err(error) => return self.script_failed(&run.title, &error),
+        };
+        self.project.doc.commit();
+        if !run.thread.is_resumable() {
+            self.scripts.result = values.front().and_then(Value::as_integer).unwrap_or(0);
+            return;
+        }
+        let request = values.front().and_then(Value::as_userdata).and_then(|data| data.take::<Request>().ok());
+        match request {
+            Some(request) => {
+                run.waits = Some(request);
+                self.scripts.asking.push(run);
+            }
+            None => self.scripts.busy = Some(run),
+        }
+    }
+
+    /// Goes on with the scripts, once in every frame.
+    pub(super) fn follow_scripts(&mut self, ctx: &Context) {
+        let is_free = matches!(self.dialog, None | Some(Dialog::Script)) && self.drag.is_none();
+        let start = Instant::now();
+        while is_free && start.elapsed() < SLICE {
+            let Some(run) = self.scripts.busy.take().or_else(|| self.scripts.ready.pop_front()) else {
+                break;
+            };
+            self.go_on(run, Some(SLICE));
+        }
+        if self.scripts.busy.is_some() || !self.scripts.ready.is_empty() {
+            ctx.request_repaint();
+        }
+        if self.scripts.needs_dialog() && self.dialog.is_none() {
+            self.dialog = Some(Dialog::Script);
+        }
+    }
+
+    /// Runs everything there is without a window. What asks something gets no
+    /// answer.
+    #[cfg_attr(not(test), expect(dead_code, reason = "for the command line"))]
+    pub(super) fn finish_scripts(&mut self) {
+        while let Some(run) = self.scripts.busy.take().or_else(|| self.scripts.ready.pop_front()) {
+            self.go_on(run, None);
+            while !self.scripts.asking.is_empty() {
+                self.scripts.answer(MultiValue::new());
+            }
+        }
+    }
+
+    /// What the script that runs or waits has to show.
+    pub(super) fn script_dialog(&mut self, ui: &mut Ui) -> bool {
+        if let Some(run) = &self.scripts.busy {
+            ui.heading(run.title.as_str());
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("The script is running…");
+            });
+            ui.add_space(12.0);
+            if ui.button("Stop").clicked() {
+                self.scripts.signals.stop.set(true);
+            }
+            return false;
+        }
+        let mut clicked = None;
+        match self.scripts.asking.last().and_then(|run| run.waits.as_ref()) {
+            None => return true,
+            Some(Request::Alert(alert)) => {
+                if !alert.title.is_empty() {
+                    ui.heading(alert.title.as_str());
+                    ui.add_space(8.0);
+                }
+                alert.lines.iter().for_each(|line| drop(ui.label(line.as_str())));
+                ui.add_space(12.0);
+                ui.horizontal_wrapped(|ui| {
+                    for (index, button) in alert.buttons.iter().enumerate() {
+                        let is_first = index == 0;
+                        if if is_first { primary_button(ui, button) } else { ui.button(button.as_str()) }.clicked() {
+                            clicked = Some(index + 1);
+                        }
+                    }
+                });
+            }
+        }
+        if super::enter_pressed(ui.ctx()) {
+            clicked = clicked.or(Some(1));
+        }
+        if let Some(clicked) = clicked {
+            self.answer_script(Some(clicked));
+        }
+        clicked.is_some()
+    }
+
+    fn answer_script(&mut self, answer: Option<usize>) {
+        let value = Value::Integer(answer.unwrap_or(0) as i64);
+        self.scripts.answer(MultiValue::from_vec(vec![value]));
+    }
+
+    /// The dialog was closed without a button.
+    pub(super) fn close_script_dialog(&mut self) {
+        if self.scripts.busy.is_some() {
+            self.scripts.signals.stop.set(true);
+        } else {
+            self.answer_script(None);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An app without a window that has run a script, with what was printed.
+    fn ran(source: &str) -> (App, String) {
+        let mut app = App::new(&Context::default());
+        app.scripts.headless = true;
+        let text = run(&mut app, source);
+        (app, text)
+    }
+
+    fn run(app: &mut App, source: &str) -> String {
+        app.scripts.lines.clear();
+        app.run_script("Test", source, "=test", &[("size".into(), "3".into())]);
+        app.finish_scripts();
+        app.scripts.lines.iter().map(|line| format!("{}{}", if line.is_error { "! " } else { "" }, line.text)).collect::<Vec<_>>().join("\n")
+    }
+
+    #[test]
+    fn scripts_print_and_return() {
+        let (app, text) = ran("#!/usr/bin/lua\nprint('a', 1, nil, true)\nprint(app.params.size)\nreturn 7");
+        assert_eq!((text.as_str(), app.scripts.result, app.scripts.failed), ("a\t1\tnil\ttrue\n3", 7, false));
+        assert_eq!(ran("print(app.sprite, app.isUIAvailable)").1, "nil\tfalse");
+    }
+
+    #[test]
+    fn errors_say_where_they_are() {
+        let (app, text) = ran("local a\nprint(a.b)");
+        assert_eq!(text, "! test:2: attempt to index a nil value (local 'a')");
+        assert!(app.scripts.failed);
+        assert!(ran("x = = 2").1.starts_with("! test:1: unexpected symbol"));
+        // What a script catches is a text, whoever it is from.
+        assert_eq!(ran("print(pcall(function()\n Point(1, 2):no() end))").1, "false\ttest:2: attempt to call a nil value (method 'no')");
+        assert_eq!(ran("local ok, text = pcall(function()\n return Point('a') end) print(type(text), text:sub(1, 7))").1, "string\ttest:2:");
+        // The next one is fine.
+        let (mut app, _) = ran("error('no')");
+        assert_eq!(run(&mut app, "print(2)"), "2");
+    }
+
+    #[test]
+    fn files_and_programs_are_out_of_reach() {
+        assert_eq!(ran("print(io, os.execute, os.remove, package, require, loadfile, debug, load('\\27Lua') == nil)").1, "nil\tnil\tnil\tnil\tnil\tnil\tnil\ttrue");
+        assert_eq!(ran("print(os.time() > 0, os.clock() >= 0)").1, "true\ttrue");
+    }
+
+    #[test]
+    fn globals_stay_and_app_takes_values() {
+        let (mut app, _) = ran("shared = 4 app.mine = 'x'");
+        assert_eq!(run(&mut app, "print(shared, app.mine, app.other)"), "4\tx\tnil");
+    }
+
+    #[test]
+    fn transactions_are_one_step_or_none() {
+        let (mut app, _) = ran("");
+        app.project.doc.add_layer();
+        let text = run(
+            &mut app,
+            "local layer = app.layer
+             print(app.transaction('Two names', function()
+               layer.name = 'a'
+               layer.name = 'b'
+               return 1, nil, 3
+             end))
+             print(layer.name)
+             app.undo()
+             print(layer.name)
+             print(pcall(app.transaction, function() layer.name = 'c' error('no', 0) end))
+             print(layer.name)
+             app.redo()
+             print(layer.name, layer == app.layer, layer.sprite == app.sprite)",
+        );
+        // What failed has taken the place of what could be redone.
+        assert_eq!(text, "1\tnil\t3\nb\nLayer 2\nfalse\tno\nLayer 2\nLayer 2\ttrue\ttrue");
+    }
+
+    #[test]
+    fn what_is_gone_is_an_error() {
+        let (mut app, _) = ran("");
+        app.project.doc.add_layer();
+        run(&mut app, "kept = app.layer");
+        app.project.doc.remove_layer();
+        assert_eq!(run(&mut app, "print(kept.name)"), "! test:1: This layer is gone.");
+        app.project.doc.undo();
+        assert_eq!(run(&mut app, "print(kept.name)"), "Layer 2");
+    }
+
+    /// Goes through frames until all scripts are done, and says how many it took.
+    fn follow(app: &mut App) -> usize {
+        for frames in 1.. {
+            app.follow_scripts(&app.ctx.clone());
+            if !app.scripts.needs_dialog() && app.scripts.ready.is_empty() {
+                return frames;
+            }
+            assert!(frames < 1000);
+        }
+        0
+    }
+
+    #[test]
+    fn long_scripts_take_breaks_and_can_be_stopped() {
+        let count = "local function count(to) local n = 0 while n < to do n = n + 1 end return n end\n";
+        for source in ["print(count(6e7))", "print(select(2, pcall(count, 6e7)))", "print(coroutine.wrap(function() return coroutine.wrap(count)(6e7) end)())"] {
+            let mut app = App::new(&Context::default());
+            app.run_script("Test", &format!("{count}{source}"), "=test", &[]);
+            assert!(follow(&mut app) > 1, "{source}");
+            assert_eq!(app.scripts.lines.back().map(|line| line.text.as_str()), Some("60000000"), "{source}");
+        }
+        for source in ["while true do end", "coroutine.wrap(function() while true do end end)()", "table.sort({1, 2}, function() while true do end end)"] {
+            let mut app = App::new(&Context::default());
+            if source.starts_with("table") {
+                // There is Rust or C in between, so it can only end.
+                app.scripts.signals.stop.set(true);
+            }
+            app.run_script("Test", source, "=test", &[]);
+            app.follow_scripts(&app.ctx.clone());
+            if app.scripts.busy.is_some() {
+                app.close_script_dialog();
+                follow(&mut app);
+            }
+            assert!(app.scripts.failed && app.scripts.lines.back().unwrap().text.ends_with("Stopped"), "{source}");
+        }
+    }
+
+    #[test]
+    fn alerts_wait_for_an_answer() {
+        let mut app = App::new(&Context::default());
+        let source = "local ask = coroutine.wrap(function() return app.alert{ title='T', text={'a', 'b'}, buttons={'Yes', 'No'} } end)
+            print(ask()) print(select('#', pcall(app.alert, 'x')))";
+        app.run_script("Test", source, "=test", &[]);
+        app.follow_scripts(&app.ctx.clone());
+        assert!(matches!(app.dialog, Some(Dialog::Script)));
+        app.answer_script(Some(2));
+        app.follow_scripts(&app.ctx.clone());
+        assert_eq!(app.scripts.lines.back().unwrap().text, "2");
+        app.close_script_dialog();
+        app.follow_scripts(&app.ctx.clone());
+        assert_eq!(app.scripts.lines.back().unwrap().text, "2");
+        assert!(!app.scripts.needs_dialog() && app.scripts.lines.len() == 2);
+        // Without a window there is nobody to ask.
+        assert_eq!(ran("print(app.alert('x'))").1, "");
+    }
+
+    /// Runs every script in a folder that checks something with `assert`:
+    /// `SPRITE_SCRIPTS=folder cargo test -p sprite-app scripts_in_a_folder -- --nocapture`
+    #[test]
+    fn scripts_in_a_folder() {
+        let Some(folder) = std::env::var_os("SPRITE_SCRIPTS") else {
+            return;
+        };
+        let mut paths: Vec<_> = std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()).collect();
+        paths.sort();
+        let mut failed = 0;
+        for path in paths.iter().filter(|path| path.extension().is_some_and(|extension| extension == "lua")) {
+            let name = path.file_name().unwrap().to_string_lossy();
+            let mut app = App::new(&Context::default());
+            app.scripts.headless = true;
+            app.run_script(&name, &std::fs::read_to_string(path).unwrap(), &format!("={name}"), &[]);
+            app.finish_scripts();
+            failed += usize::from(app.scripts.failed);
+            match app.scripts.lines.iter().rfind(|line| line.is_error) {
+                Some(line) => println!("FAILED {}", line.text),
+                None => println!("fine   {name}"),
+            }
+        }
+        println!("{failed} of {} failed", paths.len());
+    }
+}

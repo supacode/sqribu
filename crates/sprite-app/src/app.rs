@@ -65,6 +65,7 @@ mod resize;
 mod screen;
 mod scrolling;
 mod screenshot;
+mod scripts;
 mod select;
 mod selection_numbers;
 mod selection_settings;
@@ -490,6 +491,8 @@ enum Dialog {
     Tilesets,
     /// Something still goes on in the background while quitting.
     Working,
+    /// What a script asks, or that it is running.
+    Script,
     Unsaved(Pending),
     /// The showing sprite's file was changed by something else.
     Outside(Outside),
@@ -735,6 +738,7 @@ pub struct App {
     wheel_rest: f32,
     /// What goes on in the background.
     works: work::Works,
+    scripts: scripts::Scripts,
     quitting: bool,
     title: String,
 }
@@ -859,6 +863,7 @@ impl App {
             screenshot: None,
             wheel_rest: 0.0,
             works: Default::default(),
+            scripts: Default::default(),
             quitting: false,
             title: String::new(),
         }
@@ -1057,6 +1062,7 @@ impl App {
         self.follow_font();
         self.follow_screenshot(&ctx);
         self.follow_work(&ctx);
+        self.follow_scripts(&ctx);
 
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
             // Asking about unsaved changes may lead to closing after all.
@@ -2871,6 +2877,7 @@ impl App {
                     Dialog::Tileset(about) => self.tileset_dialog(ui, about),
                     Dialog::Sprite(about) => self.sprite_properties_dialog(ui, about),
                     Dialog::Working => self.working_dialog(ui),
+                    Dialog::Script => self.script_dialog(ui),
                     Dialog::Unsaved(pending) => self.unsaved_dialog(ui, *pending),
                     Dialog::Outside(about) => self.outside_dialog(ui, *about),
                     Dialog::Shortcuts(dialog) => self.shortcuts_dialog(ui, dialog),
@@ -2896,6 +2903,12 @@ impl App {
         }
         if let Dialog::Conversion(_) = &dialog {
             close &= !modal.backdrop_response.clicked();
+        }
+        if let Dialog::Script = &dialog {
+            close &= !modal.backdrop_response.clicked();
+            if close && !modal.inner {
+                self.close_script_dialog();
+            }
         }
         // A button may have opened a follow-up dialog; that one wins.
         if !modal.inner && !close && self.dialog.is_none() {
