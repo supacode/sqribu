@@ -7,6 +7,7 @@ use std::{
 
 use crate::{
     Color, Conversion, Image, LayerKind, Pixel, Sprite, TRANSPARENT, background::solid, dithering::Converter, frame_palettes::Colors,
+    matching::{Usable, closest},
 };
 
 /// Most palette entries an indexed sprite can use.
@@ -81,9 +82,8 @@ impl Sprite {
         index
             .filter(|i| usable(i) && palette.get(*i) == Some(&color))
             .or_else(|| {
-                (0..palette.len())
-                    .filter(usable)
-                    .min_by_key(|i| distance(palette[*i], color))
+                let most = palette.len().min(MAX_INDEXED);
+                closest(&palette[..most], color, Usable { except: Some(transparent.into()), clear: true })
             })
             .map_or(TRANSPARENT, |i| index_pixel(i as u8))
     }
@@ -96,8 +96,11 @@ impl Sprite {
         index
             .filter(|i| palette.get(*i) == Some(&color) && usable(i))
             .or_else(|| {
-                let entries = (0..palette.len()).filter(usable);
-                entries.min_by_key(|i| distance(palette[*i], color))
+                let except = match self.color_mode {
+                    ColorMode::Indexed { transparent } => Some(transparent.into()),
+                    _ => None,
+                };
+                closest(palette, color, Usable { except, clear: false })
             })
     }
 
@@ -391,7 +394,3 @@ impl Sprite {
 
 /// Roughly how strongly the eye reacts to each channel.
 pub(crate) const WEIGHTS: [u32; 4] = [2, 4, 3, 4];
-
-fn distance(a: Color, b: Color) -> u32 {
-    (0..4).map(|i| WEIGHTS[i] * u32::from(a[i].abs_diff(b[i])).pow(2)).sum()
-}

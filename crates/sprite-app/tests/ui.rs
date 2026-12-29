@@ -3438,6 +3438,44 @@ fn converting_shows_the_result_and_mixes_colors() {
 }
 
 #[test]
+fn drawing_goes_by_the_chosen_way_to_compare_colors() {
+    let mut harness = harness();
+    menu(&mut harness, "Palette", "Palette Presets");
+    click(&mut harness, "PICO-8 palette");
+    click(&mut harness, "Use Palette");
+    convert_to_indexed(&mut harness);
+    set_hex(&mut harness, "A0A020");
+    let drawn = |harness: &mut Harness<'static, Option<App>>, x: i32| {
+        stroke(harness, (x, 3), (x, 3));
+        app(harness).document().sprite().color_at(0, x, 3).unwrap()
+    };
+    let usual = drawn(&mut harness, 2);
+    menu(&mut harness, "Sprite", "Closest Colors");
+    entry(&mut harness, "Compare Colors by CIELAB");
+    let lab = drawn(&mut harness, 4);
+    assert_ne!(lab, usual);
+
+    // The next run and the dialog have it, too.
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    menu(&mut harness, "Sprite", "Closest Colors");
+    entry(&mut harness, "Compare Colors by Weighted RGB");
+    assert_eq!(drawn(&mut harness, 6), usual);
+    harness.state_mut().as_mut().unwrap().restore(&storage);
+    harness.run();
+    assert_eq!(drawn(&mut harness, 8), lab);
+    press(&mut harness, Modifiers::COMMAND, Key::N);
+    click(&mut harness, "Create");
+    menu(&mut harness, "Sprite", "Convert to Indexed Color…");
+    click(&mut harness, "Add missing colors to the palette");
+    harness.get_by_label_contains("people see differences");
+    click(&mut harness, "CIEXYZ");
+    harness.get_by_label_contains("as the eye takes it in");
+    click(&mut harness, "Treat similar colors alike");
+    click(&mut harness, "Convert");
+}
+
+#[test]
 fn patterns_from_images_mix_colors() {
     let folder = std::env::temp_dir().join(format!("sprite-ui-dither-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();

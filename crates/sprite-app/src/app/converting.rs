@@ -5,7 +5,9 @@ use eframe::egui::Ui;
 use serde::{Deserialize, Serialize};
 use sprite_core::{Conversion, DITHER_SIZES, DitherMatrix, Dithering, Matching, ToGray};
 
-use super::{App, Dialog, dialog_buttons, dither_patterns::OwnPattern, effects::amount, enter_pressed, theme};
+use super::{
+    App, Command, Dialog, dialog_buttons, dither_patterns::OwnPattern, effects::amount, enter_pressed, menu::Menu, theme,
+};
 use crate::widgets::{check_box, choices};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -23,7 +25,20 @@ enum Closest {
     Weighted,
     Rgb,
     Linear,
+    Xyz,
     Lab,
+}
+
+impl Closest {
+    fn matching(self) -> Matching {
+        match self {
+            Self::Weighted => Matching::Weighted,
+            Self::Rgb => Matching::Rgb,
+            Self::Linear => Matching::Linear,
+            Self::Xyz => Matching::Xyz,
+            Self::Lab => Matching::Lab,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -47,6 +62,8 @@ pub(super) struct ConversionSettings {
     /// How much of the difference goes on to other pixels, in percent.
     amount: u8,
     closest: Closest,
+    /// Whether they are compared with fewer bits.
+    pub(super) rough: bool,
     add_colors: bool,
     gray: Gray,
     /// Whether the canvas shows it.
@@ -62,6 +79,7 @@ impl Default for ConversionSettings {
             own_pattern: None,
             amount: 100,
             closest: Closest::Weighted,
+            rough: false,
             add_colors: true,
             gray: Gray::Luminance,
             preview: true,
@@ -70,6 +88,16 @@ impl Default for ConversionSettings {
 }
 
 impl ConversionSettings {
+    /// How colors are compared, also when not converting.
+    pub(super) fn matching(&self) -> (Matching, bool) {
+        (self.closest.matching(), self.rough)
+    }
+
+    pub(super) fn match_by(&mut self, matching: Matching) {
+        let kinds = [Closest::Weighted, Closest::Rgb, Closest::Linear, Closest::Xyz, Closest::Lab];
+        self.closest = kinds.into_iter().find(|kind| kind.matching() == matching).unwrap_or_default();
+    }
+
     fn conversion(&self) -> Conversion {
         let pattern = match &self.own_pattern {
             _ if !self.own => Some(DitherMatrix::bayer(self.size)),
@@ -81,13 +109,8 @@ impl ConversionSettings {
             (Mixing::Opposite, Some(pattern)) => Dithering::Opposite(pattern),
             _ => Dithering::None,
         };
-        let matching = match self.closest {
-            Closest::Weighted => Matching::Weighted,
-            Closest::Rgb => Matching::Rgb,
-            Closest::Linear => Matching::Linear,
-            Closest::Lab => Matching::Lab,
-        };
-        Conversion { dithering, matching, add_colors: self.add_colors }
+        let (matching, rough) = self.matching();
+        Conversion { dithering, matching, rough, add_colors: self.add_colors }
     }
 
     fn grays(&self) -> ToGray {
@@ -118,6 +141,18 @@ pub(super) struct ConversionDialog {
 }
 
 impl App {
+    /// How colors are matched to palettes, wherever that happens.
+    pub(super) fn matching_menu(&self) -> Menu {
+        let mut menu = Menu::default();
+        let (matching, rough) = self.conversion.matching();
+        for other in Matching::ALL {
+            self.check_item(&mut menu, other == matching, Command::MatchColorsBy(other));
+        }
+        menu.separator();
+        self.check_item(&mut menu, rough, Command::ToggleRoughMatching);
+        menu
+    }
+
     pub(super) fn start_conversion(&mut self) {
         self.project.playback = None;
         // It may come from a file that something else has written.
@@ -204,19 +239,30 @@ impl App {
         ui.add_space(8.0);
 
         ui.add_enabled_ui(!complete, |ui| {
-            ui.colored_label(muted, "Compare colors by");
-            let kinds = [Closest::Weighted, Closest::Rgb, Closest::Linear, Closest::Lab];
-            let selected = kinds.iter().position(|kind| *kind == settings.closest);
-            if let Some(choice) = choices(ui, &["Weighted", "RGB", "Light", "CIELAB"], selected, 6.0) {
-                settings.closest = kinds[choice];
+            ui.colored_label(muted, "Compare colors by")
+                .on_hover_text("This is also how drawing and pasting find colors in the palette");
+            let rows = [
+                [("Weighted", Closest::Weighted), ("RGB", Closest::Rgb), ("Light", Closest::Linear)].as_slice(),
+                &[("CIEXYZ", Closest::Xyz), ("CIELAB", Closest::Lab)],
+            ];
+            for row in rows {
+                let selected = row.iter().position(|(_, kind)| *kind == settings.closest);
+                let labels: Vec<&str> = row.iter().map(|(label, _)| *label).collect();
+                if let Some(choice) = choices(ui, &labels, selected, 6.0) {
+                    settings.closest = row[choice].1;
+                }
             }
             let note = match settings.closest {
                 Closest::Weighted => "RGB, with green counting most and red least.",
                 Closest::Rgb => "Red, green and blue count the same.",
                 Closest::Linear => "RGB as amounts of light. Dark colors are closer together.",
+                Closest::Xyz => "Light as the eye takes it in. Bright blues count much.",
                 Closest::Lab => "The way people see differences.",
             };
             ui.colored_label(muted, note);
+            ui.add_space(4.0);
+            check_box(ui, &mut settings.rough, "Treat similar colors alike")
+                .on_hover_text("Compares 5 bits of red, green and blue, and 3 of the opacity");
             ui.add_space(8.0);
             ui.colored_label(muted, "Dithering");
             let kinds = [Mixing::None, Mixing::Pattern, Mixing::Opposite, Mixing::Diffusion];

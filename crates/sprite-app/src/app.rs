@@ -1004,6 +1004,8 @@ impl App {
         self.project.doc.set_background_color(self.secondary.color);
         self.project.doc.set_chosen_cels(self.selected_cels());
         self.project.doc.set_opaque(self.selection_settings.opaque());
+        let (matching, rough) = self.conversion.matching();
+        sprite_core::match_colors_by(matching, rough);
         self.project.doc.set_tileset_mode(self.tileset_mode);
         self.settle_step_name();
         self.limit_undo();
@@ -2403,6 +2405,8 @@ impl App {
             Command::ConvertToIndexed => self.start_conversion(),
             Command::ConvertToRgb => self.project.doc.convert_to_rgb(),
             Command::ConvertToGray => self.start_gray_conversion(),
+            Command::MatchColorsBy(matching) => self.conversion.match_by(matching),
+            Command::ToggleRoughMatching => self.conversion.rough ^= true,
             Command::NewFrame => self.add_frame(true),
             Command::NewEmptyFrame => self.add_frame(false),
             Command::DeleteFrame => self.delete_frames(),

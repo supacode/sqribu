@@ -5,7 +5,7 @@ use eframe::egui::{
     self, Event, Key, KeyboardShortcut, Modifiers, Popup,
 };
 use egui_phosphor::regular as icon;
-use sprite_core::{Color, PaletteOrder, Tile, Reshape, TilesetMode, Transform};
+use sprite_core::{Color, Matching, PaletteOrder, Tile, Reshape, TilesetMode, Transform};
 
 use super::{
     App, Section, Tool,
@@ -142,6 +142,8 @@ pub(super) enum Command {
     ConvertToIndexed,
     ConvertToRgb,
     ConvertToGray,
+    MatchColorsBy(Matching),
+    ToggleRoughMatching,
     PalettePresets,
     SavePreset,
     /// Has new sprites start with the palette.
@@ -772,6 +774,12 @@ impl Command {
             Self::ConvertToIndexed => "Convert to Indexed Color…",
             Self::ConvertToRgb => "Convert to RGB Color",
             Self::ConvertToGray => "Convert to Grayscale…",
+            Self::MatchColorsBy(Matching::Weighted) => "Compare Colors by Weighted RGB",
+            Self::MatchColorsBy(Matching::Rgb) => "Compare Colors by RGB",
+            Self::MatchColorsBy(Matching::Linear) => "Compare Colors by Light",
+            Self::MatchColorsBy(Matching::Xyz) => "Compare Colors by CIEXYZ",
+            Self::MatchColorsBy(Matching::Lab) => "Compare Colors by CIELAB",
+            Self::ToggleRoughMatching => "Treat Similar Colors Alike",
             Self::PalettePresets => "Palette Presets…",
             Self::SavePreset => "Save as Preset…",
             Self::SaveDefaultPalette => "Save as Default Palette",
@@ -1062,6 +1070,8 @@ impl Command {
             Self::Trim | Self::TrimToGrid => icon::ARROWS_IN,
             Self::ConvertToRgb => icon::DROP_HALF,
             Self::ConvertToGray => icon::CIRCLE_HALF,
+            Self::MatchColorsBy(_) => icon::PALETTE,
+            Self::ToggleRoughMatching => icon::GRID_FOUR,
             Self::NewLayer | Self::NewEmptyFrame => icon::PLUS,
             Self::NewTilemap => icon::GRID_FOUR,
             Self::NewReference | Self::PasteAsReference => icon::IMAGE,
