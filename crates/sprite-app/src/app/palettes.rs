@@ -223,7 +223,10 @@ impl App {
             let own = choice.loaded.as_ref().or(self.presets.get(choice.selected));
             let (colors, names) = match own {
                 Some(own) => (own.colors.clone(), own.names.iter().cloned().collect()),
-                None => (PRESETS[choice.selected - self.presets.len()].colors.to_vec(), ColorNames::default()),
+                None => {
+                    let preset = &PRESETS[choice.selected - self.presets.len()];
+                    (preset.colors.to_vec(), preset.color_names())
+                }
             };
             self.use_palette(&colors, &names, choice.keep_positions);
         }
@@ -469,6 +472,11 @@ mod tests {
         assert_eq!(PRESETS[0].colors, sprite_core::palette::DEFAULT);
         for (index, preset) in PRESETS.iter().enumerate() {
             assert!((2..=MOST).contains(&preset.colors.len()), "{}", preset.name);
+            assert!([0, preset.colors.len()].contains(&preset.names.len()), "{}", preset.name);
+            let mut colors = preset.colors.to_vec();
+            colors.sort_unstable();
+            colors.dedup();
+            assert_eq!(colors.len(), preset.colors.len(), "{}", preset.name);
             assert!(PRESETS[..index].iter().all(|other| other.name != preset.name));
         }
     }

@@ -1,4 +1,6 @@
-use crate::Color;
+mod systems;
+
+use crate::{Color, ColorNames};
 
 const fn rgb(hex: u32) -> Color {
     let [_, r, g, b] = hex.to_be_bytes();
@@ -24,22 +26,30 @@ pub struct Preset {
     /// Who made it. Empty for those of old hardware and systems.
     pub author: &'static str,
     pub colors: &'static [Color],
+    /// What the first ones are called.
+    pub names: &'static [&'static str],
+}
+
+impl Preset {
+    pub fn color_names(&self) -> ColorNames {
+        self.names.iter().map(|name| (*name).to_owned()).enumerate().collect()
+    }
 }
 
 #[rustfmt::skip]
 pub const PRESETS: &[Preset] = &[
-    Preset { name: "Sprite", author: "", colors: &DEFAULT },
-    Preset { name: "PICO-8", author: "Joseph White", colors: &[
+    Preset { name: "Sprite", author: "", names: &[], colors: &DEFAULT },
+    Preset { name: "PICO-8", author: "Joseph White", names: &[], colors: &[
         rgb(0x000000), rgb(0x1d2b53), rgb(0x7e2553), rgb(0x008751), rgb(0xab5236), rgb(0x5f574f),
         rgb(0xc2c3c7), rgb(0xfff1e8), rgb(0xff004d), rgb(0xffa300), rgb(0xffec27), rgb(0x00e436),
         rgb(0x29adff), rgb(0x83769c), rgb(0xff77a8), rgb(0xffccaa),
     ] },
-    Preset { name: "DB16", author: "Richard “DawnBringer” Fhager", colors: &[
+    Preset { name: "DB16", author: "Richard “DawnBringer” Fhager", names: &[], colors: &[
         rgb(0x140c1c), rgb(0x442434), rgb(0x30346d), rgb(0x4e4a4e), rgb(0x854c30), rgb(0x346524),
         rgb(0xd04648), rgb(0x757161), rgb(0x597dce), rgb(0xd27d2c), rgb(0x8595a1), rgb(0x6daa2c),
         rgb(0xd2aa99), rgb(0x6dc2ca), rgb(0xdad45e), rgb(0xdeeed6),
     ] },
-    Preset { name: "DB32", author: "Richard “DawnBringer” Fhager", colors: &[
+    Preset { name: "DB32", author: "Richard “DawnBringer” Fhager", names: &[], colors: &[
         rgb(0x000000), rgb(0x222034), rgb(0x45283c), rgb(0x663931), rgb(0x8f563b), rgb(0xdf7126),
         rgb(0xd9a066), rgb(0xeec39a), rgb(0xfbf236), rgb(0x99e550), rgb(0x6abe30), rgb(0x37946e),
         rgb(0x4b692f), rgb(0x524b24), rgb(0x323c39), rgb(0x3f3f74), rgb(0x306082), rgb(0x5b6ee1),
@@ -47,12 +57,12 @@ pub const PRESETS: &[Preset] = &[
         rgb(0x696a6a), rgb(0x595652), rgb(0x76428a), rgb(0xac3232), rgb(0xd95763), rgb(0xd77bba),
         rgb(0x8f974a), rgb(0x8a6f30),
     ] },
-    Preset { name: "Endesga 16", author: "ENDESGA Studios", colors: &[
+    Preset { name: "Endesga 16", author: "ENDESGA Studios", names: &[], colors: &[
         rgb(0xe4a672), rgb(0xb86f50), rgb(0x743f39), rgb(0x3f2832), rgb(0x9e2835), rgb(0xe53b44),
         rgb(0xfb922b), rgb(0xffe762), rgb(0x63c64d), rgb(0x327345), rgb(0x193d3f), rgb(0x4f6781),
         rgb(0xafbfd2), rgb(0xffffff), rgb(0x2ce8f4), rgb(0x0484d1),
     ] },
-    Preset { name: "Endesga 32", author: "ENDESGA Studios", colors: &[
+    Preset { name: "Endesga 32", author: "ENDESGA Studios", names: &[], colors: &[
         rgb(0xbe4a2f), rgb(0xd87644), rgb(0xead4aa), rgb(0xe4a672), rgb(0xb86f50), rgb(0x743f39),
         rgb(0x3f2832), rgb(0x9e2835), rgb(0xe43b44), rgb(0xf77622), rgb(0xfeae34), rgb(0xfee761),
         rgb(0x63c74d), rgb(0x3e8948), rgb(0x265c42), rgb(0x193c3e), rgb(0x124e89), rgb(0x0095e9),
@@ -60,7 +70,7 @@ pub const PRESETS: &[Preset] = &[
         rgb(0x262b44), rgb(0xff0044), rgb(0x181425), rgb(0x68386c), rgb(0xb55088), rgb(0xf6757a),
         rgb(0xe8b796), rgb(0xc28569),
     ] },
-    Preset { name: "AAP-64", author: "Adigun Polack", colors: &[
+    Preset { name: "AAP-64", author: "Adigun Polack", names: &[], colors: &[
         rgb(0x060608), rgb(0x141013), rgb(0x3b1725), rgb(0x73172d), rgb(0xb4202a), rgb(0xdf3e23),
         rgb(0xfa6a0a), rgb(0xf9a31b), rgb(0xffd541), rgb(0xfffc40), rgb(0xd6f264), rgb(0x9cdb43),
         rgb(0x59c135), rgb(0x14a02e), rgb(0x1a7a3e), rgb(0x24523b), rgb(0x122020), rgb(0x143464),
@@ -73,12 +83,12 @@ pub const PRESETS: &[Preset] = &[
         rgb(0x328464), rgb(0x5daf8d), rgb(0x92dcba), rgb(0xcdf7e2), rgb(0xe4d2aa), rgb(0xc7b08b),
         rgb(0xa08662), rgb(0x796755), rgb(0x5a4e44), rgb(0x423934),
     ] },
-    Preset { name: "ARNE 16", author: "Arne Niklas Jansson", colors: &[
+    Preset { name: "ARNE 16", author: "Arne Niklas Jansson", names: &[], colors: &[
         rgb(0x000000), rgb(0x9d9d9d), rgb(0xffffff), rgb(0xbe2633), rgb(0xe06f8b), rgb(0x493c2b),
         rgb(0xa46422), rgb(0xeb8931), rgb(0xf7e26b), rgb(0x2f484e), rgb(0x44891a), rgb(0xa3ce27),
         rgb(0x1b2632), rgb(0x005784), rgb(0x31a2f2), rgb(0xb2dcef),
     ] },
-    Preset { name: "Zughy 32", author: "Zughy", colors: &[
+    Preset { name: "Zughy 32", author: "Zughy", names: &[], colors: &[
         rgb(0x472d3c), rgb(0x5e3643), rgb(0x7a444a), rgb(0xa05b53), rgb(0xbf7958), rgb(0xeea160),
         rgb(0xf4cca1), rgb(0xb6d53c), rgb(0x71aa34), rgb(0x397b44), rgb(0x3c5956), rgb(0x302c2e),
         rgb(0x5a5353), rgb(0x7d7071), rgb(0xa0938e), rgb(0xcfc6b8), rgb(0xdff6f5), rgb(0x8aebf1),
@@ -86,10 +96,14 @@ pub const PRESETS: &[Preset] = &[
         rgb(0xcd6093), rgb(0xffaeb6), rgb(0xf4b41b), rgb(0xf47e1b), rgb(0xe6482e), rgb(0xa93b3b),
         rgb(0x827094), rgb(0x4f546b),
     ] },
-    Preset { name: "Game Boy", author: "", colors: &[
+    Preset { name: "Game Boy", author: "", names: &[], colors: &[
         rgb(0x9bbc0f), rgb(0x8bac0f), rgb(0x306230), rgb(0x0f380f),
     ] },
-    Preset { name: "NES", author: "", colors: &[
+    Preset { name: "Game Boy Color", author: "", names: &[], colors: systems::GAME_BOY_COLOR },
+    Preset { name: "Virtual Boy", author: "", names: &[], colors: &[
+        rgb(0x000000), rgb(0x550000), rgb(0xaa0000), rgb(0xff0000),
+    ] },
+    Preset { name: "NES", author: "", names: &[], colors: &[
         rgb(0x000000), rgb(0x797979), rgb(0xa2a2a2), rgb(0x305182), rgb(0x4192c3), rgb(0x61d3e3),
         rgb(0xa2fff3), rgb(0x306141), rgb(0x49a269), rgb(0x71e392), rgb(0xa2ffcb), rgb(0x386d00),
         rgb(0x49aa10), rgb(0x71f341), rgb(0xa2f3a2), rgb(0x386900), rgb(0x51a200), rgb(0x9aeb00),
@@ -100,7 +114,7 @@ pub const PRESETS: &[Preset] = &[
         rgb(0xc3b2ff), rgb(0x2800ba), rgb(0x4141ff), rgb(0x5182ff), rgb(0xa2baff), rgb(0x2000b2),
         rgb(0x4161fb), rgb(0x61a2ff), rgb(0x92d3ff), rgb(0xb2b2b2), rgb(0xebebeb), rgb(0xffffff),
     ] },
-    Preset { name: "Master System", author: "", colors: &[
+    Preset { name: "Master System", author: "", names: &[], colors: &[
         rgb(0x000000), rgb(0x550000), rgb(0xaa0000), rgb(0xff0000), rgb(0x005500), rgb(0x555500),
         rgb(0xaa5500), rgb(0xff5500), rgb(0x00aa00), rgb(0x55aa00), rgb(0xaaaa00), rgb(0xffaa00),
         rgb(0x00ff00), rgb(0x55ff00), rgb(0xaaff00), rgb(0xffff00), rgb(0x000055), rgb(0x550055),
@@ -113,39 +127,68 @@ pub const PRESETS: &[Preset] = &[
         rgb(0xaa55ff), rgb(0xff55ff), rgb(0x00aaff), rgb(0x55aaff), rgb(0xaaaaff), rgb(0xffaaff),
         rgb(0x00ffff), rgb(0x55ffff), rgb(0xaaffff), rgb(0xffffff),
     ] },
-    Preset { name: "Commodore 64", author: "", colors: &[
+    Preset { name: "Commodore 64", author: "", names: &[], colors: &[
         rgb(0x000000), rgb(0xffffff), rgb(0x883932), rgb(0x67b6bd), rgb(0x8b3f96), rgb(0x55a049),
         rgb(0x40318d), rgb(0xbfce72), rgb(0x8b5429), rgb(0x574200), rgb(0xb86962), rgb(0x505050),
         rgb(0x787878), rgb(0x94e089), rgb(0x7869c4), rgb(0x9f9f9f),
     ] },
-    Preset { name: "ZX Spectrum", author: "", colors: &[
+    Preset { name: "Commodore VIC-20", author: "", names: &[], colors: systems::VIC_20 },
+    Preset { name: "Commodore Plus/4", author: "", names: &[], colors: systems::PLUS_4 },
+    Preset { name: "ZX Spectrum", author: "", names: &[], colors: &[
         rgb(0x000000), rgb(0x0000c0), rgb(0xc00000), rgb(0xc000c0), rgb(0x00c000), rgb(0x00c0c0),
         rgb(0xc0c000), rgb(0xc0c0c0), rgb(0x0000ff), rgb(0xff0000), rgb(0xff00ff), rgb(0x00ff00),
         rgb(0x00ffff), rgb(0xffff00), rgb(0xffffff),
     ] },
-    Preset { name: "Amstrad CPC", author: "", colors: &[
+    Preset { name: "Amstrad CPC", author: "", names: &[], colors: &[
         rgb(0x000000), rgb(0x000080), rgb(0x0000ff), rgb(0x800000), rgb(0x800080), rgb(0x8000ff),
         rgb(0xff0000), rgb(0xff0080), rgb(0xff00ff), rgb(0x008000), rgb(0x008080), rgb(0x0080ff),
         rgb(0x808000), rgb(0x808080), rgb(0x8080ff), rgb(0xff8000), rgb(0xff8080), rgb(0xff80ff),
         rgb(0x00ff00), rgb(0x00ff80), rgb(0x00ffff), rgb(0x80ff00), rgb(0x80ff80), rgb(0x80ffff),
         rgb(0xffff00), rgb(0xffff80), rgb(0xffffff),
     ] },
-    Preset { name: "Apple II", author: "", colors: &[
+    Preset { name: "MSX", author: "", names: &[], colors: systems::MSX },
+    Preset { name: "MSX2", author: "", names: &[], colors: systems::MSX_2 },
+    Preset { name: "Atari 2600 NTSC", author: "", names: &[], colors: systems::ATARI_2600 },
+    Preset { name: "Atari 2600 PAL", author: "", names: &[], colors: systems::ATARI_2600_PAL },
+    Preset { name: "Apple II", author: "", names: &[], colors: &[
         rgb(0x000000), rgb(0x6c2940), rgb(0x403578), rgb(0xd93cf0), rgb(0x135740), rgb(0x808080),
         rgb(0x2697f0), rgb(0xbfb4f8), rgb(0x404b07), rgb(0xd9680f), rgb(0xeca8bf), rgb(0x26c30f),
         rgb(0xbfca87), rgb(0x93d6bf), rgb(0xffffff),
     ] },
-    Preset { name: "CGA", author: "", colors: &[
+    Preset { name: "CGA", author: "", names: &[], colors: &[
         rgb(0x000000), rgb(0x0000aa), rgb(0x00aa00), rgb(0x00aaaa), rgb(0xaa0000), rgb(0xaa00aa),
         rgb(0xaa5500), rgb(0xaaaaaa), rgb(0x555555), rgb(0x5555ff), rgb(0x55ff55), rgb(0x55ffff),
         rgb(0xff5555), rgb(0xff55ff), rgb(0xffff55), rgb(0xffffff),
     ] },
-    Preset { name: "Windows 16", author: "", colors: &[
+    Preset { name: "CGA Green, Red and Brown", author: "", names: &[], colors: &[
+        rgb(0x000000), rgb(0x00aa00), rgb(0xaa0000), rgb(0xaa5500),
+    ] },
+    Preset { name: "CGA Green, Red and Yellow", author: "", names: &[], colors: &[
+        rgb(0x000000), rgb(0x55ff55), rgb(0xff5555), rgb(0xffff55),
+    ] },
+    Preset { name: "CGA Cyan and Magenta", author: "", names: &[], colors: &[
+        rgb(0x000000), rgb(0x00aaaa), rgb(0xaa00aa), rgb(0xaaaaaa),
+    ] },
+    Preset { name: "CGA Bright Cyan and Magenta", author: "", names: &[], colors: &[
+        rgb(0x000000), rgb(0x55ffff), rgb(0xff55ff), rgb(0xffffff),
+    ] },
+    Preset { name: "CGA Cyan and Red", author: "", names: &[], colors: &[
+        rgb(0x000000), rgb(0x00aaaa), rgb(0xaa0000), rgb(0xaaaaaa),
+    ] },
+    Preset { name: "CGA Bright Cyan and Red", author: "", names: &[], colors: &[
+        rgb(0x000000), rgb(0x55ffff), rgb(0xff5555), rgb(0xffffff),
+    ] },
+    Preset { name: "VGA", author: "", names: &[], colors: systems::VGA },
+    Preset { name: "Teletext", author: "", names: &[], colors: &[
+        rgb(0x000000), rgb(0x0000ff), rgb(0xff0000), rgb(0xff00ff), rgb(0x00ff00), rgb(0x00ffff),
+        rgb(0xffff00), rgb(0xffffff),
+    ] },
+    Preset { name: "Windows 16", author: "", names: &[], colors: &[
         rgb(0x000000), rgb(0x820000), rgb(0x008200), rgb(0x828200), rgb(0x000082), rgb(0x820082),
         rgb(0x008282), rgb(0xc3c3c3), rgb(0x828282), rgb(0xff0000), rgb(0x00ff00), rgb(0xffff00),
         rgb(0x0000ff), rgb(0xff00ff), rgb(0x00ffff), rgb(0xffffff),
     ] },
-    Preset { name: "Web Safe", author: "", colors: &[
+    Preset { name: "Web Safe", author: "", names: &[], colors: &[
         rgb(0xffffff), rgb(0xffffcc), rgb(0xffff99), rgb(0xffff66), rgb(0xffff33), rgb(0xffff00),
         rgb(0xffccff), rgb(0xffcccc), rgb(0xffcc99), rgb(0xffcc66), rgb(0xffcc33), rgb(0xffcc00),
         rgb(0xff99ff), rgb(0xff99cc), rgb(0xff9999), rgb(0xff9966), rgb(0xff9933), rgb(0xff9900),
@@ -183,4 +226,6 @@ pub const PRESETS: &[Preset] = &[
         rgb(0x0033ff), rgb(0x0033cc), rgb(0x003399), rgb(0x003366), rgb(0x003333), rgb(0x003300),
         rgb(0x0000ff), rgb(0x0000cc), rgb(0x000099), rgb(0x000066), rgb(0x000033), rgb(0x000000),
     ] },
+    Preset { name: "X11", author: "", names: systems::X11_NAMES, colors: systems::X11 },
+    Preset { name: "Solarized", author: "Ethan Schoonover", names: systems::SOLARIZED_NAMES, colors: systems::SOLARIZED },
 ];
