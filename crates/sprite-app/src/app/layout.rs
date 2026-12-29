@@ -58,13 +58,15 @@ pub(super) enum Section {
     Tileset,
     Slices,
     Preview,
+    Files,
 }
 
 impl Section {
     /// Those that benefit most from more space come first.
-    pub(super) const ALL: [Self; 8] = [
+    pub(super) const ALL: [Self; 9] = [
         Self::Canvas,
         Self::Layers,
+        Self::Files,
         Self::Palette,
         Self::Timeline,
         Self::Color,
@@ -75,6 +77,7 @@ impl Section {
 
     /// The ones that can be hidden, grouped by where they are at first.
     pub(super) const MENU: &[&[Self]] = &[
+        &[Self::Files],
         &[Self::Palette, Self::Color, Self::Tileset],
         &[Self::Layers, Self::Slices, Self::Preview],
         &[Self::Timeline],
@@ -90,6 +93,7 @@ impl Section {
             Self::Tileset => "Tileset",
             Self::Slices => "Slices",
             Self::Preview => "Preview",
+            Self::Files => "Files",
         }
     }
 
@@ -103,6 +107,7 @@ impl Section {
             Self::Tileset => icon::GRID_FOUR,
             Self::Slices => icon::BOUNDING_BOX,
             Self::Preview => icon::MONITOR_PLAY,
+            Self::Files => icon::TREE_VIEW,
         }
     }
 
@@ -112,7 +117,7 @@ impl Section {
             Self::Layers => Some(super::layers::MIN_HEIGHT),
             Self::Preview => Some(64.0),
             Self::Tileset => Some(150.0),
-            Self::Timeline => Some(120.0),
+            Self::Timeline | Self::Files => Some(120.0),
             _ => None,
         }
     }
@@ -120,7 +125,7 @@ impl Section {
     /// The height it gets above or below others.
     fn height(self) -> f32 {
         match self {
-            Self::Canvas | Self::Layers | Self::Tileset | Self::Slices => 320.0,
+            Self::Canvas | Self::Files | Self::Layers | Self::Tileset | Self::Slices => 320.0,
             Self::Color => 308.0,
             Self::Palette => 204.0,
             Self::Timeline => 232.0,
@@ -213,11 +218,23 @@ impl Default for Layout {
         };
         // Drawing comes first; animating is one click away.
         layout.set_open(Section::Timeline, false);
+        layout.add_files();
         layout
     }
 }
 
 impl Layout {
+    /// Adds the files all along the left edge, hidden until a folder is opened.
+    fn add_files(&mut self) {
+        let Some(root) = self.tree.root() else {
+            return;
+        };
+        // Finds its way into the tree by its section.
+        let _ = self.tree.tiles.insert_pane(Section::Files);
+        self.place(Section::Files, Place::Beside { tile: root, side: Side::Left });
+        self.set_open(Section::Files, false);
+    }
+
     /// Whether every section is in there once. A saved layout may come from a
     /// version that had other ones.
     pub(super) fn is_complete(&self) -> bool {
@@ -230,7 +247,7 @@ impl Layout {
 
     /// A saved layout with what has changed in the original one since. The color
     /// used to be right above the palette; now it is below, unless the user has
-    /// moved them elsewhere.
+    /// moved them elsewhere. The files have not always been there.
     pub(super) fn updated(mut self) -> Self {
         let before = std::mem::replace(&mut self.version, VERSION);
         let stacks = (self.stack_of(Section::Color), self.stack_of(Section::Palette));
@@ -241,6 +258,9 @@ impl Layout {
             && let Some(place) = linear.children.windows(2).position(|pair| pair == [color, palette])
         {
             linear.children.swap(place, place + 1);
+        }
+        if self.tree.tiles.find_pane(&Section::Files).is_none() {
+            self.add_files();
         }
         self
     }
@@ -1094,6 +1114,7 @@ impl App {
             Section::Palette => self.palette_buttons(ui),
             Section::Tileset => self.tileset_buttons(ui),
             Section::Slices => self.slices_buttons(ui),
+            Section::Files => self.files_buttons(ui),
             _ => {}
         }
     }
@@ -1102,6 +1123,7 @@ impl App {
         match section {
             Section::Layers | Section::Palette => true,
             Section::Tileset => self.project.doc.active_tileset().is_some(),
+            Section::Files => self.files.folder().is_some(),
             Section::Slices => !self.project.doc.sprite().slices().is_empty(),
             _ => false,
         }
@@ -1160,6 +1182,7 @@ impl App {
             Section::Tileset => self.tileset_section(ui),
             Section::Slices => self.slices_section(ui),
             Section::Preview => self.preview_section(ui),
+            Section::Files => self.files_section(ui),
         }
     }
 }
@@ -1190,7 +1213,11 @@ mod tests {
     fn widths(layout: &Layout) -> Vec<f32> {
         let root = layout.tree.root().unwrap();
         match layout.tree.tiles.get_container(root).unwrap() {
-            Container::Linear(row) => row.children.iter().map(|c| row.shares[*c]).collect(),
+            Container::Linear(row) => {
+                let files = layout.stack_of(Section::Files);
+                let columns = row.children.iter().filter(|c| Some(**c) != files);
+                columns.map(|c| row.shares[*c]).collect()
+            }
             _ => panic!("not a row"),
         }
     }
@@ -1253,6 +1280,29 @@ mod tests {
         let mut same = new.updated();
         same.arrange(space);
         assert_eq!(Section::ALL.map(|s| same.stack_of(s).map(|tile| same.rects.get(&tile).copied())), before);
+    }
+
+    #[test]
+    fn older_layouts_get_the_files_and_keep_the_rest() {
+        let space = area(1200.0, 700.0);
+        let mut old = Layout::default();
+        old.arrange(space);
+        let tile = old.stack_of(Section::Layers).unwrap();
+        old.move_to(Section::Preview, Place::Beside { tile, side: Side::Top });
+        let files = old.tree.tiles.find_pane(&Section::Files).unwrap();
+        old.tree.remove_recursively(files);
+        old.arrange(space);
+        assert!(!old.is_complete());
+        let before = rect(&old, Section::Preview);
+        let mut new = old.updated();
+        assert!(new.is_complete() && !new.is_open(Section::Files));
+        new.arrange(space);
+        assert_eq!(rect(&new, Section::Preview), before);
+        new.set_open(Section::Files, true);
+        new.arrange(space);
+        let files = rect(&new, Section::Files);
+        assert_eq!((files.left(), files.height()), (0.0, 700.0));
+        assert_eq!(rect(&new, Section::Preview), before);
     }
 
     #[test]

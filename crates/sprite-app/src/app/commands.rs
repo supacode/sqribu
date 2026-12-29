@@ -19,6 +19,13 @@ use super::{
 pub(super) enum Command {
     New,
     Open,
+    /// To work on what is in it, in the Files section.
+    OpenFolder,
+    CloseFolder,
+    /// One of those opened last, by its place.
+    OpenRecent(usize),
+    OpenRecentFolder(usize),
+    ClearRecent,
     Save,
     SaveAs,
     ExportFrame,
@@ -237,6 +244,7 @@ const BINDINGS: &[(&str, &[Binding])] = &[
         &[
             (Command::New, &[command(Key::N)]),
             (Command::Open, &[command(Key::O)]),
+            (Command::OpenFolder, &[command_shift(Key::O)]),
             (Command::Save, &[command(Key::S)]),
             (Command::SaveAs, &[command_shift(Key::S)]),
             (Command::ExportFrame, &[command_shift(Key::E)]),
@@ -457,6 +465,12 @@ impl Command {
         match self {
             Self::New => "New…",
             Self::Open => "Open…",
+            Self::OpenFolder => "Open Folder…",
+            Self::CloseFolder => "Close Folder",
+            // Menus have the names instead.
+            Self::OpenRecent(_) => "Open Recent File",
+            Self::OpenRecentFolder(_) => "Open Recent Folder",
+            Self::ClearRecent => "Clear List",
             Self::Save => "Save",
             Self::SaveAs => "Save As…",
             Self::ExportFrame => "Export Frame as PNG…",
@@ -632,6 +646,11 @@ impl Command {
         match self {
             Self::New => icon::FILE_PLUS,
             Self::Open => icon::FOLDER_OPEN,
+            Self::OpenFolder => icon::FOLDERS,
+            Self::CloseFolder => icon::FOLDER_MINUS,
+            Self::OpenRecent(_) => icon::FILE,
+            Self::OpenRecentFolder(_) => icon::FOLDER,
+            Self::ClearRecent => icon::BROOM,
             Self::Save => icon::FLOPPY_DISK,
             Self::SaveAs => icon::FLOPPY_DISK_BACK,
             Self::ExportFrame | Self::ExportSlice => icon::FILE_IMAGE,
@@ -936,6 +955,7 @@ impl App {
         let doc = &self.project.doc;
         let sprite = doc.sprite();
         match command {
+            Command::CloseFolder => self.files.folder().is_some(),
             Command::Undo => doc.can_undo() || self.project.corners.is_some(),
             Command::Redo => doc.can_redo(),
             Command::Copy => doc.has_artwork(),

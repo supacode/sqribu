@@ -11,6 +11,7 @@ use super::{
     App, Command, Section, Tool,
     commands::TRANSFORMS,
     effects::EffectKind,
+    files::FileAction,
     menu::Menu,
     projects::TabAction,
     symmetry::Axis,
@@ -29,6 +30,8 @@ pub(super) enum Opening {
     Commands(Menu),
     /// For the tab of a sprite.
     Tab(Menu<TabAction>),
+    /// For something in the Files section.
+    File(Menu<FileAction>),
     /// The choices of the drop-down list with that id.
     List(Id, Menu<usize>),
 }
@@ -76,6 +79,8 @@ impl App {
     fn file_menu(&self, menu: &mut Menu) {
         self.item(menu, Command::New);
         self.item(menu, Command::Open);
+        self.item(menu, Command::OpenFolder);
+        menu.submenu(icon::CLOCK_COUNTER_CLOCKWISE, "Open Recent", self.recent_menu());
         menu.separator();
         self.item(menu, Command::Save);
         self.item(menu, Command::SaveAs);
@@ -86,6 +91,7 @@ impl App {
         menu.separator();
         self.item(menu, Command::CloseTab);
         self.item(menu, Command::CloseAllTabs);
+        self.item(menu, Command::CloseFolder);
         // macOS has it in the menu of the app.
         if !self.has_system_menus() {
             self.item(menu, Command::Quit);
@@ -178,6 +184,7 @@ impl App {
             match opening {
                 Opening::Commands(menu) => system.open(menu, at),
                 Opening::Tab(menu) => system.open(menu, at),
+                Opening::File(menu) => system.open(menu, at),
                 Opening::List(_, menu) => system.open(menu, at),
             }
         }
@@ -189,6 +196,11 @@ impl App {
                     Some(Opening::Tab(menu)) => {
                         let action = action(menu, index)?;
                         return self.run_on_tab(action);
+                    }
+                    Some(Opening::File(menu)) => {
+                        let action = action(menu, index)?;
+                        self.run_on_file(action);
+                        return None;
                     }
                     Some(Opening::List(id, menu)) => {
                         self.picked = Some((*id, action(menu, index)?));
@@ -277,7 +289,8 @@ impl App {
         menu: Menu<usize>,
     ) -> Option<usize> {
         let id = ui.scope_id().with(name);
-        let chosen = menu.entries().iter().flatten().find(|entry| entry.checked == Some(true));
+        let entries = menu.entries();
+        let chosen = entries.iter().find(|entry| entry.checked == Some(true));
         let chosen = chosen.map_or("", |entry| entry.label.as_str());
         let button = drop_down_button(ui, id, width, label, chosen);
         if self.has_system_menus() {
@@ -651,7 +664,7 @@ impl App {
 }
 
 fn action<A: Clone>(menu: &Menu<A>, index: usize) -> Option<A> {
-    Some(menu.entries().get(index)?.as_ref()?.action.clone())
+    Some(menu.entries().get(index)?.action.clone())
 }
 
 fn shorten(name: &str) -> String {

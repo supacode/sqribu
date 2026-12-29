@@ -1,0 +1,859 @@
+//! The open folder: a list of the sprites, images and palettes in it.
+//!
+//! Any folder will do, and nothing is added to it. It is read again whenever
+//! the window comes back to the front, as other programs may have changed it.
+
+use std::{
+    collections::{HashMap, HashSet},
+    io::{self, Write as _},
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{Receiver, TryRecvError, channel},
+    },
+};
+
+use eframe::egui::{
+    self, Align2, Color32, Context, FontId, Id, Key, Popup, Rect, Response, Sense, Ui, Vec2,
+    WidgetInfo, accesskit::Role, pos2, text::LayoutJob, text::TextWrapping, vec2,
+};
+use egui_phosphor::regular as icon;
+use serde::{Deserialize, Serialize};
+use sprite_core::{Sprite, encode_aseprite};
+
+use super::{
+    App, Command, Dialog, Section, dialog_buttons, enter_pressed,
+    menu::{Entry, Menu},
+    menus::{self, Opening},
+    recent, theme,
+};
+use crate::widgets::{checker, color32, icon_button, paint_icon, primary_button};
+
+mod listing;
+mod thumbs;
+mod trash;
+use listing::{Item, Kind, Listing};
+use thumbs::{Thumb, Thumbs};
+
+const ROW: f32 = 32.0;
+const THUMB: f32 = 24.0;
+/// How much further right things inside of a folder are.
+const INDENT: f32 = 14.0;
+const CARET: f32 = 16.0;
+
+/// Reading a folder in the background.
+struct Reading {
+    cancelled: Arc<AtomicBool>,
+    done: Receiver<io::Result<Option<Listing>>>,
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+    }
+}
+
+/// A new name being typed.
+struct Rename {
+    path: PathBuf,
+    /// Without the extension, which stays.
+    text: String,
+    focused: bool,
+}
+
+pub(super) struct Files {
+    folder: Option<PathBuf>,
+    /// The folders that show what is in them.
+    expanded: HashSet<PathBuf>,
+    filter: String,
+    listing: Option<Result<Listing, String>>,
+    reading: Option<Reading>,
+    thumbs: Thumbs,
+    rename: Option<Rename>,
+    /// Something just made, to be named as soon as it is in the list.
+    made: Option<PathBuf>,
+    /// Whether the window was in front.
+    in_front: bool,
+    /// Moves something to the trash.
+    discard: fn(&Path) -> io::Result<()>,
+}
+
+impl Default for Files {
+    fn default() -> Self {
+        Self {
+            folder: None,
+            expanded: HashSet::new(),
+            filter: String::new(),
+            listing: None,
+            reading: None,
+            thumbs: Thumbs::default(),
+            rename: None,
+            made: None,
+            in_front: true,
+            discard: trash::discard,
+        }
+    }
+}
+
+impl Files {
+    pub(super) fn folder(&self) -> Option<&Path> {
+        self.folder.as_deref()
+    }
+}
+
+/// What to bring back in the next run.
+#[derive(Default, Serialize, Deserialize)]
+pub(super) struct Session {
+    folder: Option<PathBuf>,
+    expanded: Vec<PathBuf>,
+    tabs: Vec<PathBuf>,
+    active: Option<PathBuf>,
+}
+
+/// What was chosen for something in the list.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum FileAction {
+    Open(PathBuf),
+    UsePalette(PathBuf),
+    Toggle(PathBuf),
+    /// In a folder.
+    NewSprite(PathBuf),
+    NewFolder(PathBuf),
+    Rename(PathBuf),
+    Trash(PathBuf),
+    CopyPath(PathBuf),
+    Reveal(PathBuf),
+    Refresh,
+    Run(Command),
+}
+
+/// The last part of a path.
+pub(super) fn name(path: &Path) -> String {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    name.to_string_lossy().into_owned()
+}
+
+/// Like [`Path::join`], but adds nothing for an empty path.
+pub(super) fn join(folder: &Path, rest: &Path) -> PathBuf {
+    if rest.as_os_str().is_empty() { folder.to_owned() } else { folder.join(rest) }
+}
+
+/// A name in the folder that is still free: "Name", "Name 2" and so on.
+fn free_path(folder: &Path, name: &str, extension: &str) -> PathBuf {
+    let numbered = (2..).map(|n| format!("{name} {n}{extension}"));
+    std::iter::once(format!("{name}{extension}"))
+        .chain(numbered)
+        .map(|name| folder.join(name))
+        .find(|path| path.symlink_metadata().is_err())
+        .unwrap_or_default()
+}
+
+/// The extension with its dot, if it is a file that has one.
+fn ending(path: &Path) -> String {
+    let extension = path.extension().filter(|_| !path.is_dir());
+    extension.map_or_else(String::new, |e| format!(".{}", e.to_string_lossy()))
+}
+
+/// What is wrong with a name for a file or folder.
+fn check_name(name: &str) -> Result<(), &'static str> {
+    if name.starts_with('.') {
+        return Err("Names that start with a dot are hidden.");
+    }
+    // Not allowed on Windows, where the project may go one day.
+    if name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) || name.contains(char::is_control) {
+        return Err("Names can't have any of these in them: / \\ : * ? \" < > |");
+    }
+    Ok(())
+}
+
+impl App {
+    /// The folder shown in the Files section.
+    pub fn folder(&self) -> Option<&Path> {
+        self.files.folder()
+    }
+
+    /// Shows what is in a folder, instead of the one before.
+    pub fn open_folder(&mut self, path: PathBuf) {
+        let path = std::path::absolute(&path).unwrap_or(path);
+        if let Err(e) = std::fs::read_dir(&path) {
+            if e.kind() == io::ErrorKind::NotFound {
+                self.recent.forget(&path);
+            }
+            return self.fail("open", &path, &e.to_string());
+        }
+        self.recent.add_folder(&path);
+        self.layout.set_open(Section::Files, true);
+        if self.files.folder() != Some(&path) {
+            self.show_folder(path);
+        }
+    }
+
+    fn show_folder(&mut self, path: PathBuf) {
+        self.files = Files {
+            folder: Some(path),
+            in_front: self.files.in_front,
+            discard: self.files.discard,
+            ..Files::default()
+        };
+        self.read_folder();
+    }
+
+    /// The tabs stay.
+    pub(super) fn close_folder(&mut self) {
+        self.files = Files {
+            in_front: self.files.in_front,
+            discard: self.files.discard,
+            ..Files::default()
+        };
+        self.layout.set_open(Section::Files, false);
+    }
+
+    /// Reads the folder again. The list stays as it is until that is done.
+    fn read_folder(&mut self) {
+        let Some(folder) = self.files.folder.clone() else {
+            return;
+        };
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let (sender, done) = channel();
+        self.files.reading = Some(Reading { cancelled: cancelled.clone(), done });
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            // Nobody may be waiting for it any more.
+            let _ = sender.send(Listing::read(&folder, &cancelled));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Has the list include a file that was just written.
+    pub(super) fn wrote(&mut self, path: &Path) {
+        if self.files.folder().is_some_and(|folder| path.starts_with(folder)) {
+            self.read_folder();
+        }
+    }
+
+    /// Takes in what was done in the background, and looks for changes when the
+    /// window comes to the front.
+    pub(super) fn follow_files(&mut self, ctx: &Context) {
+        let in_front = ctx.input(|i| i.focused);
+        if in_front && !std::mem::replace(&mut self.files.in_front, in_front) {
+            self.read_folder();
+        }
+        self.files.in_front = in_front;
+        self.files.thumbs.update(ctx);
+        let Some(reading) = &self.files.reading else {
+            return;
+        };
+        let listing = match reading.done.try_recv() {
+            Ok(Ok(Some(listing))) => Ok(listing),
+            Ok(Err(e)) => Err(e.to_string()),
+            Err(TryRecvError::Empty) => return,
+            Ok(Ok(None)) | Err(TryRecvError::Disconnected) => {
+                self.files.reading = None;
+                return;
+            }
+        };
+        self.files.reading = None;
+        if let Some(path) = self.files.made.take()
+            && let Ok(listing) = &listing
+            && listing.items.iter().any(|item| item.path == path)
+        {
+            self.start_rename(path);
+        }
+        self.files.listing = Some(listing);
+    }
+
+    pub(super) fn session(&self) -> Session {
+        // Without a folder, the app starts empty.
+        let Some(folder) = self.files.folder.clone() else {
+            return Session::default();
+        };
+        let tabs = (0..self.project_count()).filter_map(|i| self.project_at(i).path.clone());
+        // The settings are text, so other names cannot be in there.
+        let is_text = |path: &PathBuf| path.to_str().is_some();
+        Session {
+            folder: Some(folder).filter(is_text),
+            expanded: self.files.expanded.iter().filter(|p| is_text(p)).cloned().collect(),
+            tabs: tabs.filter(is_text).collect(),
+            active: self.project.path.clone().filter(is_text),
+        }
+    }
+
+    /// Goes on where the last run ended, as far as it is still there.
+    pub(super) fn restore_folder(&mut self, session: Session) {
+        let Some(folder) = session.folder.filter(|folder| folder.is_dir()) else {
+            return;
+        };
+        self.show_folder(folder);
+        self.files.expanded = session.expanded.into_iter().collect();
+        for path in session.tabs {
+            if path.is_file() {
+                self.open(path);
+            }
+        }
+        if let Some(tab) = session.active.and_then(|path| self.tab_of(&path)) {
+            self.select_project(tab);
+        }
+    }
+
+    pub(super) fn run_on_file(&mut self, action: FileAction) {
+        match action {
+            FileAction::Open(path) => self.open(path),
+            FileAction::UsePalette(path) => self.load_palette(&path),
+            FileAction::Toggle(path) => {
+                if !self.files.expanded.remove(&path) {
+                    self.files.expanded.insert(path);
+                }
+            }
+            FileAction::NewSprite(folder) => {
+                self.dialog = Some(Dialog::New {
+                    width: self.project.doc.sprite().width(),
+                    height: self.project.doc.sprite().height(),
+                    folder: Some(folder),
+                });
+            }
+            FileAction::NewFolder(folder) => {
+                let path = free_path(&folder, "New Folder", "");
+                match std::fs::create_dir(&path) {
+                    Ok(()) => self.name_new(path),
+                    Err(e) => self.fail("make", &path, &e.to_string()),
+                }
+            }
+            FileAction::Rename(path) => self.start_rename(path),
+            FileAction::Trash(path) => {
+                let is_folder = path.is_dir();
+                self.dialog = Some(Dialog::Trash { path, is_folder });
+            }
+            FileAction::CopyPath(path) => self.ctx.copy_text(path.display().to_string()),
+            FileAction::Reveal(path) => {
+                if let Err(e) = menus::reveal(&path) {
+                    self.fail("show", &path, &e.to_string());
+                }
+            }
+            FileAction::Refresh => self.read_folder(),
+            FileAction::Run(command) => self.command = Some(command),
+        }
+        self.ctx.request_repaint();
+    }
+
+    /// Saves a new sprite in the folder and opens it.
+    pub(super) fn new_file(&mut self, folder: &Path, sprite: &Sprite) {
+        let path = free_path(folder, "Untitled", ".aseprite");
+        let written = std::fs::File::create_new(&path)
+            .and_then(|mut file| file.write_all(&encode_aseprite(sprite)));
+        if let Err(e) = written {
+            return self.fail("make", &path, &e.to_string());
+        }
+        self.open(path.clone());
+        self.name_new(path);
+    }
+
+    /// Lets something new be named once it is in the list.
+    fn name_new(&mut self, path: PathBuf) {
+        self.files.filter.clear();
+        // Has to be on screen for that.
+        let root = self.files.folder.clone().unwrap_or_default();
+        let parents = path.ancestors().skip(1).take_while(|folder| *folder != root);
+        self.files.expanded.extend(parents.map(Path::to_owned));
+        self.files.made = Some(path);
+        self.read_folder();
+    }
+
+    fn start_rename(&mut self, path: PathBuf) {
+        let mut text = name(&path);
+        text.truncate(text.len() - ending(&path).len());
+        self.files.rename = Some(Rename { path, text, focused: false });
+    }
+
+    /// Gives a file or folder another name, which is without the extension.
+    fn rename_file(&mut self, path: &Path, text: &str) {
+        let text = text.trim();
+        let target = path.with_file_name(format!("{text}{}", ending(path)));
+        if text.is_empty() || target == path {
+            return;
+        }
+        if let Err(e) = check_name(text) {
+            return self.fail("rename", path, e);
+        }
+        // Where case does not matter, changing it finds the file itself.
+        let same = matches!((target.canonicalize(), path.canonicalize()), (Ok(a), Ok(b)) if a == b);
+        if target.symlink_metadata().is_ok() && !same {
+            let taken = format!("There already is something with the name {}.", name(&target));
+            return self.fail("rename", path, &taken);
+        }
+        let tabs = self.tabs_inside(path);
+        if let Err(e) = std::fs::rename(path, &target) {
+            return self.fail("rename", path, &e.to_string());
+        }
+        self.move_tabs(&tabs, &target);
+        self.recent.follow(path, &target);
+        let expanded = std::mem::take(&mut self.files.expanded).into_iter();
+        let expanded = expanded.map(|folder| match folder.strip_prefix(path) {
+            Ok(rest) => join(&target, rest),
+            Err(_) => folder,
+        });
+        self.files.expanded = expanded.collect();
+        self.read_folder();
+    }
+
+    pub(super) fn trash_dialog(&mut self, ui: &mut Ui, path: &Path, is_folder: bool) -> bool {
+        let enter = enter_pressed(ui.ctx());
+        ui.heading("Move to the trash?");
+        ui.add_space(8.0);
+        let name = name(path);
+        let what = if is_folder {
+            format!("{name} and everything in it, also files that are not listed here.")
+        } else {
+            name
+        };
+        ui.label(what);
+        if self.tabs_inside(path).iter().any(|(id, _)| self.is_changed(*id)) {
+            ui.add_space(4.0);
+            ui.label("Sprites with unsaved changes stay open.");
+        }
+        ui.add_space(12.0);
+        let (discard, cancel) = dialog_buttons(ui, "Move to Trash", enter);
+        if discard {
+            self.discard_file(path);
+        }
+        discard || cancel
+    }
+
+    fn discard_file(&mut self, path: &Path) {
+        let tabs = self.tabs_inside(path);
+        if let Err(e) = (self.files.discard)(path) {
+            return self.fail("discard", path, &e.to_string());
+        }
+        self.drop_tabs(&tabs);
+        self.recent.forget(path);
+        self.files.expanded.retain(|folder| !folder.starts_with(path));
+        self.read_folder();
+    }
+
+    /// What is above the list: a filter, and buttons for something new.
+    pub(super) fn files_buttons(&mut self, ui: &mut Ui) {
+        let Some(folder) = self.files.folder.clone() else {
+            return;
+        };
+        ui.add_space(6.0);
+        let width = ui.available_width() - 2.0 * 30.0 - 6.0;
+        let field = egui::TextEdit::singleline(&mut self.files.filter)
+            .id(Id::unique("filter files"))
+            .hint_text("Filter");
+        let field = ui.add_sized(vec2(width, 26.0), field);
+        field.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, "Filter files"));
+        if field.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
+            self.files.filter.clear();
+        }
+        ui.add_space(6.0);
+        if icon_button(ui, icon::FILE_PLUS, "New sprite in folder", "", true).clicked() {
+            self.run_on_file(FileAction::NewSprite(folder.clone()));
+        }
+        if icon_button(ui, icon::FOLDER_PLUS, "New folder", "", true).clicked() {
+            self.run_on_file(FileAction::NewFolder(folder));
+        }
+    }
+
+    pub(super) fn files_section(&mut self, ui: &mut Ui) {
+        let Some(folder) = self.files.folder.clone() else {
+            return self.no_folder(ui);
+        };
+        ui.spacing_mut().item_spacing.y = 0.0;
+        self.folder_row(ui, &folder);
+        // Taken out, as showing it needs the rest of the app.
+        let listing = self.files.listing.take();
+        let muted = theme::colors().muted;
+        match &listing {
+            None => {
+                ui.add_space(6.0);
+                ui.colored_label(muted, "Reading the folder…");
+            }
+            Some(Err(e)) => {
+                ui.add_space(6.0);
+                ui.colored_label(muted, format!("The folder could not be read.\n{e}"));
+            }
+            Some(Ok(listing)) => {
+                self.file_rows(ui, listing);
+                if listing.partial {
+                    ui.add_space(6.0);
+                    ui.colored_label(muted, "There is too much in this folder to list all of it.");
+                }
+            }
+        }
+        self.files.listing = listing;
+    }
+
+    fn no_folder(&mut self, ui: &mut Ui) {
+        ui.colored_label(theme::colors().muted, "Open a folder to see the sprites, images and palettes in it.");
+        if primary_button(ui, Command::OpenFolder.label()).clicked() {
+            self.command = Some(Command::OpenFolder);
+        }
+        ui.add_space(4.0);
+        let names = recent::names(self.recent.folders());
+        for (place, name) in names.iter().enumerate() {
+            let (rect, row) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
+            row.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+            paint_row(ui, rect, &row, false);
+            let left = Rect::from_min_size(rect.min + vec2(4.0, 0.0), vec2(20.0, rect.height()));
+            paint_icon(ui.painter(), left, icon::FOLDER, 16.0, theme::colors().muted);
+            paint_name(ui, rect.with_min_x(left.right() + 6.0), name, theme::colors().text);
+            if row.clicked() {
+                self.command = Some(Command::OpenRecentFolder(place));
+            }
+        }
+    }
+
+    /// The open folder itself.
+    fn folder_row(&mut self, ui: &mut Ui, folder: &Path) {
+        let (rect, row) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
+        let name = name(folder);
+        let label = format!("Folder {name}");
+        row.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+        paint_row(ui, rect, &row, false);
+        let color = theme::colors().text;
+        let font = theme::semibold(13.0);
+        let arrow = Rect::from_center_size(rect.right_center() - vec2(12.0, 0.0), Vec2::splat(16.0));
+        let text = Rect::from_min_max(rect.min + vec2(4.0, 0.0), pos2(arrow.left(), rect.bottom()));
+        let clip = ui.painter().with_clip_rect(text);
+        clip.text(text.left_center(), Align2::LEFT_CENTER, name, font, color);
+        paint_icon(ui.painter(), arrow, icon::CARET_DOWN, 12.0, theme::colors().muted);
+
+        let mut menu = Menu::default();
+        let (new_sprite, new_folder) = new_entries(folder);
+        menu.add(new_sprite);
+        menu.add(new_folder);
+        menu.separator();
+        add_place_entries(&mut menu, folder);
+        menu.add(Entry::new(icon::ARROWS_CLOCKWISE, "Refresh", true, FileAction::Refresh));
+        menu.separator();
+        for command in [Command::OpenFolder, Command::CloseFolder] {
+            menu.add(self.entry(command).map(FileAction::Run));
+        }
+        // It is all about the folder, whichever button was used.
+        let opens = row.clicked() || row.secondary_clicked();
+        self.show_file_menu(Popup::menu(&row), opens, menu);
+        row.on_hover_text(folder.display().to_string());
+    }
+
+    fn show_file_menu(&mut self, popup: Popup<'_>, opens: bool, menu: Menu<FileAction>) {
+        if self.has_system_menus() {
+            if opens {
+                self.open_system_menu(Opening::File(menu), None);
+            }
+            return;
+        }
+        if let Some(action) = popup.show(|ui| menu.show(ui)).and_then(|chosen| chosen.inner) {
+            self.run_on_file(action);
+        }
+    }
+
+    fn file_rows(&mut self, ui: &mut Ui, listing: &Listing) {
+        let shown = listing.visible(&self.files.expanded, &self.files.filter);
+        if shown.is_empty() {
+            ui.add_space(6.0);
+            let text = if listing.items.is_empty() {
+                "There are no sprites, images or palettes in this folder."
+            } else {
+                "Nothing has that in its name."
+            };
+            ui.colored_label(theme::colors().muted, text);
+            self.files.rename = None;
+            return;
+        }
+        // The files with a tab, and whether they have unsaved changes.
+        let tabs = (0..self.project_count()).map(|index| self.project_at(index));
+        let tabs = tabs.filter_map(|p| Some((p.path.clone()?, p.doc.is_modified())));
+        let tabs: HashMap<PathBuf, bool> = tabs.collect();
+
+        let size = vec2(ui.available_width(), ROW * shown.len() as f32);
+        let (_, area) = ui.allocate_space(size);
+        let row_at = |place: usize| {
+            let corner = area.min + vec2(0.0, ROW * place as f32);
+            Rect::from_min_size(corner, vec2(area.width(), ROW))
+        };
+        // Brings what is being named into view.
+        let renamed = self.files.rename.as_ref();
+        let renamed = renamed.and_then(|rename| {
+            shown.iter().position(|index| listing.items[*index].path == rename.path)
+        });
+        match (&self.files.rename, renamed) {
+            (Some(rename), Some(place)) if !rename.focused => {
+                ui.scroll_to_rect(row_at(place), None);
+            }
+            (Some(_), None) => self.files.rename = None,
+            _ => {}
+        }
+
+        // Folders may have thousands of files, so only what is seen is drawn.
+        let clip = ui.clip_rect();
+        let first = ((clip.top() - area.top()) / ROW).floor().max(0.0) as usize;
+        let end = ((clip.bottom() - area.top()) / ROW).ceil().max(0.0) as usize;
+        let end = end.min(shown.len());
+        let mut on_screen = HashSet::new();
+        for place in 0..shown.len() {
+            // The field for a name stays, or it would lose what was typed.
+            if (first..end).contains(&place) || Some(place) == renamed {
+                let item = &listing.items[shown[place]];
+                on_screen.insert(item.path.as_path());
+                self.file_row(ui, row_at(place), item, tabs.get(&item.path).copied());
+            }
+        }
+        self.files.thumbs.tidy(&on_screen);
+    }
+
+    /// `tab` is whether it has unsaved changes, if it is open.
+    fn file_row(&mut self, ui: &mut Ui, rect: Rect, item: &Item, tab: Option<bool>) {
+        let colors = theme::colors();
+        let row = ui.interact(rect, Id::unique(("file", &item.path)), Sense::click());
+        let is_folder = item.kind == Kind::Folder;
+        let selected = tab.is_some() && self.project.path.as_ref() == Some(&item.path);
+        row.widget_info(|| WidgetInfo::selected(Role::TreeItem, true, selected, &item.name));
+        paint_row(ui, rect, &row, selected);
+
+        let mut left = rect.left() + INDENT * item.depth as f32;
+        let expanded = self.files.expanded.contains(&item.path) || !self.files.filter.trim().is_empty();
+        if is_folder {
+            let caret = Rect::from_min_size(pos2(left, rect.top()), vec2(CARET, ROW));
+            let icon = if expanded { icon::CARET_DOWN } else { icon::CARET_RIGHT };
+            paint_icon(ui.painter(), caret, icon, 12.0, colors.muted);
+        }
+        left += CARET;
+        let picture = Rect::from_center_size(
+            pos2(left + THUMB / 2.0, rect.center().y),
+            Vec2::splat(THUMB),
+        );
+        if is_folder {
+            let icon = if expanded { icon::FOLDER_OPEN } else { icon::FOLDER };
+            paint_icon(ui.painter(), picture, icon, 18.0, colors.muted);
+        } else {
+            self.paint_thumb(ui, picture, item);
+        }
+
+        let mut text = rect.with_min_x(picture.right() + 8.0);
+        text.max.x -= 6.0;
+        if tab == Some(true) {
+            let center = pos2(text.right() - 4.0, rect.center().y);
+            ui.painter().circle_filled(center, 3.5, theme::ACCENT);
+            text.max.x -= 14.0;
+        }
+        if self.files.rename.as_ref().is_some_and(|rename| rename.path == item.path) {
+            self.file_name_field(ui, text);
+            return;
+        }
+        paint_name(ui, text, &item.name, colors.text);
+
+        let path = item.path.clone();
+        let main = match item.kind {
+            Kind::Folder => FileAction::Toggle(path),
+            Kind::Sprite => FileAction::Open(path),
+            Kind::Palette => FileAction::UsePalette(path),
+        };
+        if row.clicked() {
+            self.run_on_file(main.clone());
+        }
+        let mut menu = Menu::default();
+        match item.kind {
+            Kind::Folder => {
+                let (new_sprite, new_folder) = new_entries(&item.path);
+                menu.add(new_sprite);
+                menu.add(new_folder);
+            }
+            Kind::Sprite => menu.add(Entry::new(icon::FOLDER_OPEN, "Open", true, main)),
+            Kind::Palette => menu.add(Entry::new(icon::PALETTE, "Use Palette", true, main)),
+        }
+        menu.separator();
+        add_place_entries(&mut menu, &item.path);
+        menu.separator();
+        let rename = FileAction::Rename(item.path.clone());
+        menu.add(Entry::new(icon::TEXTBOX, "Rename", true, rename));
+        let trash = FileAction::Trash(item.path.clone());
+        menu.add(Entry::new(icon::TRASH, "Move to Trash…", true, trash));
+        self.show_file_menu(Popup::context_menu(&row), row.secondary_clicked(), menu);
+        row.on_hover_ui(|ui| {
+            ui.label(&item.name);
+            if item.kind == Kind::Palette {
+                ui.colored_label(colors.muted, "Click to use these colors in the open sprite");
+            }
+        });
+    }
+
+    fn paint_thumb(&mut self, ui: &Ui, rect: Rect, item: &Item) {
+        let painter = ui.painter();
+        match self.files.thumbs.get(ui.ctx(), item) {
+            Some(Thumb::Picture(texture)) => {
+                let size = texture.resolution_vec2();
+                let size = size * (THUMB / size.max_elem());
+                let rect = Rect::from_center_size(rect.center(), size);
+                checker(painter, rect, 4.0);
+                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                painter.image(texture.id(), rect, uv, Color32::WHITE);
+            }
+            Some(Thumb::Palette(colors)) => {
+                let across = (colors.len() as f32).sqrt().ceil().max(1.0);
+                let size = THUMB / across;
+                for (index, color) in colors.iter().enumerate() {
+                    let index = index as f32;
+                    let place = vec2(index % across, (index / across).floor());
+                    let square = Rect::from_min_size(rect.min + place * size, Vec2::splat(size));
+                    painter.rect_filled(square, 0.0, color32(*color));
+                }
+            }
+            None => {
+                let palette = item.kind == Kind::Palette;
+                let icon = if palette { icon::PALETTE } else { icon::FILE_IMAGE };
+                paint_icon(painter, rect, icon, 18.0, theme::colors().muted);
+            }
+        }
+    }
+
+    fn file_name_field(&mut self, ui: &mut Ui, rect: Rect) {
+        let Some(rename) = &mut self.files.rename else {
+            return;
+        };
+        let edit = egui::TextEdit::singleline(&mut rename.text)
+            .id(Id::unique("rename file"))
+            .char_limit(200)
+            .desired_width(rect.width());
+        let response = ui.put(rect.shrink2(vec2(0.0, 3.0)), edit);
+        response.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, "File name"));
+        if !rename.focused {
+            response.request_focus();
+            rename.focused = true;
+        } else if !response.has_focus() {
+            let cancelled = ui.input(|i| i.key_pressed(Key::Escape));
+            if let Some(rename) = self.files.rename.take()
+                && !cancelled
+            {
+                self.rename_file(&rename.path, &rename.text);
+            }
+        }
+    }
+}
+
+fn new_entries(folder: &Path) -> (Entry<FileAction>, Entry<FileAction>) {
+    let sprite = FileAction::NewSprite(folder.to_owned());
+    let inner = FileAction::NewFolder(folder.to_owned());
+    (
+        Entry::new(icon::FILE_PLUS, "New Sprite…", true, sprite),
+        Entry::new(icon::FOLDER_PLUS, "New Folder", true, inner),
+    )
+}
+
+fn add_place_entries(menu: &mut Menu<FileAction>, path: &Path) {
+    let copy = FileAction::CopyPath(path.to_owned());
+    menu.add(Entry::new(icon::COPY, "Copy Path", true, copy));
+    let reveal = FileAction::Reveal(path.to_owned());
+    menu.add(Entry::new(icon::FOLDER_OPEN, menus::REVEAL, true, reveal));
+}
+
+fn paint_row(ui: &Ui, rect: Rect, row: &Response, selected: bool) {
+    let colors = theme::colors();
+    let fill = if selected {
+        colors.hover
+    } else if row.hovered() || row.has_focus() {
+        colors.raised
+    } else {
+        return;
+    };
+    ui.painter().rect_filled(rect, theme::RADIUS, fill);
+}
+
+/// Cut off where it ends if there is not enough room.
+fn paint_name(ui: &Ui, rect: Rect, name: &str, color: Color32) {
+    let font = FontId::proportional(13.0);
+    let mut job = LayoutJob::simple_singleline(name.to_owned(), font, color);
+    job.wrap = TextWrapping::truncate_at_width(rect.width().max(0.0));
+    let galley = ui.painter().layout_job(job);
+    let pos = pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
+    ui.painter().galley(pos, galley, color);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(test: &str) -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("sprite-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(folder.join("enemies")).unwrap();
+        for file in ["hero.aseprite", "enemies/bat.aseprite", "enemies/slime.aseprite"] {
+            std::fs::write(folder.join(file), encode_aseprite(&Sprite::new(8, 8))).unwrap();
+        }
+        folder
+    }
+
+    fn paths(app: &App) -> Vec<Option<PathBuf>> {
+        (0..app.project_count()).map(|i| app.project_at(i).path.clone()).collect()
+    }
+
+    fn draw(app: &mut App) {
+        let layer = app.project.doc.active_layer();
+        app.project.doc.duplicate_layers(&[layer]);
+        assert!(app.project.doc.is_modified());
+    }
+
+    #[test]
+    fn tabs_follow_what_is_renamed() {
+        let folder = folder("renaming");
+        let mut app = App::new(&Context::default());
+        app.open_folder(folder.clone());
+        app.open(folder.join("hero.aseprite"));
+        app.open(folder.join("enemies/bat.aseprite"));
+        draw(&mut app);
+        app.files.expanded.insert(folder.join("enemies"));
+
+        app.rename_file(&folder.join("enemies"), "monsters");
+        app.rename_file(&folder.join("hero.aseprite"), " Hero ");
+        let moved = [folder.join("Hero.aseprite"), folder.join("monsters/bat.aseprite")];
+        assert_eq!(paths(&app), moved.clone().map(Some));
+        assert!(app.project.doc.is_modified());
+        assert!(app.files.expanded.contains(&folder.join("monsters")));
+        assert!(app.dialog.is_none() && app.save(app.project.path.clone()));
+
+        // Nothing is ever replaced, and bad names are refused.
+        for name in ["slime", "a/b", ".bat"] {
+            app.rename_file(&moved[1], name);
+            assert!(matches!(app.dialog.take(), Some(Dialog::Message(_))), "{name}");
+        }
+        app.rename_file(&moved[1], "  ");
+        assert!(app.dialog.is_none());
+        assert_eq!(paths(&app), moved.map(Some));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn unsaved_changes_outlive_their_file() {
+        let folder = folder("discarding");
+        let mut app = App::new(&Context::default());
+        app.open_folder(folder.clone());
+        // Not the real trash.
+        app.files.discard = |path| std::fs::remove_dir_all(path);
+        for file in ["enemies/bat.aseprite", "hero.aseprite", "enemies/slime.aseprite"] {
+            app.open(folder.join(file));
+        }
+        draw(&mut app);
+        app.discard_file(&folder.join("enemies"));
+        assert_eq!(paths(&app), [Some(folder.join("hero.aseprite")), None]);
+        assert_eq!(app.project.file_name(), "slime.aseprite");
+        assert!(app.project.doc.is_modified());
+
+        app.files.discard = |_| Err(io::Error::other("no trash"));
+        app.discard_file(&folder.join("hero.aseprite"));
+        assert!(matches!(app.dialog, Some(Dialog::Message(_))));
+        assert_eq!(app.project_count(), 2);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn new_names_are_free() {
+        let folder = folder("naming");
+        std::fs::create_dir(folder.join("New Folder")).unwrap();
+        assert_eq!(free_path(&folder, "New Folder", ""), folder.join("New Folder 2"));
+        assert_eq!(free_path(&folder, "Untitled", ".png"), folder.join("Untitled.png"));
+        // Folders have no extension, whatever their name looks like.
+        std::fs::create_dir(folder.join("v1.2")).unwrap();
+        assert_eq!(ending(&folder.join("v1.2")), "");
+        assert_eq!(ending(&folder.join("hero.aseprite")), ".aseprite");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+}

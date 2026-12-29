@@ -21,7 +21,11 @@ use objc2_app_kit::{
 use objc2_foundation::{NSPoint, NSString};
 use sprite_core::brand::APP_NAME;
 
-use super::{Command, menu::Menu, theme};
+use super::{
+    Command,
+    menu::{Item, Menu},
+    theme,
+};
 
 /// The number of the entry for quitting, which is not in one of our menus.
 const QUIT: isize = -1;
@@ -156,11 +160,13 @@ impl SystemMenu {
 
     /// Makes the bar show these menus, in the order of the titles.
     pub(super) fn update(&mut self, menus: Vec<Menu>) {
-        if self.light.replace(theme::is_light()) != Some(theme::is_light()) {
+        let changed = self.light.replace(theme::is_light()) != Some(theme::is_light());
+        if changed {
             self.follow_mode();
         }
         for (index, ((shown, native), menu)) in self.bar.iter_mut().zip(menus).enumerate() {
-            if *shown != menu {
+            // Menus inside of others get their mode when they are made.
+            if changed || *shown != menu {
                 fill(native, &menu, index * PER_MENU, &self.target);
                 *shown = menu;
             }
@@ -193,8 +199,7 @@ impl SystemMenu {
                 return Some(Choice::Context(tag - CONTEXT));
             }
             let (menu, _) = self.bar.get(tag / PER_MENU)?;
-            let entry = menu.entries().get(tag % PER_MENU)?.as_ref()?;
-            Some(Choice::Command(entry.action))
+            Some(Choice::Command(menu.entries().get(tag % PER_MENU)?.action))
         });
         choices.collect()
     }
@@ -210,8 +215,8 @@ impl SystemMenu {
 
         let app = NSApplication::sharedApplication(mtm);
         // The current choice of a list goes on top of its button.
-        let current = menu.entries().iter().position(|entry| {
-            entry.as_ref().is_some_and(|e| e.icon.is_empty() && e.checked == Some(true))
+        let current = menu.items().iter().position(|item| {
+            matches!(item, Item::Entry(e) if e.icon.is_empty() && e.checked == Some(true))
         });
         let current = current.and_then(|index| native.itemAtIndex(index as isize));
         let view = app.keyWindow().and_then(|window| window.contentView());
@@ -290,10 +295,28 @@ fn image(symbol: &str) -> Option<Retained<NSImage>> {
 fn fill<A: Clone>(native: &NSMenu, menu: &Menu<A>, first: usize, target: &Retained<Target>) {
     let mtm = target.mtm();
     native.removeAllItems();
-    for (index, entry) in menu.entries().iter().enumerate() {
-        let Some(entry) = entry else {
-            native.addItem(&NSMenuItem::separatorItem(mtm));
-            continue;
+    let mut next = first;
+    for item in menu.items() {
+        let entry = match item {
+            Item::Line => {
+                native.addItem(&NSMenuItem::separatorItem(mtm));
+                continue;
+            }
+            Item::Entry(entry) => entry,
+            Item::Menu { icon, label, menu } => {
+                let inside = NSMenu::new(mtm);
+                inside.setAutoenablesItems(false);
+                inside.setAppearance(appearance().as_deref());
+                fill(&inside, menu, next, target);
+                next += menu.entries().len();
+                let item = NSMenuItem::new(mtm);
+                item.setTitle(&NSString::from_str(label));
+                item.setImage(image(symbol(icon)).as_deref());
+                item.setEnabled(!menu.items().is_empty());
+                item.setSubmenu(Some(&inside));
+                native.addItem(&item);
+                continue;
+            }
         };
         let (key, modifiers) = entry
             .shortcut
@@ -302,7 +325,8 @@ fn fill<A: Clone>(native: &NSMenu, menu: &Menu<A>, first: usize, target: &Retain
         let symbol = symbol(entry.icon);
         let item = system_item(&entry.label, sel!(choose:), &key, symbol, mtm);
         item.setKeyEquivalentModifierMask(modifiers);
-        item.setTag((first + index) as isize);
+        item.setTag(next as isize);
+        next += 1;
         item.setEnabled(entry.enabled);
         item.setState(if entry.checked == Some(true) {
             NSControlStateValueOn
@@ -364,7 +388,11 @@ fn key_equivalent(shortcut: KeyboardShortcut) -> Option<(String, NSEventModifier
 fn symbol(icon: &str) -> &'static str {
     match icon {
         icon::FILE_PLUS => "doc.badge.plus",
-        icon::FOLDER_OPEN => "folder",
+        icon::FOLDER_OPEN | icon::FOLDER => "folder",
+        icon::FOLDERS => "folder.fill",
+        icon::FILE => "doc",
+        icon::CLOCK_COUNTER_CLOCKWISE => "clock.arrow.circlepath",
+        icon::TREE_VIEW => "list.bullet.indent",
         icon::FLOPPY_DISK => "square.and.arrow.down",
         icon::FLOPPY_DISK_BACK => "square.and.arrow.down.on.square",
         icon::FILE_IMAGE => "photo",
@@ -482,7 +510,7 @@ mod tests {
     fn every_entry_of_the_bar_has_a_symbol_and_its_shortcut() {
         let app = App::new(&egui::Context::default());
         let menus = app.bar_menus();
-        let entries = menus.iter().flat_map(|(_, menu)| menu.entries().iter().flatten());
+        let entries = menus.iter().flat_map(|(_, menu)| menu.entries());
         for entry in entries {
             let symbol = symbol(entry.icon);
             assert!(image(symbol).is_some(), "{}: {symbol:?}", entry.label);

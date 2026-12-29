@@ -139,8 +139,9 @@ impl App {
                 Err(format!("The name has to end in one of {}.", known.join(", ")))
             }
         };
-        if let Err(e) = written {
-            self.fail("save", &path, &e);
+        match written {
+            Ok(()) => self.wrote(&path),
+            Err(e) => self.fail("save", &path, &e),
         }
     }
 
@@ -322,7 +323,7 @@ fn palette_format(path: &Path) -> Option<PaletteFormat> {
     PaletteFormat::from_extension(path.extension()?.to_str()?)
 }
 
-fn read_palette(path: &Path) -> Result<Vec<Color>, String> {
+pub(super) fn read_palette(path: &Path) -> Result<Vec<Color>, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     if let Some(format) = palette_format(path) {
         return format.decode(&bytes).map_err(|e| e.to_string());
