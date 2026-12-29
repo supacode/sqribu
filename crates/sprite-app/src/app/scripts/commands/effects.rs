@@ -114,7 +114,7 @@ fn points(given: &Given) -> Vec<(u8, u8)> {
     match given {
         Given::Text(text) => {
             let numbers: Vec<f64> = text.split(',').filter_map(|number| number.trim().parse().ok()).collect();
-            numbers.chunks_exact(2).map(|pair| (byte(pair[0]), byte(pair[1]))).collect()
+            numbers.as_chunks().0.iter().map(|[x, y]| (byte(*x), byte(*y))).collect()
         }
         Given::Table(parts) => {
             let point = |given: &Given| match given {

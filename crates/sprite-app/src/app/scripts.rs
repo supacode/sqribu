@@ -17,6 +17,7 @@ mod constants;
 mod context;
 mod dialogs;
 mod editor;
+mod events;
 mod frames;
 mod geometry;
 mod host;
@@ -104,16 +105,28 @@ struct Signals {
     until: Cell<Option<Instant>>,
     /// Whether it does that now.
     on_break: Cell<bool>,
+    /// Whether to do so as soon as possible, as something has happened that others
+    /// want to hear of.
+    tells: Cell<bool>,
 }
 
 struct Run {
     title: String,
-    /// Whether it is a function that a script has left behind.
-    is_call: bool,
     thread: Thread,
     /// What it gets when it goes on.
     given: MultiValue,
     waits: Option<Request>,
+    /// Whether it is a whole script, and not a function that one has left behind.
+    /// What that returns is for whoever has started it.
+    is_script: bool,
+    /// The events that it was started for.
+    chain: Vec<(events::About, events::Kind)>,
+}
+
+impl Run {
+    fn new(title: &str, thread: Thread, given: impl IntoLuaMulti, lua: &Lua) -> mlua::Result<Self> {
+        Ok(Self { title: title.to_owned(), thread, given: given.into_lua_multi(lua)?, waits: None, is_script: false, chain: Vec::new() })
+    }
 }
 
 #[derive(Default)]
@@ -165,6 +178,8 @@ pub(super) struct Scripts {
     preferences: preferences::Preferences,
     /// What the next click on the canvas is for.
     point: Option<editor::Asked>,
+    /// Who listens to what happens.
+    heard: events::Events,
 }
 
 impl Scripts {
@@ -216,6 +231,11 @@ impl Scripts {
         self.busy.is_some() || self.asking.last().is_some_and(shows)
     }
 
+    /// Tells scripts that a sprite was saved.
+    pub(super) fn saved(&mut self, sprite: u64) {
+        self.heard.saved(sprite);
+    }
+
     /// Goes on with the script that asked last.
     fn answer(&mut self, answer: MultiValue) {
         if let Some(mut run) = self.asking.pop() {
@@ -227,6 +247,20 @@ impl Scripts {
 
 /// Where Lua keeps the functions that the prelude shares with us.
 const HOST: &str = "sprite host";
+
+/// Has the time of the running script be looked at after that many steps.
+fn look_after(lua: &Lua, steps: u32) {
+    let thread = lua.current_thread();
+    let state = thread.state();
+    // SAFETY: The thread is the running one, and its hook stays the same.
+    unsafe {
+        if mlua::ffi::lua_gethookcount(state) != steps as _
+            && let Some(hook) = mlua::ffi::lua_gethook(state)
+        {
+            mlua::ffi::lua_sethook(state, Some(hook), mlua::ffi::lua_gethookmask(state), steps as _);
+        }
+    }
+}
 
 /// Lua with everything that scripts can use.
 fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
@@ -248,7 +282,11 @@ fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
         if own.stop.get() {
             return Err(mlua::Error::runtime("Stopped"));
         }
-        if own.until.get().is_none_or(|until| Instant::now() < until) {
+        let tells = own.tells.get();
+        if !tells {
+            look_after(lua, STEPS);
+        }
+        if !tells && own.until.get().is_none_or(|until| Instant::now() < until) {
             return Ok(VmState::Continue);
         }
         let thread = lua.current_thread();
@@ -278,6 +316,8 @@ fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
     host.set("is_request", lua.create_function(|_, value: Value| Ok(value.as_userdata().is_some_and(|data| data.is::<Request>())))?)?;
     let own = Rc::clone(signals);
     host.set("takes_break", lua.create_function(move |_, ()| Ok(own.on_break.get()))?)?;
+    let own = Rc::clone(signals);
+    host.set("is_stopped", lua.create_function(move |_, ()| Ok(own.stop.get()))?)?;
     host.set("print", lua.create_function(|_, text: mlua::LuaString| {
         host::with(|app| {
             app.scripts.print(text.to_string_lossy(), false);
@@ -288,7 +328,11 @@ fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
         host::with(|app| {
             let (project, open) = (app.project.id(), Rc::new(()));
             app.scripts.groups.push((project, Rc::downgrade(&open)));
-            Ok(Group(project, Some((app.project.doc.start_group(), open))))
+            let group = app.project.doc.start_group();
+            // What was before that is no part of it.
+            app.notice_events();
+            app.scripts.heard.start_group(project);
+            Ok(Group(project, Some((group, open))))
         })
     })?)?;
     host.set("end_group", lua.create_function(|_, (group, worked, name): (AnyUserData, bool, Option<String>)| {
@@ -301,6 +345,7 @@ fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
                     false => project.doc.cancel_group(steps),
                 }
             }
+            app.scripts.heard.end_group(group.0, worked);
             Ok(())
         })
     })?)?;
@@ -311,6 +356,7 @@ fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
     host.set("alert", lua.create_function(|_, options: Value| alert(&options))?)?;
     brushes::install(&lua)?;
     commands::install(&lua, &host)?;
+    events::install(&lua, &host)?;
     lua.load(include_str!("scripts/prelude.lua")).set_name("=prelude").call::<()>(&host)?;
     dialogs::install(&lua, &host)?;
     lua.set_named_registry_value(HOST, host)?;
@@ -390,7 +436,7 @@ impl App {
             // Some start with a line for the shell.
             let source = if source.starts_with('#') { format!("--{source}") } else { source.to_owned() };
             let script = lua.load(source).set_name(chunk).set_mode(mlua::chunk::ChunkMode::Text).into_function()?;
-            Ok(Run { title: title.to_owned(), is_call: false, thread: lua.create_thread(script)?, given: MultiValue::new(), waits: None })
+            Ok(Run { is_script: true, ..Run::new(title, lua.create_thread(script)?, (), &lua)? })
         };
         let start = { start }();
         match start {
@@ -411,7 +457,7 @@ impl App {
     pub(super) fn run_function(&mut self, title: &str, function: Function, given: impl IntoLuaMulti) {
         let start = self.scripts.lua().and_then(|lua| {
             let thread = lua.create_thread(function)?;
-            Ok(Run { title: title.to_owned(), is_call: true, thread, given: given.into_lua_multi(&lua)?, waits: None })
+            Run::new(title, thread, given, &lua)
         });
         match start {
             Ok(run) => self.scripts.ready.push_back(run),
@@ -451,22 +497,30 @@ impl App {
         signals.until.set(slice.map(|slice| Instant::now() + slice));
         let given = std::mem::take(&mut run.given);
         self.check_script_range();
+        self.scripts.heard.chain.clone_from(&run.chain);
         let result = host::lend(self, || run.thread.resume::<MultiValue>(given));
         self.keep_script_range();
+        let is_over = result.is_err() || !run.thread.is_resumable();
+        // What is drawn pixel by pixel stays one undo step during a break.
+        let goes_on = !is_over && signals.on_break.get();
+        self.settle_scripted(!goes_on);
+        if is_over && !self.scripts.is_running() && self.scripts.ready.is_empty() {
+            self.scripts.heard.forget_groups();
+        }
+        self.notice_events();
+        self.scripts.heard.chain.clear();
         let values = match result {
             Ok(values) => values,
             Err(error) => {
-                self.settle_scripted(true);
-                return self.script_failed(&error);
+                self.script_failed(&error);
+                return self.queue_listeners();
             }
         };
-        let is_done = !run.thread.is_resumable();
-        // What is drawn pixel by pixel stays one undo step during a break.
-        let goes_on = !is_done && signals.on_break.get();
-        self.settle_scripted(!goes_on);
-        if is_done {
-            self.scripts.result = values.front().and_then(Value::as_integer).unwrap_or(0);
-            return;
+        if is_over {
+            if run.is_script {
+                self.scripts.result = values.front().and_then(Value::as_integer).unwrap_or(0);
+            }
+            return self.queue_listeners();
         }
         let request = values.front().and_then(Value::as_userdata).and_then(|data| data.take::<Request>().ok());
         match request {
@@ -474,8 +528,11 @@ impl App {
                 run.waits = Some(request);
                 self.scripts.asking.push(run);
             }
+            // It goes on after those who listen to what it has done.
+            None if self.scripts.heard.is_waiting() => self.scripts.ready.push_front(run),
             None => self.scripts.busy = Some(run),
         }
+        self.queue_listeners();
     }
 
     /// Has all sprites show what a script has drawn. If it is `done` with that, it is
@@ -490,8 +547,10 @@ impl App {
     pub(super) fn follow_scripts(&mut self, ctx: &Context) {
         self.follow_timers(ctx);
         self.end_own_dialog();
-        self.end_own_dialog();
         let is_free = matches!(self.dialog, None | Some(Dialog::Script)) && self.drag.is_none();
+        if is_free {
+            self.tell_of_user();
+        }
         let start = Instant::now();
         while is_free && start.elapsed() < SLICE {
             let Some(run) = self.scripts.busy.take().or_else(|| self.scripts.ready.pop_front()) else {
@@ -501,7 +560,7 @@ impl App {
                 }
             };
             // Most of those are short, and a dialog for a moment would flicker.
-            let slice = if run.is_call { QUIET } else { SLICE };
+            let slice = if run.is_script { SLICE } else { QUIET };
             self.go_on(run, Some(slice));
         }
         if self.scripts.busy.is_some() || !self.scripts.ready.is_empty() || !self.scripts.events.is_empty() {

@@ -38,5 +38,8 @@ pub(super) fn with<R>(use_it: impl FnOnce(&mut App) -> mlua::Result<R>) -> mlua:
     // SAFETY: `lend` has a mutable borrow of the app for as long as the pointer is
     // there, which its closure can't use otherwise. There is only one reference made
     // of it at a time, as the pointer is gone until this one ends.
-    use_it(unsafe { &mut *app })
+    let app = unsafe { &mut *app };
+    let result = use_it(app);
+    app.notice_events_of_script();
+    result
 }

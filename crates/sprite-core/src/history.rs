@@ -82,6 +82,7 @@ impl Document {
     pub fn go_to_step(&mut self, step: usize) {
         let target = self.steps.id_at(step);
         self.commit();
+        self.travels += 1;
         // Finishing a stroke may have removed some steps, the oldest or undone ones.
         let target = match target {
             Some(id) if self.steps.index_of(id).is_some() => id,
@@ -137,6 +138,11 @@ impl Document {
     /// count.
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Another number whenever steps were undone or done again, rather than added.
+    pub fn travels(&self) -> u64 {
+        self.travels
     }
 }
 
@@ -272,6 +278,13 @@ mod tests {
         assert!(changed(&doc));
         doc.redo();
         assert!(changed(&doc));
+
+        let travels = doc.travels();
+        doc.set_layer_opacity(0, 7);
+        assert_eq!(doc.travels(), travels);
+        doc.undo();
+        doc.go_to_step(0);
+        assert_eq!(doc.travels(), travels + 2);
     }
 
     /// Two ways on after the first pixel: a second one, or a layer.
