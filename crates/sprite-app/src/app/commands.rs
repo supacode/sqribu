@@ -303,6 +303,8 @@ pub(super) enum Command {
     ResetLayout,
     ToggleLightMode,
     Shortcuts,
+    /// Asks which one, by its name.
+    RunByName,
     Settings,
     RecoverWork,
 }
@@ -521,6 +523,7 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::ToggleGrid, &[command(Key::Quote)]),
             (Command::TogglePixelGrid, &[command_shift(Key::Quote)]),
             (Command::ToggleSnap, &[shift(Key::S)]),
+            (Command::RunByName, &[ctrl(Key::Space)]),
             (Command::Shortcuts, &[command(Key::Slash), key(Key::F1)]),
         ],
     ),
@@ -602,6 +605,11 @@ const MOUSE: &[(&str, &str)] = &[
     ("Select a layer by its artwork", if cfg!(target_os = "macos") { "Cmd click" } else { "Ctrl click" }),
 ];
 
+/// The commands with a shortcut, in the groups of the list.
+pub(super) fn groups() -> impl Iterator<Item = (&'static str, impl Iterator<Item = Command>)> {
+    BINDINGS.iter().map(|(title, bindings)| (*title, bindings.iter().map(|(command, _)| *command)))
+}
+
 fn bindings() -> impl Iterator<Item = &'static Binding> {
     BINDINGS.iter().flat_map(|(_, bindings)| *bindings).chain(NUDGES).chain(BRUSHES)
 }
@@ -668,6 +676,7 @@ impl Command {
             Self::NextTab => "Next Tab",
             Self::PreviousTab => "Previous Tab",
             Self::Quit => "Quit",
+            Self::RunByName => "Run Command…",
             Self::Settings => "Settings…",
             Self::RecoverWork => "Recover Unsaved Work…",
             Self::Undo => "Undo",
@@ -945,6 +954,7 @@ impl Command {
             Self::CloseTab => icon::X,
             Self::CloseAllTabs => icon::X_SQUARE,
             Self::Quit => icon::SIGN_OUT,
+            Self::RunByName => icon::MAGNIFYING_GLASS,
             Self::Settings => icon::GEAR,
             Self::RecoverWork => icon::LIFEBUOY,
             Self::Undo => icon::ARROW_U_UP_LEFT,

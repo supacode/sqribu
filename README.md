@@ -166,6 +166,9 @@ often they are made, and turns them off.
   only what is connected. Behind the button next to that: going through corners,
   and looking at all visible layers, for coloring below or above line art. Filling
   stays inside the selection.
+- **Run a command**: Ctrl Space, or Help → Run Command, finds any command by a part of its
+  name or of the menu it is in, also what only has a shortcut. The arrow keys and Enter
+  choose. macOS may use Ctrl Space for changing the keyboard layout.
 - **Undo history**: the clock next to the undo buttons, or File → Undo History, shows the
   steps by name. Click one to go back or forward to it; those that are undone stay in
   the list until something else is changed. A disk marks what the file has. All steps are kept,
@@ -600,6 +603,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Export sprite sheet / frame       | Cmd E / Cmd Shift E                       |
 | Export animated GIF               | Cmd Alt E                                 |
 | Repeat the last export            | Cmd Shift X                               |
+| Find and run any command          | Ctrl Space                                |
 | All shortcuts                     | Cmd / or F1                               |
 
 With the slice tool, F2, Shift F2, Cmd J and Delete are for the selected slices, and Cmd A

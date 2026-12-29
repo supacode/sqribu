@@ -3572,6 +3572,63 @@ fn shortcuts_work_everywhere_but_in_text() {
     assert!(harness.query_by_label("Keyboard shortcuts").is_none());
 }
 
+#[test]
+fn any_command_can_be_found_by_name() {
+    let mut harness = harness();
+    let find = |harness: &mut Harness<'static, Option<App>>, text: &str| {
+        press(harness, Modifiers::CTRL, Key::Space);
+        harness.event(Event::Text(text.into()));
+        harness.run();
+    };
+    find(&mut harness, "new layer");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(app(&harness).document().sprite().layers().len(), 2);
+    assert!(harness.query_by_label("Find a command").is_none());
+
+    // One in a submenu, with the arrow keys, which leave the layers alone.
+    find(&mut harness, "canvas edges");
+    let layer = app(&harness).document().active_layer();
+    press(&mut harness, Modifiers::NONE, Key::ArrowDown);
+    press(&mut harness, Modifiers::NONE, Key::ArrowUp);
+    press(&mut harness, Modifiers::NONE, Key::ArrowUp);
+    press(&mut harness, Modifiers::NONE, Key::ArrowUp);
+    press(&mut harness, Modifiers::NONE, Key::ArrowDown);
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    menu(&mut harness, "View", "Show on Canvas");
+    let edges = |harness: &Harness<'_, Option<App>>| harness.get_by_label("Edges of the Selection").accesskit_node().toggled();
+    assert_eq!(edges(&harness), Some(Toggled::False));
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    assert_eq!(app(&harness).document().active_layer(), layer);
+
+    // What can't be done now does nothing. Clicking works as well.
+    find(&mut harness, "redo");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    harness.get_by_label("Find a command");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    menu(&mut harness, "Help", "Run Command");
+    harness.event(Event::Text("eraser".into()));
+    harness.run();
+    entry_of_dialog(&mut harness, "Eraser");
+    assert_eq!(app(&harness).tool(), Tool::Eraser);
+    press(&mut harness, Modifiers::CTRL, Key::Space);
+    for _ in 0..12 {
+        press(&mut harness, Modifiers::NONE, Key::PageDown);
+    }
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    assert!(harness.query_by_label("Find a command").is_none());
+}
+
+/// Clicks a button in the middle of the window, where dialogs are.
+fn entry_of_dialog(harness: &mut Harness<'_, Option<App>>, label: &str) {
+    let buttons = harness.query_all_by_label(label).map(|node| node.rect().center());
+    let middle = Pos2::new(620.0, 400.0);
+    let at = buttons.min_by(|a, b| a.distance(middle).total_cmp(&b.distance(middle))).unwrap();
+    button(harness, at, true);
+    button(harness, at, false);
+    harness.run();
+}
+
 /// A row of the undo history: name, middle, and whether it is the current one.
 type StepRow = (String, Pos2, bool);
 

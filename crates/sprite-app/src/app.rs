@@ -45,6 +45,7 @@ mod picks;
 mod playback;
 mod projects;
 mod recent;
+mod run_command;
 mod references;
 mod resize;
 mod screen;
@@ -424,6 +425,7 @@ enum Dialog {
     Outside(Outside),
     Shortcuts,
     Settings,
+    RunCommand(run_command::CommandSearch),
     /// What a run of the app has left that crashed.
     Recovery(backups::Recovery),
     Message(String),
@@ -2356,6 +2358,7 @@ impl App {
             }
             Command::ToggleLightMode => theme::set_light(ctx, !theme::is_light()),
             Command::Shortcuts => self.dialog = Some(Dialog::Shortcuts),
+            Command::RunByName => self.search_commands(),
             Command::Settings => self.dialog = Some(Dialog::Settings),
             Command::RecoverWork => self.offer_recovery(),
         }
@@ -2532,7 +2535,7 @@ impl App {
         }
         let modal = modal.show(ctx, |ui| {
                 let wide = matches!(dialog, Dialog::Shortcuts | Dialog::Sheet(_) | Dialog::ImportSheet(_));
-                let list = matches!(dialog, Dialog::Palette(_) | Dialog::Recovery(_));
+                let list = matches!(dialog, Dialog::Palette(_) | Dialog::Recovery(_) | Dialog::RunCommand(_));
                 let data = matches!(dialog, Dialog::UserData(_) | Dialog::Sprite(_) | Dialog::Tileset(_) | Dialog::Tag { .. });
                 let width = if data { user_data::WIDTH } else { 300.0 };
                 ui.set_width(if wide { 640.0 } else if list { 440.0 } else { width });
@@ -2575,6 +2578,7 @@ impl App {
                     Dialog::Outside(about) => self.outside_dialog(ui, *about),
                     Dialog::Shortcuts => self.shortcuts_dialog(ui),
                     Dialog::Settings => self.settings_dialog(ui),
+                    Dialog::RunCommand(search) => self.run_command_dialog(ui, search),
                     Dialog::Recovery(recovery) => self.recovery_dialog(ui, recovery),
                     Dialog::Message(message) => {
                         ui.label(message.as_str());
