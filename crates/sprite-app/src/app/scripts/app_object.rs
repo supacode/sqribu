@@ -4,20 +4,21 @@ use mlua::{Lua, MetaMethod, MultiValue, UserData, UserDataFields, UserDataMethod
 
 use super::{
     super::{App, Command},
-    color::Color,
-    host,
     brushes::{self, Brush},
+    color::Color,
     editor::{EditorRef, Window},
     events::{About, EventsRef},
+    host,
     images::ImageRef,
     looks::Theme,
     parts::{CelRef, LayerRef, SpriteRef, error, or_nil},
-    pixel_color, saving,
+    pixel_color,
+    preferences::Section,
+    saving,
     site::Site,
     tips,
-    values::{List, frame_place, text, thing},
-    preferences::Section,
     tools::{self, ToolRef},
+    values::{List, frame_place, text, thing},
 };
 
 /// What `app` is made of. Values that are not from here can be added to it, which

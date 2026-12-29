@@ -1155,8 +1155,8 @@ impl App {
         self.run_allowed(&ctx);
         self.ask_about_numbered();
         self.ask_about_profiles();
-        self.console(&ctx);
         self.show_script_windows(&ctx);
+        self.console(&ctx);
         self.show_dialog(&ctx);
         self.show_script_tip(&ctx);
         self.paint_drop_hint(&ctx);

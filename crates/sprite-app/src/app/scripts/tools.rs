@@ -330,8 +330,12 @@ impl App {
         doc.set_tileset_mode(by.tileset_mode.unwrap_or(tileset_mode));
         doc.set_draws_anywhere(true);
         doc.set_step_name(by.tool.name());
+        let before = doc.revision();
         draw(doc, by, &settings);
         doc.commit();
+        if doc.revision() != before && !by.tool.selects() {
+            doc.trim_cel_box(layer, frame);
+        }
         doc.set_step_name("");
         doc.set_draws_anywhere(false);
         doc.set_image_brush(None);

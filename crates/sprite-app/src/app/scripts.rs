@@ -843,8 +843,7 @@ pub(super) mod tests {
         let mut failed = 0;
         for path in paths.iter().filter(|path| path.extension().is_some_and(|extension| extension == "lua")) {
             let name = path.file_name().unwrap().to_string_lossy();
-            let mut app = App::new(&Context::default());
-            app.scripts.headless = true;
+            let mut app = App::without_window();
             app.run_script(&name, &std::fs::read_to_string(path).unwrap(), &format!("={name}"), &[]);
             app.finish_scripts();
             failed += usize::from(app.scripts.failed);

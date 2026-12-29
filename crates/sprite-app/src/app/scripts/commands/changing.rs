@@ -378,7 +378,11 @@ fn then_deselect(app: &mut App, name: &'static str, change: impl FnOnce(&mut App
     let group = app.project.doc.start_group();
     let worked = change(app);
     if worked {
-        app.project.doc.select(None);
+        let doc = &mut app.project.doc;
+        doc.select(None);
+        if !doc.sprite().layers()[doc.active_layer()].is_group() {
+            doc.trim_cel_box(doc.active_layer(), doc.active_frame());
+        }
     }
     app.project.doc.end_group(group, name);
     worked

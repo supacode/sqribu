@@ -157,6 +157,7 @@ pub(super) fn save(sprite: SpriteRef, path: &str, copy: bool) -> mlua::Result<()
             project.path = Some(first);
             project.preview = None;
         }
+        app.scripts.heard.saved(sprite.0);
         Ok(())
     })
 }

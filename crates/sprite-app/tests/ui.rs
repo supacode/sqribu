@@ -9479,7 +9479,7 @@ fn scripts_draw_on_a_canvas() {
 #[test]
 fn problems_in_script_dialogs_are_said_once() {
     let mut harness = harness();
-    let count = |harness: &Harness<'_, Option<App>>| harness.query_all_by_label_contains("did not work").count();
+    let count = |harness: &Harness<'_, Option<App>>| harness.query_all_by_label_contains("paints badly").count();
     run_lua(
         &mut harness,
         "dlg = Dialog('Broken')
@@ -9488,13 +9488,12 @@ fn problems_in_script_dialogs_are_said_once() {
          dlg:show{ wait=false }",
     );
     assert_eq!(count(&harness), 1);
-    click(&mut harness, "OK");
     let canvas = harness.get_by_role_and_label(Role::Canvas, "c").rect();
     for x in 0..5 {
         harness.event(Event::PointerMoved(canvas.min + Vec2::new(10.0 + x as f32, 10.0)));
         harness.run();
     }
-    assert_eq!(count(&harness), 0);
+    assert_eq!(count(&harness), 1);
     run_lua(&mut harness, "dlg:close()");
     assert!(harness.query_by_label("Broken").is_none());
 }
