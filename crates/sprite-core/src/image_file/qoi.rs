@@ -63,6 +63,12 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Picture> {
     Ok(Picture::colors(size, pixels))
 }
 
+/// Whether it says that its colors are the usual ones. Those that don't mean all
+/// kinds of things.
+pub(super) fn is_srgb(bytes: &[u8]) -> bool {
+    bytes.get(13) == Some(&0)
+}
+
 pub(super) fn encode(image: &Image) -> Vec<u8> {
     let mut out = b"qoif".to_vec();
     out.extend(image.width().to_be_bytes());

@@ -2,7 +2,7 @@
 //! or into another one. That may have another size, other colors, layers and
 //! tilesets.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{borrow::Cow, collections::HashMap, sync::Arc};
 
 use crate::{
     BlendMode, CanvasError, CelRange, Document, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_LAYERS, Pixel, Sprite, Tile,
@@ -556,7 +556,12 @@ impl Document {
     pub fn insert_excerpt(&mut self, excerpt: &Excerpt, before: usize) -> Result<Inserted, CanvasError> {
         self.commit();
         let (layer, frame) = (self.active_layer(), self.active_frame());
-        let mut porter = Porter::new(&excerpt.sprite, self.sprite().clone());
+        let mut from = Cow::Borrowed(&excerpt.sprite);
+        if from.color_profile != self.sprite().color_profile {
+            // If it can't be converted, at least the numbers stay the same.
+            let _ = from.to_mut().convert_color_profile(&self.sprite().color_profile);
+        }
+        let mut porter = Porter::new(&from, self.sprite().clone());
         let inserted = match &excerpt.part {
             Part::Cels(range) => porter.insert_cels(range, layer, frame),
             Part::Frames(frames) => porter.insert_frames(frames, before.min(self.sprite().frames.len())),

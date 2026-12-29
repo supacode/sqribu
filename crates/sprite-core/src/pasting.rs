@@ -9,6 +9,7 @@ impl Clip {
     pub fn to_sprite(&self) -> Sprite {
         let pixels = self.indexed.as_ref().unwrap_or(&self.colors);
         let mut sprite = Sprite::from_image(pixels.clone());
+        sprite.color_profile = self.profile.clone();
         if let Some((palette, names, mode)) = &self.origin {
             sprite.palette = Arc::clone(palette);
             sprite.color_names = names.clone();
@@ -51,6 +52,7 @@ impl Document {
             indexed: sprite.is_indexed().then_some(pixels),
             tiles: None,
             origin: Some((Arc::clone(&sprite.palette), sprite.color_names.clone(), sprite.color_mode())),
+            profile: sprite.color_profile.clone(),
             placed: true,
         })
     }
@@ -96,6 +98,8 @@ impl Document {
         }
         self.commit();
         let sprite = self.sprite();
+        let converted = clip.converted_for(sprite);
+        let clip = converted.as_ref().unwrap_or(clip);
         let tiles = clip.tiles.as_ref().and_then(|tiles| {
             let mut tilesets = self.active_tileset().into_iter().chain(0..sprite.tilesets().len());
             Some((tiles, tilesets.find(|tileset| tiles.fits(sprite, *tileset))?))

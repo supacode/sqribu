@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use eframe::egui::{Color32, CursorIcon, Modifiers, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2, vec2};
-use sprite_core::Area;
+use sprite_core::{Area, Clip};
 
 use super::{App, Drag, Tool, images, stem, theme};
 
@@ -36,9 +36,11 @@ impl App {
 
     /// Adds a layer with the picture in a file, ready to be put into place.
     pub fn add_reference(&mut self, path: &Path) {
-        match images::read_picture(path) {
-            Ok((image, _)) => {
-                self.project.doc.add_reference(&stem(path), &image);
+        match images::read_still(path) {
+            Ok(sprite) => {
+                let picture = Clip::from_frame(&sprite, 0);
+                let picture = picture.image_for(self.project.doc.sprite()).into_owned();
+                self.project.doc.add_reference(&stem(path), &picture);
                 self.tool = Tool::Move;
             }
             Err(e) => self.fail("open", path, &e),

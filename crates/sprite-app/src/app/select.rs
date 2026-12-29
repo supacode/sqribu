@@ -466,7 +466,7 @@ impl App {
 
     /// Puts something copied on the clipboard.
     pub(super) fn keep_clip(&mut self, clip: Clip) {
-        let image = clip.image();
+        let image = clip.image_in_srgb();
         let size = [image.width() as usize, image.height() as usize];
         let pixels = image.pixels().as_flattened();
         self.ctx.copy_image(ColorImage::from_rgba_unmultiplied(size, pixels));
@@ -502,7 +502,7 @@ impl App {
         self.end_drag();
         self.project.corners = None;
         self.rename = None;
-        let known = image.is_none_or(|image| self.clip.as_ref().is_some_and(|clip| is_same(clip.image(), image)));
+        let known = image.is_none_or(|image| self.clip.as_ref().is_some_and(|clip| is_same(&clip.image_in_srgb(), image)));
         if !known {
             self.timeline_clipboard.forget_copied();
         }
@@ -538,7 +538,8 @@ impl App {
         }
         self.project.playback = None;
         if command == Command::PasteAsReference {
-            self.project.doc.add_reference("", clip.image());
+            let picture = clip.image_for(self.project.doc.sprite()).into_owned();
+            self.project.doc.add_reference("", &picture);
             // The one that puts it into place.
             self.tool = Tool::Move;
             return self.ctx.request_repaint();

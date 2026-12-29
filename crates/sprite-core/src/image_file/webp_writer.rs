@@ -4,7 +4,7 @@
 use image_webp::{ColorType, EncoderParams, WebPEncoder};
 
 use super::{ImageError, Result, WriteOptions, writing::Animated};
-use crate::{Image, Region};
+use crate::{IccProfile, Image, Region};
 
 /// Longest duration of a frame, in milliseconds.
 const LONGEST: u32 = 0xFF_FFFF;
@@ -13,17 +13,21 @@ const HEADER: usize = 12;
 
 const TRANSPARENCY: u8 = 0x10;
 const ANIMATION: u8 = 2;
+const PROFILE: u8 = 0x20;
 /// Whether a part takes the place of what is there, or covers it.
 const REPLACE: u8 = 2;
 const COVER: u8 = 0;
 
-pub(super) fn encode(image: &Image, options: &WriteOptions) -> Result<Vec<u8>> {
+pub(super) fn encode(image: &Image, options: &WriteOptions, profile: Option<&IccProfile>) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     let mut encoder = WebPEncoder::new(&mut out);
     let mut params = EncoderParams::default();
     params.use_lossy = !options.lossless;
     params.lossy_quality = options.quality.clamp(1, 100);
     encoder.set_params(params);
+    if let Some(profile) = profile {
+        encoder.set_icc_profile(profile.bytes().to_vec());
+    }
     let (width, height) = (image.width(), image.height());
     let written = if image.pixels().iter().all(|color| color[3] == 255) {
         let colors: Vec<u8> = image.pixels().iter().flat_map(|&[r, g, b, _]| [r, g, b]).collect();
@@ -47,13 +51,17 @@ fn put24(out: &mut Vec<u8>, number: u32) {
     out.extend(&number.to_le_bytes()[..3]);
 }
 
-pub(super) fn encode_animation(animated: &Animated<'_>) -> Result<Vec<u8>> {
+pub(super) fn encode_animation(animated: &Animated<'_>, profile: Option<&IccProfile>) -> Result<Vec<u8>> {
     let (width, height) = animated.size;
     let mut content = b"WEBP".to_vec();
-    let mut header = vec![ANIMATION | TRANSPARENCY, 0, 0, 0];
+    let flag = if profile.is_some() { PROFILE } else { 0 };
+    let mut header = vec![ANIMATION | TRANSPARENCY | flag, 0, 0, 0];
     put24(&mut header, width - 1);
     put24(&mut header, height - 1);
     chunk(b"VP8X", &header, &mut content);
+    if let Some(profile) = profile {
+        chunk(b"ICCP", profile.bytes(), &mut content);
+    }
     // No color for the background, and how often it plays. 0 is for ever.
     chunk(b"ANIM", &[0, 0, 0, 0, u8::from(!animated.loops), 0], &mut content);
     let mut shown: Option<Image> = None;
@@ -66,7 +74,7 @@ pub(super) fn encode_animation(animated: &Animated<'_>) -> Result<Vec<u8>> {
             None => (Image::new(1, 1), COVER),
         };
         let region = region.unwrap_or(Region { width: 1, height: 1, ..whole });
-        let still = encode(&part, &animated.options)?;
+        let still = encode(&part, &animated.options, None)?;
         let mut frame = Vec::new();
         for number in [region.x / 2, region.y / 2, region.width - 1, region.height - 1, u32::from(duration).min(LONGEST)] {
             put24(&mut frame, number);

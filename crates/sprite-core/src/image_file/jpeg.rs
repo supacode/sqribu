@@ -4,11 +4,12 @@ use zune_jpeg::{
 };
 
 use super::{ImageError, Picture, Result, checked};
+use crate::{ColorProfile, Sprite};
 
 const SCAN: [u8; 2] = [0xFF, 0xDA];
 const END: [u8; 2] = [0xFF, 0xD9];
 
-pub(super) fn decode(bytes: &[u8]) -> Result<Picture> {
+pub(super) fn decode(bytes: &[u8]) -> Result<Sprite> {
     // The decoder fills up what is missing. The marks cannot be part of the
     // pixels, but a small preview before them has its own.
     let last = |mark: [u8; 2]| bytes.windows(2).rposition(|pair| pair == mark);
@@ -28,5 +29,9 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Picture> {
     if pixels.len() != width * height {
         return Err(ImageError::Damaged);
     }
-    Ok(Picture::colors(size, pixels))
+    let mut sprite = Picture::colors(size, pixels).into_sprite();
+    if let Some(profile) = decoder.icc_profile() {
+        sprite.color_profile = ColorProfile::embedded(profile);
+    }
+    Ok(sprite)
 }

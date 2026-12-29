@@ -3,10 +3,10 @@
 //! While tiles are being placed, all of this works on whole cells of the
 //! tilemap. "Cells" are pixels otherwise.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{borrow::Cow, collections::HashMap, sync::Arc};
 
 use crate::{
-    Bounds, Color, ColorMode, ColorNames, Document, Image, Pixel, Selection, Sprite, TRANSPARENT, Tile, Transform,
+    Bounds, Color, ColorMode, ColorNames, ColorProfile, Document, Image, Pixel, ProfileConversion, Selection, Sprite, TRANSPARENT, Tile, Transform,
     document::Merge,
 };
 
@@ -43,6 +43,8 @@ pub struct Clip {
     pub(crate) tiles: Option<TileClip>,
     /// The palette of the sprite that it is from, its names, and how that uses it.
     pub(crate) origin: Option<(Arc<[Color]>, ColorNames, ColorMode)>,
+    /// What the colors stand for.
+    pub(crate) profile: ColorProfile,
     /// Whether to paste it where it was.
     pub(crate) placed: bool,
 }
@@ -68,6 +70,7 @@ impl Clip {
             indexed: None,
             tiles: None,
             origin: None,
+            profile: ColorProfile::default(),
             placed: false,
         }
     }
@@ -78,12 +81,61 @@ impl Clip {
         Self {
             indexed: sprite.is_indexed().then_some(pixels),
             origin: Some((Arc::clone(&sprite.palette), sprite.color_names.clone(), sprite.color_mode())),
+            profile: sprite.color_profile.clone(),
             ..Self::from_image(colors)
+        }
+    }
+
+    /// All that is visible on a frame.
+    pub fn from_frame(sprite: &Sprite, frame: usize) -> Self {
+        let mode = if sprite.is_gray() { ColorMode::Gray } else { ColorMode::Rgb };
+        Self {
+            origin: Some((Arc::clone(&sprite.palette), sprite.color_names.clone(), mode)),
+            profile: sprite.color_profile.clone(),
+            ..Self::from_image(sprite.flatten(frame))
         }
     }
 
     pub fn image(&self) -> &Image {
         &self.colors
+    }
+
+    /// The picture as other programs take it, which is in sRGB.
+    pub fn image_in_srgb(&self) -> Cow<'_, Image> {
+        let conversion = self.conversion_to(&ColorProfile::Srgb);
+        conversion.map_or(Cow::Borrowed(&self.colors), |conversion| Cow::Owned(conversion.image(&self.colors)))
+    }
+
+    /// The picture with the color profile of a sprite.
+    pub fn image_for(&self, sprite: &Sprite) -> Cow<'_, Image> {
+        let conversion = self.conversion_to(&sprite.color_profile);
+        conversion.map_or(Cow::Borrowed(&self.colors), |conversion| Cow::Owned(conversion.image(&self.colors)))
+    }
+
+    fn conversion_to(&self, profile: &ColorProfile) -> Option<ProfileConversion> {
+        let gray = matches!(self.origin, Some((_, _, ColorMode::Gray)));
+        ProfileConversion::new(&self.profile, profile, gray).ok()?
+    }
+
+    /// The same with the color profile of a sprite, if that changes anything.
+    pub(crate) fn converted_for(&self, sprite: &Sprite) -> Option<Self> {
+        let conversion = self.conversion_to(&sprite.color_profile)?;
+        let tiles = self.tiles.as_ref().map(|tiles| TileClip {
+            cells: tiles.cells.clone(),
+            content: tiles.content.clone(),
+            tile_size: tiles.tile_size,
+            looks: tiles.looks.iter().map(|(index, look)| (*index, conversion.image(look))).collect(),
+        });
+        Some(Self {
+            selection: self.selection.clone(),
+            colors: conversion.image(&self.colors),
+            // Its palette is about the other profile.
+            indexed: None,
+            tiles,
+            origin: None,
+            profile: sprite.color_profile.clone(),
+            placed: self.placed,
+        })
     }
 
     /// The colours as pixels for a sprite, which may have another palette, and
@@ -508,6 +560,7 @@ impl Document {
             indexed: sprite.is_indexed().then_some(pixels),
             tiles,
             origin: Some((Arc::clone(&sprite.palette), sprite.color_names.clone(), sprite.color_mode())),
+            profile: sprite.color_profile.clone(),
             placed: true,
         })
     }
@@ -535,6 +588,8 @@ impl Document {
             return;
         }
         self.commit();
+        let converted = clip.converted_for(self.sprite());
+        let clip = converted.as_ref().unwrap_or(clip);
         let tileset = self.active_tileset().filter(|_| self.places_tiles());
         let tiles = clip.tiles.as_ref().filter(|tiles| {
             tileset.is_some_and(|tileset| tiles.fits(self.sprite(), tileset))

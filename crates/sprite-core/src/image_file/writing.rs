@@ -1,10 +1,10 @@
 //! Writing pictures for other programs, in more formats than sprites can be saved
 //! in, as something may get lost.
 
-use std::ops::Range;
+use std::{borrow::Cow, ops::Range};
 
 use super::{ImageError, ImageFormat, Numbers, Result, flic, ico, jpeg_writer, pcx, web, webp_writer};
-use crate::{BlendMode, Color, ColorMode, Image, MAX_INDEXED, PixelShape, Sprite, StillScale, blend::blend, progress::counted, scaling::nearest, still::too_large};
+use crate::{BlendMode, Color, ColorMode, ColorProfile, Image, MAX_INDEXED, PixelShape, Sprite, StillScale, blend::blend, progress::counted, scaling::nearest, still::too_large};
 
 /// What some formats leave a choice about. Each one only looks at what it knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,8 +52,41 @@ impl ImageFormat {
             // The background becomes part of the palette.
             Self::Pcx | Self::Css => fits,
             Self::Ico => fits && ico::is_solid(&sprite.palette, transparent),
-            _ => self.can_hold(sprite),
+            _ => self.can_write() && self.holds_artwork(sprite),
         }
+    }
+
+    /// Whether the file can say what the colors stand for.
+    pub(super) fn keeps_profile(self, sprite: &Sprite) -> bool {
+        match &sprite.color_profile {
+            ColorProfile::None | ColorProfile::Srgb => true,
+            ColorProfile::Gamma(gamma) => match self {
+                Self::Png => (7..).contains(gamma),
+                _ => matches!(self, Self::Jpeg | Self::WebP),
+            },
+            ColorProfile::Icc(profile) => match self {
+                Self::Png => sprite.color_profile.is_for_grays() == sprite.is_gray(),
+                Self::Jpeg => !sprite.color_profile.is_for_grays() && jpeg_writer::fits_profile(profile.bytes().len()),
+                Self::WebP => !sprite.color_profile.is_for_grays(),
+                _ => false,
+            },
+        }
+    }
+
+    /// A sprite as the file can have it, so that it looks the same. Colors are in
+    /// sRGB if there is no way to say something else. The background becomes the
+    /// same kind of color.
+    fn with_profile_for<'a>(self, sprite: &'a Sprite, background: &mut Color) -> Cow<'a, Sprite> {
+        if self.keeps_profile(sprite) {
+            return Cow::Borrowed(sprite);
+        }
+        if self == Self::Png && sprite.is_gray() && !sprite.color_profile.is_for_grays() {
+            let mut colors = sprite.clone();
+            colors.make_rgb();
+            return Cow::Owned(colors);
+        }
+        *background = sprite.color_in_srgb(*background);
+        sprite.in_srgb()
     }
 
     /// Fails if a picture is too large for the format.
@@ -71,6 +104,9 @@ impl ImageFormat {
         if !self.can_export() {
             return Err(ImageError::CannotWrite(self));
         }
+        let mut options = *options;
+        let sprite = &*self.with_profile_for(sprite, &mut options.background);
+        let options = &options;
         if self.can_hold(sprite) {
             return self.encode(sprite);
         }
@@ -88,18 +124,21 @@ impl ImageFormat {
             return ico::encode(&[ico::Drawn::numbers(&picture, transparent)?]);
         }
         let image = sprite.flatten(0);
+        let profile = sprite.color_profile.as_icc();
         match self {
             Self::Ico => ico::encode(&[ico::Drawn::colors(&image)?]),
             Self::Jpeg => {
                 let solid = image.on_background(options.background);
-                Ok(jpeg_writer::encode(solid.pixels(), solid.width(), solid.height(), options.quality))
+                Ok(jpeg_writer::encode(solid.pixels(), solid.width(), solid.height(), options.quality, profile.as_ref().map_or(&[], |profile| profile.bytes())))
             }
             Self::Pcx => Ok(pcx::encode(&image.on_background(options.background))),
-            Self::WebP => webp_writer::encode(&image, options),
+            Self::WebP => webp_writer::encode(&image, options, profile.as_ref()),
             Self::Svg => web::svg(&image, options),
             Self::Css => web::css(&web::Shadows::Colors(&image), options),
-            _ if sprite.is_gray() => self.encode(&Sprite::from_grays(image)),
-            _ => self.encode(&Sprite::from_image(image)),
+            _ => {
+                let plain = if sprite.is_gray() { Sprite::from_grays(image) } else { Sprite::from_image(image) };
+                self.encode(&Sprite { color_profile: sprite.color_profile.clone(), ..plain })
+            }
         }
     }
 }
@@ -182,7 +221,8 @@ impl ImageFormat {
         if order.is_empty() {
             return Err(ImageError::Other("There are no frames to write.".into()));
         }
-        let AnimationOptions { loops, scale, shape, write } = *options;
+        let AnimationOptions { loops, scale, shape, mut write } = *options;
+        let sprite = &*self.with_profile_for(sprite, &mut write.background);
         let size = StillScale::Times(scale).shaped_size((sprite.width, sprite.height), shape).ok_or_else(too_large)?;
         let animated = Animated { sprite, order, size, loops, options: write };
         self.check_size(size.0, size.1)?;
@@ -193,7 +233,7 @@ impl ImageFormat {
                 ico::encode(&pictures?)
             }
             Self::Flic => flic::encode(&animated),
-            _ => webp_writer::encode_animation(&animated),
+            _ => webp_writer::encode_animation(&animated, sprite.color_profile.as_icc().as_ref()),
         }
     }
 }

@@ -679,3 +679,159 @@ fn animated_png_is_opened_as_a_copy() {
     assert_eq!(loaded.sprite.color_at(0, 0, 0), Some(RED));
     assert!(!loaded.unsupported.is_empty());
 }
+
+mod color_profiles {
+    use super::*;
+    use crate::{ColorProfile, IccProfile, profile_conversion::tests::{display_p3, linear_gray}};
+
+    /// As numbers of Display P3, which is what plain red is in sRGB.
+    const RED_IN_P3: Color = [234, 51, 35, 255];
+
+    fn sprite(profile: ColorProfile) -> Sprite {
+        let mut doc = Document::new(3, 2);
+        doc.flood_fill(0, 0, RED_IN_P3);
+        doc.commit();
+        let mut sprite = doc.sprite().clone();
+        sprite.set_color_profile(profile);
+        sprite
+    }
+
+    fn gray(profile: ColorProfile) -> Sprite {
+        let mut doc = Document::from_sprite(sprite(ColorProfile::Srgb));
+        doc.convert_to_gray(crate::ToGray::Luminance);
+        let mut sprite = doc.sprite().clone();
+        sprite.set_color_profile(profile);
+        sprite
+    }
+
+    fn open(bytes: &[u8]) -> Loaded {
+        decode_image(bytes, "").unwrap().1
+    }
+
+    fn corner(sprite: &Sprite) -> Color {
+        sprite.color_at(0, 0, 0).unwrap()
+    }
+
+    #[test]
+    fn some_formats_have_them() {
+        let options = WriteOptions { quality: 100, ..WriteOptions::default() };
+        for format in [ImageFormat::Png, ImageFormat::Jpeg, ImageFormat::WebP] {
+            for profile in [display_p3(), ColorProfile::Icc(IccProfile::new(b"broken".to_vec()))] {
+                let loaded = open(&format.export(&sprite(profile.clone()), &options).unwrap());
+                assert_eq!((loaded.sprite.color_profile(), loaded.has_profile), (&profile, true), "{format:?}");
+                assert!(crate::clip::close(corner(&loaded.sprite), RED_IN_P3, 3), "{format:?}");
+            }
+        }
+        let animation = AnimationOptions::default();
+        let bytes = ImageFormat::WebP.export_animation(&sprite(display_p3()), &[0, 0], &animation).unwrap();
+        assert_eq!(open(&bytes).sprite.color_profile(), &display_p3());
+    }
+
+    #[test]
+    fn a_long_profile_takes_several_parts() {
+        let long = ColorProfile::Icc(IccProfile::new((0..200_000_u32).map(|i| (i * 7 / 3) as u8).collect()));
+        let loaded = open(&ImageFormat::Jpeg.export(&sprite(long.clone()), &WriteOptions::default()).unwrap());
+        assert_eq!(loaded.sprite.color_profile(), &long);
+    }
+
+    #[test]
+    fn others_get_the_colors_in_srgb() {
+        let sprite = sprite(display_p3());
+        for format in [ImageFormat::Bmp, ImageFormat::Tga, ImageFormat::Qoi, ImageFormat::Ico, ImageFormat::Pcx] {
+            assert!(!format.can_hold(&sprite));
+            let bytes = format.export(&sprite, &WriteOptions::default()).unwrap();
+            let loaded = decode_image(&bytes, format.extensions()[0]).unwrap().1.sprite;
+            assert!(crate::clip::close(corner(&loaded), [255, 0, 0, 255], 1), "{format:?}");
+        }
+        let gif = open(&crate::encode_gif(&sprite, &[0], &crate::GifOptions::default()).unwrap());
+        assert!(crate::clip::close(corner(&gif.sprite), [255, 0, 0, 255], 1));
+        assert!(!gif.has_profile && gif.sprite.color_profile() == &ColorProfile::Srgb);
+        // Also the color that is put behind.
+        let blue = conversion_to_p3([0, 0, 255, 255]);
+        let mut empty = Sprite::new(2, 2);
+        empty.set_color_profile(display_p3());
+        let bytes = ImageFormat::Pcx.export(&empty, &WriteOptions { background: blue, ..WriteOptions::default() }).unwrap();
+        assert!(crate::clip::close(corner(&open(&bytes).sprite), [0, 0, 255, 255], 2));
+    }
+
+    fn conversion_to_p3(color: Color) -> Color {
+        let conversion = crate::ProfileConversion::new(&ColorProfile::Srgb, &display_p3(), false);
+        conversion.unwrap().unwrap().color(color)
+    }
+
+    #[test]
+    fn plain_colors_are_saved_without_a_word_about_them() {
+        let image = Sprite::new(4, 4).flatten(0);
+        for profile in [ColorProfile::None, ColorProfile::Srgb] {
+            let mut sprite = Sprite::new(4, 4);
+            sprite.set_color_profile(profile);
+            assert!(ImageFormat::Png.can_hold(&sprite) && ImageFormat::Qoi.can_hold(&sprite));
+            assert_eq!(ImageFormat::Png.encode(&sprite).unwrap(), encode_png(&image).unwrap());
+        }
+        let loaded = open(&encode_png(&image).unwrap());
+        assert_eq!((loaded.sprite.color_profile(), loaded.has_profile), (&ColorProfile::Srgb, false));
+        assert!(open(&ImageFormat::Qoi.encode(&Sprite::new(4, 4)).unwrap()).has_profile);
+    }
+
+    #[test]
+    fn png_has_other_words_for_them() {
+        let with = |parts: &[(png::chunk::ChunkType, Vec<u8>)]| {
+            let mut out = Vec::new();
+            let mut writer = png::Encoder::new(&mut out, 1, 1).write_header().unwrap();
+            parts.iter().for_each(|(kind, data)| writer.write_chunk(*kind, data).unwrap());
+            writer.write_image_data(&[90]).unwrap();
+            writer.finish().unwrap();
+            let loaded = open(&out);
+            (loaded.sprite.color_profile().clone(), loaded.has_profile)
+        };
+        use png::chunk::{cHRM, gAMA, sRGB};
+        let numbers = |numbers: &[u32]| numbers.iter().flat_map(|number| number.to_be_bytes()).collect::<Vec<u8>>();
+        let usual = numbers(&[31270, 32900, 64000, 33000, 30000, 60000, 15000, 6000]);
+        let p3 = numbers(&[31270, 32900, 68000, 32000, 26500, 69000, 15000, 6000]);
+        assert_eq!(with(&[(sRGB, vec![0])]), (ColorProfile::Srgb, true));
+        assert_eq!(with(&[(gAMA, numbers(&[45455])), (cHRM, usual.clone())]), (ColorProfile::Srgb, true));
+        assert_eq!(with(&[(gAMA, numbers(&[100_000])), (cHRM, usual)]), (ColorProfile::Gamma(65536), true));
+        assert_eq!(with(&[(gAMA, numbers(&[45455]))]), (ColorProfile::Gamma(144_178), true));
+        let (own, has_profile) = with(&[(cHRM, p3)]);
+        assert!(has_profile && crate::ProfileConversion::new(&own, &display_p3(), false).unwrap().is_none());
+        // Nonsense is the same as nothing.
+        assert_eq!(with(&[(cHRM, numbers(&[0; 8]))]), (ColorProfile::Srgb, false));
+        assert_eq!(with(&[(cHRM, numbers(&[33000; 8]))]), (ColorProfile::Srgb, false));
+        assert_eq!(with(&[(gAMA, numbers(&[0]))]), (ColorProfile::Srgb, false));
+
+        for gamma in [65536, 144_179, 117_965, 235_930] {
+            let sprite = sprite(ColorProfile::Gamma(gamma));
+            let bytes = ImageFormat::Png.encode(&sprite).unwrap();
+            let ColorProfile::Gamma(read) = *open(&bytes).sprite.color_profile() else { panic!() };
+            assert!(read.abs_diff(gamma) <= 3, "{read} {gamma}");
+            // The others only know profiles.
+            let jpeg = ImageFormat::Jpeg.export(&sprite, &WriteOptions::default()).unwrap();
+            assert!(open(&jpeg).sprite.color_profile().check(false).is_ok());
+        }
+    }
+
+    #[test]
+    fn grays_have_profiles_of_their_own() {
+        let sprite = gray(linear_gray());
+        let loaded = open(&ImageFormat::Png.encode(&sprite).unwrap());
+        assert_eq!((loaded.sprite.color_profile(), loaded.sprite.is_gray()), (&linear_gray(), true));
+        // JPEG files have colors here, and those need a profile for colors.
+        let options = WriteOptions { quality: 100, ..WriteOptions::default() };
+        let jpeg = open(&ImageFormat::Jpeg.export(&sprite, &options).unwrap()).sprite;
+        assert_eq!(jpeg.color_profile(), &ColorProfile::Srgb);
+        assert!(corner(&jpeg)[0] > corner(&sprite)[0] + 40);
+        // The other way round, a PNG has to have colors.
+        let sprite = gray(display_p3());
+        assert!(!ImageFormat::Png.can_hold(&sprite));
+        let png = open(&ImageFormat::Png.export(&sprite, &options).unwrap()).sprite;
+        assert_eq!((png.color_profile(), png.is_gray(), corner(&png)), (&display_p3(), false, corner(&sprite)));
+        // A gray picture in a file of colors, with a profile for grays.
+        let bytes = super::super::jpeg_writer::encode(&[[128, 128, 128, 255]; 64], 8, 8, 100, match &linear_gray() {
+            ColorProfile::Icc(profile) => profile.bytes(),
+            _ => panic!(),
+        });
+        let loaded = open(&bytes);
+        assert!(loaded.has_profile && loaded.sprite.color_profile() == &ColorProfile::Srgb);
+        assert!(crate::clip::close(corner(&loaded.sprite), [188, 188, 188, 255], 2));
+    }
+}

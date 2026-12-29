@@ -190,9 +190,19 @@ impl Channel {
     }
 }
 
+/// What a color profile starts with, and how much of it fits in one part.
+const PROFILE: &[u8] = b"ICC_PROFILE\0";
+const PROFILE_PART: usize = 65_519;
+
+/// Whether an image has room for a color profile of that size.
+pub(super) fn fits_profile(length: usize) -> bool {
+    length <= PROFILE_PART * 255
+}
+
 /// `quality` is from 1 to 100. The opacity of the pixels does not matter. Neither
 /// side may be longer than a JPEG can be.
-pub(super) fn encode(pixels: &[Color], width: u32, height: u32, quality: u8) -> Vec<u8> {
+/// There may be a color profile.
+pub(super) fn encode(pixels: &[Color], width: u32, height: u32, quality: u8, profile: &[u8]) -> Vec<u8> {
     let quality = u32::from(quality.clamp(1, 100));
     let percent = if quality < 50 { 5000 / quality } else { 200 - 2 * quality };
     let tables = COARSE.map(|table| table.map(|part| ((u32::from(part) * percent + 50) / 100).clamp(1, 255) as u8));
@@ -205,6 +215,11 @@ pub(super) fn encode(pixels: &[Color], width: u32, height: u32, quality: u8) -> 
     };
     // Without any resolution, but square pixels.
     part(0xE0, b"JFIF\0\x01\x01\0\0\x01\0\x01\0\0");
+    let profile = profile.chunks(PROFILE_PART);
+    let count = profile.len() as u8;
+    for (number, bytes) in (1..=count).zip(profile) {
+        part(0xE2, &[PROFILE, &[number, count], bytes].concat());
+    }
     for (place, table) in (0..).zip(&tables) {
         part(0xDB, &[&[place], &table[..]].concat());
     }

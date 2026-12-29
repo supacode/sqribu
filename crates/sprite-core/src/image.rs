@@ -216,6 +216,17 @@ impl Image {
         }
     }
 
+    /// The same with many pixels at once, whose order means nothing.
+    pub(crate) fn map_pixels(&self, change: impl Fn(&mut [Pixel])) -> Self {
+        let change = |image: &Self| {
+            let mut pixels = image.pixels.clone();
+            change(&mut pixels);
+            Self::from_pixels(image.width, image.height, pixels)
+        };
+        let outside = self.outside.as_ref().and_then(|old| Outside::new(old.bounds, change(&old.pixels)));
+        Self { outside, ..change(self) }
+    }
+
     /// Sets a pixel and returns the previous one.
     pub(crate) fn replace(&mut self, index: usize, pixel: Pixel) -> Pixel {
         let before = std::mem::replace(&mut self.pixels[index], pixel);

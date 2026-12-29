@@ -1,7 +1,7 @@
 use std::{cmp::Reverse, ops::Range, sync::Arc};
 
 use crate::{
-    BlendMode, Color, ColorMode, ColorNames, Grid, Image, Pixel, PixelShape, Region, Slice, TRANSPARENT, Tag, Tile, Tileset, Trial, UserData, Uuid,
+    BlendMode, Color, ColorMode, ColorNames, ColorProfile, Grid, Image, Pixel, PixelShape, Region, Slice, TRANSPARENT, Tag, Tile, Tileset, Trial, UserData, Uuid,
     blend::{blend, scale_u8}, cels::Cels, frame_palettes::FramePalettes, palette,
 };
 
@@ -132,6 +132,8 @@ pub struct Sprite {
     /// Those of other frames, if they differ.
     pub(crate) palettes: FramePalettes,
     pub(crate) color_mode: ColorMode,
+    /// What the numbers of all colors stand for.
+    pub(crate) color_profile: ColorProfile,
     pub(crate) tilesets: Vec<Tileset>,
     pub(crate) tags: Vec<Tag>,
     pub(crate) slices: Vec<Slice>,
@@ -177,6 +179,7 @@ impl Sprite {
             color_names: ColorNames::default(),
             palettes: FramePalettes::default(),
             color_mode: ColorMode::Rgb,
+            color_profile: ColorProfile::default(),
             tilesets: Vec::new(),
             tags: Vec::new(),
             slices: Vec::new(),

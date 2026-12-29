@@ -27,6 +27,12 @@ with nothing but grays open as grayscale sprites, and those are saved the same w
 Files using features Sprite does not have yet (external tilesets, animation in PNG files, and so on) open as a copy, which protects the original.
 Artwork very far outside of the canvas is kept, as long as that does not take too much memory.
 
+Sprites keep their color profile, which says what the numbers of the colors stand for: none,
+sRGB, or a profile from the file, which stays as it is. It is read from `.aseprite`, PNG, JPEG,
+WebP, PSD and QOI files, and written to `.aseprite`, PNG, JPEG and WebP files. GIF and all others
+have no room for one, so the colors are converted to sRGB for them. Copying artwork between
+sprites with different profiles converts it too.
+
 Images with numbers in their names, such as `walk_01.png` and `walk_02.png`, can be opened as
 one animation. When you open one of them, Sprite asks, and you can also open just that one.
 They can have different sizes, and any format that opens will do. Indexed ones keep their palettes.

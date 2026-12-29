@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use crate::{Bounds, Frame, Image, ImportError, MAX_FRAMES, Sprite, TRANSPARENT, cels::Cels, importing::check_frames};
+use crate::{Bounds, ColorProfile, Frame, Image, ImportError, MAX_FRAMES, Sprite, TRANSPARENT, cels::Cels, importing::check_frames};
 
 /// Most digits of a number. Longer ones mean something else.
 const MOST_DIGITS: usize = 9;
@@ -101,6 +101,14 @@ impl ImageSeries {
 fn joined(first: &Sprite, images: &[Sprite], (width, height): (u32, u32), duration_ms: u16) -> Sprite {
     let alike = |image: &Sprite| image.color_mode == first.color_mode;
     let alike = images.iter().all(alike);
+    let same_profile = images.iter().all(|image| image.color_profile == first.color_profile);
+    if !same_profile || first.color_profile.is_for_grays() && !alike {
+        let images: Vec<Sprite> = images.iter().map(|image| image.in_srgb().into_owned()).collect();
+        // Not every one can be converted.
+        let images: Vec<Sprite> =
+            images.into_iter().map(|image| Sprite { color_profile: ColorProfile::Srgb, ..image }).collect();
+        return joined(&images[0], &images, (width, height), duration_ms);
+    }
     let keeps_palette = first.is_indexed() && alike;
     let whole = Bounds { x: 0, y: 0, width: width as i32, height: height as i32 };
     let mut cels = Vec::new();
@@ -125,6 +133,7 @@ fn joined(first: &Sprite, images: &[Sprite], (width, height): (u32, u32), durati
     } else if first.is_gray() && alike {
         (sprite.color_mode, sprite.palette) = (first.color_mode, Arc::clone(&first.palette));
     }
+    sprite.color_profile = first.color_profile.clone();
     sprite
 }
 

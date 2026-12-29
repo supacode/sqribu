@@ -221,7 +221,8 @@ impl Stills {
         let indexed = self.indexed(frame, scale, &picture)?.filter(|sprite| format.keeps_palette(sprite));
         let lost_palette = self.plain.is_some() && indexed.is_none();
         let colors = if self.sprite.is_gray() { Sprite::from_grays } else { Sprite::from_image };
-        let sprite = indexed.unwrap_or_else(|| colors(picture));
+        let mut sprite = indexed.unwrap_or_else(|| colors(picture));
+        sprite.color_profile = self.sprite.color_profile.clone();
         Ok(StillFile { bytes: format.export(&sprite, &self.options)?, lost_palette })
     }
 

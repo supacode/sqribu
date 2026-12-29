@@ -3,7 +3,7 @@ use std::{io::Cursor, sync::Arc};
 use image_webp::WebPDecoder;
 
 use super::{ImageError, MAX_PIXELS, Result, animated_sprite, checked};
-use crate::{Color, Frame, Image, MAX_FRAMES, Sprite};
+use crate::{Color, ColorProfile, Frame, Image, MAX_FRAMES, Sprite};
 
 /// How much the decoder may use for what is not pixels.
 const MAX_MEMORY: usize = 1 << 28;
@@ -30,9 +30,15 @@ pub(super) fn decode(bytes: &[u8], most: usize) -> Result<Sprite> {
         };
         Image::from_pixels(width, height, pixels)
     };
+    // A damaged one is no reason not to open the file.
+    let profile = decoder.icc_profile().ok().flatten();
+    let with_profile = |mut sprite: Sprite| {
+        sprite.color_profile = profile.map_or(ColorProfile::Srgb, ColorProfile::embedded);
+        sprite
+    };
     if !decoder.is_animated() {
         decoder.read_image(&mut raw).map_err(failed)?;
-        return Ok(Sprite::from_image(image(&raw)));
+        return Ok(with_profile(Sprite::from_image(image(&raw))));
     }
 
     let count = (decoder.num_frames() as usize).min(most);
@@ -52,7 +58,7 @@ pub(super) fn decode(bytes: &[u8], most: usize) -> Result<Sprite> {
     if frames.is_empty() {
         return Err(ImageError::Damaged);
     }
-    Ok(animated_sprite(frames))
+    Ok(with_profile(animated_sprite(frames)))
 }
 
 /// Without a duration, it is up to the viewer.

@@ -53,6 +53,7 @@ impl Parts {
         parts.share(&sprite.palette, 0);
         sprite.former_colors.iter().for_each(|colors| parts.share(colors, 0));
         sprite.color_names.count(&mut parts);
+        sprite.color_profile.count(&mut parts);
         for other in sprite.other_palettes() {
             parts.own += size_of_val(other);
             parts.share(&other.palette, 0);
@@ -316,6 +317,23 @@ mod tests {
         // From now on only the step has it.
         doc.set_color_name(0, "b");
         assert!(doc.undo_memory().unwrap() - before > 5000);
+        check(&doc);
+    }
+
+    #[test]
+    fn color_profiles_count() {
+        let mut doc = document();
+        let profile = crate::ColorProfile::Icc(crate::IccProfile::new(vec![7; 5000]));
+        doc.edit(None, |state| state.sprite.set_color_profile(profile));
+        let before = doc.undo_memory().unwrap();
+        doc.rename_layer(0, "a");
+        // The sprite has it as well, still.
+        assert!(doc.undo_memory().unwrap() - before < 5000);
+        let before = doc.undo_memory().unwrap();
+        doc.edit(None, |state| state.sprite.set_color_profile(crate::ColorProfile::Srgb));
+        // Two steps have it, but it is the same one.
+        let more = doc.undo_memory().unwrap() - before;
+        assert!(more > 5000 && more < 10_000, "{more}");
         check(&doc);
     }
 

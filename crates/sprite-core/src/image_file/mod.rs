@@ -21,7 +21,7 @@ mod writing;
 use std::{fmt, sync::Arc};
 
 use crate::{
-    Color, ColorMode, Frame, Image, Loaded, MAX_FRAMES, MAX_INDEXED, MAX_SIZE, Pixel, PngError, Sprite, TRANSPARENT,
+    Color, ColorMode, ColorProfile, Frame, Image, Loaded, MAX_FRAMES, MAX_INDEXED, MAX_SIZE, Pixel, PngError, Sprite, TRANSPARENT,
     cels::Cels, color_mode::index_pixel, encode_png, png_io,
 };
 
@@ -195,7 +195,12 @@ impl ImageFormat {
 
     /// Whether nothing of the artwork would get lost by saving in it.
     pub fn can_hold(self, sprite: &Sprite) -> bool {
-        if !self.can_write() || !sprite.is_flat() {
+        self.can_write() && self.keeps_profile(sprite) && self.holds_artwork(sprite)
+    }
+
+    /// The same without looking at the color profile.
+    fn holds_artwork(self, sprite: &Sprite) -> bool {
+        if !sprite.is_flat() {
             return false;
         }
         let ColorMode::Indexed { transparent } = sprite.color_mode else {
@@ -221,10 +226,11 @@ impl ImageFormat {
         if !self.can_hold(sprite) {
             return Err(ImageError::CannotHold(self));
         }
+        let profile = &sprite.color_profile;
         if let ColorMode::Indexed { transparent } = sprite.color_mode {
             let picture = Numbers::of(sprite, transparent);
             return match self {
-                Self::Png => Ok(png_io::encode_numbers(&picture)?),
+                Self::Png => Ok(png_io::with_profile(png_io::encode_numbers(&picture)?, profile)),
                 Self::Bmp => Ok(bmp::encode_numbers(&picture)),
                 Self::Tga => Ok(tga::encode_numbers(&picture)),
                 _ => Err(ImageError::CannotHold(self)),
@@ -232,8 +238,8 @@ impl ImageFormat {
         }
         let image = sprite.flatten(0);
         match self {
-            Self::Png if sprite.is_gray() => Ok(png_io::encode_grays(&image)?),
-            Self::Png => Ok(encode_png(&image)?),
+            Self::Png if sprite.is_gray() => Ok(png_io::with_profile(png_io::encode_grays(&image)?, profile)),
+            Self::Png => Ok(png_io::with_profile(encode_png(&image)?, profile)),
             Self::Bmp => Ok(bmp::encode(&image)),
             Self::Tga => Ok(tga::encode(&image)),
             Self::Qoi => Ok(qoi::encode(&image)),
@@ -244,20 +250,29 @@ impl ImageFormat {
     /// Reads up to `most` frames.
     fn decode(self, bytes: &[u8], most: usize) -> Result<Loaded> {
         let mut unsupported = Vec::new();
-        let sprite = match self {
+        let mut says_srgb = false;
+        let mut sprite = match self {
             Self::Png => {
-                let (picture, animated) = png_io::read(bytes)?;
+                let png_io::Read { picture, animated, profile } = png_io::read(bytes)?;
                 if animated {
                     unsupported.push("animation in PNG files");
                 }
-                picture.into_sprite()
+                says_srgb = profile == Some(ColorProfile::Srgb);
+                let mut sprite = picture.into_sprite();
+                sprite.color_profile = profile.unwrap_or_default();
+                sprite
             }
             Self::Gif => gif::decode(bytes, most)?,
             Self::WebP => webp::decode(bytes, most)?,
-            Self::Jpeg => jpeg::decode(bytes)?.into_sprite(),
+            Self::Jpeg => jpeg::decode(bytes)?,
             Self::Bmp => bmp::decode(bytes)?.into_sprite(),
             Self::Tga => tga::decode(bytes)?.into_sprite(),
-            Self::Qoi => qoi::decode(bytes)?.into_sprite(),
+            Self::Qoi => {
+                let mut sprite = qoi::decode(bytes)?.into_sprite();
+                says_srgb = qoi::is_srgb(bytes);
+                sprite.color_profile = if says_srgb { ColorProfile::Srgb } else { ColorProfile::None };
+                sprite
+            }
             Self::Ico => {
                 let (sprite, damaged) = ico::decode(bytes, most)?;
                 if damaged {
@@ -274,7 +289,9 @@ impl ImageFormat {
             }
             Self::Svg | Self::Css => return Err(ImageError::Unknown),
         };
-        Ok(Loaded { sprite, unsupported })
+        let has_profile = says_srgb || !sprite.color_profile.is_plain();
+        sprite.use_gray_profile();
+        Ok(Loaded { sprite, unsupported, has_profile })
     }
 }
 
