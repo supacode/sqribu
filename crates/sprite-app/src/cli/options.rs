@@ -132,7 +132,7 @@ pub(super) const OPTIONS: &[Description] = &[
     option(Flag::MergeDuplicates, "merge-duplicates", "", "Let equal frames share their place"),
     option(Flag::PowerOfTwoSize, "power-of-two-size", "", "Round the size up, such as to 256 × 512"),
     option(Flag::TagnameFormat, "tagname-format", "<pattern>", "Names of tags in the data, such as {title}-{tag}"),
-    section("Lists, in the data of a sheet", option(Flag::ListTags, "list-tags", "", "List the tags")),
+    section("Lists, before the files, or in the data of a sheet", option(Flag::ListTags, "list-tags", "", "List the tags")),
     option(Flag::ListLayers, "list-layers", "", "List the visible layers"),
     option(Flag::ListLayerHierarchy, "list-layer-hierarchy", "", "List them with the groups they are in"),
     option(Flag::ListSlices, "list-slices", "", "List the slices"),
@@ -158,6 +158,24 @@ pub(super) enum Argument {
 impl Flag {
     pub(super) fn name(self) -> &'static str {
         OPTIONS.iter().find(|option| option.flag == self).map_or("", |option| option.name)
+    }
+
+    /// Whether `--save-as` goes by it.
+    pub(super) fn is_for_saving(self) -> bool {
+        let chooses = matches!(
+            self,
+            Self::Layer | Self::IgnoreLayer | Self::Tag | Self::FrameRange | Self::PlaySubtags | Self::Slice
+        );
+        let splits = matches!(self, Self::SplitLayers | Self::SplitTags | Self::SplitSlices);
+        chooses || splits || matches!(self, Self::Crop) || self.is_for_all_saving()
+    }
+
+    /// Whether a sheet goes by it too, no matter where it is.
+    pub(super) fn is_for_all_saving(self) -> bool {
+        matches!(
+            self,
+            Self::Trim | Self::TrimSprite | Self::TrimByGrid | Self::IgnoreEmpty | Self::FilenameFormat | Self::Overwrite
+        )
     }
 }
 

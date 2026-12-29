@@ -77,10 +77,7 @@ impl Job<'_> {
             let pattern = self.settings.pattern.clone().unwrap_or_else(|| self.usual_name(name));
             self.parts(&Parts { open: last, pattern: &pattern, name, file: Path::new(name) }, &mut outputs)?;
         }
-        self.used_settings(|flag| !matches!(
-            flag,
-            Flag::DitheringAlgorithm | Flag::DitheringMatrix | Flag::SplitGrid | Flag::ExportTileset | Flag::OneFrame | Flag::AllLayers
-        ));
+        self.used_settings(Flag::is_for_saving);
 
         // Everything is checked before anything is written.
         let mut taken = HashSet::new();
