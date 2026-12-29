@@ -5089,6 +5089,124 @@ fn selecting_several_colors() {
 }
 
 #[test]
+fn moving_and_copying_colors_by_dragging() {
+    let mut harness = harness();
+    let before = palette(&harness);
+    // In front of a color, with the pointer at its left.
+    let gap = |harness: &Harness<'_, Option<App>>, place| color_at(harness, place) - Vec2::new(8.0, 0.0);
+    let shown = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().color_at(0, 3, 3).unwrap();
+    let color = app(&harness).primary();
+    stroke(&mut harness, (3, 3), (5, 3));
+    convert_to_indexed(&mut harness);
+    let indexed = [&[TRANSPARENT], &before[..]].concat();
+    assert_eq!(palette(&harness), indexed);
+
+    // What it is drawn with goes to the front.
+    click_color(&mut harness, 11, Modifiers::COMMAND);
+    click_color(&mut harness, 13, Modifiers::COMMAND);
+    let (from, to) = (color_at(&harness, 13), gap(&harness, 1));
+    drag_colors(&mut harness, from, to, Modifiers::NONE);
+    let moved = [&indexed[..1], &[before[10], before[12]], &before[..10], &before[11..12], &before[13..]].concat();
+    assert_eq!((palette(&harness), shown(&harness)), (moved, color));
+    assert_eq!(app(&harness).selected_colors(), [1, 2]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(palette(&harness), indexed);
+
+    // One that was clicked to draw with moves alone. Escape leaves it.
+    click_color(&mut harness, 5, Modifiers::NONE);
+    let (from, to) = (color_at(&harness, 5), gap(&harness, 7));
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(to));
+    harness.run();
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    button(&mut harness, to, false);
+    assert_eq!(palette(&harness), indexed);
+    drag_colors(&mut harness, from, to, Modifiers::NONE);
+    assert_eq!(palette(&harness)[4..7], [before[3], before[5], before[4]]);
+    assert_eq!(app(&harness).selected_colors(), [6]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+
+    // With Alt they are copied.
+    click_color(&mut harness, 11, Modifiers::COMMAND);
+    let (from, to) = (color_at(&harness, 11), gap(&harness, 0));
+    drag_colors(&mut harness, from, to, Modifiers::ALT);
+    assert_eq!(palette(&harness), [&[color], &indexed[..]].concat()[..]);
+    assert!(app(&harness).document().sprite().is_transparent_index(1));
+    assert_eq!(shown(&harness), color);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+
+    // The artwork can keep its places instead.
+    harness.get_by_role_and_label(Role::Button, "Palette").click();
+    harness.run();
+    harness.get_by_role_and_label(Role::CheckBox, "Keep Artwork When Moving Colors").click();
+    harness.run();
+    click_color(&mut harness, 11, Modifiers::COMMAND);
+    let (from, to) = (color_at(&harness, 11), gap(&harness, 1));
+    drag_colors(&mut harness, from, to, Modifiers::NONE);
+    assert_eq!((palette(&harness)[1], shown(&harness)), (color, before[9]));
+}
+
+/// What was put on the clipboard with the last frame.
+fn copied(harness: &Harness<'_, Option<App>>) -> Option<String> {
+    harness.output().platform_output.commands.iter().find_map(|command| match command {
+        eframe::egui::OutputCommand::CopyText(text) => Some(text.clone()),
+        _ => None,
+    })
+}
+
+#[test]
+fn colors_on_the_clipboard() {
+    let mut harness = harness();
+    let before = palette(&harness);
+    let paste = |harness: &mut Harness<'_, Option<App>>, text: &str| {
+        harness.event(Event::Paste(text.into()));
+        harness.run();
+    };
+    let text = |colors: &[[u8; 4]]| sprite_core::colors_to_text(colors);
+    stroke(&mut harness, (3, 3), (5, 3));
+    click_color(&mut harness, 8, Modifiers::COMMAND);
+    click_color(&mut harness, 12, Modifiers::SHIFT);
+    harness.event(Event::Copy);
+    harness.step();
+    assert_eq!(copied(&harness), Some(text(&before[8..13])));
+    harness.run();
+    harness.event(Event::Cut);
+    harness.step();
+    assert_eq!(copied(&harness), Some(text(&before[8..13])));
+    harness.run();
+    assert_eq!(palette(&harness), [&before[..8], &before[13..]].concat()[..]);
+
+    // After what is selected, in another sprite as well.
+    new_sprite(&mut harness, "16");
+    click_color(&mut harness, 1, Modifiers::COMMAND);
+    paste(&mut harness, &text(&before[8..10]));
+    assert_eq!(palette(&harness), [&before[..2], &before[8..10], &before[2..]].concat()[..]);
+    assert_eq!(app(&harness).selected_colors(), [2, 3]);
+    paste(&mut harness, "1 color");
+    harness.get_by_label_contains("There are no colors on the clipboard");
+    click(&mut harness, "OK");
+    paste(&mut harness, &text(&[[9; 4]; 400]));
+    assert_eq!(palette(&harness).len(), 256);
+    harness.get_by_label("There was only room for 222 of the 400 colors.");
+    click(&mut harness, "OK");
+    assert!(app(&harness).document().active_cel().is_blank());
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+
+    // From the menu of a color, without selecting any.
+    click_color(&mut harness, 0, Modifiers::NONE);
+    let pos = color_at(&harness, 0);
+    right_click(&mut harness, pos);
+    entry(&mut harness, "Paste Colors");
+    paste(&mut harness, "#123456");
+    assert_eq!(palette(&harness)[1], [0x12, 0x34, 0x56, 255]);
+    // Drawing takes the clipboard back to the artwork.
+    stroke(&mut harness, (1, 1), (5, 1));
+    let count = palette(&harness).len();
+    paste(&mut harness, "#123456");
+    assert_eq!(palette(&harness).len(), count);
+}
+
+#[test]
 fn unused_colors_can_be_selected_and_deleted() {
     let mut harness = harness();
     let before = palette(&harness);
