@@ -1,16 +1,16 @@
 //! Turning plain layers into tilemaps, and back.
 
 use crate::{
-    CanvasError, Document, LayerKind, MAX_TILE_SIZE, Sprite, Tileset, background, document::unused_name,
+    CanvasError, Document, LayerKind, MAX_TILE_SIZE, NewTileset, Sprite, TileFlips, Tileset, background, document::unused_name,
 };
 
 impl Sprite {
     /// An empty tileset with a name that is not taken yet.
-    pub(crate) fn new_tileset(&self, tile_width: u32, tile_height: u32) -> Tileset {
+    pub(crate) fn new_tileset(&self, new: NewTileset) -> Tileset {
         let sets = &self.tilesets;
         let name = unused_name("Tileset", sets.len() + 1, |name| sets.iter().any(|set| set.name == name));
         let size = |side: u32| side.clamp(1, MAX_TILE_SIZE);
-        Tileset::new(name, size(tile_width), size(tile_height))
+        Tileset { flips: new.flips, ..Tileset::new(name, size(new.tile_width), size(new.tile_height)) }
     }
 }
 
@@ -32,13 +32,24 @@ impl Document {
         tile_width: u32,
         tile_height: u32,
     ) -> Result<(), CanvasError> {
+        let flips = TileFlips::default();
+        self.convert_to_tilemap_with(layer, tileset, NewTileset { tile_width, tile_height, flips })
+    }
+
+    /// The same with everything that there is to choose about a new tileset.
+    pub fn convert_to_tilemap_with(
+        &mut self,
+        layer: usize,
+        tileset: Option<usize>,
+        new: NewTileset,
+    ) -> Result<(), CanvasError> {
         if !self.can_convert_to_tilemap(layer) {
             return Ok(());
         }
         self.commit();
         let mut sprite = self.sprite().clone();
         let tileset = tileset.filter(|index| *index < sprite.tilesets.len()).unwrap_or_else(|| {
-            sprite.tilesets.push(sprite.new_tileset(tile_width, tile_height));
+            sprite.tilesets.push(sprite.new_tileset(new));
             sprite.tilesets.len() - 1
         });
         sprite.convert_layer(layer, Some(tileset))?;

@@ -1460,6 +1460,40 @@ fn tilesets_have_a_name_and_a_first_number() {
 }
 
 #[test]
+fn flipped_tiles_are_reused_if_wanted() {
+    let mut harness = harness();
+    stroke(&mut harness, (0, 2), (3, 2));
+    stroke(&mut harness, (12, 2), (15, 2));
+    let picture = app(&harness).document().sprite().flatten(0);
+    let tiles = |harness: &Harness<'_, Option<App>>| {
+        app(harness).document().sprite().tilesets()[0].tiles().len()
+    };
+    menu(&mut harness, "Layer", "Convert to Tilemap");
+    click(&mut harness, "8");
+    click(&mut harness, "Left / right");
+    click(&mut harness, "Convert");
+    assert_eq!((tiles(&harness), app(&harness).document().sprite().flatten(0)), (2, picture));
+
+    click(&mut harness, "Layer");
+    harness.get_by_role_and_label(Role::Button, "Tileset").click();
+    harness.run();
+    entry(&mut harness, "Tileset Properties");
+    let checked = |harness: &Harness<'_, Option<App>>, label: &str| {
+        harness.get_by_role_and_label(Role::CheckBox, label).accesskit_node().toggled() == Some(Toggled::True)
+    };
+    assert!(checked(&harness, "Left / right") && !checked(&harness, "Up / down"));
+    click(&mut harness, "Left / right");
+    click(&mut harness, "Up / down");
+    click(&mut harness, "Apply");
+    // Only in the direction that is on now.
+    stroke(&mut harness, (0, 21), (3, 21));
+    assert_eq!(tiles(&harness), 2);
+    stroke(&mut harness, (20, 22), (20, 23));
+    stroke(&mut harness, (27, 22), (27, 23));
+    assert_eq!(tiles(&harness), 4);
+}
+
+#[test]
 fn exporting_a_tileset() {
     let folder = Folder::new("tileset");
     let mut harness = harness();

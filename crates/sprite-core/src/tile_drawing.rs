@@ -1,10 +1,10 @@
 //! Drawing pixels on a tilemap: which tiles that changes, adds and removes.
 
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 use crate::{
     Document, Image, MAX_TILES, Pixel, Sprite, Tile, cels::Cels,
-    document::{Merge, State},
+    document::{Merge, State}, tile_matching::TileFinder,
 };
 
 /// What happens to the tiles when their pixels are drawn on.
@@ -132,10 +132,7 @@ impl State {
             return;
         }
         let added = set.tiles.split_off(old);
-        let mut known: HashMap<Arc<Image>, usize> = HashMap::new();
-        for (index, tile) in set.tiles.iter().enumerate() {
-            known.entry(Arc::clone(tile)).or_insert(index);
-        }
+        let mut known = TileFinder::new(set);
 
         // Only the cel that was drawn on can have them.
         let before = base.cels.iter().find(|(index, _)| index == layer).map(|(_, cels)| &cels[*frame]);
@@ -159,7 +156,7 @@ impl State {
             let same = if set.look(*origin) == **picture {
                 Some(*origin)
             } else {
-                known.get(picture).map(|index| plain(*index))
+                known.find(set, picture)
             };
             if let Some(tile) = same {
                 cel.replace(*cell, tile.to_pixel());
@@ -170,19 +167,22 @@ impl State {
         // Tiles that nothing uses any more make room for what they turned into.
         sprite.layers[*layer].cels[*frame] = Arc::new(cel.clone());
         let mut uses = if automatic { sprite.tile_uses(base.tileset) } else { Vec::new() };
-        let tiles = &mut sprite.tilesets[base.tileset].tiles;
+        let set = &mut sprite.tilesets[base.tileset];
         for (new, cell, origin) in cells {
-            let origin = usize::from(origin.index);
-            let index = *known.entry(Arc::clone(&added[new])).or_insert_with_key(|picture| {
-                if automatic && origin != 0 && uses[origin] == 0 {
+            let (picture, origin) = (&added[new], usize::from(origin.index));
+            let tile = known.find(set, picture).unwrap_or_else(|| {
+                let index = if automatic && origin != 0 && uses[origin] == 0 {
                     uses[origin] = 1;
-                    tiles[origin] = Arc::clone(picture);
-                    return origin;
-                }
-                tiles.push(Arc::clone(picture));
-                tiles.len() - 1
+                    set.tiles[origin] = Arc::clone(picture);
+                    origin
+                } else {
+                    set.tiles.push(Arc::clone(picture));
+                    set.tiles.len() - 1
+                };
+                known.add(picture, index);
+                plain(index)
             });
-            cel.replace(cell, plain(index).to_pixel());
+            cel.replace(cell, tile.to_pixel());
         }
         sprite.layers[*layer].cels[*frame] = Arc::new(cel);
         if automatic {

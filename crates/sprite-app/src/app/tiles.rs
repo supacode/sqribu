@@ -5,9 +5,9 @@ use eframe::egui::{
     StrokeKind, TextureHandle, TextureOptions, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
-use sprite_core::{MAX_TILE_SIZE, Sprite, Tile};
+use sprite_core::{MAX_TILE_SIZE, NewTileset, Sprite, Tile, TileFlips};
 
-use super::{App, dialog_buttons, enter_pressed, size_fields, theme, menu::Menu};
+use super::{App, dialog_buttons, enter_pressed, size_fields, theme, menu::Menu, tilesets};
 use crate::{canvas::pixel_size, widgets::{checker, choices, icon_button, toggle_button, trash_button}};
 
 /// Tiles in a row, or more if there is room.
@@ -242,6 +242,7 @@ impl App {
         tileset: &mut Option<usize>,
         width: &mut u32,
         height: &mut u32,
+        flips: &mut TileFlips,
     ) -> bool {
         let enter = enter_pressed(ui.ctx());
         ui.heading(if convert { "Convert to tilemap" } else { "New tilemap layer" });
@@ -277,13 +278,16 @@ impl App {
             ui.add_space(4.0);
             let fields = [("Tile width", &mut *width), ("Tile height", &mut *height)];
             size_fields(ui, fields, MAX_TILE_SIZE);
+            ui.add_space(4.0);
+            tilesets::flip_boxes(ui, flips, width == height);
         }
         ui.add_space(12.0);
         let (create, cancel) = dialog_buttons(ui, if convert { "Convert" } else { "Create" }, enter);
         if create {
             let doc = &mut self.project.doc;
+            let new = NewTileset { tile_width: *width, tile_height: *height, flips: *flips };
             if convert {
-                if let Err(error) = doc.convert_to_tilemap(doc.active_layer(), *tileset, *width, *height) {
+                if let Err(error) = doc.convert_to_tilemap_with(doc.active_layer(), *tileset, new) {
                     // In place of this dialog.
                     self.message(error.to_string());
                     return false;
@@ -291,7 +295,7 @@ impl App {
                 // The artwork goes on being drawn as before.
                 doc.set_tile_mode(false);
             } else {
-                doc.add_tilemap(*tileset, *width, *height);
+                doc.add_tilemap_with(*tileset, new);
                 // A new tileset has nothing to place yet.
                 doc.set_tile_mode(tileset.is_some());
             }

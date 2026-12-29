@@ -5,7 +5,7 @@ use std::{
 
 use crate::{
     BlendMode, Bounds, Brush, CelRange, Color, Conversion, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
-    Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, Tag,
+    NewTileset, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, Tag, TileFlips,
     Symmetry, UserData, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, picture::{ImageBrush, Painting}, tile_drawing::{TileBase, TilesetMode}, cels::{self, Cels}, floating::{Floating, Opaque}, layers::Solo, placement::Enlarged, shape, symmetry::Mirror,
 };
 
@@ -802,6 +802,12 @@ impl Document {
     /// Adds a tilemap layer. It uses an existing tileset, or a new one with the
     /// given tile size.
     pub fn add_tilemap(&mut self, tileset: Option<usize>, tile_width: u32, tile_height: u32) {
+        let flips = TileFlips::default();
+        self.add_tilemap_with(tileset, NewTileset { tile_width, tile_height, flips });
+    }
+
+    /// The same with everything that there is to choose about a new tileset.
+    pub fn add_tilemap_with(&mut self, tileset: Option<usize>, new: NewTileset) {
         if self.state.sprite.layers.len() >= MAX_LAYERS {
             return;
         }
@@ -811,7 +817,7 @@ impl Document {
             tileset: existing.unwrap_or(tilesets.len()),
         };
         if existing.is_none() {
-            let new = self.state.sprite.new_tileset(tile_width, tile_height);
+            let new = self.state.sprite.new_tileset(new);
             self.edit(None, |state| state.sprite.tilesets.push(new));
             // Adding the layer belongs to the same undo step.
             Self::insert(&mut self.state, kind, "Tilemap");
@@ -2424,7 +2430,11 @@ mod tests {
                 }
                 14 | 15 => doc.group_layer(),
                 16 => doc.ungroup(),
-                17 => doc.add_tilemap(None, 1 + random(4) as u32, 1 + random(4) as u32),
+                17 => {
+                    let flips = TileFlips { x: random(2) == 0, y: random(3) == 0, diagonal: random(2) == 0 };
+                    let (tile_width, tile_height) = (1 + random(4) as u32, 1 + random(4) as u32);
+                    doc.add_tilemap_with(None, NewTileset { tile_width, tile_height, flips });
+                }
                 18 => doc.add_tilemap(Some(0), 2, 2),
                 19 => doc.set_layer_blend(layer, BlendMode::ALL[random(19)]),
                 20 => {
