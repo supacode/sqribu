@@ -71,7 +71,7 @@ use menus::Opening;
 use onion::Onion;
 use outside::{Known, Outside};
 use palettes::{OwnPreset, PaletteChoice};
-use projects::Project;
+use projects::{Preview, Project};
 use recent::Recent;
 use effects::{EffectDialog, EffectKind};
 use resize::{CanvasSize, SpriteSize};
@@ -674,7 +674,12 @@ impl App {
             .show(ui, |ui| self.top_bar(ui, &mut command));
         self.advance_playback(&ctx);
         self.follow_files(&ctx);
-        self.look_outside(self.drag.is_some() || ctx.input(|i| i.pointer.any_down()));
+        let busy = self.drag.is_some() || ctx.input(|i| i.pointer.any_down());
+        self.look_outside(busy);
+        // Nobody wants to lose sight of what they have changed.
+        if !busy && self.dialog.is_none() && self.project.doc.is_modified() {
+            self.keep_open();
+        }
         self.redraw(&ctx);
         self.around_sections(ui, &mut command);
         let gutter = theme::GUTTER as i8;
@@ -2053,10 +2058,24 @@ impl App {
         }
     }
 
-    /// Opens a file in a new tab, or goes to the one that has it.
+    /// Opens a file in a new tab, or goes to the one that has it. It stays open.
     pub fn open(&mut self, path: PathBuf) {
+        self.open_as(path, false);
+    }
+
+    /// Opens a file for a look at it, in place of the one before. If it has a tab
+    /// already, that stays the way it is.
+    pub fn preview(&mut self, path: PathBuf) {
+        self.open_as(path, true);
+    }
+
+    fn open_as(&mut self, path: PathBuf, preview: bool) {
         if let Some(index) = self.tab_of(&path) {
-            return self.select_project(index);
+            self.select_project(index);
+            if !preview {
+                self.keep_open();
+            }
+            return;
         }
         let bytes = match std::fs::read(&path) {
             Ok(bytes) => bytes,
@@ -2071,15 +2090,19 @@ impl App {
             Ok(loaded) => loaded,
             Err(e) => return self.fail("open", &path, &e),
         };
-        self.recent.add_file(&path);
-        if unsupported.is_empty() {
-            self.add_project(sprite, Some(path), None);
-            self.project.known = Some(Known::new(&bytes));
+        // Without a path, saving cannot overwrite the original.
+        let copy = !unsupported.is_empty();
+        let (own, name) = if copy { (None, Some(copy_name(&path))) } else { (Some(path.clone()), None) };
+        if preview {
+            self.show_preview(sprite, own, name, Preview { file: path, unsupported });
         } else {
-            // Without a path, saving cannot overwrite the original.
-            self.explain_copy(&path, &unsupported);
-            self.add_project(sprite, None, Some(copy_name(&path)));
+            self.recent.add_file(&path);
+            if copy {
+                self.explain_copy(&path, &unsupported);
+            }
+            self.add_project(sprite, own, name);
         }
+        self.project.known = (!copy).then(|| Known::new(&bytes));
     }
 
     fn explain_copy(&mut self, path: &Path, unsupported: &[&'static str]) {
@@ -2139,6 +2162,7 @@ impl App {
                 self.recent.add_file(&path);
                 self.wrote(&path);
                 self.project.path = Some(path);
+                self.project.preview = None;
                 true
             }
             Err(e) => {

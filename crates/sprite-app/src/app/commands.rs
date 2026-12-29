@@ -444,6 +444,7 @@ const MOUSE: &[(&str, &str)] = &[
     ("Zoom", "Wheel, pinch"),
     ("Close a tab", "Middle-click"),
     ("Rename a layer", "Double-click"),
+    ("Keep a file from the list open", "Double-click it or its tab"),
     ("Select several layers", SEVERAL),
     ("Show only one layer", "Alt click its eye"),
 ];

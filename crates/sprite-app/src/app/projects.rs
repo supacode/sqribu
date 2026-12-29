@@ -27,7 +27,7 @@ use super::{
 };
 use crate::{
     canvas::Canvas,
-    widgets::{icon_button, paint_icon},
+    widgets::{clicked_twice, icon_button, paint_icon},
 };
 
 const UNTITLED: &str = "Untitled";
@@ -35,6 +35,14 @@ const UNTITLED: &str = "Untitled";
 const NAME_WIDTH: f32 = 180.0;
 const TAB_PADDING: f32 = 12.0;
 const CLOSE_SIZE: f32 = 20.0;
+
+/// A file that is only being looked at. The next one takes its place.
+pub(super) struct Preview {
+    pub(super) file: PathBuf,
+    /// What it uses that would not be kept, which makes the sprite a copy. That
+    /// is explained once it is more than a preview.
+    pub(super) unsupported: Vec<&'static str>,
+}
 
 /// An open sprite, with everything that is remembered while another one shows.
 pub(super) struct Project {
@@ -49,6 +57,8 @@ pub(super) struct Project {
     /// Whether it was only made because there has to be one. Opening something
     /// else takes its place, unless it has been drawn on.
     placeholder: bool,
+    /// Until it is kept open.
+    pub(super) preview: Option<Preview>,
     pub(super) canvas: Canvas,
     pub(super) thumbnails: Thumbnails,
     /// The tile that gets placed on tilemaps.
@@ -91,6 +101,7 @@ impl Project {
             known: None,
             name,
             placeholder: false,
+            preview: None,
             thumbnails: Thumbnails::default(),
             tile: Tile::EMPTY,
             atlas: Atlas::default(),
@@ -127,6 +138,11 @@ impl Project {
         name.map_or(self.name.clone(), |n| n.to_string_lossy().into_owned())
     }
 
+    /// The file that it shows. Unlike the path, copies in a preview have one too.
+    pub(super) fn file(&self) -> Option<&PathBuf> {
+        self.path.as_ref().or(self.preview.as_ref().map(|preview| &preview.file))
+    }
+
     pub(super) fn id(&self) -> u64 {
         self.id
     }
@@ -153,6 +169,7 @@ impl Project {
 #[derive(Clone)]
 pub(super) enum TabAction {
     Select(usize),
+    KeepOpen(usize),
     Close(usize),
     CloseOthers(usize),
     CloseAfter(usize),
@@ -171,6 +188,40 @@ impl App {
     /// The position of the showing sprite's tab.
     pub fn active_project(&self) -> usize {
         self.position
+    }
+
+    /// The position of the tab that the next file from the list would replace.
+    pub fn preview_tab(&self) -> Option<usize> {
+        (0..self.project_count()).find(|index| self.project_at(*index).preview.is_some())
+    }
+
+    /// Makes the showing sprite's tab one that stays.
+    pub(super) fn keep_open(&mut self) {
+        let Some(preview) = self.project.preview.take() else {
+            return;
+        };
+        self.recent.add_file(&preview.file);
+        if !preview.unsupported.is_empty() {
+            self.explain_copy(&preview.file, &preview.unsupported);
+        }
+    }
+
+    /// Puts a preview where the one before was, or in a new tab.
+    pub(super) fn show_preview(&mut self, sprite: Sprite, path: Option<PathBuf>, name: Option<String>, preview: Preview) {
+        // Changes are never replaced.
+        for project in self.projects_mut().filter(|project| project.doc.is_modified()) {
+            project.preview = None;
+        }
+        if let Some(index) = self.preview_tab() {
+            self.select_project(index);
+            // The new one goes to the end, and from there to where this was.
+            self.add_project(sprite, path, name);
+            self.others.remove(index);
+            self.position = index;
+        } else {
+            self.add_project(sprite, path, name);
+        }
+        self.project.preview = Some(preview);
     }
 
     /// The project of a tab.
@@ -319,7 +370,7 @@ impl App {
             other == path
                 || matches!((other.canonicalize(), path.canonicalize()), (Ok(a), Ok(b)) if a == b)
         };
-        (0..self.project_count()).find(|i| self.project_at(*i).path.as_ref().is_some_and(same))
+        (0..self.project_count()).find(|i| self.project_at(*i).file().is_some_and(same))
     }
 
     /// The tabs of a file or of everything in a folder, with where in it.
@@ -334,7 +385,7 @@ impl App {
             Some(rest.strip_prefix(real.as_ref()?).ok()?.to_owned())
         };
         let all = (0..self.project_count()).map(|index| self.project_at(index));
-        all.filter_map(|p| Some((p.id, inside(p.path.as_deref()?)?))).collect()
+        all.filter_map(|p| Some((p.id, inside(p.file()?)?))).collect()
     }
 
     fn projects_mut(&mut self) -> impl Iterator<Item = &mut Project> {
@@ -345,7 +396,14 @@ impl App {
     pub(super) fn move_tabs(&mut self, tabs: &[(u64, PathBuf)], to: &Path) {
         for project in self.projects_mut() {
             if let Some((_, rest)) = tabs.iter().find(|(id, _)| *id == project.id) {
-                project.path = Some(super::files::join(to, rest));
+                let path = super::files::join(to, rest);
+                if let Some(preview) = &mut project.preview {
+                    preview.file.clone_from(&path);
+                }
+                // Copies stay without one.
+                if project.path.is_some() {
+                    project.path = Some(path);
+                }
             }
         }
     }
@@ -364,12 +422,13 @@ impl App {
             if gone(project) && project.doc.is_modified() {
                 project.name = project.file_name();
                 project.path = None;
+                project.preview = None;
             }
         }
         let all = 0..self.project_count();
         let unchanged = all.filter(|index| {
             let project = self.project_at(*index);
-            gone(project) && project.path.is_some()
+            gone(project) && project.file().is_some()
         });
         self.close_tabs(unchanged.collect::<Vec<_>>());
     }
@@ -403,6 +462,10 @@ impl App {
     pub(super) fn run_on_tab(&mut self, action: TabAction) -> Option<Command> {
         match action {
             TabAction::Select(index) => self.select_project(index),
+            TabAction::KeepOpen(index) => {
+                self.select_project(index);
+                self.keep_open();
+            }
             TabAction::Close(index) => self.close_tabs([index]),
             TabAction::CloseOthers(index) => {
                 self.close_tabs((0..self.project_count()).filter(|tab| *tab != index));
@@ -430,11 +493,13 @@ impl App {
         let name = project.file_name();
         let modified = project.doc.is_modified();
         let path = project.path.clone();
+        let preview = project.preview.is_some();
         let id = Id::unique(("project", project.id));
 
         let color = if selected { theme::colors().text } else { theme::colors().muted };
         let mut job = LayoutJob::simple_singleline(name.clone(), FontId::proportional(13.0), color);
         job.wrap = egui::text::TextWrapping::truncate_at_width(NAME_WIDTH);
+        job.sections.iter_mut().for_each(|section| section.format.italics = preview);
         let galley = ui.painter().layout_job(job);
 
         let width = TAB_PADDING + galley.size().x + 6.0 + CLOSE_SIZE + 6.0;
@@ -472,6 +537,8 @@ impl App {
 
         if close.clicked() || response.middle_clicked() {
             *action = Some(TabAction::Close(index));
+        } else if preview && clicked_twice(&response) {
+            *action = Some(TabAction::KeepOpen(index));
         } else if response.clicked() {
             *action = Some(TabAction::Select(index));
         }
@@ -495,8 +562,12 @@ impl App {
                 }
             });
         }
-        if let Some(path) = path {
-            response.on_hover_text(path.display().to_string());
+        let mut hint = path.map_or(String::new(), |path| path.display().to_string());
+        if preview {
+            hint += "\nThe next file from the list opens here. Double-click to keep this one open.";
+        }
+        if !hint.is_empty() {
+            response.on_hover_text(hint.trim_start());
         }
         rect
     }
@@ -514,6 +585,9 @@ impl App {
         let reveal = TabAction::Reveal(path);
         menu.add(Entry::new(icon::FOLDER_OPEN, menus::REVEAL, saved, reveal));
         menu.separator();
+        if self.project_at(index).preview.is_some() {
+            menu.add(Entry::new(icon::PUSH_PIN, "Keep Open", true, TabAction::KeepOpen(index)));
+        }
         let count = self.project_count();
         menu.add(self.entry(Command::CloseTab).map(|_| TabAction::Close(index)));
         let others = TabAction::CloseOthers(index);
@@ -551,6 +625,10 @@ impl App {
             self.position += 1;
         } else if previous.is_some_and(|rect| pos.x < rect.left() + width.min(rect.width())) {
             self.position -= 1;
+        } else {
+            return;
         }
+        // Whoever gives it a place wants it to stay.
+        self.keep_open();
     }
 }
