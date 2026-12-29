@@ -14,6 +14,10 @@ use crate::widgets::{choices, color32, toggle_button, tolerance_field};
 
 /// Length of the dashes around the selection, in points.
 const DASH: f32 = 4.0;
+/// How close to them the pointer has to be to move only the edges.
+const EDGE: f32 = 3.0;
+/// How large the selection has to be on screen for that.
+const LEAST_EDGES: f32 = 24.0;
 /// Outlines with more lines than this are too busy to be of use.
 const MAX_LINES: usize = 20_000;
 
@@ -52,6 +56,8 @@ pub(super) struct MoveDrag {
     corner: (i32, i32),
     /// The layers and frames it is about.
     cels: CelRange,
+    /// Whether it is only about the edges.
+    edges: bool,
     moved: bool,
     /// Whether a copy is to be moved, until there is one.
     copies: bool,
@@ -81,13 +87,51 @@ impl App {
         let (x, y) = self.project.canvas.pixel_at(pos, self.canvas_rect);
         self.combine(modifiers) == Combine::Replace
             && self.project.corners.is_none()
-            && doc.can_draw()
+            && (doc.can_draw() || self.selection_settings.only_edges)
             && doc.selection().is_some_and(|selection| selection.contains(x, y))
+    }
+
+    /// Whether that would only move the edges.
+    fn would_move_edges(&self, pos: Pos2, modifiers: Modifiers) -> bool {
+        if self.selection_settings.only_edges {
+            return self.would_move(pos, modifiers);
+        }
+        self.selection_settings.drag_edges
+            && self.combine(modifiers) == Combine::Replace
+            && self.project.corners.is_none()
+            && self.is_on_edge(pos)
+    }
+
+    /// Whether a position is on the dashes around the selection. Small ones are
+    /// all edge, so that does not count.
+    fn is_on_edge(&self, pos: Pos2) -> bool {
+        let outline = &self.project.outline;
+        let selection = self.project.doc.selection();
+        let Some(selection) = selection.filter(|_| !self.hides_selection() && outline.lines.len() <= MAX_LINES) else {
+            return false;
+        };
+        let all = self.project.canvas.screen_rect(selection.bounds(), self.canvas_rect);
+        if all.width().min(all.height()) < LEAST_EDGES || !all.expand(EDGE).contains(pos) {
+            return false;
+        }
+        let known = outline.selection.as_ref().is_some_and(|known| Arc::ptr_eq(known, selection));
+        let place = |(x, y): (i32, i32)| {
+            self.project.canvas.screen_position((x.into(), y.into()), self.canvas_rect)
+        };
+        let near = |line: &[(i32, i32); 2]| {
+            egui::Rect::from_two_pos(place(line[0]), place(line[1])).expand(EDGE).contains(pos)
+        };
+        known && outline.lines.iter().any(near)
     }
 
     pub(super) fn select_cursor(&self, pos: Pos2, modifiers: Modifiers) -> CursorIcon {
         if let Some(cursor) = self.handle_cursor(pos) {
             return cursor;
+        }
+        match &self.drag {
+            Some(Drag::Move(MoveDrag { edges: true, .. })) => return CursorIcon::Grabbing,
+            None if self.would_move_edges(pos, modifiers) => return CursorIcon::Grab,
+            _ => {}
         }
         let moving = match &self.drag {
             Some(drag) => matches!(drag, Drag::Move(_)),
@@ -107,15 +151,17 @@ impl App {
         }
         let from = self.cell_at(pos);
         let doc = &self.project.doc;
-        if self.would_move(pos, modifiers)
+        let edges = self.would_move_edges(pos, modifiers);
+        if (edges || self.would_move(pos, modifiers))
             && let Some(corner) = doc.selected_corner()
         {
             return Some(Drag::Move(MoveDrag {
                 from,
                 corner,
                 cels: self.selected_cels(),
+                edges,
                 moved: false,
-                copies: modifiers.command,
+                copies: modifiers.command && !edges,
             }));
         }
         let how = self.combine(modifiers);
@@ -227,7 +273,9 @@ impl App {
             let by = if even { straight(by) } else { by };
             let corner = (drag.corner.0 + by.0, drag.corner.1 + by.1);
             let corner = grid.map_or(corner, |grid| grid.closest(corner));
-            if drag.copies {
+            if drag.edges {
+                doc.move_edges(corner);
+            } else if drag.copies {
                 drag.copies = !doc.move_copy(corner);
             } else {
                 doc.move_selected(corner);
@@ -287,22 +335,25 @@ impl App {
                 self.combine = how;
             }
         }
+        // In front of what comes and goes with these settings.
+        self.selection_settings_button(ui);
         ui.add_space(12.0);
         ui.spacing_mut().item_spacing.x = 8.0;
+        let only_edges = self.selection_settings.only_edges;
         if self.tool != Tool::Wand
             && self.project.corners.is_none()
+            && !only_edges
             && let Some(placement) = self.project.doc.placement()
         {
             return self.placement_options(ui, &placement);
         }
         if self.tool != Tool::Wand {
-            if self.project.corners.is_none() {
-                self.selection_settings_button(ui);
-            }
             let hint = match self.tool {
+                Tool::Lasso if only_edges => "Drag around what to select, or inside the selection to move its edges",
                 Tool::Lasso => "Drag around what to select, or inside the selection to move it",
                 Tool::PolygonLasso if self.project.corners.is_some() => CORNERS_HINT,
                 Tool::PolygonLasso => "Click the corners of what to select",
+                _ if only_edges => "Drag to select, or inside the selection to move its edges",
                 _ => "Drag to select, or inside the selection to move it. Double-click for a cell of the grid",
             };
             super::tool_hint(ui, hint);
@@ -314,7 +365,6 @@ impl App {
         }
         crate::widgets::check_box(ui, &mut self.connected, "Connected")
             .on_hover_text("Only what touches, instead of everything that looks the same");
-        self.selection_settings_button(ui);
     }
 
     /// Dashes that move along the edges of what is selected.

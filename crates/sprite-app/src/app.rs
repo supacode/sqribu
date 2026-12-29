@@ -1984,6 +1984,8 @@ impl App {
                 self.project.playback = None;
                 if self.tool == Tool::Move {
                     self.nudge_artwork((x, y));
+                } else if self.selection_settings.only_edges {
+                    self.project.doc.nudge_edges((x, y));
                 } else {
                     self.project.doc.nudge((x, y));
                 }

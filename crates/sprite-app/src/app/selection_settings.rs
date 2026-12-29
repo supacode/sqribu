@@ -17,6 +17,12 @@ pub(super) struct SelectionSettings {
     opaque: bool,
     /// The same for the color of the background, on that.
     opaque_background: bool,
+    /// Whether dragging the dashes themselves leaves the artwork alone.
+    pub(super) drag_edges: bool,
+    /// Whether to leave it alone in any case. That is over with the next start, as
+    /// it would be a surprise then.
+    #[serde(skip)]
+    pub(super) only_edges: bool,
 }
 
 impl Default for SelectionSettings {
@@ -25,6 +31,8 @@ impl Default for SelectionSettings {
         Self {
             opaque: layers,
             opaque_background: background,
+            drag_edges: true,
+            only_edges: false,
         }
     }
 }
@@ -66,5 +74,10 @@ impl App {
             doc.set_opaque(settings.opaque());
             doc.cover_again();
         }
+        ui.add_space(4.0);
+        let hint = "Move the selection with the pointer or the arrow keys, but not what is in it";
+        switch_row(ui, &mut settings.only_edges, "Move only the edges").on_hover_text(hint);
+        let hint = "Dragging the dashes around the selection moves them, but not what is in it";
+        switch_row(ui, &mut settings.drag_edges, "Drag the edges on their own").on_hover_text(hint);
     }
 }

@@ -4385,6 +4385,57 @@ fn what_is_moved_can_cover_with_empty_pixels() {
 }
 
 #[test]
+fn moving_only_the_edges_of_the_selection() {
+    let mut harness = harness();
+    stroke(&mut harness, (8, 8), (15, 8));
+    press(&mut harness, Modifiers::NONE, Key::M);
+    stroke(&mut harness, (8, 8), (15, 15));
+    let before = app(&harness).document().sprite().clone();
+    let corner = |harness: &Harness<'_, Option<App>>| selected(harness).unwrap().0;
+    // A quarter along the left side, away from the handles.
+    let edge = |harness: &Harness<'_, Option<App>>| {
+        let (x, y) = corner(harness);
+        at(harness, x, y + 2).lerp(at(harness, x - 1, y + 1), 0.5) + Vec2::new(1.0, 0.0)
+    };
+    let by = at(&harness, 4, 3) - at(&harness, 0, 0);
+    let from = edge(&harness);
+    drag_to(&mut harness, from, from + by);
+    assert_eq!(corner(&harness), (12, 11));
+    assert_eq!(app(&harness).document().sprite(), &before);
+    // Escape puts it back, and so does undoing.
+    let from = edge(&harness);
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(from + by));
+    harness.run();
+    assert_eq!(corner(&harness), (16, 14));
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    button(&mut harness, from + by, false);
+    assert_eq!(corner(&harness), (12, 11));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(corner(&harness), (8, 8));
+
+    // With the switch for that, dragging anywhere and the arrow keys do it, too.
+    click(&mut harness, "More selection settings");
+    click(&mut harness, "Move only the edges");
+    close_popup(&mut harness);
+    stroke(&mut harness, (12, 12), (14, 12));
+    press(&mut harness, Modifiers::NONE, Key::ArrowDown);
+    assert_eq!(corner(&harness), (10, 9));
+    assert_eq!(app(&harness).document().sprite(), &before);
+
+    // Without either, the edges are like the rest.
+    press(&mut harness, Modifiers::NONE, Key::ArrowUp);
+    click(&mut harness, "More selection settings");
+    click(&mut harness, "Move only the edges");
+    click(&mut harness, "Drag the edges on their own");
+    close_popup(&mut harness);
+    let from = edge(&harness);
+    drag_to(&mut harness, from, from + by);
+    assert_eq!(corner(&harness), (14, 11));
+    assert!(app(&harness).document().sprite() != &before);
+}
+
+#[test]
 fn skewing_what_is_selected() {
     let mut harness = harness();
     for y in 8..16 {

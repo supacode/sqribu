@@ -367,6 +367,29 @@ impl Document {
         }
     }
 
+    /// Moves the edges of the selection, so that its corner is at a cell, and
+    /// leaves the artwork alone. Repeated calls are one undo step until the next
+    /// commit.
+    pub fn move_edges(&mut self, corner: (i32, i32)) {
+        let Some(cells) = self.selected_cells() else {
+            return;
+        };
+        let (bounds, size) = (cells.bounds(), self.cell_size());
+        let corner = self.reachable(corner, bounds);
+        if corner != (bounds.x, bounds.y) {
+            self.select(Some(cells.at(corner).scaled(size)));
+        }
+    }
+
+    /// Moves the edges by a number of cells, as one undo step.
+    pub fn nudge_edges(&mut self, (x, y): (i32, i32)) {
+        self.commit();
+        if let Some(corner) = self.selected_corner() {
+            self.move_edges((corner.0 + x, corner.1 + y));
+            self.commit();
+        }
+    }
+
     pub fn can_transform(&self, transform: Transform) -> bool {
         // Turning tiles that are not square would leave holes. Pixels of a
         // tilemap can be turned if they are selected.
@@ -895,5 +918,42 @@ mod tests {
         assert!(!doc.places_tiles());
         assert_eq!((at(&doc, 4, 1), at(&doc, 5, 2)), (RED, TRANSPARENT));
         assert_eq!(at(&doc, 1, 1), BLUE);
+    }
+
+    #[test]
+    fn moving_only_the_edges() {
+        let mut doc = Document::new(8, 8);
+        doc.stamp(1, 1, 1, RED);
+        doc.stamp(5, 1, 1, RED);
+        doc.commit();
+        let before = doc.sprite().clone();
+        doc.select(doc.rectangle((0, 0), (2, 2)));
+        doc.commit();
+        let bounds = |doc: &Document| doc.selection().map(|now| (now.bounds().x, now.bounds().y));
+        doc.move_edges((2, 3));
+        doc.move_edges((4, 0));
+        assert_eq!((bounds(&doc), doc.sprite()), (Some((4, 0)), &before));
+        doc.cancel_move();
+        assert_eq!(bounds(&doc), Some((0, 0)));
+        doc.nudge_edges((4, 0));
+        // It takes what is there now, and that is still there afterwards.
+        doc.nudge((0, 1));
+        assert_eq!(doc.sprite().pixel_at(0, 0, 5, 2), Some(RED));
+        doc.nudge_edges((-4, 0));
+        doc.nudge((0, 1));
+        assert_eq!([(1, 1), (5, 2)].map(|(x, y)| doc.sprite().pixel_at(0, 0, x, y)), [Some(TRANSPARENT), Some(RED)]);
+        // Never out of reach, and also where nothing can be drawn.
+        doc.toggle_layer_locked(0);
+        doc.nudge_edges((-99, 0));
+        assert_eq!(bounds(&doc), Some((-2, 2)));
+        doc.undo();
+        assert_eq!(bounds(&doc), Some((0, 2)));
+
+        doc.toggle_layer_locked(0);
+        doc.add_tilemap(None, 4, 4);
+        doc.set_tile_mode(true);
+        doc.select(doc.rectangle((0, 0), (0, 0)));
+        doc.nudge_edges((1, 1));
+        assert_eq!(bounds(&doc), Some((4, 4)));
     }
 }
