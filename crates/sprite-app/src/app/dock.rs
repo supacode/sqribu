@@ -83,6 +83,19 @@ impl App {
         }
     }
 
+    /// Chooses the next tool, of those that share a button or of the buttons.
+    pub(super) fn step_tool(&mut self, forward: bool, same_button: bool) {
+        let Some(group) = GROUPS.iter().position(|tools| tools.contains(&self.tool)) else {
+            return;
+        };
+        self.dock.shown[group] = self.tool;
+        let tools = if same_button { GROUPS[group] } else { &self.dock.shown[..] };
+        let at = tools.iter().position(|tool| *tool == self.tool).unwrap_or(0);
+        let by = if forward { 1 } else { tools.len() - 1 };
+        self.tool = tools[(at + by) % tools.len()];
+        self.brushes.taking = false;
+    }
+
     pub(super) fn dock(&mut self, ui: &Ui) {
         // Keys choose tools too. A borrowed one goes back soon.
         if self.borrowed.is_none()

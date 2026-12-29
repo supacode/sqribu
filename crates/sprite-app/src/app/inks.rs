@@ -112,6 +112,22 @@ impl App {
         self.tool == Tool::Eraser && secondary && !self.project.doc.places_tiles()
     }
 
+    /// Goes to the next ink of the list, if there is one and the tool has any.
+    pub(super) fn step_ink(&mut self, down: bool) {
+        let at = Kind::ALL.iter().position(|kind| *kind == self.ink.kind).unwrap_or(0);
+        let next = if down { Some(at + 1) } else { at.checked_sub(1) };
+        if let Some(kind) = next.and_then(|next| Kind::ALL.get(next)).filter(|_| self.uses_ink()) {
+            self.ink.kind = *kind;
+        }
+    }
+
+    /// Changes how strong the ink is, in percent.
+    pub(super) fn change_ink_opacity(&mut self, by: i32) {
+        if self.uses_ink() {
+            self.ink.opacity = (i32::from(self.ink.opacity) + by).clamp(1, 100) as u8;
+        }
+    }
+
     /// What drawing with a button does.
     pub(super) fn ink_for(&self, secondary: bool) -> Ink {
         let part = |percent: u8| (u32::from(percent) * 255 / 100) as u8;

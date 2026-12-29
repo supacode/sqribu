@@ -2,6 +2,7 @@
 //! Below are opacity and hex.
 
 mod normals;
+mod parts;
 mod shade;
 mod sliders;
 mod spectrum;
@@ -14,6 +15,7 @@ use eframe::egui::{
 };
 use sprite_core::Color;
 
+pub use parts::Part;
 use shade::{Shade, from_hsv};
 use view::{Mode, View};
 
