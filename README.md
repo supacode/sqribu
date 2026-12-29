@@ -778,6 +778,10 @@ turned off and removed.
   changes nothing.
 - They are in the `extensions` folder next to the app's settings. Folders with a `package.json` that you
   put there yourself work as well, from the next start on.
+- Palettes are among the palette presets, and patterns for dithering are in the dialog for converting
+  to indexed color. Scripts find both by their names.
+- Shortcuts work until you give other ones to those commands in the list of shortcuts. Those for
+  certain moments only, and for the mouse, are left out.
 
 ## Command line
 

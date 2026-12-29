@@ -50,6 +50,16 @@ pub(crate) fn read_pattern(path: &Path) -> Result<DitherMatrix, String> {
     DitherMatrix::from_sprite(&sprite).ok_or_else(|| "All pixels of the image are the same.".into())
 }
 
+impl OwnPattern {
+    pub(super) fn new(name: &str, matrix: DitherMatrix) -> Self {
+        Self { name: name.to_owned(), matrix }
+    }
+
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+}
+
 impl App {
     /// Uses an image as the pattern for mixing colors.
     pub fn load_dither_pattern(&mut self, path: &Path) -> Result<(), String> {

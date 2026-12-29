@@ -42,7 +42,7 @@ fn listed(names: &ColorNames) -> Vec<(usize, String)> {
 pub(super) struct PaletteChoice {
     /// One from a file. Otherwise there is a list to choose from.
     loaded: Option<OwnPreset>,
-    /// Position in the list, with the user's own ones first.
+    /// Position in the list, with the user's own ones first and then those of extensions.
     selected: usize,
     /// Whether indexed artwork keeps its positions in the palette.
     keep_positions: bool,
@@ -210,10 +210,14 @@ impl App {
         let (confirm, cancel) = dialog_buttons(ui, "Use Palette", enter);
         if confirm || accept {
             let own = choice.loaded.as_ref().or(self.presets.get(choice.selected));
-            let (colors, names) = match own {
-                Some(own) => (own.colors.clone(), own.names.iter().cloned().collect()),
-                None => {
-                    let preset = &PRESETS[choice.selected - self.presets.len()];
+            let others = self.extensions.palettes();
+            // Not one of the user's own.
+            let place = choice.selected.saturating_sub(self.presets.len());
+            let (colors, names) = match (own, others.get(place)) {
+                (Some(own), _) => (own.colors.clone(), own.names.iter().cloned().collect()),
+                (None, Some(other)) => (other.colors.clone(), other.names.clone()),
+                (None, None) => {
+                    let preset = &PRESETS[place - others.len()];
                     (preset.colors.to_vec(), preset.color_names())
                 }
             };
@@ -232,7 +236,8 @@ impl App {
             ui.spacing_mut().item_spacing.y = 2.0;
             let own = self.presets.iter().map(|own| (own.name.as_str(), "", &own.colors[..]));
             let ours = PRESETS.iter().map(|preset| (preset.name, preset.author, preset.colors));
-            for (index, (name, author, colors)) in own.chain(ours).enumerate() {
+            let others = self.extensions.palettes().iter().map(|other| (other.id.as_str(), other.from.as_str(), &other.colors[..]));
+            for (index, (name, author, colors)) in own.chain(others).chain(ours).enumerate() {
                 // Leaves room for the scroll bar.
                 let size = vec2(ui.available_width() - 14.0, ROW);
                 let (rect, response) = ui.allocate_exact_size(size, Sense::click());
@@ -308,13 +313,16 @@ impl App {
         }
     }
 
-    /// One of the presets by its name, or the default palette.
+    /// One of the presets by its name, one of an extension, or the default palette.
     pub(super) fn preset(&self, name: &str) -> Option<(Vec<Color>, ColorNames)> {
         if let Some(own) = self.presets.iter().find(|own| own.name == name) {
             return Some((own.colors.clone(), own.names.iter().cloned().collect()));
         }
         if name == "default" {
             return Some((self.default_palette.clone(), ColorNames::default()));
+        }
+        if let Some(other) = self.extensions.palettes().iter().find(|other| other.id == name) {
+            return Some((other.colors.clone(), other.names.clone()));
         }
         let preset = PRESETS.iter().find(|preset| preset.name.eq_ignore_ascii_case(name))?;
         Some((preset.colors.to_vec(), preset.color_names()))

@@ -24,11 +24,21 @@ pub(super) struct Keymap {
     changes: Changes,
     /// The names of the scripts, by their places.
     scripts: Vec<String>,
+    /// Those of extensions. They count until the user changes something.
+    extra: Vec<ExtraKey>,
+}
+
+/// A shortcut that an extension gives to a command, or takes away from it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct ExtraKey {
+    pub(super) command: Command,
+    pub(super) keys: KeyboardShortcut,
+    pub(super) removed: bool,
 }
 
 impl Default for Keymap {
     fn default() -> Self {
-        let mut keymap = Self { bindings: Vec::new(), changes: Changes::new(), scripts: Vec::new() };
+        let mut keymap = Self { bindings: Vec::new(), changes: Changes::new(), scripts: Vec::new(), extra: Vec::new() };
         keymap.resolve(&[]);
         keymap
     }
@@ -221,6 +231,22 @@ impl Keymap {
         }
     }
 
+    /// The shortcuts that a command has as long as the user changes nothing. What
+    /// extensions give to one command is taken away from the others.
+    fn basic(&self, command: Command) -> Vec<KeyboardShortcut> {
+        let mut keys = usual(command).to_vec();
+        for extra in &self.extra {
+            let is_own = extra.command == command;
+            if is_own || !extra.removed {
+                keys.retain(|key| pressed_for(key) != pressed_for(&extra.keys));
+            }
+            if is_own && !extra.removed {
+                keys.push(extra.keys);
+            }
+        }
+        keys
+    }
+
     /// Works out all shortcuts. Changes count for commands that are `known` or
     /// have a usual shortcut.
     fn resolve(&mut self, known: &[Command]) {
@@ -229,12 +255,10 @@ impl Keymap {
             Some(keys.iter().filter_map(|text| decode(text)).collect::<Vec<_>>())
         };
         let mut all: Vec<_> =
-            bindings().map(|(command, keys)| (*command, changed(*command).unwrap_or_else(|| keys.to_vec()))).collect();
+            bindings().map(|(command, _)| (*command, changed(*command).unwrap_or_else(|| self.basic(*command)))).collect();
         for command in known {
-            if all.iter().all(|(other, _)| other != command)
-                && let Some(keys) = changed(*command)
-            {
-                all.push((*command, keys));
+            if all.iter().all(|(other, _)| other != command) {
+                all.push((*command, changed(*command).unwrap_or_else(|| self.basic(*command))));
             }
         }
         all.retain(|(_, keys)| !keys.is_empty());
@@ -281,7 +305,7 @@ impl Keymap {
     /// Gives a command other shortcuts, without looking at those of others.
     fn set(&mut self, command: Command, keys: &[KeyboardShortcut]) {
         let pressed = |keys: &[KeyboardShortcut]| keys.iter().map(pressed_for).collect::<Vec<_>>();
-        if pressed(keys) == pressed(usual(command)) {
+        if pressed(keys) == pressed(&self.basic(command)) {
             self.changes.remove(&self.id(command));
         } else {
             self.changes.insert(self.id(command), keys.iter().map(encode).collect());
@@ -308,8 +332,8 @@ impl Keymap {
 
 /// Reads a file with shortcuts. Returns the changes and what made no sense, or
 /// `None` if nothing did.
-fn read(text: &str, known: &[Command], scripts: &[String]) -> Option<(Keymap, Vec<String>)> {
-    let mut keymap = Keymap { scripts: scripts.to_vec(), ..Keymap::default() };
+fn read(text: &str, known: &[Command], now: &Keymap) -> Option<(Keymap, Vec<String>)> {
+    let mut keymap = Keymap { scripts: now.scripts.clone(), extra: now.extra.clone(), ..Keymap::default() };
     let mut problems = Vec::new();
     let mut any = false;
     let lines = text.trim_start_matches('\u{feff}').lines().map(str::trim);
@@ -383,6 +407,14 @@ impl App {
         self.resolve_shortcuts();
     }
 
+    /// Uses the shortcuts of extensions.
+    pub(super) fn use_extra_keys(&mut self, extra: Vec<ExtraKey>) {
+        if extra != self.keymap.extra {
+            self.keymap.extra = extra;
+            self.resolve_shortcuts();
+        }
+    }
+
     /// What is worth remembering of the shortcuts.
     pub(super) fn changed_shortcuts(&self) -> &Changes {
         &self.keymap.changes
@@ -434,7 +466,7 @@ impl App {
     pub fn import_shortcuts(&mut self, path: &Path) -> Result<Vec<String>, String> {
         let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
         let known: Vec<_> = self.known_commands().iter().map(|listed| listed.entry.action).collect();
-        let read = read(&String::from_utf8_lossy(&bytes), &known, &self.keymap.scripts);
+        let read = read(&String::from_utf8_lossy(&bytes), &known, &self.keymap);
         let (keymap, problems) = read.ok_or("There are no shortcuts in this file.")?;
         self.keymap = keymap;
         Ok(problems)
@@ -564,6 +596,32 @@ mod tests {
         assert!(second.import_shortcuts(&path).is_err());
         assert!(second.keymap.keys(Command::Undo).is_empty());
         assert!(second.export_shortcuts(&path.join("no folder")).is_err());
+    }
+
+    #[test]
+    fn shortcuts_of_extensions_count_until_they_are_changed() {
+        let mut app = app();
+        let undo = usual(Command::Undo)[0];
+        let give = |command, keys| ExtraKey { command, keys, removed: false };
+        let taken = ExtraKey { command: Command::Redo, keys: usual(Command::Redo)[0], removed: true };
+        app.use_extra_keys(vec![give(Command::Trim, K), give(Command::Trim, undo), taken]);
+        assert_eq!(app.keymap.keys(Command::Trim), [K, undo]);
+        assert!(!app.keymap.keys(Command::Undo).contains(&undo) && !app.keymap.is_changed(Command::Trim));
+        assert!(!app.keymap.keys(Command::Redo).contains(&taken.keys));
+
+        // The user has the last word, also after another start.
+        app.set_shortcuts(Command::Trim, &[]);
+        app.set_shortcuts(Command::Undo, &[undo]);
+        let changes = app.changed_shortcuts().clone();
+        assert_eq!(changes.len(), 2);
+        let mut next = self::app();
+        next.restore_shortcuts(changes);
+        next.use_extra_keys(app.keymap.extra.clone());
+        assert!(next.keymap.keys(Command::Trim).is_empty() && next.keymap.keys(Command::Undo) == [undo]);
+        next.reset_shortcuts(None);
+        assert_eq!(next.keymap.keys(Command::Trim), [K, undo]);
+        next.use_extra_keys(Vec::new());
+        assert!(next.keymap.keys(Command::Trim).is_empty() && next.keymap.keys(Command::Undo) == usual(Command::Undo));
     }
 
     #[test]

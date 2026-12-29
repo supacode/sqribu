@@ -175,7 +175,8 @@ impl App {
         if dialog.gray {
             self.gray_settings(ui);
         } else {
-            self.conversion_settings(ui, dialog);
+            let patterns = self.extensions.patterns();
+            self.conversion_settings(ui, dialog, &patterns);
         }
         ui.add_space(8.0);
         check_box(ui, &mut self.conversion.preview, "Show on canvas");
@@ -223,7 +224,7 @@ impl App {
         }
     }
 
-    fn conversion_settings(&mut self, ui: &mut Ui, dialog: &mut ConversionDialog) {
+    fn conversion_settings(&mut self, ui: &mut Ui, dialog: &mut ConversionDialog, patterns: &[OwnPattern]) {
         let fits = dialog.fits;
         let muted = theme::colors().muted;
         let settings = &mut self.conversion;
@@ -283,6 +284,15 @@ impl App {
                     if let Some(choice) = choices(ui, &["2 × 2", "4 × 4", "8 × 8", "Image"], selected, 6.0) {
                         settings.own = choice == DITHER_SIZES.len();
                         settings.size = DITHER_SIZES.get(choice).copied().unwrap_or(settings.size);
+                    }
+                    // Those of extensions, a few in each row.
+                    for row in patterns.chunks(3) {
+                        let own = settings.own_pattern.as_ref().filter(|_| settings.own);
+                        let selected = row.iter().position(|pattern| Some(pattern) == own);
+                        let labels: Vec<&str> = row.iter().map(OwnPattern::name).collect();
+                        if let Some(choice) = choices(ui, &labels, selected, 6.0) {
+                            (settings.own, settings.own_pattern) = (true, Some(row[choice].clone()));
+                        }
                     }
                     if settings.own {
                         settings.own_pattern_settings(ui, dialog);

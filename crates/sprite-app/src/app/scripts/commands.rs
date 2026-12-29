@@ -494,6 +494,15 @@ impl App {
 
 /// What scripts call a command of the app, if they know it.
 pub(super) fn name_of(command: Command) -> Option<&'static str> {
+    names().find(|(other, _)| *other == command).map(|(_, name)| name)
+}
+
+/// The command of the app that they call something.
+pub(super) fn named(name: &str) -> Option<Command> {
+    names().find(|(_, other)| *other == name).map(|(command, _)| command)
+}
+
+fn names() -> impl Iterator<Item = (Command, &'static str)> {
     // Those that do more for scripts than for the user.
     let others = [
         (Command::Save, "SaveFile"),
@@ -519,7 +528,7 @@ pub(super) fn name_of(command: Command) -> Option<&'static str> {
         Is(other) | Shows(other) => Some((*other, *name)),
         _ => None,
     });
-    others.into_iter().chain(own).find(|(other, _)| *other == command).map(|(_, name)| name)
+    others.into_iter().chain(own)
 }
 
 pub(super) fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {

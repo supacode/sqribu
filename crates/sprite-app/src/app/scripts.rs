@@ -289,6 +289,11 @@ impl Scripts {
     }
 }
 
+/// The command of the app that scripts know by a name.
+pub(super) fn command_named(name: &str) -> Option<super::Command> {
+    commands::named(name)
+}
+
 /// Which of two versions, such as 1.2 and 1.10-beta, comes first.
 pub(super) fn compare_versions(one: &str, other: &str) -> std::cmp::Ordering {
     ids::Version::parse(one).compare(&ids::Version::parse(other))
