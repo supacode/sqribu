@@ -76,6 +76,7 @@ mod timeline;
 mod timeline_clipboard;
 mod timeline_settings;
 mod user_data;
+mod view_tools;
 mod viewer;
 mod wheel;
 
@@ -130,6 +131,7 @@ use corners::CORNERS_HINT;
 use dimming::Dimming;
 use display::Display;
 use viewer::ViewerSettings;
+use view_tools::ZoomDrag;
 use wheel::WheelSettings;
 use dock::Dock;
 use dynamics::Dynamics;
@@ -231,10 +233,12 @@ pub enum Tool {
     Move,
     Text,
     Slice,
+    Zoom,
+    Hand,
 }
 
 impl Tool {
-    const ALL: [(Self, &str); 24] = [
+    const ALL: [(Self, &str); 26] = [
         (Self::Pencil, icon::PENCIL_SIMPLE),
         (Self::Spray, icon::SPRAY_BOTTLE),
         (Self::Eraser, icon::ERASER),
@@ -259,6 +263,8 @@ impl Tool {
         (Self::Wand, icon::MAGIC_WAND),
         (Self::Move, icon::ARROWS_OUT_CARDINAL),
         (Self::Slice, icon::BOUNDING_BOX),
+        (Self::Zoom, icon::MAGNIFYING_GLASS),
+        (Self::Hand, icon::HAND),
     ];
 
     fn icon(self) -> &'static str {
@@ -292,6 +298,8 @@ impl Tool {
             Self::Move => "Move",
             Self::Text => "Text",
             Self::Slice => "Slice",
+            Self::Zoom => "Zoom",
+            Self::Hand => "Hand",
         }
     }
 
@@ -332,6 +340,11 @@ impl Tool {
     /// Whether the brush follows the pointer.
     fn is_freehand(self) -> bool {
         matches!(self, Self::Pencil | Self::Eraser) || self.mixes()
+    }
+
+    /// Whether it only changes the view of the sprite.
+    fn views(self) -> bool {
+        matches!(self, Self::Zoom | Self::Hand)
     }
 
     /// Whether it selects pixels, which needs Alt for something else.
@@ -448,6 +461,7 @@ enum Drag {
     /// longer is for the tool.
     Undecided(Pos2),
     Pan,
+    Zoom(ZoomDrag),
     /// `drawn` says whether the last place is.
     Draw { paint: Paint, last: Dab, drawn: bool },
     Shape(ShapeDrag),
@@ -1201,7 +1215,7 @@ impl App {
             tool_hint(ui, "Drag over what to make a brush of. The right button cuts it out. Esc cancels");
             return;
         }
-        if !matches!(tool, Tool::Move | Tool::Slice) && self.project.doc.active_tileset().is_some() {
+        if !matches!(tool, Tool::Move | Tool::Slice) && !tool.views() && self.project.doc.active_tileset().is_some() {
             ui.allocate_ui_with_layout(vec2(136.0, 30.0), layout, |ui| {
                 ui.set_width(136.0);
                 self.tile_mode_switch(ui);
@@ -1251,6 +1265,7 @@ impl App {
             (Tool::Move, _) => return self.move_options(ui),
             (Tool::Text, _) => return self.text_options(ui),
             (Tool::Slice, _) => return self.slice_options(ui),
+            (Tool::Zoom | Tool::Hand, _) => return self.view_options(ui),
         };
         tool_hint(ui, hint);
     }
@@ -1563,7 +1578,7 @@ impl App {
             self.drag_canvas(ui, hovered && !popup_open);
         }
         self.type_text(ui);
-        let alt_picks = !self.tool.selects();
+        let alt_picks = self.alt_picks();
         let tool_wanted =
             ui.input(|i| (alt_picks && i.modifiers.alt) || i.key_down(Key::Space));
         self.canvas_context_menu(&response, tool_wanted || taking);
@@ -1602,6 +1617,9 @@ impl App {
             };
             if matches!(self.drag, Some(Drag::Pan)) {
                 ui.set_cursor_icon(egui::CursorIcon::Grabbing);
+            } else if let Some(cursor) = self.view_cursor(ui.input(|i| i.modifiers)) {
+                ui.set_cursor_icon(cursor);
+                self.hover = self.pixel_on_sprite(pos);
             } else if let Some(axis) = axis {
                 ui.set_cursor_icon(Self::axis_cursor(axis));
             } else {
@@ -1668,9 +1686,7 @@ impl App {
                     // The layer is hidden or locked.
                     ui.set_cursor_icon(egui::CursorIcon::NotAllowed);
                 }
-                let pixel = self.project.doc.wrap_pixel(pixel);
-                let inside = self.project.doc.sprite().contains(pixel.0, pixel.1);
-                self.hover = inside.then_some(pixel);
+                self.hover = self.pixel_on_sprite(pos);
             }
         }
         if self.shows_only_canvas() {
@@ -1678,6 +1694,13 @@ impl App {
         } else {
             self.dock(ui);
         }
+    }
+
+    /// The pixel of the sprite, or of a repetition, at a screen position.
+    fn pixel_on_sprite(&self, pos: Pos2) -> Option<(i32, i32)> {
+        let doc = &self.project.doc;
+        let (x, y) = doc.wrap_pixel(self.project.canvas.pixel_at(pos, self.canvas_rect));
+        doc.sprite().contains(x, y).then_some((x, y))
     }
 
     /// Mouse wheel and pinch zoom; trackpad scrolling pans.
@@ -1701,7 +1724,7 @@ impl App {
     }
 
     fn drag_canvas(&mut self, ui: &egui::Ui, may_start: bool) {
-        let alt_picks = !self.tool.selects();
+        let alt_picks = self.alt_picks();
         let (pressed, any_down, dragging, tool_wanted, pointer, delta) = ui.input(|i| {
             let pressed = [
                 PointerButton::Primary,
@@ -1758,6 +1781,7 @@ impl App {
                     self.project.canvas.pan_by(delta);
                 }
             }
+            Some(Drag::Zoom(zoom)) => self.drag_zoom(zoom, pos),
             Some(Drag::Pick { secondary }) => {
                 self.pick(self.exact_position(pos), *secondary);
             }
@@ -1825,6 +1849,7 @@ impl App {
         }
         self.drag = drag;
         if !any_down {
+            self.finish_zooming();
             self.finish_selecting(ui, pos);
             self.finish_taking();
             self.finish_moving();
@@ -1943,6 +1968,8 @@ impl App {
         self.name_steps_after_drag();
         if button == PointerButton::Middle || space {
             self.drag = Some(Drag::Pan);
+        } else if let Some(drag) = self.start_viewing(pos, secondary, modifiers) {
+            self.drag = Some(drag);
         } else if self.brushes.taking {
             let at = self.project.canvas.pixel_at(pos, self.canvas_rect);
             self.drag = Some(Drag::TakeBrush { from: at, to: at, cuts: secondary });

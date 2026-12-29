@@ -78,7 +78,7 @@ impl App {
     /// Whether the right button does something else than the tool would. Some
     /// tools have a use of their own for it.
     fn right_button_replaces(&self, modifiers: Modifiers) -> bool {
-        let own = matches!(self.tool, Tool::Eraser | Tool::Eyedropper | Tool::Move | Tool::Slice | Tool::Text)
+        let own = matches!(self.tool, Tool::Eraser | Tool::Eyedropper | Tool::Move | Tool::Slice | Tool::Text | Tool::Zoom)
             || self.tool.selects()
             || self.ink_kind() == Kind::Shade;
         // These go on with what has been started, or pick a color as ever.
