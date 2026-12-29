@@ -28,6 +28,15 @@ pub(super) fn whole(value: &Value) -> Option<i32> {
     }
 }
 
+/// A text, or a number as one. Nothing else is.
+pub(super) fn text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.to_string_lossy()),
+        Value::Integer(_) | Value::Number(_) => value.to_string().ok(),
+        _ => None,
+    }
+}
+
 /// The numbers in a table, by one of two names or by their place. What is missing
 /// is 0.
 fn numbers<const N: usize>(table: &Table, names: [[&str; 2]; N]) -> mlua::Result<[i32; N]> {

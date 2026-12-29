@@ -61,7 +61,7 @@ impl LayerRef {
 }
 
 /// Whether something in Lua is the same thing as this.
-fn is_same<T: PartialEq + 'static>(this: &T, other: &Value) -> bool {
+pub(super) fn is_same<T: PartialEq + 'static>(this: &T, other: &Value) -> bool {
     other.as_userdata().is_some_and(|data| data.borrow::<T>().is_ok_and(|other| *other == *this))
 }
 

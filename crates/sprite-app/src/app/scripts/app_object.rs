@@ -14,6 +14,7 @@ pub(super) struct AppObject;
 impl UserData for AppObject {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         fields.add_meta_field("__name", "App");
+        super::app_parts::fields(fields);
         for name in ["sprite", "activeSprite"] {
             fields.add_field_method_get(name, |lua, _| or_nil(lua, host::with(|app| Ok(SpriteRef::active(app)))?));
         }
