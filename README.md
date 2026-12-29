@@ -453,10 +453,11 @@ often they are made, and turns them off.
 - **Number of colors**: "Number of Colors" in the Palette menu adds black at the end of the
   palette or removes the last colors.
 - **Frames as images** (File → Export): export the current frame as PNG, JPEG, WebP, BMP, TGA,
-  QOI or ICO, with everything visible or a single layer. It can be enlarged up to 20 times, or reduced to
-  a half or less. Indexed sprites keep their palette where the format allows it, and the
-  dialog says so where it does not. JPEG has a quality to choose, and a color for what is
-  transparent.
+  QOI, ICO or PCX, with everything visible or a single layer. It can be enlarged up to 20
+  times, or reduced to a half or less. Indexed sprites keep their palette where the format
+  allows it, and the dialog says so where it does not. JPEG has a quality to choose. JPEG and
+  PCX can't be transparent, so choose a color for that. In the palette of a PCX, it takes the
+  place of the transparent entry.
 - **Series of images** (File → Export): all frames, a tag or a range, each as an image of its
   own, in the same formats and sizes. Their names follow a pattern such as
   `{title}_{tag}_{frame01}`. If some of the files are there already, Sprite says how many and

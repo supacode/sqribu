@@ -1,7 +1,7 @@
 //! Writing pictures for other programs, in more formats than sprites can be saved
 //! in, as something may get lost.
 
-use super::{ImageError, ImageFormat, Numbers, Result, ico, jpeg_writer, webp_writer};
+use super::{ImageError, ImageFormat, Numbers, Result, ico, jpeg_writer, pcx, webp_writer};
 use crate::{BlendMode, Color, ColorMode, Image, MAX_INDEXED, PixelShape, Sprite, StillScale, blend::blend, scaling::nearest, still::too_large};
 
 /// What some formats leave a choice about. Each one only looks at what it knows.
@@ -26,13 +26,13 @@ impl Default for WriteOptions {
 impl ImageFormat {
     /// Whether single pictures can be exported in it.
     pub fn can_export(self) -> bool {
-        self.can_write() || matches!(self, Self::Jpeg | Self::WebP | Self::Ico)
+        self.can_write() || matches!(self, Self::Jpeg | Self::WebP | Self::Ico | Self::Pcx)
     }
 
     /// Whether its files have no transparent pixels, so that they need a
     /// background.
     pub fn needs_background(self) -> bool {
-        matches!(self, Self::Jpeg)
+        matches!(self, Self::Jpeg | Self::Pcx)
     }
 
     /// Whether the palette of an indexed sprite with a single layer and frame
@@ -43,6 +43,8 @@ impl ImageFormat {
         };
         let fits = sprite.is_flat() && sprite.palette.len() <= MAX_INDEXED;
         match self {
+            // The background becomes part of the palette.
+            Self::Pcx => fits,
             Self::Ico => fits && ico::is_solid(&sprite.palette, transparent),
             _ => self.can_hold(sprite),
         }
@@ -65,7 +67,12 @@ impl ImageFormat {
         if let ColorMode::Indexed { transparent } = sprite.color_mode
             && self.keeps_palette(sprite)
         {
-            return ico::encode(&[ico::Drawn::numbers(&Numbers::of(sprite, transparent), transparent)?]);
+            let mut picture = Numbers::of(sprite, transparent);
+            if self == Self::Pcx {
+                picture.palette.iter_mut().for_each(|color| *color = in_front(*color, options.background));
+                return Ok(pcx::encode_numbers(&picture));
+            }
+            return ico::encode(&[ico::Drawn::numbers(&picture, transparent)?]);
         }
         let image = sprite.flatten(0);
         match self {
@@ -74,6 +81,7 @@ impl ImageFormat {
                 let solid = on_background(&image, options.background);
                 Ok(jpeg_writer::encode(solid.pixels(), solid.width(), solid.height(), options.quality))
             }
+            Self::Pcx => Ok(pcx::encode(&on_background(&image, options.background))),
             Self::WebP => webp_writer::encode(&image, options),
             _ => self.encode(&Sprite::from_image(image)),
         }
@@ -151,8 +159,13 @@ impl ImageFormat {
     }
 }
 
+/// What a color looks like with a background, that has no opacity of its own.
+fn in_front(color: Color, background: Color) -> Color {
+    let [r, g, b, _] = background;
+    blend([r, g, b, 255], color, 255, BlendMode::Normal)
+}
+
 /// With nothing transparent.
 pub(crate) fn on_background(image: &Image, background: Color) -> Image {
-    let [r, g, b, _] = background;
-    image.map(|color| blend([r, g, b, 255], color, 255, BlendMode::Normal))
+    image.map(|color| in_front(color, background))
 }

@@ -1,7 +1,7 @@
 //! PCX, of PC Paintbrush.
 
-use super::{ImageError, Picture, Result, checked, reader::Reader};
-use crate::Color;
+use super::{ImageError, Numbers, Picture, Result, checked, reader::Reader};
+use crate::{Color, Image, MAX_INDEXED};
 
 const HEADER: usize = 128;
 /// What comes before a palette with 256 colors, at the end of the file.
@@ -90,4 +90,60 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Picture> {
         _ => palette.truncate(1 << (bits * planes)),
     }
     Ok(Picture::indexed(size, &numbers, palette))
+}
+
+/// Rows in the way of the format: the same byte several times is only there once.
+/// Runs end with the row.
+fn put_row(out: &mut Vec<u8>, row: &[u8]) {
+    for run in row.chunk_by(|a, b| a == b).flat_map(|run| run.chunks(63)) {
+        // What looks like the start of a run has to be one.
+        if run.len() > 1 || run[0] >= 0xC0 {
+            out.push(0xC0 | run.len() as u8);
+        }
+        out.push(run[0]);
+    }
+}
+
+fn header(width: u32, height: u32, planes: u8) -> Vec<u8> {
+    // Version 5, with runs and 8 bits.
+    let mut out = vec![10, 5, 1, 8];
+    let [right, bottom, width, height] = [width - 1, height - 1, width, height].map(|side| side as u16);
+    // Where it is, and how large the screen is.
+    for number in [0, 0, right, bottom, width, height] {
+        out.extend(number.to_le_bytes());
+    }
+    // The palette for 16 colors is not used.
+    out.resize(65, 0);
+    out.push(planes);
+    out.extend(width.next_multiple_of(2).to_le_bytes());
+    out.extend([1, 0]);
+    out.resize(HEADER, 0);
+    out
+}
+
+/// The opacity does not matter.
+pub(super) fn encode(image: &Image) -> Vec<u8> {
+    let mut out = header(image.width(), image.height(), 3);
+    for pixels in image.pixels().chunks(image.width() as usize) {
+        for plane in 0..3 {
+            let mut row: Vec<u8> = pixels.iter().map(|color| color[plane]).collect();
+            row.resize(row.len().next_multiple_of(2), 0);
+            put_row(&mut out, &row);
+        }
+    }
+    out
+}
+
+/// The same with a palette.
+pub(super) fn encode_numbers(picture: &Numbers) -> Vec<u8> {
+    let mut out = header(picture.width, picture.height, 1);
+    for numbers in picture.numbers.chunks(picture.width as usize) {
+        let mut row = numbers.to_vec();
+        row.resize(row.len().next_multiple_of(2), 0);
+        put_row(&mut out, &row);
+    }
+    out.push(PALETTE_MARK);
+    let colors = picture.palette.iter().copied().chain(std::iter::repeat([0; 4])).take(MAX_INDEXED);
+    out.extend(colors.flat_map(|[r, g, b, _]| [r, g, b]));
+    out
 }
