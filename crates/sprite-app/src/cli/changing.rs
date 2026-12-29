@@ -2,29 +2,30 @@
 
 use std::path::Path;
 
-use sprite_core::{ColorMode, Conversion, DitherMatrix, Dithering, MAX_INDEXED, MAX_SIZE, Scaling};
+use sprite_core::{ColorMode, Conversion, DitherMatrix, Dithering, MAX_INDEXED, MAX_SIZE, Scaling, ToGray};
 
 use super::{Failure, job::{Done, Job, Opened, failure}, options::Flag, values::{choice, numbers}};
-use crate::app::palettes::read_palette;
+use crate::app::{dither_patterns::read_pattern, palettes::read_palette};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Algorithm {
     Closest,
     Ordered,
+    Opposite,
     Diffusion,
 }
 
 /// How to convert to a palette.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct Colors {
     pub(super) algorithm: Algorithm,
-    /// How wide the pattern is for ordered dithering.
-    pub(super) matrix: u32,
+    /// The pattern for all but error diffusion.
+    pub(super) matrix: DitherMatrix,
 }
 
 impl Default for Colors {
     fn default() -> Self {
-        Self { algorithm: Algorithm::Closest, matrix: 8 }
+        Self { algorithm: Algorithm::Closest, matrix: DitherMatrix::bayer(8) }
     }
 }
 
@@ -33,19 +34,30 @@ impl Colors {
         let names = [
             ("none", Algorithm::Closest),
             ("ordered", Algorithm::Ordered),
+            ("old", Algorithm::Opposite),
             ("error-diffusion", Algorithm::Diffusion),
         ];
         choice(Flag::DitheringAlgorithm, value, &names)
     }
 
-    pub(super) fn matrix(value: &str) -> Done<u32> {
-        choice(Flag::DitheringMatrix, value, &[("bayer2x2", 2), ("bayer4x4", 4), ("bayer8x8", 8)])
+    /// One of those that are built in, or an image.
+    pub(super) fn matrix(value: &str) -> Done<DitherMatrix> {
+        let size = match value {
+            "bayer2x2" => 2,
+            "bayer4x4" => 4,
+            "bayer8x8" => 8,
+            _ => return read_pattern(Path::new(value)).map_err(|e| {
+                failure(format!("--dithering-matrix can be bayer2x2, bayer4x4, bayer8x8 or an image. {value}: {e}"))
+            }),
+        };
+        Ok(DitherMatrix::bayer(size))
     }
 
-    fn dithering(self) -> Dithering {
+    fn dithering(&self) -> Dithering {
         match self.algorithm {
             Algorithm::Closest => Dithering::None,
-            Algorithm::Ordered => Dithering::Ordered(DitherMatrix::bayer(self.matrix)),
+            Algorithm::Ordered => Dithering::Ordered(self.matrix.clone()),
+            Algorithm::Opposite => Dithering::Opposite(self.matrix.clone()),
             Algorithm::Diffusion => Dithering::Diffusion(100),
         }
     }
@@ -83,6 +95,7 @@ impl Job<'_> {
     }
 
     /// Entries keep their places, so pixels of indexed sprites get other colors.
+    /// It is for all frames, also if they had different ones.
     pub(super) fn use_palette(&mut self, value: &str) -> Done {
         let open = self.all("palette")?.last_mut().expect("there is an open file");
         let (mut colors, names) = read_palette(Path::new(value)).map_err(|e| failure(format!("Could not open {value}: {e}")))?;
@@ -98,6 +111,8 @@ impl Job<'_> {
             // Entries after it would move up otherwise. No pixel uses this one.
             color[3] = 0;
         }
+        let others: Vec<usize> = (1..open.doc.sprite().frames().len()).collect();
+        open.doc.join_palette(&others);
         open.doc.set_named_palette(&colors, &names, true);
         open.has_palette = true;
         if count > MAX_INDEXED {
@@ -113,10 +128,8 @@ impl Job<'_> {
         for open in self.all("color-mode")? {
             match mode {
                 Mode::Rgb => open.doc.convert_to_rgb(),
-                Mode::Grayscale => {
-                    return Err(Failure::Usage("--color-mode grayscale is not supported. Use rgb or indexed.".into()));
-                }
-                Mode::Indexed if open.doc.sprite().color_mode() == ColorMode::Rgb => {
+                Mode::Grayscale => open.doc.convert_to_gray(ToGray::default()),
+                Mode::Indexed if !open.doc.sprite().is_indexed() => {
                     // An image has only the palette that everything starts with.
                     if !open.has_palette {
                         open.doc.palette_from_artwork(MAX_INDEXED);
@@ -196,7 +209,64 @@ mod tests {
         }
         folder.batch("@c.aseprite --color-mode rgb --save-as @d.aseprite");
         assert!(!folder.read("d.aseprite").is_indexed());
+        for pattern in ["ordered --dithering-matrix @pattern.png", "old"] {
+            folder.add("pattern.png", &pattern_of_two());
+            folder.batch(&format!("@gray.png --palette @two.hex --dithering-algorithm {pattern} --color-mode indexed --save-as @e.aseprite"));
+            assert_eq!(colors("e.aseprite"), [BLACK, WHITE], "{pattern}");
+        }
         assert!(!folder.batch("@c.aseprite --color-mode indexed --sheet @s.png").is_empty());
+    }
+
+    fn pattern_of_two() -> Document {
+        let mut doc = Document::new(2, 1);
+        doc.stamp(0, 0, 1, BLACK);
+        doc.stamp(1, 0, 1, WHITE);
+        doc.commit();
+        doc
+    }
+
+    #[test]
+    fn grayscale() {
+        let folder = Folder::new("grayscale");
+        folder.add_image("red.png", (4, 4), RED);
+        folder.batch("@red.png --color-mode grayscale --save-as @gray.aseprite --save-as @gray.png");
+        for name in ["gray.aseprite", "gray.png"] {
+            let sprite = folder.read(name);
+            let [r, g, b, a] = sprite.flatten(0).get(0, 0).unwrap();
+            assert!(sprite.is_gray() && r == g && g == b && r < 255 && a == 255, "{name}");
+        }
+        folder.batch("@gray.aseprite --color-mode indexed --save-as @indexed.aseprite");
+        let sprite = folder.read("indexed.aseprite");
+        assert!(sprite.is_indexed() && sprite.flatten(0) == folder.read("gray.aseprite").flatten(0));
+    }
+
+    #[test]
+    fn frames_with_palettes_of_their_own() {
+        let folder = Folder::new("frame-palettes");
+        let mut doc = Document::new(1, 1);
+        doc.set_palette(&[RED], false);
+        doc.convert_to_indexed();
+        doc.stamp(0, 0, 1, doc.sprite().pixel_for(RED, None));
+        doc.commit();
+        let index = doc.sprite().index_at(0, 0, 0, 0).unwrap();
+        doc.add_frame(true);
+        doc.separate_palette(&[1]);
+        doc.set_palette_color(index, BLUE);
+        doc.commit();
+        folder.add("a.aseprite", &doc);
+        let seen = |name: &str| [0, 1].map(|frame| folder.read(name).flatten(frame).get(0, 0).unwrap());
+        assert_eq!(seen("a.aseprite"), [RED, BLUE]);
+        // Every kind of file has what each frame looks like.
+        for name in ["b.gif", "b.webp", "b.flc"] {
+            folder.batch(&format!("@a.aseprite --save-as @{name}"));
+            assert_eq!(seen(name), [RED, BLUE], "{name}");
+        }
+        folder.batch("@a.aseprite --save-as @c1.png");
+        assert_eq!(folder.read("c2.png").flatten(0).get(0, 0), Some(BLUE));
+        // Another palette is for all of them.
+        std::fs::write(folder.path("white.hex"), "ffffff\n".repeat(index + 1)).unwrap();
+        folder.batch("@a.aseprite --palette @white.hex --save-as @d.aseprite");
+        assert_eq!(seen("d.aseprite"), [WHITE, WHITE]);
     }
 
     #[test]
@@ -220,10 +290,9 @@ mod tests {
         let folder = Folder::new("color-mistakes");
         folder.add("walk.aseprite", &walk());
         for (options, code, error) in [
-            ("--color-mode grayscale", 2, "--color-mode grayscale is not supported."),
             ("--color-mode cmyk", 2, "--color-mode can be rgb, indexed, grayscale, but not"),
-            ("--dithering-algorithm old", 2, "--dithering-algorithm can be none, ordered, error-diffusion, but not “old”."),
-            ("--dithering-matrix @a.png", 2, "--dithering-matrix can be"),
+            ("--dithering-algorithm new", 2, "--dithering-algorithm can be none, ordered, old, error-diffusion, but not “new”."),
+            ("--dithering-matrix @a.png", 1, "--dithering-matrix can be bayer2x2, bayer4x4, bayer8x8 or an image. @a.png: "),
             ("--shrink-to 5", 2, "--shrink-to needs 2 numbers"),
             ("--shrink-to 0,5", 2, "--shrink-to needs a width and height above 0."),
             ("--palette @none.gpl", 1, "Could not open @none.gpl: "),
