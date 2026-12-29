@@ -5,12 +5,14 @@ use std::{
     sync::Arc,
 };
 
-use crate::{CanvasError, Document, Image, MAX_FRAMES, Sprite, document::Merge};
+use crate::{Area, CanvasError, Document, Image, MAX_FRAMES, Sprite, document::Merge};
 
 #[derive(Clone, Debug)]
 struct Cel {
     image: Arc<Image>,
     opacity: u8,
+    /// Where it is, on reference layers.
+    area: Area,
 }
 
 /// What a frame has of its own, also if its cel is linked.
@@ -37,6 +39,7 @@ impl Cels {
         let cel = Cel {
             image,
             opacity: 255,
+            area: Area::default(),
         };
         Self {
             cels: vec![cel; count],
@@ -56,6 +59,14 @@ impl Cels {
 
     pub(crate) fn set_opacity(&mut self, frame: usize, opacity: u8) {
         self.cels[self.frames[frame].cel].opacity = opacity;
+    }
+
+    pub(crate) fn area(&self, frame: usize) -> Area {
+        self.cels[self.frames[frame].cel].area
+    }
+
+    pub(crate) fn set_area(&mut self, frame: usize, area: Area) {
+        self.cels[self.frames[frame].cel].area = area;
     }
 
     pub(crate) fn z_index(&self, frame: usize) -> i16 {
@@ -93,7 +104,7 @@ impl Cels {
 
     /// Gives a frame another cel of its own.
     pub(crate) fn set(&mut self, frame: usize, image: Arc<Image>, opacity: u8) {
-        let cel = Cel { image, opacity };
+        let cel = Cel { image, opacity, area: Area::default() };
         if self.is_linked(frame) {
             self.frames[frame].cel = self.cels.len();
             self.cels.push(cel);
@@ -101,6 +112,13 @@ impl Cels {
             let place = self.frames[frame].cel;
             self.cels[place] = cel;
         }
+    }
+
+    /// Gives a frame a cel of its own that is like the one of `source`.
+    fn set_copy(&mut self, frame: usize, source: usize) {
+        let area = self.area(source);
+        self.set(frame, Arc::clone(&self[source]), self.opacity(source));
+        self.set_area(frame, area);
     }
 
     /// Has a frame look just like `source`, with the same cel.
@@ -112,7 +130,7 @@ impl Cels {
 
     pub(crate) fn unlink(&mut self, frame: usize) {
         if self.is_linked(frame) {
-            self.set(frame, Arc::clone(&self[frame]), self.opacity(frame));
+            self.set_copy(frame, frame);
         }
     }
 
@@ -122,7 +140,7 @@ impl Cels {
             z_index: 0,
         };
         self.frames.insert(frame, place);
-        self.cels.push(Cel { image, opacity });
+        self.cels.push(Cel { image, opacity, area: Area::default() });
     }
 
     /// Inserts a frame linked to `source`.
@@ -161,6 +179,7 @@ impl Cels {
         self.cels.push(Cel {
             image: blank,
             opacity: 255,
+            area: Area::default(),
         });
     }
 
@@ -231,6 +250,7 @@ impl PartialEq for Cels {
                 self.first_link(frame) == other.first_link(frame)
                     && self.opacity(frame) == other.opacity(frame)
                     && self.z_index(frame) == other.z_index(frame)
+                    && self.area(frame) == other.area(frame)
                     && self[frame] == other[frame]
             })
     }
@@ -353,9 +373,20 @@ impl Document {
         !self.open_layers(range).is_empty()
     }
 
+    /// The same without the background, which is always at the bottom and solid.
+    fn arranged_layers(&self, range: &CelRange) -> Vec<usize> {
+        self.sprite().without_background(&self.open_layers(range))
+    }
+
+    /// Whether there are any cels in a range that can be fainter, or go in front
+    /// of others.
+    pub fn can_arrange_cels(&self, range: &CelRange) -> bool {
+        !self.arranged_layers(range).is_empty()
+    }
+
     /// Sets the opacity of the cels in a range, and of those linked to them.
     pub fn set_cel_opacity(&mut self, range: &CelRange, opacity: u8) {
-        let layers = self.open_layers(range);
+        let layers = self.arranged_layers(range);
         let differs = |layer: &usize| {
             let cels = &self.state.sprite.layers[*layer].cels;
             range.frames().any(|frame| cels.opacity(frame) != opacity)
@@ -422,7 +453,7 @@ impl Document {
                     if linked {
                         cels.link(frame + count, frame);
                     } else {
-                        cels.set(frame + count, Arc::clone(&cels[frame]), cels.opacity(frame));
+                        cels.set_copy(frame + count, frame);
                         cels.set_z_index(frame + count, cels.z_index(frame));
                     }
                 }
@@ -434,7 +465,8 @@ impl Document {
 
     /// Whether the cels of a range could go to `to`, a range of the same size.
     /// It may reach past the last frame, but has to start right after it at
-    /// most. Groups in the range are left out, but no cel may end up on one.
+    /// most. Groups in the range are left out, but no cel may end up on one, and
+    /// references only on layers for them.
     pub fn can_move_cels(&self, range: &CelRange, to: &CelRange, copy: bool) -> bool {
         let sprite = &self.state.sprite;
         let size = |range: &CelRange| range.moved_to(0, 0);
@@ -448,15 +480,17 @@ impl Document {
             && to.frames.1 < MAX_FRAMES
             && cels.peek().is_some()
             && cels.all(|(from, to)| {
-                let open = !sprite.layers[to].is_group() && !sprite.is_locked(to);
-                open && (copy || !sprite.is_locked(from))
+                let (source, target) = (&sprite.layers[from], &sprite.layers[to]);
+                let open = !target.is_group() && !sprite.is_locked(to);
+                open && source.is_reference() == target.is_reference() && (copy || !sprite.is_locked(from))
             })
     }
 
     /// Moves or copies the cels of a range, over what is there. Adds frames if
     /// the sprite ends before that. Links between them stay, and also those to
     /// others on the same layer, except that copies are only linked on layers
-    /// that prefer it. Artwork is cut into tiles on tilemaps, for which their
+    /// that prefer it. On the background, artwork from other layers goes on top of
+    /// what is there. Elsewhere it is cut into tiles on tilemaps, for which their
     /// tilesets may turn out too small.
     pub fn move_cels(&mut self, range: &CelRange, to: &CelRange, copy: bool) -> Result<(), CanvasError> {
         if !self.can_move_cels(range, to, copy) {
@@ -466,6 +500,7 @@ impl Document {
         let mut sprite = self.state.sprite.clone();
         sprite.extend_frames(to.frames.1 + 1, 1);
         let mut moving = Vec::new();
+        let to_frame = to.frames.0;
         for (from, to) in std::iter::zip(range.layers(), to.layers()) {
             if sprite.layers[from].is_group() {
                 continue;
@@ -479,6 +514,9 @@ impl Document {
                         cels[frame] = sprite.converted(&cels[frame], tilesets.0, tilesets.1)?;
                     }
                 }
+            }
+            if sprite.is_background(to) && from != to {
+                sprite.put_over_background(&mut cels, range.frames(), to_frame);
             }
             moving.push((from, to, cels));
         }
@@ -526,7 +564,7 @@ impl Document {
     }
 
     fn set_cel_order(&mut self, range: &CelRange, change: impl Fn(i16) -> i16) {
-        let layers = self.open_layers(range);
+        let layers = self.arranged_layers(range);
         let differs = |layer: &usize| {
             let cels = &self.state.sprite.layers[*layer].cels;
             range.frames().any(|frame| change(cels.z_index(frame)) != cels.z_index(frame))
@@ -553,6 +591,10 @@ impl Sprite {
             let last = self.frames.len();
             self.frames.push(self.frames[last - repeat].clone());
             for layer in &mut self.layers {
+                if layer.is_reference() && layer.continuous {
+                    layer.cels.insert_link(last, last - 1);
+                    continue;
+                }
                 let blank = blank_like(&layer.cels[last - 1]);
                 layer.cels.insert(last, blank, 255);
             }

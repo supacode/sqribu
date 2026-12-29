@@ -12,8 +12,8 @@ Sprites are saved as `.aseprite`, so they open in Aseprite too. PNG files can be
 opened, and saved as long as they have one layer and one frame. Any frame, or all
 of them as a sprite sheet, can be exported as PNG.
 
-Files using features Sprite does not have yet (background layers, grayscale
-color, custom properties and so on) open as a copy, which protects the original.
+Files using features Sprite does not have yet (grayscale color, custom properties
+and so on) open as a copy, which protects the original.
 
 ## Working with it
 
@@ -51,6 +51,12 @@ color, custom properties and so on) open as a copy, which protects the original.
   are. Cmd J copies what is selected to a new layer, and Cmd Shift J cuts it out.
 - **One layer at a time**: Alt-click an eye, or press Alt X, to hide all other layers.
   The same again shows those that were visible before.
+- **Background**: "Convert to Background" in the Layer menu turns a layer into one
+  without holes, below all others. Whatever is erased, moved away or added to the canvas
+  gets the right color there. It cannot be moved or blended, until it is converted back.
+- **References**: "New Reference Layer…" adds a picture (PNG or Aseprite) to go by while
+  drawing, on all frames. It keeps its own resolution and is not part of the artwork, so
+  it is not exported. With the move tool, drag it to move it and its corners to scale it.
 - **Tilemaps**: a tilemap layer is drawn on in two ways. "Pixels" changes the
   tiles themselves, everywhere they are used, and makes new ones on empty cells.
   "Tiles" places tiles from the list; the right mouse button clears them.

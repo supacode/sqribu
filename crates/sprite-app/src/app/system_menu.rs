@@ -451,6 +451,8 @@ fn symbol(icon: &str) -> &'static str {
         icon::SWATCHES => "swatchpalette",
         icon::BOOKMARK_SIMPLE => "bookmark",
         icon::IMAGE_SQUARE => "photo",
+        icon::IMAGE => "photo.on.rectangle",
+        icon::STACK_PLUS => "square.on.square",
         icon::SORT_ASCENDING => "line.3.horizontal.decrease",
         icon::ARROWS_DOWN_UP => "arrow.up.arrow.down",
         icon::RESIZE => "arrow.up.left.and.arrow.down.right",

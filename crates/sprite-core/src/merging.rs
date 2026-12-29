@@ -83,7 +83,7 @@ impl Sprite {
 
     /// The same for all frames that are `wanted`, linked where nothing differs.
     fn merged_cels(&self, wanted: impl Fn(usize) -> bool) -> Cels {
-        let visible = |layer: &usize| self.is_visible(*layer) && !self.layers[*layer].is_group();
+        let visible = |layer: &usize| self.is_visible(*layer) && self.layers[*layer].is_artwork();
         let shown: Vec<usize> = (0..self.layers.len()).filter(visible).collect();
         let blank = Arc::new(Image::new(self.width, self.height));
         let mut cels = Cels::new(blank, self.frames.len());
@@ -126,7 +126,8 @@ impl Document {
             tops.insert(0, sprite.layer_below(layer)?);
         }
         let within = sprite.with_contents(&tops);
-        let open = (0..within.len()).all(|layer| !within[layer] || !sprite.is_locked(layer));
+        let open = (0..within.len())
+            .all(|layer| !within[layer] || !(sprite.is_locked(layer) || sprite.layers[layer].is_reference()));
         (open && !tops.is_empty()).then_some(tops)
     }
 
@@ -136,7 +137,8 @@ impl Document {
 
     /// Makes one layer out of several, or of a group. A single layer goes onto
     /// the one below. The result has the name and the blend mode of the lowest
-    /// one, and is where the topmost one was. Hidden layers inside of groups are
+    /// one, and is where the topmost one was, unless that makes it the background.
+    /// Hidden layers inside of groups are
     /// left out, and gone.
     pub fn merge_layers(&mut self, layers: &[usize]) {
         let Some(tops) = self.to_merge(layers) else {
@@ -162,7 +164,8 @@ impl Document {
             ..lowest.clone()
         };
         let gone = sprite.with_contents(&tops);
-        self.replace_layers(&gone, topmost, merged);
+        let place = if merged.background { 0 } else { topmost };
+        self.replace_layers(&gone, place, merged);
     }
 
     /// Puts a layer where the topmost of some others is, instead of them.
@@ -178,9 +181,10 @@ impl Document {
     /// Whether there is more than one layer that this would merge.
     pub fn can_flatten(&self, visible_only: bool) -> bool {
         let sprite = self.sprite();
-        let shown = |layer: &usize| sprite.is_visible(*layer) && !sprite.layers[*layer].is_group();
+        let shown = |layer: &usize| sprite.is_visible(*layer) && sprite.layers[*layer].is_artwork();
         let shown = (0..sprite.layers.len()).filter(shown).count();
-        shown > 1 || (shown == 1 && !visible_only && sprite.layers.len() > 1)
+        let count = sprite.layers.iter().filter(|layer| !layer.is_reference()).count();
+        shown > 1 || (shown == 1 && !visible_only && count > 1)
     }
 
     pub fn has_hidden_layers(&self) -> bool {
@@ -189,7 +193,8 @@ impl Document {
     }
 
     /// Makes one layer that looks like the whole sprite. Hidden layers stay as
-    /// they are if it is for the visible ones only. Otherwise they are gone.
+    /// they are if it is for the visible ones only. Otherwise they are gone. With
+    /// a visible background, that is what it becomes. References always stay.
     pub fn flatten_layers(&mut self, visible_only: bool) {
         if !self.can_flatten(visible_only) {
             return;
@@ -197,15 +202,14 @@ impl Document {
         self.commit();
         let sprite = self.sprite();
         let count = sprite.layers.len();
-        let mut gone = vec![true; count];
-        if visible_only {
-            for layer in 0..count {
-                // Groups stay for what is hidden in them.
-                let empty = sprite.contents(layer).all(|inside| gone[inside]);
-                gone[layer] = sprite.is_visible(layer) && empty;
-            }
+        let mut gone = vec![false; count];
+        for layer in 0..count {
+            // Groups stay for what is left in them.
+            let empty = sprite.contents(layer).all(|inside| gone[inside]);
+            let wanted = !visible_only || sprite.is_visible(layer);
+            gone[layer] = wanted && empty && !sprite.layers[layer].is_reference();
         }
-        let shown = |layer: &usize| sprite.is_visible(*layer) && !sprite.layers[*layer].is_group();
+        let shown = |layer: &usize| sprite.is_visible(*layer) && sprite.layers[*layer].is_artwork();
         let Some(topmost) = (0..count).rev().find(shown) else {
             return;
         };
@@ -223,6 +227,11 @@ impl Document {
         flat.cels = part.merged_cels(|_| true);
         // It is alone now, or in front of what does not show.
         (0..sprite.frames.len()).for_each(|frame| flat.cels.set_z_index(frame, 0));
+        let mut place = place;
+        if sprite.has_background() && sprite.is_visible(0) {
+            (flat.background, place) = (true, 0);
+            flat.name.clone_from(&sprite.layers[0].name);
+        }
         self.replace_layers(&gone, place, flat);
     }
 
@@ -231,7 +240,7 @@ impl Document {
         let sprite = self.sprite();
         let within = sprite.with_contents(layers);
         let source = |layer: &usize| {
-            within[*layer] && !sprite.layers[*layer].is_group() && sprite.is_visible(*layer)
+            within[*layer] && sprite.layers[*layer].is_artwork() && sprite.is_visible(*layer)
         };
         (0..within.len()).filter(source).collect()
     }

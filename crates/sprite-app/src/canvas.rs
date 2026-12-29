@@ -1,10 +1,12 @@
 //! The canvas viewport: panning, zooming and drawing the sprite.
 
 use eframe::egui::{
-    self, Color32, ColorImage, Pos2, Rect, Stroke, StrokeKind, TextureHandle, TextureOptions, Vec2,
+    self, Color32, ColorImage, Pos2, Rect, Stroke, StrokeKind, TextureFilter, TextureHandle, TextureOptions, Vec2,
     pos2, vec2,
 };
-use sprite_core::{Bounds, Image, Region, Sprite, Tiled};
+use std::sync::Arc;
+
+use sprite_core::{Area, Bounds, Color, Image, Piece, Region, Sprite, Tiled};
 
 use crate::theme;
 
@@ -17,6 +19,34 @@ const TILE_GRID_FROM: f32 = 6.0;
 const CHECKER_CELL: f32 = 8.0;
 /// Textures that can go on beyond their edges, for repeating the sprite.
 const SHARP: TextureOptions = TextureOptions::NEAREST_REPEAT;
+
+/// The pixels of a texture are smaller than those on screen at times, and then
+/// some of them would be missing without mixing them.
+const PICTURE: TextureOptions = TextureOptions { minification: TextureFilter::Linear, ..TextureOptions::NEAREST };
+
+enum Shown {
+    Artwork {
+        texture: TextureHandle,
+        /// Only these layers.
+        layers: Vec<bool>,
+        /// Whether the frames around are part of it.
+        with_onion: bool,
+    },
+    Reference {
+        texture: TextureHandle,
+        area: Area,
+        opacity: u8,
+    },
+    Onion,
+}
+
+/// A picture that has been uploaded.
+struct Reference {
+    image: Arc<Image>,
+    /// If it goes by that.
+    palette: Option<Vec<Color>>,
+    texture: TextureHandle,
+}
 
 pub struct Canvas {
     /// Screen points per sprite pixel.
@@ -35,6 +65,14 @@ pub struct Canvas {
     sprite: TextureHandle,
     /// The frames around, and whether they go in front.
     onion: Option<(TextureHandle, bool)>,
+    /// The same picture if it goes right above the background, as it would not be
+    /// seen behind all of the sprite.
+    above_background: Option<Image>,
+    /// What to show instead of the sprite if there is anything in between its
+    /// layers, from bottom to top.
+    pieces: Vec<Shown>,
+    /// The pictures of the references among them.
+    references: Vec<Reference>,
     checker: TextureHandle,
 }
 
@@ -57,12 +95,16 @@ impl Canvas {
                 SHARP,
             ),
             onion: None,
+            above_background: None,
+            pieces: Vec::new(),
+            references: Vec::new(),
             checker: ctx.load_texture("checker", checker, SHARP),
         }
     }
 
     /// Redraws part of a frame, or all of it if the sprite changed size.
-    pub fn upload(&mut self, sprite: &Sprite, frame: usize, region: Region) {
+    pub fn upload(&mut self, ctx: &egui::Context, sprite: &Sprite, frame: usize, region: Region) {
+        let whole = self.size != size_of(sprite) || region == sprite.full_region();
         if self.size != size_of(sprite) || region == sprite.full_region() {
             // The view was about what is no longer there.
             self.fit_next_frame |= self.size != size_of(sprite);
@@ -74,14 +116,81 @@ impl Canvas {
             let pos = [region.x as usize, region.y as usize];
             self.sprite.set_partial(pos, image, SHARP);
         }
+        if whole {
+            return self.take_apart(ctx, sprite, frame);
+        }
+        for piece in &mut self.pieces {
+            if let Shown::Artwork { texture, layers, with_onion } = piece {
+                let onion = self.above_background.as_ref().filter(|_| *with_onion);
+                let image = flatten_piece(&sprite.with_only(layers), frame, region, onion);
+                texture.set_partial([region.x as usize, region.y as usize], to_texture(&image), SHARP);
+            }
+        }
+    }
+
+    /// Prepares what has to be painted one by one, if anything.
+    fn take_apart(&mut self, ctx: &egui::Context, sprite: &Sprite, frame: usize) {
+        self.pieces.clear();
+        let known = std::mem::take(&mut self.references);
+        let pieces = sprite.pieces(frame);
+        if pieces.len() == 1 && matches!(pieces[0], Piece::Artwork(_)) && self.above_background.is_none() {
+            return;
+        }
+        // Behind the artwork, but not behind what that is drawn on.
+        let mut onion = self.onion.as_ref().is_some_and(|(_, in_front)| !in_front);
+        for piece in pieces {
+            match piece {
+                Piece::Artwork(layers) => {
+                    let has_background = layers[0] && sprite.has_background();
+                    let more = layers.iter().skip(1).any(|shown| *shown);
+                    let with_onion = has_background && more && self.above_background.is_some();
+                    if onion && !has_background {
+                        self.pieces.push(Shown::Onion);
+                    }
+                    onion &= has_background && !with_onion;
+                    let picture = self.above_background.as_ref().filter(|_| with_onion);
+                    let only = sprite.with_only(&layers);
+                    let image = flatten_piece(&only, frame, sprite.full_region(), picture);
+                    let texture = ctx.load_texture("piece", to_texture(&image), SHARP);
+                    self.pieces.push(Shown::Artwork { texture, layers, with_onion });
+                }
+                Piece::Reference(index) => {
+                    let layer = &sprite.layers()[index];
+                    let image = layer.shared_cel(frame);
+                    let palette = sprite.is_indexed().then(|| sprite.palette().to_vec());
+                    let same = |other: &&Reference| Arc::ptr_eq(&other.image, &image) && other.palette == palette;
+                    let texture = known.iter().chain(&self.references).find(same).map(|other| other.texture.clone());
+                    let texture = texture.unwrap_or_else(|| {
+                        let colors = image.pixels().iter().flat_map(|pixel| sprite.resolve(*pixel)).collect::<Vec<u8>>();
+                        let size = [image.width() as usize, image.height() as usize];
+                        ctx.load_texture("reference", ColorImage::from_rgba_unmultiplied(size, &colors), PICTURE)
+                    });
+                    let opacity = u32::from(layer.opacity) * u32::from(layer.cel_opacity(frame)) / 255;
+                    self.references.push(Reference { image, palette, texture: texture.clone() });
+                    self.pieces.push(Shown::Reference { texture, area: layer.area(frame), opacity: opacity as u8 });
+                }
+            }
+        }
+        if onion {
+            self.pieces.push(Shown::Onion);
+        }
     }
 
     /// Has a picture of the frames around shown with the sprite, or none.
-    pub fn set_onion(&mut self, ctx: &egui::Context, image: Option<&Image>, in_front: bool) {
-        self.onion = image.map(|image| {
+    pub fn set_onion(
+        &mut self,
+        ctx: &egui::Context,
+        image: Option<Image>,
+        in_front: bool,
+        (sprite, frame): (&Sprite, usize),
+    ) {
+        self.onion = image.as_ref().map(|image| {
             let texture = ctx.load_texture("onion", to_texture(image), SHARP);
             (texture, in_front)
         });
+        let above = !in_front && sprite.has_background() && sprite.is_visible(0);
+        self.above_background = image.filter(|_| above);
+        self.take_apart(ctx, sprite, frame);
     }
 
     pub fn zoom(&self) -> f32 {
@@ -229,8 +338,28 @@ impl Canvas {
                 painter.image(texture.id(), area, unit, Color32::WHITE);
             }
         };
-        onion(false);
-        painter.image(self.sprite.id(), area, unit, Color32::WHITE);
+        if self.pieces.is_empty() {
+            onion(false);
+            painter.image(self.sprite.id(), area, unit, Color32::WHITE);
+        }
+        for piece in &self.pieces {
+            match piece {
+                Shown::Onion => onion(false),
+                Shown::Artwork { texture, .. } => {
+                    painter.image(texture.id(), area, unit, Color32::WHITE);
+                }
+                Shown::Reference { texture, area, opacity } => {
+                    let place = |x: f64, y: f64| self.screen_position((x, y), viewport);
+                    let target = Rect::from_two_pos(
+                        place(area.x, area.y),
+                        place(area.x + area.width, area.y + area.height),
+                    );
+                    let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                    let painter = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
+                    painter.image(texture.id(), target, whole, Color32::from_white_alpha(*opacity));
+                }
+            }
+        }
         onion(true);
 
         if self.zoom >= GRID_FROM_ZOOM {
@@ -286,6 +415,13 @@ fn paint_grid(
     }
     for y in first.y as i32..=last.y as i32 {
         painter.hline(visible.x_range(), corner.y + y as f32 * step.y, line);
+    }
+}
+
+fn flatten_piece(sprite: &Sprite, frame: usize, region: Region, onion: Option<&Image>) -> Image {
+    match onion {
+        Some(onion) => sprite.flatten_region_with(frame, region, onion),
+        None => sprite.flatten_region(frame, region),
     }
 }
 

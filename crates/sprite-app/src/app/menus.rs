@@ -478,6 +478,13 @@ impl App {
             };
             self.item_with(menu, icon, label, Command::ToggleGroupCollapsed);
         }
+        if !several && layer.is_reference() {
+            self.item(menu, Command::FitReference);
+        } else if !several && doc.sprite().is_background(doc.active_layer()) {
+            self.item(menu, Command::FreeBackground);
+        } else if !several && !doc.sprite().has_background() {
+            self.item(menu, Command::MakeBackground);
+        }
         menu.separator();
         let single = if layer.is_group() { "Merge Group" } else { "Merge Down" };
         self.item_as(menu, or("Merge Layers", single), Command::MergeLayers);
@@ -501,6 +508,7 @@ impl App {
     pub(super) fn new_layer_items(&self, menu: &mut Menu) {
         self.item(menu, Command::NewLayer);
         self.item(menu, Command::NewTilemap);
+        self.item(menu, Command::NewReference);
     }
 
     // The timeline.

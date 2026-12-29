@@ -66,9 +66,9 @@ impl Sprite {
 
 impl Document {
     /// Puts layers into a new group where the topmost of them is, and selects
-    /// that.
+    /// that. The background cannot be in one.
     pub fn group_layers(&mut self, layers: &[usize]) {
-        let tops = self.sprite().outermost(layers);
+        let tops = self.sprite().outermost(&self.sprite().without_background(layers));
         let Some(topmost) = tops.last().copied() else {
             return;
         };
@@ -87,6 +87,10 @@ impl Document {
             others.splice(below..below, inside.into_iter().chain([group]));
             sprite.layers = others;
         });
+    }
+
+    pub fn can_group_layers(&self, layers: &[usize]) -> bool {
+        !self.sprite().without_background(layers).is_empty()
     }
 
     pub fn group_layer(&mut self) {
@@ -116,6 +120,7 @@ impl Document {
                 let layers = &mut state.sprite.layers;
                 let mut copy = layers[start..=layer].to_vec();
                 if let Some(top) = copy.last_mut() {
+                    top.background = false;
                     top.name = copy_name(&top.name, |name| layers.iter().any(|l| l.name == name));
                 }
                 let count = copy.len();
@@ -156,15 +161,16 @@ impl Document {
 
     /// Moves layers next to each other, so that `to` other layers are below
     /// them. `level` says how many groups they should be in, as far as there is
-    /// a choice at that position. Returns where they are now.
+    /// a choice at that position. Returns where they are now. The background is
+    /// left out, and nothing goes below it.
     pub fn move_layers(&mut self, layers: &[usize], to: usize, level: u16) -> Vec<usize> {
         let sprite = self.sprite();
-        let tops = sprite.outermost(layers);
+        let tops = sprite.outermost(&sprite.without_background(layers));
         let within = sprite.with_contents(&tops);
         let others: Vec<&Layer> = std::iter::zip(&sprite.layers, &within)
             .filter_map(|(layer, within)| (!within).then_some(layer))
             .collect();
-        let to = to.min(others.len());
+        let to = to.max(usize::from(sprite.has_background())).min(others.len());
         let highest = others.get(to).map_or(0, |above| above.level + u16::from(above.is_group()));
         let lowest = to.checked_sub(1).map_or(0, |below| others[below].level);
         let level = level.max(lowest).min(highest);
@@ -240,6 +246,7 @@ impl Document {
     }
 
     pub fn set_layers_opacity(&mut self, layers: &[usize], opacity: u8) {
+        let layers = &self.sprite().without_background(layers);
         let differs = |layer: &usize| self.sprite().layers[*layer].opacity != opacity;
         if let Some(first) = layers.iter().copied().find(differs) {
             // While dragging a slider, it is the same as before.
@@ -257,6 +264,7 @@ impl Document {
     }
 
     pub fn set_layers_blend(&mut self, layers: &[usize], blend: BlendMode) {
+        let layers = &self.sprite().without_background(layers);
         if layers.iter().any(|layer| self.sprite().layers[*layer].blend != blend) {
             let groups = layers.iter().any(|layer| self.sprite().layers[*layer].is_group());
             self.edit(None, |state| {

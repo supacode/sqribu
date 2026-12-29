@@ -310,7 +310,7 @@ impl Document {
         options: &FillOptions,
         look: impl Fn(i32, i32) -> Option<Pixel>,
     ) -> Option<Selection> {
-        if self.sprite().layers()[self.active_layer()].is_group() {
+        if !self.sprite().layers()[self.active_layer()].is_artwork() {
             return None;
         }
         let target = look(at.0, at.1)?;
@@ -339,6 +339,9 @@ impl Document {
     /// Whether there is anything to copy or clear.
     pub fn has_artwork(&self) -> bool {
         let painted = |x, y| self.read(x, y).is_some_and(|pixel| pixel[3] != 0);
+        if !self.sprite().layers()[self.active_layer()].is_artwork() {
+            return false;
+        }
         match self.selected_cells() {
             Some(cells) => cells.pixels().any(|(x, y)| painted(x, y)),
             None => !self.active_cel().is_blank(),

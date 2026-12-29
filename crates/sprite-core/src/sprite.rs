@@ -27,6 +27,8 @@ pub enum LayerKind {
         /// Position in [`Sprite::tilesets`].
         tileset: usize,
     },
+    /// A picture to go by, of any size. It is not part of the artwork.
+    Reference,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,11 +46,13 @@ pub struct Layer {
     /// Whether the layer list hides this group's contents.
     pub collapsed: bool,
     /// One image per frame: sprite-sized for image layers, a grid of tiles for
-    /// tilemaps, and an unused blank for groups. Shared until drawn on, so
+    /// tilemaps, a picture with a size of its own for references, and an unused blank for groups. Shared until drawn on, so
     /// copying a frame or a whole sprite costs next to nothing.
     pub(crate) cels: Cels,
     /// Whether new frames get links to its cels, instead of copies.
     pub continuous: bool,
+    /// See [`Sprite::is_background`].
+    pub(crate) background: bool,
 }
 
 impl Layer {
@@ -133,6 +137,7 @@ impl Sprite {
                 collapsed: false,
                 cels: Cels::new(Arc::new(image), 1),
                 continuous: false,
+                background: false,
             }],
             frames: vec![Frame::default()],
             palette: palette::DEFAULT.into(),
@@ -183,6 +188,7 @@ impl Sprite {
         };
         self.frames.len() == 1
             && layer.kind == LayerKind::Image
+            && !layer.background
             && layer.visible
             && layer.opacity == 255
             && layer.cel_opacity(0) == 255
@@ -312,7 +318,7 @@ impl Sprite {
 
     /// One pixel of one layer, looking through tiles.
     pub(crate) fn pixel_at(&self, layer: usize, frame: usize, x: i32, y: i32) -> Option<Pixel> {
-        if !self.contains(x, y) {
+        if !self.contains(x, y) || self.layers[layer].is_reference() {
             return None;
         }
         let Some(tileset) = self.layers[layer].tileset() else {
@@ -340,7 +346,7 @@ impl Sprite {
     pub fn layer_at(&self, frame: usize, x: i32, y: i32) -> Option<usize> {
         let visible = self.visibility();
         self.drawing_order(frame).into_iter().rev().find(|layer| {
-            let drawn = visible[*layer] && !self.layers[*layer].is_group();
+            let drawn = visible[*layer] && self.layers[*layer].is_artwork();
             drawn && self.pixel_at(*layer, frame, x, y).is_some_and(|pixel| pixel[3] != 0)
         })
     }
@@ -374,6 +380,18 @@ impl Sprite {
     /// Like [`Self::flatten`], for the pixels where the given columns and rows
     /// meet. They must lie within the sprite.
     pub fn sample(&self, frame: usize, xs: &[u32], ys: &[u32]) -> Image {
+        self.sample_with(frame, xs, ys, None)
+    }
+
+    /// Like [`Self::flatten_region`], with a picture as large as the sprite right
+    /// above the background.
+    pub fn flatten_region_with(&self, frame: usize, region: Region, picture: &Image) -> Image {
+        let xs: Vec<u32> = (region.x..region.x + region.width).collect();
+        let ys: Vec<u32> = (region.y..region.y + region.height).collect();
+        self.sample_with(frame, &xs, &ys, Some(picture))
+    }
+
+    fn sample_with(&self, frame: usize, xs: &[u32], ys: &[u32], above_background: Option<&Image>) -> Image {
         // The picture so far, then one for each group being put together.
         // They stay `None` until something gets drawn.
         let mut pictures: Vec<Option<Vec<Color>>> = vec![None];
@@ -400,7 +418,7 @@ impl Sprite {
                 continue;
             }
             let cel = &layer.cels[frame];
-            if !visible || cel.is_blank() {
+            if !visible || cel.is_blank() || layer.is_reference() {
                 continue;
             }
             if pictures.len() <= level {
@@ -429,6 +447,13 @@ impl Sprite {
                     for (x, target) in xs.iter().zip(target) {
                         draw(target, row[*x as usize]);
                     }
+                }
+            }
+            if let Some(picture) = above_background.filter(|_| layer.background) {
+                let pixels = ys.iter().flat_map(|y| xs.iter().map(move |x| (*x as i32, *y as i32)));
+                for (target, (x, y)) in target.iter_mut().zip(pixels) {
+                    let color = picture.get(x, y).unwrap_or(TRANSPARENT);
+                    *target = blend(*target, color, 255, BlendMode::Normal);
                 }
             }
         }

@@ -19,6 +19,7 @@ mod neighbors;
 mod onion;
 mod palettes;
 mod projects;
+mod references;
 mod resize;
 mod select;
 mod slices;
@@ -56,6 +57,7 @@ use commands::Command;
 use export::{GifPreview, SheetPreview};
 use gradient::{GradientDrag, GradientOptions};
 use handles::{HandleDrag, Turning};
+use references::ReferenceDrag;
 use layers::Rename;
 use layout::{Layout, Moving, Resizing, Section};
 use menu::Menu;
@@ -299,6 +301,8 @@ enum Drag {
     Move(MoveDrag),
     /// Scaling or turning what is selected.
     Handle(HandleDrag),
+    /// Scaling a reference picture.
+    Reference(ReferenceDrag),
     Slice(SliceDrag),
     /// Marking what to make a brush of, in pixels.
     TakeBrush {
@@ -587,6 +591,7 @@ impl App {
         let ctx = ui.ctx().clone();
         // Sampled first: the click that closes a menu must not also paint.
         let popup_open = egui::Popup::is_any_open(&ctx);
+        self.project.doc.set_background_color(self.secondary.color);
 
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
             // Asking about unsaved changes may lead to closing after all.
@@ -652,7 +657,7 @@ impl App {
         let changes = self.project.doc.take_changes();
         let (sprite, frame) = (self.project.doc.sprite(), self.project.doc.active_frame());
         if let Some(region) = changes.region {
-            self.project.canvas.upload(sprite, frame, region);
+            self.project.canvas.upload(ctx, sprite, frame, region);
         }
         if changes.all_frames {
             self.project.thumbnails.update_all(ctx, sprite);
@@ -1257,6 +1262,7 @@ impl App {
         }
         self.paint_selection(ui, &painter);
         self.paint_handles(ui, &painter, hovered);
+        self.paint_reference_handles(&painter);
         self.paint_corners(ui, &painter, hovered);
 
         self.hover = None;
@@ -1279,7 +1285,7 @@ impl App {
                 if self.brushes.taking {
                     ui.set_cursor_icon(egui::CursorIcon::Crosshair);
                     self.paint_taking(&painter, pixel);
-                } else if let Some(cursor) = self.move_cursor(pos, modifiers) {
+                } else if let Some(cursor) = self.reference_cursor(pos).or_else(|| self.move_cursor(pos, modifiers)) {
                     ui.set_cursor_icon(cursor);
                 } else if self.tool.selects() {
                     ui.set_cursor_icon(self.select_cursor(pos, modifiers));
@@ -1468,6 +1474,10 @@ impl App {
                 let modifiers = ui.input(|i| i.modifiers);
                 self.drag_handle(handle, pos, modifiers);
             }
+            Some(Drag::Reference(reference)) => {
+                let modifiers = ui.input(|i| i.modifiers);
+                self.drag_reference(reference, pos, modifiers);
+            }
             Some(Drag::Slice(slice)) => self.drag_slice(slice, position),
             Some(Drag::TakeBrush { to, .. }) => *to = position,
             Some(Drag::Axis(axis)) => self.drag_axis(*axis, pos),
@@ -1507,6 +1517,9 @@ impl App {
     /// For showing what would be drawn with a button.
     fn preview_color(&self, secondary: bool) -> egui::Color32 {
         let doc = &self.project.doc;
+        if self.tool == Tool::Eraser && doc.sprite().is_background(doc.active_layer()) {
+            return color32(doc.background_color());
+        }
         if self.tool == Tool::Eraser || doc.places_tiles() || self.has_own_colors(secondary) {
             egui::Color32::from_white_alpha(90)
         } else {
@@ -1606,6 +1619,8 @@ impl App {
             self.drag = Some(Drag::TakeBrush { from: at, to: at, cuts: secondary });
         } else if let Some(axis) = self.axis_at(pos).filter(|_| !secondary && !modifiers.alt) {
             self.drag = Some(Drag::Axis(axis));
+        } else if let Some(drag) = self.grab_reference(pos) {
+            self.drag = Some(drag);
         } else if self.start_moving(pos, modifiers) {
             // It is all set.
         } else if self.tool.selects() {
@@ -1805,6 +1820,8 @@ impl App {
             Command::ExportSheet => self.ask_about_sheet(),
             Command::NewLayer => self.project.doc.add_layer(),
             Command::NewTilemap => self.new_tilemap(),
+            Command::NewReference => self.ask_for_reference(),
+            Command::FitReference => self.project.doc.fit_reference(),
             Command::RenameLayer => self.rename_layer(),
             Command::DuplicateLayer => {
                 let copies = self.project.doc.duplicate_layers(&layers);
@@ -1817,6 +1834,8 @@ impl App {
             Command::MergeLayers => self.project.doc.merge_layers(&layers),
             Command::FlattenLayers { visible_only } => self.project.doc.flatten_layers(visible_only),
             Command::SoloLayer => self.project.doc.solo_layers(&layers),
+            Command::MakeBackground => self.project.doc.make_background(layer),
+            Command::FreeBackground => self.project.doc.free_background(),
             Command::ToggleLayerVisible => {
                 let visible = self.layers_are(|layer| layer.visible);
                 self.project.doc.set_layers_visible(&layers, !visible);

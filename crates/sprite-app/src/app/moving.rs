@@ -94,7 +94,7 @@ impl App {
         }
         let doc = &self.project.doc;
         let goes = match self.layer_to_move(pos, modifiers) {
-            Some(layer) => !doc.sprite().is_locked(layer),
+            Some(layer) => !doc.sprite().is_locked(layer) && !doc.sprite().is_background(layer),
             None => doc.can_shift(&self.selected_cels()),
         };
         Some(if goes { CursorIcon::Move } else { CursorIcon::NotAllowed })
@@ -105,6 +105,10 @@ impl App {
             .on_hover_text("Moves the layer that you click on, instead of the active one");
         ui.add_space(GAP);
         let key = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
+        if self.project.doc.reference_area().is_some() {
+            tool_hint(ui, "Drag the picture to move it, and its corners to scale it. Shift stretches, Alt keeps the middle");
+            return;
+        }
         tool_hint(ui, &format!("Drag to move artwork, with Shift in a straight line. With other tools, hold {key}"));
     }
 }

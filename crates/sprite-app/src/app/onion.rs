@@ -71,7 +71,8 @@ impl App {
                 None => doc.sprite().onion_skin(frame, &skin),
             }
         });
-        self.project.canvas.set_onion(ctx, image.as_ref(), onion.in_front);
+        let shown = (doc.sprite(), doc.active_frame());
+        self.project.canvas.set_onion(ctx, image, onion.in_front, shown);
         true
     }
 

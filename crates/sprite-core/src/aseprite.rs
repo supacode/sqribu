@@ -6,7 +6,7 @@ use std::{collections::BTreeSet, error::Error, fmt, io::Read as _, io::Write, sy
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 
 use crate::{
-    BlendMode, Bounds, Color, ColorMode, Direction, Frame, Image, LABEL_COLORS, Layer, LayerKind,
+    Area, BlendMode, Bounds, Color, ColorMode, Direction, Frame, Image, LABEL_COLORS, Layer, LayerKind,
     MAX_INDEXED, MAX_SIZE, MAX_TILES, Pixel, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
     Tile, Tileset, canvas::{picture_at, picture_of}, cels::Cels, color_mode::index_pixel, slice::MAX_EXTENT,
 };
@@ -19,6 +19,7 @@ const OLD_PALETTE: u16 = 0x0004;
 const OLDER_PALETTE: u16 = 0x0011;
 const LAYER: u16 = 0x2004;
 const CEL: u16 = 0x2005;
+const CEL_EXTRA: u16 = 0x2006;
 const COLOR_PROFILE: u16 = 0x2007;
 const TAGS: u16 = 0x2018;
 const PALETTE: u16 = 0x2019;
@@ -161,6 +162,8 @@ struct Loader {
     /// For each tileset, its ID and whether tile 0 is the empty one.
     file_tilesets: Vec<(u32, bool)>,
     owner: Owner,
+    /// The layer and frame of the last cel.
+    last_cel: Option<(usize, usize)>,
     palette: Vec<Color>,
     new_palette_seen: bool,
     unsupported: BTreeSet<&'static str>,
@@ -217,6 +220,7 @@ pub fn decode_aseprite(bytes: &[u8]) -> Result<Loaded> {
         deepest: 0,
         file_tilesets: Vec::new(),
         owner: Owner::Other,
+        last_cel: None,
         palette: Vec::new(),
         new_palette_seen: false,
         unsupported: BTreeSet::new(),
@@ -268,6 +272,7 @@ impl Loader {
         match kind {
             LAYER => self.layer(&mut data)?,
             CEL => self.cel(frame, &mut data)?,
+            CEL_EXTRA => self.cel_extra(&mut data)?,
             PALETTE => self.new_palette(&mut data)?,
             OLD_PALETTE => self.old_palette(&mut data, false)?,
             OLDER_PALETTE => self.old_palette(&mut data, true)?,
@@ -300,20 +305,13 @@ impl Loader {
         let name = data.string()?;
 
         let background = flags & 8 != 0;
-        if background {
-            self.note("a background layer");
-        }
         let mut file_layer = FileLayer {
             index: None,
             background,
             tileset: None,
         };
         let kind = match kind {
-            0 if flags & 64 != 0 => {
-                self.note("reference layers");
-                self.file_layers.push(file_layer);
-                return Ok(());
-            }
+            0 if flags & 64 != 0 => LayerKind::Reference,
             0 => LayerKind::Image,
             1 => LayerKind::Group,
             2 => {
@@ -351,7 +349,7 @@ impl Loader {
         self.file_layers.push(file_layer);
         let blank = match kind {
             LayerKind::Image => Arc::clone(&self.blank),
-            LayerKind::Group => Arc::new(Image::new(1, 1)),
+            LayerKind::Group | LayerKind::Reference => Arc::new(Image::new(1, 1)),
             LayerKind::Tilemap { tileset } => self.blank_grid(tileset),
         };
         self.sprite.layers.push(Layer {
@@ -369,6 +367,7 @@ impl Loader {
             collapsed: is_group && flags & 32 != 0,
             cels: Cels::new(blank, self.sprite.frames.len()),
             continuous: flags & 16 != 0 && !is_group,
+            background,
         });
         Ok(())
     }
@@ -388,6 +387,7 @@ impl Loader {
         data.bytes(5)?;
         let layer = self.file_layers.get(layer).ok_or(AsepriteError::Damaged)?;
         let (background, tileset) = (layer.background, layer.tileset);
+        self.last_cel = layer.index.map(|layer| (layer, frame));
         let Some(layer) = layer.index else {
             return Ok(());
         };
@@ -425,12 +425,40 @@ impl Loader {
         if raw.is_empty() {
             return Ok(());
         }
+        if background && self.depth == Depth::Indexed && raw.contains(&self.transparent_index) {
+            self.note("the transparent color on a background layer");
+        }
         let pixels = raw.chunks_exact(size).map(|bytes| {
             let pixel = self.pixel(bytes, background);
             if pixel[3] == 0 { TRANSPARENT } else { pixel }
         });
         let content = Image::from_pixels(width as u32, height as u32, pixels.collect());
+        if self.sprite.layers[layer].is_reference() {
+            let cels = &mut self.sprite.layers[layer].cels;
+            // A blank one is nowhere.
+            if !content.is_blank() {
+                cels[frame] = Arc::new(content);
+                cels.set_area(frame, Area::new(x.into(), y.into(), width as f64, height as f64));
+            }
+            return Ok(());
+        }
         self.place_cel(layer, frame, (x, y), &content);
+        Ok(())
+    }
+
+    /// The exact place of the cel before, which only matters for references.
+    fn cel_extra(&mut self, data: &mut Reader<'_>) -> Result<()> {
+        let precise = data.u32()? & 1 != 0;
+        let area = [data.i32()?, data.i32()?, data.i32()?, data.i32()?];
+        let Some((layer, frame)) = self.last_cel.filter(|_| precise) else {
+            return Ok(());
+        };
+        let layer = &mut self.sprite.layers[layer];
+        if !layer.is_reference() {
+            self.note("other extra data");
+        } else if area[2] > 0 && area[3] > 0 && !layer.cels[frame].is_blank() {
+            layer.cels.set_area(frame, Area::from_file(area));
+        }
         Ok(())
     }
 
@@ -781,6 +809,13 @@ impl Loader {
         }
         layers.extend(open.into_iter().rev());
         self.sprite.layers = layers;
+        let flagged = self.sprite.layers.iter().filter(|layer| layer.background).count();
+        let proper = self.sprite.has_background() && self.sprite.has_proper_background();
+        if flagged > 0 && !(flagged == 1 && proper) {
+            // It would change if it had to follow our rules.
+            self.unsupported.insert("an unusual background layer");
+            self.sprite.layers.iter_mut().for_each(|layer| layer.background = false);
+        }
 
         if self.sprite.layers.is_empty() {
             let mut layer = Sprite::new(1, 1).layers.remove(0);
@@ -871,6 +906,15 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
             let z_index = layer.cels.z_index(index);
             let matters = opacity != 255 || z_index != 0 || layer.cels.is_linked(index);
             let tileset = layer.tileset().map(|i| &sprite.tilesets[i]);
+            if layer.is_reference() && !cel.is_blank() {
+                let area = layer.cels.area(index);
+                let corner = (area.x.floor().max(f64::from(i16::MIN)) as i32, area.y.floor().max(f64::from(i16::MIN)) as i32);
+                let link = (source != index).then_some(source);
+                let place = CelPlace { layer: position, corner, opacity, z_index, link };
+                chunks.push(cel_chunk(place, cel, None, transparent));
+                chunks.push(cel_extra_chunk(area));
+                continue;
+            }
             let whole = whole_cel(cel, tileset).or_else(|| matters.then(|| ((0, 0), Image::new(1, 1))));
             if let Some((corner, image)) = whole {
                 let link = (source != index).then_some(source);
@@ -939,11 +983,14 @@ fn layer_chunk(layer: &Layer) -> Vec<u8> {
     let mut body = Vec::new();
     let flags = u16::from(layer.visible)
         | u16::from(!layer.locked) << 1
+        // The background cannot be moved, which has a flag too.
+        | if layer.background { 4 | 8 } else { 0 }
         | u16::from(layer.continuous) << 4
-        | u16::from(layer.collapsed) << 5;
+        | u16::from(layer.collapsed) << 5
+        | u16::from(layer.is_reference()) << 6;
     put16(&mut body, flags);
     let kind = match layer.kind {
-        LayerKind::Image => 0,
+        LayerKind::Image | LayerKind::Reference => 0,
         LayerKind::Group => 1,
         LayerKind::Tilemap { .. } => 2,
     };
@@ -1062,6 +1109,15 @@ fn cel_chunk(
     }
     let body = zlib.finish().expect("writing to memory cannot fail");
     chunk(CEL, &body)
+}
+
+fn cel_extra_chunk(area: Area) -> Vec<u8> {
+    let mut body = Vec::new();
+    // It has a precise place.
+    put32(&mut body, 1);
+    body.extend(area.to_file().into_iter().flat_map(i32::to_le_bytes));
+    body.extend([0; 16]);
+    chunk(CEL_EXTRA, &body)
 }
 
 fn tileset_chunk(id: usize, tileset: &Tileset, transparent: Option<u8>) -> Vec<u8> {

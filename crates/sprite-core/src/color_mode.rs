@@ -79,12 +79,16 @@ impl Sprite {
         layers.flat_map(|l| l.cels.iter()).chain(tiles)
     }
 
-    /// Rewrites every coloured pixel. Images that were shared stay shared.
+    fn references(&self) -> impl Iterator<Item = &Arc<Image>> {
+        self.layers.iter().filter(|layer| layer.is_reference()).flat_map(|layer| layer.cels.iter())
+    }
+
+    /// Rewrites every coloured pixel, also those of references. Images that were shared stay shared.
     pub(crate) fn map_pixels(&mut self, map: impl Fn(Pixel) -> Pixel) {
         // The keys stay valid because the old images are kept alive here.
         let mut done: HashMap<*const Image, (Arc<Image>, Arc<Image>)> = HashMap::new();
         let layers = self.layers.iter_mut();
-        let layers = layers.filter(|l| l.kind == LayerKind::Image);
+        let layers = layers.filter(|l| matches!(l.kind, LayerKind::Image | LayerKind::Reference));
         let tiles = self.tilesets.iter_mut().flat_map(|t| &mut t.tiles);
         for image in layers.flat_map(|l| l.cels.iter_mut()).chain(tiles) {
             if image.is_blank() {
@@ -167,6 +171,7 @@ impl Sprite {
         };
         let colors: HashSet<Color> = self
             .pictures()
+            .chain(self.references())
             .flat_map(|image| image.sheets().flatten().copied())
             .collect();
         let pixels: HashMap<Color, Pixel> = colors
