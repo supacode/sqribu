@@ -4252,6 +4252,45 @@ fn the_history_lists_steps_and_goes_to_them() {
     assert!(section(&harness, "History").is_none());
 }
 
+#[test]
+fn steps_that_were_undone_can_stay() {
+    let mut harness = harness();
+    menu(&mut harness, "File", "Settings…");
+    click(&mut harness, "Keep steps that were undone");
+    click(&mut harness, "Done");
+    // It is kept between runs.
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut harness = self::harness();
+    harness.state_mut().as_mut().unwrap().restore(&storage);
+    harness.run();
+
+    stroke(&mut harness, (2, 2), (9, 2));
+    press(&mut harness, Modifiers::SHIFT, Key::N);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::NONE, Key::U);
+    stroke(&mut harness, (3, 3), (8, 8));
+    menu(&mut harness, "File", "Undo History");
+    let layers = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().layers().len();
+    assert_eq!((app(&harness).document().step_count(), layers(&harness)), (3, 1));
+    go_to_step(&mut harness, "New Layer");
+    assert_eq!((app(&harness).document().current_step(), layers(&harness)), (2, 2));
+    // Redo goes where it was last.
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    assert_eq!(layers(&harness), 2);
+
+    // Without the setting they go, but not before something is done.
+    menu(&mut harness, "File", "Settings…");
+    click(&mut harness, "Keep steps that were undone");
+    click(&mut harness, "Done");
+    go_to_step(&mut harness, "Rectangle");
+    assert_eq!((app(&harness).document().step_count(), layers(&harness)), (3, 1));
+    stroke(&mut harness, (12, 12), (18, 18));
+    assert_eq!(app(&harness).document().step_count(), 3);
+    assert!(!steps(&harness).iter().any(|step| step.0.contains("New Layer")));
+}
+
 /// The first and last selected pixel, and how many there are.
 fn selected(harness: &Harness<'_, Option<App>>) -> Option<((i32, i32), (i32, i32), usize)> {
     let selection = app(harness).document().selection()?;

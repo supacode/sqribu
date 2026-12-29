@@ -215,6 +215,12 @@ often they are made, and turns them off.
   steps by name. Click one to go back or forward to it; those that are undone stay in
   the list until something else is changed. A disk marks what the file has. All steps are kept,
   unless File → Settings limits the memory they take; then the oldest ones go first.
+- **Undo history with branches**: with File → Settings → Keep steps that were undone, they
+  also stay when something new is done, so every state that there was can be reached again.
+  Click a step in the undo history to go there; what differs is undone and redone on the way.
+  Redo takes the way that was used last. If there is a limit for the memory, steps on other
+  branches go first, from the end of the branch that was not used for longest. Turning the
+  setting off removes nothing until the next change.
 - **Choosing colors**: the button at the bottom of the Color section switches between a
   square, a spectrum, two wheels and sliders. The square has all tints, shades and tones of
   a hue; the hues below it can be as pale and dark as the color. The spectrum has all hues

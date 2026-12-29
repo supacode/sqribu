@@ -78,6 +78,7 @@ mod sprite_properties;
 mod steady;
 mod still;
 mod swatches;
+mod steps;
 mod symmetry;
 mod tag;
 mod taking;

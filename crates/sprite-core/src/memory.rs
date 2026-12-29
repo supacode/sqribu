@@ -1,5 +1,5 @@
 //! How much memory the undo steps take, and dropping the oldest ones when that
-//! is too much.
+//! is too much, after those of other branches.
 //!
 //! Steps share what has not changed between them, and with the sprite as it is
 //! now. So each part counts once, and only if nothing but steps has it.
@@ -8,7 +8,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use crate::{
     Document, Image, UserData,
-    document::{Edit, State, Step}, tile_notes::TileNotes,
+    document::{Edit, State}, steps::{StateId, Step}, tile_notes::TileNotes,
 };
 
 /// What a step or the current state consists of.
@@ -156,7 +156,9 @@ impl Ledger {
 
 impl Document {
     /// How many bytes the undo steps may take, or `None` for any number. The
-    /// oldest ones go if it is more, but the last one always stays.
+    /// oldest ones go if it is more, but the last one always stays. Before those,
+    /// it is the ends of branches that neither led here nor can be redone, from the
+    /// one that was not used for longest on.
     pub fn set_undo_limit(&mut self, limit: Option<usize>) {
         if limit == self.undo_limit.map(|(limit, _)| limit) {
             return;
@@ -165,19 +167,27 @@ impl Document {
         self.undo_limit = limit.map(|limit| (limit, true));
         self.ledger = limit.map(|_| {
             let mut ledger = Ledger::default();
-            self.undo.iter().chain(&self.redo).for_each(|step| ledger.add(step));
+            self.steps.iter().for_each(|step| ledger.add(step));
             ledger
         });
         self.drop_old_steps();
         // Those that were undone are the last to go.
-        while !self.redo.is_empty() && self.is_over_limit() {
-            let step = self.redo.remove(0);
-            self.forget(&step);
-            let last = self.step_count();
-            if self.saved_at.is_some_and(|saved| saved > last) {
-                self.saved_at = step.is_harmless().then_some(last);
-            }
+        while self.is_over_limit()
+            && let Some(last) = self.steps.id_at(self.steps.len())
+            && self.drop_end(last)
+        {}
+    }
+
+    /// Lets go of a step that no other one needs, if it is not the present one.
+    fn drop_end(&mut self, id: StateId) -> bool {
+        let Some(step) = self.steps.take_end(id) else {
+            return false;
+        };
+        self.forget(&step);
+        if self.saved == Some(step.id) {
+            self.saved = step.is_harmless().then_some(step.from);
         }
+        true
     }
 
     /// How many bytes the undo steps take, if there is a limit.
@@ -197,13 +207,6 @@ impl Document {
         }
     }
 
-    /// The same for one that was added.
-    pub(crate) fn remember(&mut self, step: &Step) {
-        if let Some(ledger) = &mut self.ledger {
-            ledger.add(step);
-        }
-    }
-
     /// Keeps to the limit after steps were added.
     pub(crate) fn drop_old_steps(&mut self) {
         let Some((_, unchecked)) = &mut self.undo_limit else {
@@ -212,16 +215,35 @@ impl Document {
         if !std::mem::take(unchecked) {
             return;
         }
-        while self.undo.len() > 1 && self.is_over_limit() {
-            let step = self.undo.remove(0);
-            self.forget(&step);
-            self.dropped += 1;
-            self.saved_at = match self.saved_at {
-                // The state before it is gone, but the one after may be the same.
-                Some(0) => step.is_harmless().then_some(0),
-                saved => saved.map(|saved| saved - 1),
-            };
+        if !self.is_over_limit() {
+            return;
         }
+        for id in self.steps.off_the_way() {
+            self.drop_end(id);
+            if !self.is_over_limit() {
+                return;
+            }
+        }
+        while self.is_over_limit()
+            && let Some(step) = self.steps.take_first()
+        {
+            self.forget(&step);
+            if self.saved == Some(step.from) {
+                // The state before it is gone, but the one after may be the same.
+                self.saved = step.is_harmless().then_some(step.id);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+impl Document {
+    /// Counts everything again.
+    pub(crate) fn check_accounts(&self) {
+        let mut ledger = Ledger::default();
+        self.steps.iter().for_each(|step| ledger.add(step));
+        assert_eq!(self.undo_memory(), Some(ledger.size(&self.state)));
+        assert_eq!(self.ledger.as_ref().unwrap().shared.len(), ledger.shared.len());
     }
 }
 
@@ -240,12 +262,8 @@ mod tests {
         doc
     }
 
-    /// Counts everything again.
     fn check(doc: &Document) {
-        let mut ledger = Ledger::default();
-        doc.undo.iter().chain(&doc.redo).for_each(|step| ledger.add(step));
-        assert_eq!(doc.undo_memory(), Some(ledger.size(&doc.state)));
-        assert_eq!(doc.ledger.as_ref().unwrap().shared.len(), ledger.shared.len());
+        doc.check_accounts();
     }
 
     fn whole_cel(doc: &mut Document, x: i32) {
@@ -453,5 +471,69 @@ mod tests {
         doc.go_to_step(steps - 1);
         // It still means the state without the last pixel, or the oldest one left.
         assert!(doc.active_cel().get(9, 0) == Some(crate::TRANSPARENT) || doc.current_step() == 0);
+    }
+
+    #[test]
+    fn other_branches_go_before_what_led_here() {
+        let mut doc = document();
+        doc.keep_branches(true);
+        // Two pixels, and from the first one on two branches with two each.
+        whole_cel(&mut doc, 0);
+        for branch in 0..3 {
+            doc.go_to_step(1);
+            (1..3).for_each(|x| {
+                doc.rename_layer(0, &format!("{branch} {x}"));
+                whole_cel(&mut doc, x + 4 * branch);
+            });
+        }
+        assert_eq!(doc.step_count(), 13);
+        check(&doc);
+        // The second one was there last, apart from this one.
+        doc.go_to_step(5);
+        doc.go_to_step(9);
+        doc.mark_saved();
+        doc.go_to_step(13);
+        let sprite = doc.sprite().clone();
+        // Cels that several steps have count once.
+        let all = doc.undo_memory().unwrap();
+        assert!(all > 6 * CEL && all < 8 * CEL, "{all}");
+        doc.set_undo_limit(Some(all - CEL));
+        // The first branch gets shorter from its end on.
+        let first = (0..=doc.step_count()).filter(|step| doc.steps.id_at(*step).is_some_and(|id| (2..6).contains(&id)));
+        let left = first.count();
+        assert!(left < 4 && doc.step_count() == 9 + left, "{left}");
+        assert!(doc.saved_step().is_some() && *doc.sprite() == sprite);
+        check(&doc);
+        // The saved state goes together with its branch.
+        doc.set_undo_limit(Some(3 * CEL));
+        assert!(doc.saved_step().is_none() && doc.is_modified());
+        assert_eq!((doc.step_count(), doc.current_step()), (5, 5));
+        // Only then it is the turn of the present one.
+        doc.set_undo_limit(Some(CEL));
+        assert!(doc.step_count() < 5 && *doc.sprite() == sprite);
+        check(&doc);
+        while doc.can_undo() {
+            doc.undo();
+        }
+        doc.go_to_step(usize::MAX);
+        assert!(*doc.sprite() == sprite);
+    }
+
+    #[test]
+    fn what_can_be_redone_goes_last() {
+        let mut doc = document();
+        doc.keep_branches(true);
+        (0..3).for_each(|x| whole_cel(&mut doc, x));
+        doc.go_to_step(1);
+        doc.add_layer();
+        whole_cel(&mut doc, 5);
+        doc.go_to_step(1);
+        // Now that is what Redo leads to, and the first two pixels are aside.
+        let size = doc.undo_memory().unwrap();
+        doc.set_undo_limit(Some(size - 1));
+        assert_eq!(doc.steps().collect::<Vec<_>>(), ["Draw", "Draw", "New Layer", "Draw"]);
+        doc.set_undo_limit(Some(0));
+        assert_eq!((doc.step_count(), doc.current_step()), (1, 1));
+        check(&doc);
     }
 }
