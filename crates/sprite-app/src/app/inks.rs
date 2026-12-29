@@ -31,7 +31,7 @@ impl Kind {
     const ALL: [Self; 5] =
         [Self::Simple, Self::Compose, Self::Copy, Self::LockAlpha, Self::Shade];
 
-    fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             Self::Simple => "Simple",
             Self::Compose => "Alpha Compositing",

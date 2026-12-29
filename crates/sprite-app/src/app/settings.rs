@@ -3,7 +3,7 @@
 use eframe::egui::{Align, Button, DragValue, Layout, Ui, vec2};
 use serde::{Deserialize, Serialize};
 
-use super::{App, enter_pressed, menu::Menu, theme, wheel::WheelSettings};
+use super::{App, enter_pressed, menu::Menu, theme, value_drag::DragSettings, wheel::WheelSettings};
 use crate::widgets::{choices, primary_button, stepper, switch_row};
 
 /// How much memory the undo steps of a sprite may take.
@@ -31,6 +31,7 @@ pub(super) enum SettingsPage {
     General,
     Canvas,
     Mouse,
+    Dragging,
 }
 
 /// A number with a unit behind a label. The buttons are for small numbers.
@@ -58,9 +59,9 @@ impl App {
         let enter = enter_pressed(ui.ctx());
         ui.heading("Settings");
         ui.add_space(8.0);
-        let pages = [SettingsPage::General, SettingsPage::Canvas, SettingsPage::Mouse];
+        let pages = [SettingsPage::General, SettingsPage::Canvas, SettingsPage::Mouse, SettingsPage::Dragging];
         let current = pages.iter().position(|other| other == page);
-        if let Some(chosen) = choices(ui, &["General", "Canvas", "Mouse"], current, 6.0) {
+        if let Some(chosen) = choices(ui, &["General", "Canvas", "Mouse", "Dragging"], current, 6.0) {
             *page = pages[chosen];
         }
         ui.add_space(8.0);
@@ -68,6 +69,10 @@ impl App {
             SettingsPage::General => self.general_settings(ui),
             SettingsPage::Canvas => self.canvas_settings(ui),
             SettingsPage::Mouse => self.mouse_settings(ui),
+            SettingsPage::Dragging => {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                self.value_drag_rows(ui);
+            }
         }
         ui.add_space(12.0);
         ui.horizontal(|ui| {
@@ -75,6 +80,12 @@ impl App {
                 let changed = self.wheel != WheelSettings::default();
                 if ui.add_enabled(changed, Button::new("Reset Wheel")).clicked() {
                     self.wheel = WheelSettings::default();
+                }
+            }
+            if *page == SettingsPage::Dragging {
+                let changed = self.value_drags != DragSettings::default();
+                if ui.add_enabled(changed, Button::new("Reset Dragging")).clicked() {
+                    self.value_drags = DragSettings::default();
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Min), |ui| primary_button(ui, "Done").clicked()).inner

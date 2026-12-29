@@ -129,7 +129,7 @@ impl App {
     pub(super) fn scroll_along(&mut self, ui: &Ui) {
         let fixed = matches!(
             self.drag,
-            None | Some(Drag::Undecided(_) | Drag::Pan | Drag::Zoom(_) | Drag::Pick { .. } | Drag::Axis(_))
+            None | Some(Drag::Undecided(_) | Drag::Pan | Drag::Zoom(_) | Drag::Pick { .. } | Drag::Axis(_) | Drag::Value(_))
         );
         if fixed || !self.display.edge_scroll {
             return;
