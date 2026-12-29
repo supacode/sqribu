@@ -5,9 +5,9 @@ use eframe::egui::{
     Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
-use sprite_core::{Adjustment, CelRange, Channels, Curve, Effect, HueModel};
+use sprite_core::{Adjustment, CelRange, Channels, Color, Curve, Effect, HueModel, MAX_DESPECKLE, Tiled};
 
-use super::{App, Dialog, dialog_buttons, enter_pressed, theme};
+use super::{App, Dialog, dialog_buttons, enter_pressed, neighbors::outline_settings, theme};
 use crate::{
     color_picker::ColorPicker,
     widgets::{check_box, choices, icon_button, numbers, swatch},
@@ -21,16 +21,27 @@ pub(super) enum EffectKind {
     BrightnessContrast,
     HueSaturation,
     Curve,
+    Outline,
+    Matrix,
+    Despeckle,
 }
 
 impl EffectKind {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 8] = [
         Self::ReplaceColor,
         Self::Invert,
         Self::BrightnessContrast,
         Self::HueSaturation,
         Self::Curve,
+        Self::Outline,
+        Self::Matrix,
+        Self::Despeckle,
     ];
+
+    /// Whether the pixels around one matter for its new colour.
+    pub fn looks_around(self) -> bool {
+        matches!(self, Self::Outline | Self::Matrix | Self::Despeckle)
+    }
 
     /// Its entry in the menu.
     pub fn label(self) -> &'static str {
@@ -40,6 +51,9 @@ impl EffectKind {
             Self::BrightnessContrast => "Brightness and Contrast…",
             Self::HueSaturation => "Hue and Saturation…",
             Self::Curve => "Color Curve…",
+            Self::Outline => "Outline…",
+            Self::Matrix => "Blur, Sharpen and More…",
+            Self::Despeckle => "Despeckle…",
         }
     }
 
@@ -50,6 +64,9 @@ impl EffectKind {
             Self::BrightnessContrast => "Brightness and contrast",
             Self::HueSaturation => "Hue and saturation",
             Self::Curve => "Color curve",
+            Self::Outline => "Outline",
+            Self::Matrix => "Blur, sharpen and more",
+            Self::Despeckle => "Despeckle",
         }
     }
 
@@ -60,6 +77,9 @@ impl EffectKind {
             Self::BrightnessContrast => icon::SUN_DIM,
             Self::HueSaturation => icon::SLIDERS_HORIZONTAL,
             Self::Curve => icon::CHART_LINE,
+            Self::Outline => icon::RECTANGLE_DASHED,
+            Self::Matrix => icon::DROP,
+            Self::Despeckle => icon::BROOM,
         }
     }
 }
@@ -75,12 +95,13 @@ pub(super) struct EffectDialog {
     all: bool,
     /// Whether to change the palette, in an indexed sprite.
     palette: bool,
+    tiled: Tiled,
     /// Whether the canvas shows it.
     preview: bool,
     /// What the canvas shows by now.
     shown: Option<Adjustment>,
     picker: ColorPicker,
-    /// Whether the picker is about the new colour, not the one to replace.
+    /// Whether the picker is about the second colour, such as the new one.
     picks_new: bool,
     /// The point of the curve that was used last.
     point: usize,
@@ -93,6 +114,7 @@ impl EffectDialog {
             channels: self.channels,
             cels: (!self.all).then_some(self.cels),
             palette: self.palette,
+            tiled: self.tiled,
         }
     }
 }
@@ -100,6 +122,9 @@ impl EffectDialog {
 impl App {
     pub(super) fn start_effect(&mut self, kind: EffectKind) {
         self.project.playback = None;
+        if let Some((effect, channels)) = self.neighbor_effect(kind) {
+            return self.open_effect(kind, effect, channels, false);
+        }
         let doc = &self.project.doc;
         let effect = match kind {
             EffectKind::ReplaceColor => Effect::Replace {
@@ -120,18 +145,24 @@ impl App {
                 lightness: 0,
                 alpha: 0,
             },
-            EffectKind::Curve => Effect::Curve(Curve::default()),
+            _ => Effect::Curve(Curve::default()),
         };
         // With a selection, only that is meant.
         let palette = kind != EffectKind::ReplaceColor && doc.selection().is_none();
+        let palette = palette && doc.sprite().is_indexed();
         let alpha = !matches!(kind, EffectKind::Invert | EffectKind::Curve);
+        self.open_effect(kind, effect, [true, true, true, alpha], palette);
+    }
+
+    fn open_effect(&mut self, kind: EffectKind, effect: Effect, channels: Channels, palette: bool) {
         self.dialog = Some(Dialog::Effect(Box::new(EffectDialog {
             kind,
             effect,
-            channels: [true, true, true, alpha],
+            channels,
             cels: self.selected_cels(),
             all: false,
-            palette: palette && doc.sprite().is_indexed(),
+            palette,
+            tiled: self.project.doc.tiled(),
             preview: true,
             shown: None,
             picker: ColorPicker::default(),
@@ -154,27 +185,20 @@ impl App {
         let (apply, cancel) = dialog_buttons(ui, "Apply", enter);
         if apply {
             self.project.doc.adjust(&dialog.adjustment());
+            self.keep_effect(dialog.kind, &dialog.effect, dialog.channels);
         } else if !cancel {
             self.show_effect(dialog);
         }
         apply || cancel
     }
 
-    fn effect_settings(&self, ui: &mut Ui, dialog: &mut EffectDialog) {
+    fn effect_settings(&mut self, ui: &mut Ui, dialog: &mut EffectDialog) {
         match &mut dialog.effect {
             Effect::Invert => {}
             Effect::Replace { from, to, tolerance } => {
                 ui.horizontal(|ui| {
-                    let ends = [(false, "From", "Old color", *from), (true, "To", "New color", *to)];
-                    for (new, label, name, color) in ends {
-                        let response = swatch(ui, color, 28.0, dialog.picks_new == new);
-                        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
-                        let text = ui.selectable_label(false, label);
-                        if response.clicked() || text.clicked() {
-                            dialog.picks_new = new;
-                        }
-                        ui.add_space(12.0);
-                    }
+                    let ends = [("From", "Old color", *from), ("To", "New color", *to)];
+                    two_colors(ui, ends, &mut dialog.picks_new);
                     if icon_button(ui, icon::ARROWS_LEFT_RIGHT, "Swap old and new", "", true).clicked() {
                         std::mem::swap(from, to);
                     }
@@ -187,6 +211,36 @@ impl App {
                 *tolerance = value as u8;
                 ui.add_space(4.0);
                 ui.colored_label(theme::colors().muted, "Click the canvas to pick a color from it.");
+            }
+            Effect::Outline { color, background, inside, directions } => {
+                outline_settings(ui, inside, directions);
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    let ends = [
+                        ("Line", "Outline color", *color),
+                        ("Background", "Background color", *background),
+                    ];
+                    two_colors(ui, ends, &mut dialog.picks_new);
+                });
+                ui.add_space(4.0);
+                dialog.picker.ui(ui, if dialog.picks_new { background } else { color });
+                ui.add_space(4.0);
+                let text = if dialog.picks_new {
+                    "Counts as empty, like what is transparent. Click the canvas to pick it."
+                } else {
+                    "Click the canvas to pick a color from it."
+                };
+                ui.colored_label(theme::colors().muted, text);
+            }
+            Effect::Matrix(matrix) => self.matrix_settings(ui, matrix, &mut dialog.channels),
+            Effect::Despeckle { width, height } => {
+                for (label, size) in [("Width", width), ("Height", height)] {
+                    let mut value = (*size).into();
+                    amount(ui, label, &mut value, 1..=MAX_DESPECKLE.into(), " px");
+                    *size = value as u8;
+                }
+                let text = "Gives each pixel the middle color of an area this large around it.";
+                ui.colored_label(theme::colors().muted, text);
             }
             Effect::BrightnessContrast { brightness, contrast } => {
                 amount(ui, "Brightness", brightness, -100..=100, " %");
@@ -211,18 +265,26 @@ impl App {
         }
         ui.add_space(10.0);
 
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            let labels = ["Red", "Green", "Blue", "Alpha"];
-            // Brightness has nothing to do with how opaque something is.
-            let count = if dialog.kind == EffectKind::BrightnessContrast { 3 } else { 4 };
-            for (label, on) in labels.into_iter().zip(&mut dialog.channels).take(count) {
-                check_box(ui, on, label);
-            }
-        });
-        ui.add_space(8.0);
+        // An outline without some of its color would be a different color.
+        if dialog.kind != EffectKind::Outline {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                let labels = ["Red", "Green", "Blue", "Alpha"];
+                // Brightness has nothing to do with how opaque something is.
+                let count = if dialog.kind == EffectKind::BrightnessContrast { 3 } else { 4 };
+                for (label, on) in labels.into_iter().zip(&mut dialog.channels).take(count) {
+                    check_box(ui, on, label);
+                }
+            });
+            ui.add_space(8.0);
+        }
 
-        if self.project.doc.sprite().is_indexed() {
+        if dialog.kind.looks_around() {
+            let hint = "For patterns: what is at the opposite edge counts as next to this one";
+            check_box(ui, &mut dialog.tiled.x, "Repeat left and right").on_hover_text(hint);
+            check_box(ui, &mut dialog.tiled.y, "Repeat up and down").on_hover_text(hint);
+            ui.add_space(8.0);
+        } else if self.project.doc.sprite().is_indexed() {
             check_box(ui, &mut dialog.palette, "Change the palette")
                 .on_hover_text("Changes all artwork at once. Otherwise pixels take the closest colors that the palette has");
             ui.add_space(8.0);
@@ -257,7 +319,11 @@ impl App {
         let tiles = layers.any(|(index, layer)| {
             layer.tileset().is_some() && (dialog.all || dialog.cels.layers().contains(&index))
         });
-        tiles.then_some("Tiles change everywhere that they are used.")
+        tiles.then_some(if dialog.kind.looks_around() {
+            "Tiles change everywhere that they are used. Each is treated on its own."
+        } else {
+            "Tiles change everywhere that they are used."
+        })
     }
 
     /// Brings the canvas up to date.
@@ -278,7 +344,7 @@ impl App {
         let Some(pos) = behind.hover_pos().filter(over) else {
             return;
         };
-        if dialog.kind != EffectKind::ReplaceColor {
+        if !matches!(dialog.kind, EffectKind::ReplaceColor | EffectKind::Outline) {
             return;
         }
         behind.ctx.set_cursor_icon(CursorIcon::Crosshair);
@@ -289,8 +355,13 @@ impl App {
         let (x, y) = doc.wrap_pixel(self.project.canvas.pixel_at(pos, self.canvas_rect));
         // As it was, or picking the same place again would find something else.
         let found = doc.without_preview().color_at(doc.active_frame(), x, y);
-        if let (Some(color), Effect::Replace { from, to, .. }) = (found, &mut dialog.effect) {
-            *(if dialog.picks_new { to } else { from }) = color;
+        let Some(found) = found else {
+            return;
+        };
+        if let Effect::Replace { from: first, to: second, .. }
+        | Effect::Outline { color: first, background: second, .. } = &mut dialog.effect
+        {
+            *(if dialog.picks_new { second } else { first }) = found;
             behind.ctx.request_repaint();
         }
     }
@@ -303,6 +374,20 @@ impl App {
         for project in &mut self.others {
             project.doc.end_preview();
         }
+    }
+}
+
+/// Two colours with their labels and names, one of which the picker is about.
+fn two_colors(ui: &mut Ui, colors: [(&str, &str, Color); 2], second: &mut bool) {
+    for (index, (label, name, color)) in colors.into_iter().enumerate() {
+        let this = index == 1;
+        let response = swatch(ui, color, 28.0, *second == this);
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+        let text = ui.selectable_label(false, label);
+        if response.clicked() || text.clicked() {
+            *second = this;
+        }
+        ui.add_space(12.0);
     }
 }
 
@@ -324,7 +409,7 @@ fn amount(
         let slider = ui.add(Slider::new(value, range.clone()).show_value(false));
         let slider = slider.labelled_by(name).on_hover_text("Double-click to reset");
         if slider.double_clicked() {
-            *value = 0;
+            *value = 0.clamp(*range.start(), *range.end());
         }
         let number = DragValue::new(value).range(range).suffix(suffix);
         ui.add_sized([NUMBER, 28.0], number).labelled_by(name);

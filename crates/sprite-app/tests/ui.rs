@@ -2764,6 +2764,77 @@ fn dragging_the_color_curve() {
 }
 
 #[test]
+fn outlining_artwork() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 6), (20, 6));
+    let color = |harness: &Harness<'_, Option<App>>, x: i32, y: i32| {
+        app(harness).document().sprite().color_at(0, x, y).unwrap()
+    };
+    let line = color(&harness, 5, 6);
+    press(&mut harness, Modifiers::SHIFT, Key::O);
+    assert_eq!(color(&harness, 5, 5), line);
+    assert_eq!(color(&harness, 3, 5)[3], 0);
+    click(&mut harness, "Square");
+    assert_eq!(color(&harness, 3, 5), line);
+    click(&mut harness, "Up left");
+    assert_eq!(color(&harness, 3, 5)[3], 0);
+    // What is empty, picked from the canvas, takes nothing away from the artwork.
+    let pos = at(&harness, 30, 30);
+    button(&mut harness, pos, true);
+    button(&mut harness, pos, false);
+    harness.run();
+    assert_eq!(color(&harness, 5, 5)[3], 0);
+    click(&mut harness, "Inside");
+    click(&mut harness, "Apply");
+    assert!(app(&harness).document().active_cel().is_blank());
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(color(&harness, 5, 6), line);
+
+    // It starts with the same settings, apart from the color.
+    press(&mut harness, Modifiers::SHIFT, Key::O);
+    click(&mut harness, "Outside");
+    assert_eq!(color(&harness, 5, 5), line);
+    assert_eq!(color(&harness, 3, 5)[3], 0);
+    assert_eq!(color(&harness, 21, 5), line);
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    assert_eq!(color(&harness, 5, 5)[3], 0);
+}
+
+#[test]
+fn choosing_and_changing_a_matrix() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 6), (20, 6));
+    let alpha = |harness: &Harness<'_, Option<App>>, x: i32, y: i32| {
+        app(harness).document().sprite().color_at(0, x, y).unwrap()[3]
+    };
+    press(&mut harness, Modifiers::NONE, Key::F9);
+    assert_eq!([alpha(&harness, 8, 6), alpha(&harness, 8, 5)], [128, 64]);
+    choose(&mut harness, "Matrix");
+    click(&mut harness, "Motion Blur, Vertical");
+    assert_eq!([alpha(&harness, 8, 6), alpha(&harness, 8, 2), alpha(&harness, 8, 1)], [28, 28, 0]);
+    // Cutting it down leaves the middle, and is no longer the same.
+    click(&mut harness, "3 × 3");
+    assert_eq!([alpha(&harness, 8, 5), alpha(&harness, 8, 4)], [85, 0]);
+    harness.get_by_value("Custom");
+    type_into(&mut harness, Role::SpinButton, "Divide by", "1");
+    press(&mut harness, Modifiers::NONE, Key::Tab);
+    assert_eq!([alpha(&harness, 8, 5), alpha(&harness, 8, 4)], [255, 0]);
+    click(&mut harness, "Divide by the sum");
+    assert_eq!(alpha(&harness, 8, 5), 85);
+    choose(&mut harness, "Matrix");
+    click(&mut harness, "Sharpen");
+    assert_eq!([alpha(&harness, 8, 6), alpha(&harness, 8, 5)], [255, 0]);
+    click(&mut harness, "Cancel");
+
+    menu(&mut harness, "Effects", "Despeckle");
+    assert_eq!(alpha(&harness, 8, 6), 255);
+    // A thin line is only a speck.
+    click(&mut harness, "Alpha");
+    click(&mut harness, "Apply");
+    assert!(app(&harness).document().active_cel().is_blank());
+}
+
+#[test]
 fn artwork_outside_the_canvas() {
     let mut harness = harness();
     stroke(&mut harness, (4, 6), (20, 6));
@@ -3382,9 +3453,16 @@ fn screenshots() {
         ("Brightness and Contrast", "brightness"),
         ("Hue and Saturation", "hue"),
         ("Color Curve", "curve"),
+        ("Outline", "outline"),
+        ("Blur, Sharpen and More", "matrix"),
+        ("Despeckle", "despeckle"),
     ] {
         menu(&mut harness, "Effects", effect);
         save(&mut harness, &format!("effect-{name}.png"));
+        if name == "matrix" {
+            click(&mut harness, "9 × 9");
+            save(&mut harness, "effect-matrix-large.png");
+        }
         press(&mut harness, Modifiers::NONE, Key::Escape);
     }
     menu(&mut harness, "Palette", "Palette Presets");

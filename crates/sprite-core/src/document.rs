@@ -2436,11 +2436,24 @@ mod tests {
                 57 => {
                     let (model, adds) = (crate::HueModel::Hsv, random(2) == 0);
                     let hue = random(360) as i32 - 180;
-                    let effect = crate::Effect::HueSaturation { model, adds, hue, saturation: 30, lightness: -9, alpha: -20 };
+                    let effect = match random(4) {
+                        0 => crate::Effect::Outline {
+                            color: [random(256) as u8, 90, 7, 255],
+                            background: TRANSPARENT,
+                            inside: random(2) == 0,
+                            directions: std::array::from_fn(|_| random(2) == 0),
+                        },
+                        1 => {
+                            let made = crate::Matrix::ready_made();
+                            crate::Effect::Matrix(made[random(made.len())].matrix.clone())
+                        }
+                        2 => crate::Effect::Despeckle { width: 1 + random(4) as u8, height: 3 },
+                        _ => crate::Effect::HueSaturation { model, adds, hue, saturation: 30, lightness: -9, alpha: -20 },
+                    };
                     let cels = (random(2) == 0).then(|| CelRange::between((layer, frame), (layer, 0)));
                     let channels = [true, true, true, random(4) == 0];
                     let palette = random(2) == 0;
-                    let adjustment = crate::Adjustment { effect, channels, cels, palette };
+                    let adjustment = crate::Adjustment { effect, channels, cels, palette, tiled: doc.tiled() };
                     doc.preview(&adjustment);
                     doc.adjust(&adjustment);
                 }

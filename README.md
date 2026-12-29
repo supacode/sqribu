@@ -162,6 +162,12 @@ color, custom properties and so on) open as a copy, which protects the original.
   is selected changes. Hidden and locked layers never do. In an indexed sprite, the
   palette can change instead of the pixels. To replace a color, click it on the canvas;
   that also works for what is empty.
+- **Outlines, blur and more**: also in the Effects menu. Outlines go around the artwork
+  or inside of its edge, in the directions you choose. For artwork on a background, set
+  the color of that. Blur, sharpen, find edges, emboss and others come as matrices whose
+  values you can change. Despeckle removes stray pixels. All of them can treat the
+  artwork as repeating, for seamless patterns. In tilemaps, each tile is treated on its
+  own.
 - **Palettes**: the Palette menu, also behind a button above the colors, has
   presets to choose from, and keeps your own ones. It loads and saves GPL, HEX,
   PAL, ACT and COL files, and takes the colors out of images and other sprites.
@@ -240,6 +246,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Resize the sprite / the canvas    | Cmd Alt I / C                             |
 | Replace a color / invert colors   | Cmd R / Cmd I                             |
 | Hue and saturation / color curve  | Cmd U / F10                               |
+| Outline / blur, sharpen and more  | Shift O / F9                              |
 | Cut, copy, paste                  | Cmd X, Cmd C, Cmd V                       |
 | Slice                             | S                                         |
 | Paint with the left / right color | Left / right drag, X swaps them           |
