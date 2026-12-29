@@ -34,6 +34,7 @@ mod ink;
 mod jumbling;
 mod layers;
 mod mask_file;
+mod loop_section;
 mod matrix;
 mod merging;
 mod numbered;

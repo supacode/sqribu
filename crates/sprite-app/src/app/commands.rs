@@ -218,6 +218,8 @@ pub(super) enum Command {
     AskForFrame,
     Play,
     PlayOnce,
+    /// Those that are selected, without a tag for them. Or ends that.
+    LoopFrames,
     /// In percent.
     PlaybackSpeed(u16),
     TogglePlayAllFrames,
@@ -521,6 +523,8 @@ const BRUSHES: &[Binding] = &[
 ];
 const SAVED_BRUSHES: &[(&str, &str)] = &[("Use a saved brush", "Alt 1 to 9")];
 
+const SELECTED_FRAMES: &[(&str, &str)] = &[("Loop them", "F2"), ("Delete them", "Delete")];
+
 const SELECTION_TOOLS: &[(&str, &str)] = &[
     ("Move selection by 1", "Arrow keys"),
     ("Move by 8", "Shift arrow keys"),
@@ -809,6 +813,7 @@ impl Command {
             Self::AskForFrame => "Go to Frame…",
             Self::Play => "Play / Pause",
             Self::PlayOnce => "Play Once",
+            Self::LoopFrames => "Loop Selected Frames",
             Self::PlaybackSpeed(percent) => speed_label(percent),
             Self::TogglePlayAllFrames => "Ignore Tags and Loop All Frames",
             Self::TogglePlayInnerTags => "Follow Tags Inside and Repeats",
@@ -1017,6 +1022,7 @@ impl Command {
             Self::GoToFrame(_) | Self::AskForFrame => icon::FILM_STRIP,
             Self::Play => icon::PLAY,
             Self::PlayOnce => icon::MONITOR_PLAY,
+            Self::LoopFrames => icon::REPEAT,
             Self::PlaybackSpeed(_) => icon::TIMER,
             Self::TogglePlayAllFrames => icon::ARROWS_CLOCKWISE,
             Self::TogglePlayInnerTags => icon::TAG,
@@ -1198,6 +1204,10 @@ impl App {
         if any_selected && command == Command::DuplicateLayer && self.tool != Tool::Slice {
             return Command::LayerFromSelection { cut: false };
         }
+        // Renaming a layer has no use for several frames.
+        if command == Command::RenameLayer && self.has_several_frames() {
+            return Command::LoopFrames;
+        }
         let selecting = self.tool.selects() && any_selected;
         if selecting || self.tool == Tool::Move {
             return match command {
@@ -1317,6 +1327,7 @@ impl App {
             Command::ToggleLayerContinuous => self.layers_are(|layer| !layer.is_group()),
             Command::DuplicateCels { .. } => doc.can_duplicate_cels(&self.selected_cels()),
             Command::LinkCels => doc.can_link_cels(&self.selected_cels()),
+            Command::LoopFrames => self.can_loop_frames(),
             Command::UnlinkCels => doc.can_unlink_cels(&self.selected_cels()),
             Command::ClearCels => doc.can_clear_cels(&self.selected_cels()),
             Command::CelForward | Command::CelBackward => doc.can_arrange_cels(&self.selected_cels()),
@@ -1423,7 +1434,7 @@ impl App {
             (*title, rows.collect::<Vec<_>>())
         });
         let others =
-            [("Brushes", SAVED_BRUSHES), ("Selection tools", SELECTION_TOOLS), ("Mouse", MOUSE)];
+            [("Brushes", SAVED_BRUSHES), ("Several frames", SELECTED_FRAMES), ("Selection tools", SELECTION_TOOLS), ("Mouse", MOUSE)];
         let others = others.map(|(title, rows)| {
             let rows = rows.iter().map(|(label, input)| (*label, (*input).to_owned()));
             (title, rows.collect())

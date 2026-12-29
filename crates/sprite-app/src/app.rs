@@ -2221,6 +2221,7 @@ impl App {
             Command::DeleteTile => self.delete_tile(),
             Command::Play => self.toggle_playback(ctx, false),
             Command::PlayOnce => self.toggle_playback(ctx, true),
+            Command::LoopFrames => self.loop_frames(),
             Command::PlaybackSpeed(_)
             | Command::TogglePlayAllFrames
             | Command::TogglePlayInnerTags

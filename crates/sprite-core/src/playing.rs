@@ -114,6 +114,8 @@ impl Run {
 #[derive(Clone, Debug)]
 pub struct Playing {
     tag: Option<usize>,
+    /// The first and last frame if it is about some without a tag.
+    section: Option<(usize, usize)>,
     direction: Direction,
     /// Whether the tags inside play in their own direction and as often as they
     /// say, or once if that is endlessly.
@@ -136,6 +138,7 @@ impl Playing {
     pub fn new(sprite: &Sprite, tag: Option<usize>, direction: Direction, inner_tags: bool, loops: bool) -> Self {
         Self {
             tag: tag.filter(|tag| *tag < sprite.tags.len()),
+            section: None,
             direction,
             inner_tags,
             loops,
@@ -147,6 +150,12 @@ impl Playing {
         }
     }
 
+    /// The same for all frames from one to another, which need not have a tag.
+    pub fn section(sprite: &Sprite, section: (usize, usize), inner_tags: bool, loops: bool) -> Self {
+        let section = Some(section).filter(|(from, to)| from <= to && *to < sprite.frames.len());
+        Self { section, ..Self::new(sprite, None, Direction::Forward, inner_tags, loops) }
+    }
+
     /// Goes to the beginning. Returns the frame there.
     pub fn start(&mut self) -> usize {
         self.rewind();
@@ -154,12 +163,13 @@ impl Playing {
     }
 
     /// Goes on from a frame, as if it had just come there for the first time. If
-    /// that is not in the tag, all frames play.
+    /// that is not in the tag or section, all frames play.
     pub fn start_at(&mut self, frame: usize) {
         if self.tag.is_some_and(|tag| !self.tags[tag].contains(frame)) {
             self.tag = None;
             self.direction = Direction::Forward;
         }
+        self.section = self.section.filter(|(from, to)| (*from..=*to).contains(&frame));
         self.rewind();
         while let Some((range, tag)) = self.take() {
             if !(range.0..=range.1).contains(&frame) {
@@ -180,6 +190,7 @@ impl Playing {
         if self.count != sprite.frames.len() || self.tags != sprite.tags {
             self.count = sprite.frames.len();
             self.tags.clone_from(&sprite.tags);
+            self.section = self.section.filter(|(_, to)| *to < self.count);
             // The tag may be gone, or play another way now.
             match self.tag.and_then(|tag| self.tags.get(tag)) {
                 Some(tag) => self.direction = tag.direction,
@@ -206,7 +217,7 @@ impl Playing {
     fn rewind(&mut self) {
         let range = match self.tag {
             Some(tag) => (self.tags[tag].from, self.tags[tag].to),
-            None => (0, self.count - 1),
+            None => self.section.unwrap_or((0, self.count - 1)),
         };
         self.runs = vec![Run::new(self.tag, range, self.direction, 0, true)];
         self.last = None;
@@ -368,6 +379,27 @@ mod tests {
         let mut playing = Playing::new(&single, Some(0), Direction::PingPong, true, true);
         assert_eq!(playing.start(), 1);
         assert_eq!(after(&single, &mut playing, 1, 3), [1, 1, 1]);
+    }
+
+    #[test]
+    fn a_section_loops_without_a_tag() {
+        let tags = [(2, 3, Direction::Reverse, 0), (0, 2, Direction::Forward, 0)];
+        let before = sprite(6, &tags);
+        let mut playing = Playing::section(&before, (1, 3), true, true);
+        assert_eq!(playing.start(), 1);
+        assert_eq!(after(&before, &mut playing, 1, 5), [3, 2, 1, 3, 2]);
+        playing.start_at(2);
+        assert_eq!(after(&before, &mut playing, 2, 3), [1, 3, 2]);
+        let mut once = Playing::section(&before, (1, 3), false, false);
+        once.start();
+        assert_eq!(after(&before, &mut once, 1, 9), [2, 3]);
+        // From somewhere else, everything plays, and also once it is gone.
+        playing.start_at(5);
+        assert_eq!(after(&before, &mut playing, 5, 3), [0, 1, 2]);
+        let mut playing = Playing::section(&before, (3, 5), false, true);
+        playing.start_at(4);
+        let shorter = sprite(5, &tags);
+        assert_eq!(after(&shorter, &mut playing, 4, 3), [0, 1, 2]);
     }
 
     #[test]

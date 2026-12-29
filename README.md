@@ -394,6 +394,9 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Tags** name a run of frames. Click a tag above the frames to change it. Playing
   loops the shortest tag around the current frame that repeats forever, or else all
   frames. Tags on the way play in their own direction and as often as they say.
+- **Looping a few frames**: select them and press F2 to have only those loop for now, in the
+  preview too, without making a tag. A line below their numbers marks them. Press F2 again
+  or click the line to stop.
 - **Playback**: the arrow next to the play button has the speed, from a quarter to
   three times, and can ignore the tags or go back to the starting frame on stop. Shift
   Enter plays once and stops at the end.
@@ -532,6 +535,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Go to a frame by number or tag    | Alt G                                     |
 | Play / pause, play once           | Enter, Shift Enter                        |
 | Play / pause the preview          | F7                                        |
+| Loop the selected frames, or stop | F2 while several are selected             |
 | Flip the tile to place            | Shift H / Shift V                         |
 | Show / hide timeline              | Cmd T                                     |
 | Onion skin                        | F3                                        |

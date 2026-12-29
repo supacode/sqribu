@@ -26,6 +26,8 @@ pub(crate) struct State {
     /// What was moved or pasted last, for moving it on without losing what it
     /// covers. Any other change drops it.
     pub(crate) floating: Option<Arc<Floating>>,
+    /// See [`Document::set_loop_section`].
+    pub(crate) looped: Option<(usize, usize)>,
 }
 
 /// Where drawing on a tile ends up.
@@ -232,6 +234,7 @@ impl Document {
                 frame: 0,
                 selection: None,
                 floating: None,
+                looped: None,
             },
             current: Vec::new(),
             merge: None,
@@ -1221,6 +1224,7 @@ impl Document {
             }
             sprite.tags.iter_mut().for_each(|t| t.frame_added(from));
             sprite.slices.iter_mut().for_each(|s| s.frame_added(from));
+            state.loop_makes_room(from + 1, 1);
         });
     }
 
@@ -1237,6 +1241,7 @@ impl Document {
                 sprite.tags.retain_mut(|t| t.frame_removed(frame));
                 sprite.slices.retain_mut(|s| s.frame_removed(frame, last));
                 state.frame = frame.min(sprite.frames.len() - 1);
+                state.loop_loses(frame);
             });
         }
     }
@@ -1355,7 +1360,10 @@ impl Document {
                 // The picture is the same.
                 return edit;
             }
-            Edit::Structure(other) => std::mem::swap(&mut self.state, other),
+            Edit::Structure(other) => {
+                std::mem::swap(&mut self.state, other);
+                self.state.keep_loop(other);
+            }
             Edit::Pixels {
                 layer,
                 frame,
@@ -1434,6 +1442,7 @@ impl Document {
             frame: self.state.frame.min(sprite.frames.len() - 1),
             selection: None,
             floating: None,
+            looped: None,
             sprite,
         };
         let old = std::mem::replace(&mut self.state, state);
