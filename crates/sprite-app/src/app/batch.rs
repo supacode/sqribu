@@ -6,7 +6,7 @@ use std::{mem, path::{Path, PathBuf}};
 use eframe::egui::Context;
 use sprite_core::Document;
 
-use super::{App, scripts::Line};
+use super::{App, Ink, scripts::Line};
 
 /// A sprite of the command line.
 pub(crate) struct Lent {
@@ -31,6 +31,9 @@ impl App {
     pub(crate) fn without_window() -> Self {
         let mut app = Self::new(&Context::default());
         app.scripts.headless = true;
+        // Nobody has chosen any.
+        app.primary = Ink { color: [255; 4], index: None };
+        app.secondary = Ink { color: [0, 0, 0, 255], index: None };
         app
     }
 
