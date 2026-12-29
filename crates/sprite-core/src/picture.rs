@@ -387,32 +387,6 @@ impl Document {
             self.write_over(x, y, pixel, on_top);
         }
     }
-
-    /// How using the picture at a position would look, without the ink, and
-    /// where its corner is. Mirror images are left out.
-    pub fn picture_preview(&self, at: (i32, i32), color: Color) -> Option<((i32, i32), Image)> {
-        let ImageBrush { image, pattern, own_colors } = self.picture()?;
-        let corner = image.corner(at);
-        let (width, height) = image.size();
-        let bounds = Bounds { x: corner.0, y: corner.1, width, height };
-        let preview = Image::from_fn(bounds, |x, y| {
-            let on_sprite = self.wrap((x, y));
-            let (mut u, mut v) = (x - corner.0, y - corner.1);
-            let covered = image.shape.contains(u, v);
-            if *pattern == Pattern::FromSource {
-                (u, v) = image.repeated(on_sprite, image.source);
-            }
-            let drawn = covered
-                && image.shape.contains(u, v)
-                && self.sprite().contains(on_sprite.0, on_sprite.1)
-                && self.is_selected(on_sprite.0, on_sprite.1);
-            match image.colors.get(u, v) {
-                Some(own) if drawn => if *own_colors { own } else { fainter(color, own[3]) },
-                _ => TRANSPARENT,
-            }
-        });
-        Some((corner, preview))
-    }
 }
 
 fn fainter([r, g, b, a]: Color, by: u8) -> Color {
@@ -422,7 +396,7 @@ fn fainter([r, g, b, a]: Color, by: u8) -> Color {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FillOptions, Shape, Symmetry, Tiled};
+    use crate::{Dab, FillOptions, Region, Shape, Symmetry, Tiled};
 
     const RED: Color = [255, 0, 0, 255];
     const GREEN: Color = [0, 255, 0, 255];
@@ -633,13 +607,13 @@ mod tests {
             let mut doc = Document::new(6, 2);
             doc.set_image_brush(brush(image(2, &[RED, GREEN, TRANSPARENT, BLUE]), pattern));
             doc.select(doc.rectangle((0, 0), (4, 1)));
-            let (corner, preview) = doc.picture_preview((5, 1), RED).unwrap();
+            let dab = Dab { at: (5, 1), size: 1.0, angle: 0.0, mix: 1.0 };
+            let trial = doc.try_brush(Ink::Copy, dab, &RED.into(), false);
+            // Neither what is transparent nor what is not selected changes.
+            assert_eq!(trial.regions(), [Region { x: 4, y: 0, width: 1, height: 1 }]);
+            let preview = doc.sprite().flatten_trial(0, doc.sprite().full_region(), &trial, None);
             doc.stamp(5, 1, 1, RED);
-            assert_eq!(corner, (4, 0));
-            for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                let drawn = doc.sprite().color_at(0, corner.0 + x, corner.1 + y);
-                assert_eq!(preview.get(x, y), drawn, "{pattern:?} {x} {y}");
-            }
+            assert_eq!(preview, doc.sprite().flatten(0), "{pattern:?}");
             doc.cancel_stroke();
             doc.set_ink(Ink::Simple);
             let shown = doc.line_preview((0, 0), (3, 1), 1);

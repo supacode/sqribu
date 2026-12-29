@@ -6,7 +6,7 @@ use std::{
 use crate::{
     BlendMode, Bounds, Brush, CelRange, Color, Conversion, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
     NewTileset, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, Tag, TileFlips,
-    Symmetry, UserData, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, history::plain_name, memory::Ledger, picture::{ImageBrush, Painting}, tile_drawing::{TileBase, TilesetMode}, cels::{self, Cels}, floating::{Floating, Opaque}, layers::Solo, placement::Enlarged, shape, symmetry::Mirror,
+    Symmetry, UserData, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, history::plain_name, memory::Ledger, picture::{ImageBrush, Painting}, tile_drawing::{TileBase, TilesetMode}, cels::{self, Cels}, floating::{Floating, Opaque}, layers::Solo, placement::Enlarged, shape, symmetry::Mirror, trial::Overlay,
 };
 
 pub(crate) struct PixelChange {
@@ -195,6 +195,8 @@ pub struct Document {
     pub(crate) background: Color,
     /// The sprite as it is, while another one is shown in its place.
     pub(crate) previewed: Option<Box<Sprite>>,
+    /// Takes what is drawn instead of the sprite, see [`Self::try_brush`].
+    pub(crate) tried: Option<Overlay>,
 }
 
 impl Document {
@@ -248,6 +250,7 @@ impl Document {
             solo: None,
             background: [0, 0, 0, 255],
             previewed: None,
+            tried: None,
         }
     }
 
@@ -804,13 +807,16 @@ impl Document {
         if !self.can_draw() || !self.is_selected(x, y) {
             return false;
         }
-        if self.active_tileset().is_some() && !self.tile_mode {
+        if self.active_tileset().is_some() && !self.tile_mode && self.tried.is_none() {
             return self.keep_inking(|doc| doc.write_into_tile(x, y, after));
         }
         let after = match self.sprite().is_background(self.active_layer()) {
             true => self.sprite().pixel_over(self.background, after, 255),
             false => after,
         };
+        if self.tried.is_some() {
+            return self.try_pixel(x, y, after);
+        }
         let State {
             sprite,
             layer,

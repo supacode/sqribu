@@ -29,6 +29,7 @@ impl UndoSettings {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum SettingsPage {
     General,
+    Canvas,
     Mouse,
 }
 
@@ -57,14 +58,15 @@ impl App {
         let enter = enter_pressed(ui.ctx());
         ui.heading("Settings");
         ui.add_space(8.0);
-        let pages = [SettingsPage::General, SettingsPage::Mouse];
+        let pages = [SettingsPage::General, SettingsPage::Canvas, SettingsPage::Mouse];
         let current = pages.iter().position(|other| other == page);
-        if let Some(chosen) = choices(ui, &["General", "Mouse"], current, 6.0) {
+        if let Some(chosen) = choices(ui, &["General", "Canvas", "Mouse"], current, 6.0) {
             *page = pages[chosen];
         }
         ui.add_space(8.0);
         match page {
             SettingsPage::General => self.general_settings(ui),
+            SettingsPage::Canvas => self.canvas_settings(ui),
             SettingsPage::Mouse => self.mouse_settings(ui),
         }
         ui.add_space(12.0);
@@ -88,6 +90,11 @@ impl App {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.drop_down(ui, label, 160.0, text, menu)).inner
         })
         .inner
+    }
+
+    fn canvas_settings(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing.y = 4.0;
+        self.brush_preview_row(ui);
     }
 
     fn mouse_settings(&mut self, ui: &mut Ui) {

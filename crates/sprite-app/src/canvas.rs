@@ -6,7 +6,7 @@ use eframe::egui::{
 };
 use std::{borrow::Cow, sync::Arc};
 
-use sprite_core::{Area, Bounds, Color, Grid, Image, Piece, Region, Sprite, Tiled};
+use sprite_core::{Area, Bounds, Color, Grid, Image, Piece, Region, Sprite, Tiled, Trial};
 
 pub use crate::picture::to_texture;
 use crate::picture::{Picture, Quality};
@@ -109,7 +109,16 @@ pub struct Canvas {
     pieces: Vec<Shown>,
     /// The pictures of the references among them.
     references: Vec<Reference>,
+    /// What a tool would change, see [`Self::set_trial`].
+    patches: Vec<Patch>,
     checker: TextureHandle,
+}
+
+/// A part of the sprite that is shown differently.
+struct Patch {
+    region: Region,
+    /// One for each picture of artwork that the sprite is shown with.
+    pictures: Vec<TextureHandle>,
 }
 
 impl Canvas {
@@ -134,6 +143,7 @@ impl Canvas {
             above_background: None,
             pieces: Vec::new(),
             references: Vec::new(),
+            patches: Vec::new(),
             checker: ctx.load_texture("checker", checker, SHARP),
         }
     }
@@ -244,6 +254,42 @@ impl Canvas {
         if !std::mem::replace(&mut self.quality.smaller, true) {
             self.upload(ctx, sprite, frame, sprite.full_region());
         }
+    }
+
+    /// Shows something that a tool would do as if it was done, or no longer. That is
+    /// only for the canvas.
+    pub fn set_trial(&mut self, ctx: &egui::Context, sprite: &Sprite, frame: usize, trial: Option<&Trial>) {
+        let mut known = std::mem::take(&mut self.patches).into_iter().flat_map(|patch| patch.pictures);
+        let Some(trial) = trial else {
+            return;
+        };
+        let sprite = &dimmed(&self.dim, sprite);
+        let mut patches = Vec::new();
+        for region in trial.regions() {
+            let mut show = |image: Image| match known.next() {
+                Some(mut texture) => {
+                    texture.set(to_texture(&image), PICTURE);
+                    texture
+                }
+                None => ctx.load_texture("trial", to_texture(&image), PICTURE),
+            };
+            let pictures = if self.pieces.is_empty() {
+                vec![show(sprite.flatten_trial(frame, region, trial, None))]
+            } else {
+                let artwork = self.pieces.iter().filter_map(|piece| match piece {
+                    Shown::Artwork { layers, with_onion, .. } => Some((layers, *with_onion)),
+                    _ => None,
+                });
+                artwork
+                    .map(|(layers, with_onion)| {
+                        let onion = self.above_background.as_ref().filter(|_| with_onion);
+                        show(sprite.with_only(layers).flatten_trial(frame, region, trial, onion))
+                    })
+                    .collect()
+            };
+            patches.push(Patch { region, pictures });
+        }
+        self.patches = patches;
     }
 
     /// The sprite the way it is shown.
@@ -418,41 +464,28 @@ impl Canvas {
         if tiled.y {
             (area.min.y, area.max.y) = (viewport.min.y, viewport.max.y);
         }
-        let part_of = |size: Vec2| {
-            let position = |pos: Pos2| ((pos - rect.min) / size).to_pos2();
-            Rect::from_min_max(position(area.min), position(area.max))
-        };
-        let unit = part_of(rect.size());
-        self.paint_board(painter, area, rect.min, board);
-        let scale = painter.pixels_per_point() * self.zoom;
-        let onion = |front: bool| {
-            if let Some((picture, _)) = self.onion.as_ref().filter(|onion| onion.1 == front) {
-                painter.image(picture.at(scale), area, unit, Color32::WHITE);
-            }
-        };
-        if self.pieces.is_empty() {
-            onion(false);
-            painter.image(self.sprite.at(scale), area, unit, Color32::WHITE);
-        }
-        for piece in &self.pieces {
-            match piece {
-                Shown::Onion => onion(false),
-                Shown::Artwork { picture, .. } => {
-                    painter.image(picture.at(scale), area, unit, Color32::WHITE);
-                }
-                Shown::Reference { texture, area, opacity } => {
-                    let place = |x: f64, y: f64| self.screen_position((x, y), viewport);
-                    let target = Rect::from_two_pos(
-                        place(area.x, area.y),
-                        place(area.x + area.width, area.y + area.height),
-                    );
-                    let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-                    let painter = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
-                    painter.image(texture.id(), target, whole, Color32::from_white_alpha(*opacity));
+        self.paint_picture(painter, viewport, area, board, None);
+        for patch in &self.patches {
+            let Region { x, y, width, height } = patch.region;
+            let bounds = Bounds { x: x as i32, y: y as i32, width: width as i32, height: height as i32 };
+            let place = self.screen_rect(bounds, viewport);
+            // On every repetition that can be seen.
+            let shifts = |on: bool, from: f32, to: f32, start: f32, end: f32, size: f32| match on {
+                true => ((from - end) / size).ceil() as i32..=((to - start) / size).floor() as i32,
+                false => 0..=0,
+            };
+            // Too many would take long, and nobody could see them.
+            let tiled = if rect.size().min_elem() < 32.0 { Tiled::default() } else { tiled };
+            let down = shifts(tiled.y, viewport.top(), viewport.bottom(), place.top(), place.bottom(), rect.height());
+            for down in down {
+                let across = shifts(tiled.x, viewport.left(), viewport.right(), place.left(), place.right(), rect.width());
+                for across in across {
+                    let place = place.translate(vec2(across as f32, down as f32) * rect.size());
+                    let painter = painter.with_clip_rect(place.intersect(painter.clip_rect()));
+                    self.paint_picture(&painter, viewport, area, board, Some((patch, place)));
                 }
             }
         }
-        onion(true);
 
         if let Some(color) = pixels.filter(|_| self.zoom >= GRID_FROM_ZOOM) {
             let line = Stroke::new(1.0, color);
@@ -467,6 +500,56 @@ impl Canvas {
         }
         let border = Stroke::new(1.0, Color32::BLACK);
         painter.rect_stroke(rect, 0.0, border, StrokeKind::Outside);
+    }
+
+    /// Everything that the sprite is shown with, in an area that it may repeat in.
+    /// With a patch, that takes the place of the artwork.
+    fn paint_picture(
+        &self,
+        painter: &egui::Painter,
+        viewport: Rect,
+        area: Rect,
+        board: Checkerboard,
+        patch: Option<(&Patch, Rect)>,
+    ) {
+        let rect = self.sprite_rect(viewport);
+        let position = |pos: Pos2| ((pos - rect.min) / rect.size()).to_pos2();
+        let unit = Rect::from_min_max(position(area.min), position(area.max));
+        let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        self.paint_board(painter, area, rect.min, board);
+        let scale = painter.pixels_per_point() * self.zoom;
+        let onion = |front: bool| {
+            if let Some((picture, _)) = self.onion.as_ref().filter(|onion| onion.1 == front) {
+                painter.image(picture.at(scale), area, unit, Color32::WHITE);
+            }
+        };
+        let mut patches = patch.iter().flat_map(|(patch, place)| patch.pictures.iter().map(move |picture| (picture, *place)));
+        let mut artwork = |picture: &Picture| match patches.next() {
+            Some((texture, place)) => painter.image(texture.id(), place, whole, Color32::WHITE),
+            None => painter.image(picture.at(scale), area, unit, Color32::WHITE),
+        };
+        if self.pieces.is_empty() {
+            onion(false);
+            artwork(&self.sprite);
+        }
+        for piece in &self.pieces {
+            match piece {
+                Shown::Onion => onion(false),
+                Shown::Artwork { picture, .. } => {
+                    artwork(picture);
+                }
+                Shown::Reference { texture, area, opacity } => {
+                    let place = |x: f64, y: f64| self.screen_position((x, y), viewport);
+                    let target = Rect::from_two_pos(
+                        place(area.x, area.y),
+                        place(area.x + area.width, area.y + area.height),
+                    );
+                    let painter = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
+                    painter.image(texture.id(), target, whole, Color32::from_white_alpha(*opacity));
+                }
+            }
+        }
+        onion(true);
     }
 
     /// Draws the lines around what the brush would touch, given as corners of

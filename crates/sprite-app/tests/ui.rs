@@ -4420,6 +4420,62 @@ fn inks_change_what_drawing_does() {
 }
 
 #[test]
+fn the_brush_shows_what_a_click_would_do() {
+    let mut harness = harness();
+    let show = |harness: &mut Harness<'_, Option<App>>, what: &str| {
+        menu(harness, "File", "Settings…");
+        click(harness, "Canvas");
+        choose(harness, "Brush preview");
+        click(harness, what);
+        click(harness, "Done");
+    };
+    let middle = |harness: &mut Harness<'_, Option<App>>, x: i32, y: i32| {
+        // Away from the pointer and the lines between pixels.
+        let pos = at(harness, x, y) + Vec2::new(-3.0, -3.0);
+        colors_at(harness, &[pos])[0]
+    };
+    let [r, g, b, _] = app(&harness).primary();
+    let empty = middle(&mut harness, 8, 8);
+    press(&mut harness, Modifiers::NONE, Key::CloseBracket);
+    press(&mut harness, Modifiers::NONE, Key::CloseBracket);
+    point(&mut harness, 8, 8);
+    assert_eq!(middle(&mut harness, 8, 8), [r, g, b]);
+    // Its images do too, and nothing has been drawn.
+    menu(&mut harness, "View", "Mirror Left and Right");
+    point(&mut harness, 8, 8);
+    assert_eq!(middle(&mut harness, 23, 8), [r, g, b]);
+    assert!(!app(&harness).document().is_modified() && !app(&harness).document().can_undo());
+    assert!(app(&harness).document().active_cel().is_blank());
+    point(&mut harness, 40, 8);
+    assert_eq!(middle(&mut harness, 23, 8), empty);
+
+    // The eraser shows what would be gone.
+    stroke(&mut harness, (8, 8), (8, 8));
+    press(&mut harness, Modifiers::NONE, Key::E);
+    point(&mut harness, 20, 20);
+    assert_eq!(middle(&mut harness, 8, 8), [r, g, b]);
+    point(&mut harness, 8, 8);
+    assert_eq!(middle(&mut harness, 8, 8), empty);
+    show(&mut harness, "Result");
+    point(&mut harness, 8, 8);
+    assert_eq!(middle(&mut harness, 8, 8), [r, g, b]);
+
+    // Without any preview, there is not even a line.
+    press(&mut harness, Modifiers::NONE, Key::B);
+    let edge = at(&harness, 20, 19) - Vec2::new(0.0, 6.0);
+    show(&mut harness, "Nothing");
+    point(&mut harness, 40, 20);
+    let before = colors_at(&mut harness, &[edge]);
+    point(&mut harness, 20, 20);
+    assert_eq!(middle(&mut harness, 20, 20), empty);
+    assert_eq!(colors_at(&mut harness, &[edge]), before);
+    show(&mut harness, "Edges");
+    point(&mut harness, 20, 20);
+    assert_eq!(middle(&mut harness, 20, 20), empty);
+    assert_eq!(colors_at(&mut harness, &[edge]), [[255; 3]]);
+}
+
+#[test]
 fn brushes_made_of_the_sprite() {
     let mut harness = harness();
     let painted = |harness: &Harness<'_, Option<App>>| {

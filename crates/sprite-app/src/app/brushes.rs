@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, Align2, FontId, Painter, Popup, PopupCloseBehavior, Pos2, Rect, Role, Sense, Stroke,
-    StrokeKind, TextureHandle, TextureOptions, Ui, WidgetInfo, pos2, vec2,
+    self, Align2, FontId, Painter, Popup, PopupCloseBehavior, Rect, Role, Sense, Stroke,
+    StrokeKind, Ui, WidgetInfo, vec2,
 };
 use egui_phosphor::regular as icon;
 use serde::{Deserialize, Serialize};
@@ -19,10 +19,7 @@ use super::{
     inks::Kind,
     theme,
 };
-use crate::{
-    canvas::to_texture,
-    widgets::{check_box, checker, choices, color32, icon_button, toggle_button},
-};
+use crate::widgets::{check_box, checker, choices, color32, icon_button, toggle_button};
 
 const WIDTH: f32 = 276.0;
 /// How many there are keys for, which is also how many are in a row.
@@ -93,8 +90,6 @@ pub(super) struct Brushes {
     pub(super) saved: Vec<Option<SavedBrush>>,
     /// The saved one that was used or kept last.
     chosen: Option<usize>,
-    /// What the pointer shows, to upload it only when it changes.
-    preview: Option<(Image, TextureHandle)>,
 }
 
 /// What a saved brush brings back. The rest stays as it is.
@@ -329,34 +324,6 @@ impl App {
         // Another tool may be chosen during a stroke, which goes on.
         if custom.is_some() || self.drag.is_none() || secondary.is_some() {
             self.project.doc.set_image_brush(custom);
-        }
-    }
-
-    /// Shows what a click would leave behind.
-    pub(super) fn paint_picture(&mut self, painter: &Painter, cell: (i32, i32)) {
-        let color = self.project.doc.sprite().resolve(self.pixel(false));
-        let Some(((x, y), image)) = self.project.doc.picture_preview(cell, color) else {
-            return;
-        };
-        let Some(tint) = self.inked_preview([255; 4]) else {
-            return;
-        };
-        let bounds = Bounds { x, y, width: image.width() as i32, height: image.height() as i32 };
-        if self.brushes.preview.as_ref().is_none_or(|(shown, _)| *shown != image) {
-            let (pixels, how) = (to_texture(&image), TextureOptions::NEAREST);
-            let texture = match self.brushes.preview.take() {
-                Some((_, mut texture)) => {
-                    texture.set(pixels, how);
-                    texture
-                }
-                None => painter.ctx().load_texture("brush", pixels, how),
-            };
-            self.brushes.preview = Some((image, texture));
-        }
-        if let Some((_, texture)) = &self.brushes.preview {
-            let rect = self.project.canvas.screen_rect(bounds, self.canvas_rect);
-            let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
-            painter.image(texture.id(), rect, whole, tint);
         }
     }
 

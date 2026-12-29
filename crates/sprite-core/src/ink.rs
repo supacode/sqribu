@@ -74,7 +74,8 @@ impl Document {
 
     /// Has the stroke go by what is there now, unless it has begun already.
     pub(crate) fn remember_before(&mut self) {
-        if self.inking.before.is_none() {
+        // What is only tried does not change what there is.
+        if self.inking.before.is_none() && self.tried.is_none() {
             self.inking.before = Some(Box::new(self.state.clone()));
         }
     }
@@ -82,6 +83,9 @@ impl Document {
     /// What is below something to be drawn: what was there before the stroke,
     /// or `on_top` of it, what is there by now.
     pub(crate) fn under(&self, x: i32, y: i32, on_top: bool) -> Option<Pixel> {
+        if let Some(tried) = self.tried.as_ref().filter(|_| on_top).and_then(|tried| tried.get(x, y)) {
+            return Some(tried);
+        }
         let before = self.inking.before.as_deref().filter(|_| !on_top);
         before.unwrap_or(&self.state).read(false, x, y)
     }
