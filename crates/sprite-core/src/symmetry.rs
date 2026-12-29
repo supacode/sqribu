@@ -49,7 +49,7 @@ impl Symmetry {
         let (left_right, top_bottom) = ((-1, x - 1), (-1, y - 1));
         // If the center is in the middle of one side of a pixel, there is no
         // diagonal that pixels could be mirrored at. This is the closest one.
-        let (across, along) = ((x - y).div_euclid(2), (x + y).div_euclid(2));
+        let (across, along) = ((x - y) / 2, (x + y).div_euclid(2));
         let falling = Mirror {
             swap: true,
             x: (1, across),
@@ -68,7 +68,14 @@ impl Symmetry {
         if on.falling {
             mirrors.push(falling);
         }
-        if on.rising {
+        if on.rising && on.left_right {
+            // The other one turned by half, so that all of them go together.
+            mirrors.push(Mirror {
+                swap: true,
+                x: (-1, x - 1 - across),
+                y: (-1, y - 1 + across),
+            });
+        } else if on.rising {
             mirrors.push(Mirror {
                 swap: true,
                 x: (-1, along - 1),
@@ -161,6 +168,16 @@ mod tests {
             falling: bits & 8 != 0,
             center: None,
         })
+    }
+
+    #[test]
+    fn all_mirrors_go_around_the_middle_of_a_pixel_edge() {
+        let symmetry = all().find(|on| on.left_right && on.top_bottom && on.rising && on.falling).unwrap();
+        for (center, x, y) in [((11, 12), (1, 9), (1, 10)), ((12, 11), (1, 10), (1, 9))] {
+            let places = || symmetry.mirrors(center).into_iter().flat_map(|mirror| [(3, 1), (5, 2)].map(|at| mirror.position(at)));
+            let ends = |of: fn((i32, i32)) -> i32| (places().map(of).min().unwrap(), places().map(of).max().unwrap());
+            assert_eq!((ends(|at| at.0), ends(|at| at.1)), (x, y), "{center:?}");
+        }
     }
 
     #[test]

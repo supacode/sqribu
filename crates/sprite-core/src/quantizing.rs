@@ -9,7 +9,7 @@ impl Sprite {
     /// come close if there are more than `limit`. What is empty has the first place,
     /// unless a background is all there is; that is black without `alpha`.
     pub fn visible_colors(&self, limit: usize, alpha: bool) -> Vec<Color> {
-        let is_solid = self.layers().iter().any(|layer| layer.background);
+        let is_solid = self.layers().len() == 1 && self.layers()[0].background;
         let mut places: HashMap<Color, usize> = HashMap::new();
         let mut counts: Vec<(Color, u64)> = Vec::new();
         for frame in 0..self.frames().len() {
@@ -82,6 +82,8 @@ mod tests {
         assert_eq!(doc.sprite().visible_colors(2, true).len(), 2);
         doc.make_background(0);
         assert!(!doc.sprite().visible_colors(9, true).contains(&TRANSPARENT));
+        doc.add_layer();
+        assert_eq!(doc.sprite().visible_colors(9, true)[0], TRANSPARENT);
     }
 
     #[test]
