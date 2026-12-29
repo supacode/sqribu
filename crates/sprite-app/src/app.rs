@@ -19,6 +19,7 @@ mod resize;
 mod select;
 mod slices;
 mod spray;
+mod stabilizer;
 mod symmetry;
 #[cfg_attr(not(target_os = "macos"), path = "app/system_menu_none.rs")]
 mod system_menu;
@@ -66,6 +67,7 @@ use inks::InkSettings;
 use select::{EdgeSettings, MoveDrag, SelectDrag};
 use slices::SliceDrag;
 use spray::SpraySettings;
+use stabilizer::Stabilizer;
 use symmetry::Axis;
 use system_menu::SystemMenu;
 
@@ -385,6 +387,7 @@ pub struct App {
     /// Whether strokes leave out the corners of steps.
     pixel_perfect: bool,
     dynamics: Dynamics,
+    stabilizer: Stabilizer,
     onion: Onion,
     /// Whether shapes with any number of corners are filled, instead of outlined.
     fill_polygons: bool,
@@ -459,6 +462,7 @@ impl App {
             brushes: Brushes::default(),
             pixel_perfect: false,
             dynamics: Dynamics::default(),
+            stabilizer: Stabilizer::default(),
             onion: Onion::default(),
             fill_polygons: true,
             dock: Dock::default(),
@@ -794,6 +798,7 @@ impl App {
                 ui.add_space(GAP);
                 crate::widgets::check_box(ui, &mut self.pixel_perfect, "Pixel-perfect")
                     .on_hover_text("Leaves out the corners of steps, so lines stay thin");
+                self.stabilizer_button(ui);
                 self.dynamics_button(ui);
                 ui.add_space(GAP);
                 "Shift-click for a line from the last point"
@@ -855,6 +860,10 @@ impl App {
             ui.add_space(GAP);
         } else if self.custom_brush().is_some() {
             self.brush_button(ui);
+            ui.add_space(GAP);
+        }
+        if self.tool == Tool::Contour {
+            self.stabilizer_button(ui);
             ui.add_space(GAP);
         }
         let hint = match self.tool {
@@ -924,7 +933,8 @@ impl App {
         // comes next.
         let next = match self.tool {
             Tool::Spray => 270.0,
-            Tool::Pencil | Tool::Eraser => 228.0,
+            Tool::Pencil | Tool::Eraser => 266.0,
+            Tool::Contour => 114.0,
             _ => 76.0,
         };
         let turns = self.brush_angle().is_some();
@@ -1256,6 +1266,12 @@ impl App {
                     if let Some(line) = line.filter(|_| !picking && self.drag.is_none()) {
                         self.paint_line_preview(&painter, line, pixel);
                     }
+                    // A stroke may be behind the pointer.
+                    let pen = self.pen_behind();
+                    if let Some(pen) = pen {
+                        Self::paint_pull(&painter, pen, pos);
+                    }
+                    let cell = pen.map_or(cell, |pen| self.cell_at(pen));
                     let outline = if picking {
                         let (width, height) = self.project.doc.cell_size();
                         let (x, y) = (pixel.0.div_euclid(width) * width, pixel.1.div_euclid(height) * height);
@@ -1370,7 +1386,12 @@ impl App {
                 self.pick(position, *secondary);
             }
             Some(Drag::Draw { paint, last, drawn }) => {
-                self.dynamics.follow(pos, ui.input(|i| i.unstable_dt));
+                // Letting go does not count as moving fast.
+                let pos = self.steady_position(ui, pos, !any_down);
+                if any_down {
+                    self.dynamics.follow(pos, ui.input(|i| i.unstable_dt));
+                }
+                let cell = self.cell_at(pos);
                 if !*drawn || last.at != cell {
                     let dab = self.dab(cell, self.dynamics.level());
                     let doc = &mut self.project.doc;
@@ -1383,7 +1404,10 @@ impl App {
                 let shift = ui.input(|i| i.modifiers.shift);
                 self.drag_shape(shape, cell, shift);
             }
-            Some(Drag::Contour(contour)) => self.drag_contour(contour, cell),
+            Some(Drag::Contour(contour)) => {
+                let pos = self.steady_position(ui, pos, !any_down);
+                self.drag_contour(contour, self.cell_at(pos));
+            }
             Some(Drag::Spray { pixel, last }) => {
                 let time = if started { 0.0 } else { ui.input(|i| i.unstable_dt) };
                 self.spray_along(*last, cell, *pixel, time);
@@ -1537,6 +1561,7 @@ impl App {
         let pixel = self.pixel(secondary);
         let cell = self.cell_at(pos);
         self.dip_ink(secondary);
+        self.start_steady(pos);
         if button == PointerButton::Middle || space {
             self.drag = Some(Drag::Pan);
         } else if self.brushes.taking {

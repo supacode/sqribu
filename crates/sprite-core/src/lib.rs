@@ -30,6 +30,7 @@ mod shape;
 mod sheet;
 mod slice;
 mod sprite;
+mod steady;
 mod symmetry;
 mod tag;
 mod tile;
@@ -64,6 +65,7 @@ pub use sheet::{
 };
 pub use slice::{Bounds, Slice, SliceKey};
 pub use sprite::{Frame, Layer, LayerKind, MAX_FRAMES, MAX_LAYERS, Sprite};
+pub use steady::Steady;
 pub use symmetry::Symmetry;
 pub use tag::{Direction, Tag};
 pub use tile::{MAX_TILE_SIZE, MAX_TILES, Tile, Tileset};
