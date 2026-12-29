@@ -1,11 +1,16 @@
 //! What there is to do with whole tilesets, and how drawing changes them.
 
-use eframe::egui::Ui;
+use eframe::egui::{DragValue, TextEdit, Ui, vec2};
 use egui_phosphor::regular as icon;
-use sprite_core::TilesetMode;
+use sprite_core::{TilesetMode, TilesetProperties};
 
-use super::{App, Command, menu::Menu};
+use super::{App, Command, Dialog, dialog_buttons, enter_pressed, menu::Menu, theme};
 use crate::widgets::icon_button;
+
+pub(super) struct TilesetDialog {
+    tileset: usize,
+    properties: TilesetProperties,
+}
 
 /// What a mode is kept as between runs.
 pub(super) fn mode_number(mode: TilesetMode) -> usize {
@@ -48,6 +53,35 @@ impl App {
     pub(super) fn tileset_menu(&self, menu: &mut Menu) {
         self.tileset_mode_menu(menu);
         menu.separator();
+        self.item(menu, Command::TilesetProperties);
         self.item(menu, Command::ExportTileset);
+    }
+
+    pub(super) fn edit_tileset(&mut self) {
+        if let Some(tileset) = self.project.doc.active_tileset() {
+            self.project.playback = None;
+            let properties = self.project.doc.sprite().tilesets()[tileset].properties();
+            self.dialog = Some(Dialog::Tileset(Box::new(TilesetDialog { tileset, properties })));
+        }
+    }
+
+    pub(super) fn tileset_dialog(&mut self, ui: &mut Ui, dialog: &mut TilesetDialog) -> bool {
+        let enter = enter_pressed(ui.ctx());
+        ui.heading("Tileset properties");
+        ui.add_space(8.0);
+        let properties = &mut dialog.properties;
+        let label = ui.colored_label(theme::colors().muted, "Name").id;
+        let name = TextEdit::singleline(&mut properties.name).char_limit(200).desired_width(f32::INFINITY);
+        ui.add(name).labelled_by(label);
+        ui.add_space(4.0);
+        let label = ui.colored_label(theme::colors().muted, "Number of the first tile").id;
+        let field = DragValue::new(&mut properties.first_number).speed(0.1);
+        ui.add_sized(vec2(120.0, 32.0), field).labelled_by(label);
+        ui.add_space(12.0);
+        let (confirm, cancel) = dialog_buttons(ui, "Apply", enter);
+        if confirm {
+            self.project.doc.set_tileset_properties(dialog.tileset, properties.clone());
+        }
+        confirm || cancel
     }
 }

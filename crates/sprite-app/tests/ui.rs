@@ -1438,6 +1438,28 @@ fn modes_for_drawing_on_tiles() {
 }
 
 #[test]
+fn tilesets_have_a_name_and_a_first_number() {
+    let mut harness = harness();
+    click(&mut harness, "New tilemap layer");
+    click(&mut harness, "Create");
+    stroke(&mut harness, (1, 2), (3, 2));
+    stroke(&mut harness, (17, 2), (17, 2));
+    click(&mut harness, "Tiles");
+    click(&mut harness, "Tileset menu");
+    entry(&mut harness, "Tileset Properties");
+    type_into(&mut harness, Role::TextInput, "Name", "Walls");
+    type_into(&mut harness, Role::SpinButton, "Number of the first tile", "0");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    let set = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().tilesets()[0].properties();
+    assert_eq!((set(&harness).name.as_str(), set(&harness).first_number), ("Walls", 0));
+    harness.get_by_label("Walls");
+    harness.get_by_label("Tile 0");
+    harness.get_by_label("Tile 1");
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!((set(&harness).name.as_str(), set(&harness).first_number), ("Tileset 1", 1));
+}
+
+#[test]
 fn exporting_a_tileset() {
     let folder = Folder::new("tileset");
     let mut harness = harness();
