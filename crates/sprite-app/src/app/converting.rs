@@ -3,9 +3,9 @@
 
 use eframe::egui::Ui;
 use serde::{Deserialize, Serialize};
-use sprite_core::{Conversion, DITHER_SIZES, Dithering, Matching, ToGray};
+use sprite_core::{Conversion, DITHER_SIZES, DitherMatrix, Dithering, Matching, ToGray};
 
-use super::{App, Dialog, dialog_buttons, effects::amount, enter_pressed, theme};
+use super::{App, Dialog, dialog_buttons, dither_patterns::OwnPattern, effects::amount, enter_pressed, theme};
 use crate::widgets::{check_box, choices};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -13,6 +13,7 @@ enum Mixing {
     #[default]
     None,
     Pattern,
+    Opposite,
     Diffusion,
 }
 
@@ -34,12 +35,15 @@ enum Gray {
 }
 
 /// What stays the same until the next time.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct ConversionSettings {
     mixing: Mixing,
     /// How wide the pattern is.
     size: u32,
+    /// Whether it is the one from an image instead.
+    own: bool,
+    pub(super) own_pattern: Option<OwnPattern>,
     /// How much of the difference goes on to other pixels, in percent.
     amount: u8,
     closest: Closest,
@@ -54,6 +58,8 @@ impl Default for ConversionSettings {
         Self {
             mixing: Mixing::None,
             size: 4,
+            own: false,
+            own_pattern: None,
             amount: 100,
             closest: Closest::Weighted,
             add_colors: true,
@@ -65,10 +71,15 @@ impl Default for ConversionSettings {
 
 impl ConversionSettings {
     fn conversion(&self) -> Conversion {
-        let dithering = match self.mixing {
-            Mixing::None => Dithering::None,
-            Mixing::Pattern => Dithering::Ordered(self.size),
-            Mixing::Diffusion => Dithering::Diffusion(self.amount),
+        let pattern = match &self.own_pattern {
+            _ if !self.own => Some(DitherMatrix::bayer(self.size)),
+            own => own.as_ref().map(|own| own.matrix.clone()),
+        };
+        let dithering = match (self.mixing, pattern) {
+            (Mixing::Diffusion, _) => Dithering::Diffusion(self.amount),
+            (Mixing::Pattern, Some(pattern)) => Dithering::Ordered(pattern),
+            (Mixing::Opposite, Some(pattern)) => Dithering::Opposite(pattern),
+            _ => Dithering::None,
         };
         let matching = match self.closest {
             Closest::Weighted => Matching::Weighted,
@@ -89,7 +100,7 @@ impl ConversionSettings {
 }
 
 /// What a conversion would do.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 enum Change {
     Indexed(Conversion),
     Gray(ToGray),
@@ -102,6 +113,8 @@ pub(super) struct ConversionDialog {
     fits: bool,
     /// What the canvas shows by now.
     shown: Option<Change>,
+    /// Why an image can't be the pattern.
+    pub(super) problem: Option<String>,
 }
 
 impl App {
@@ -112,12 +125,12 @@ impl App {
             self.conversion.size = ConversionSettings::default().size;
         }
         let fits = self.project.doc.fits_palette();
-        self.dialog = Some(Dialog::Conversion(ConversionDialog { gray: false, fits, shown: None }));
+        self.dialog = Some(Dialog::Conversion(ConversionDialog { gray: false, fits, shown: None, problem: None }));
     }
 
     pub(super) fn start_gray_conversion(&mut self) {
         self.project.playback = None;
-        self.dialog = Some(Dialog::Conversion(ConversionDialog { gray: true, fits: true, shown: None }));
+        self.dialog = Some(Dialog::Conversion(ConversionDialog { gray: true, fits: true, shown: None, problem: None }));
     }
 
     pub(super) fn conversion_dialog(&mut self, ui: &mut Ui, dialog: &mut ConversionDialog) -> bool {
@@ -127,7 +140,7 @@ impl App {
         if dialog.gray {
             self.gray_settings(ui);
         } else {
-            self.conversion_settings(ui, dialog.fits);
+            self.conversion_settings(ui, dialog);
         }
         ui.add_space(8.0);
         check_box(ui, &mut self.conversion.preview, "Show on canvas");
@@ -175,7 +188,8 @@ impl App {
         }
     }
 
-    fn conversion_settings(&mut self, ui: &mut Ui, fits: bool) {
+    fn conversion_settings(&mut self, ui: &mut Ui, dialog: &mut ConversionDialog) {
+        let fits = dialog.fits;
         let muted = theme::colors().muted;
         let settings = &mut self.conversion;
         check_box(ui, &mut settings.add_colors, "Add missing colors to the palette")
@@ -205,18 +219,27 @@ impl App {
             ui.colored_label(muted, note);
             ui.add_space(8.0);
             ui.colored_label(muted, "Dithering");
-            let kinds = [Mixing::None, Mixing::Pattern, Mixing::Diffusion];
+            let kinds = [Mixing::None, Mixing::Pattern, Mixing::Opposite, Mixing::Diffusion];
             let selected = kinds.iter().position(|kind| *kind == settings.mixing);
-            if let Some(choice) = choices(ui, &["None", "Pattern", "Diffusion"], selected, 6.0) {
+            if let Some(choice) = choices(ui, &["None", "Pattern", "Old Pattern", "Diffusion"], selected, 6.0) {
                 settings.mixing = kinds[choice];
             }
             ui.add_space(4.0);
             match settings.mixing {
                 Mixing::None => {}
-                Mixing::Pattern => {
+                Mixing::Pattern | Mixing::Opposite => {
+                    if settings.mixing == Mixing::Opposite {
+                        ui.colored_label(muted, "Only colors close to halfway between two others are mixed.");
+                        ui.add_space(4.0);
+                    }
                     let selected = DITHER_SIZES.iter().position(|size| *size == settings.size);
-                    if let Some(choice) = choices(ui, &["2 × 2", "4 × 4", "8 × 8"], selected, 6.0) {
-                        settings.size = DITHER_SIZES[choice];
+                    let selected = selected.filter(|_| !settings.own).or(Some(DITHER_SIZES.len()));
+                    if let Some(choice) = choices(ui, &["2 × 2", "4 × 4", "8 × 8", "Image"], selected, 6.0) {
+                        settings.own = choice == DITHER_SIZES.len();
+                        settings.size = DITHER_SIZES.get(choice).copied().unwrap_or(settings.size);
+                    }
+                    if settings.own {
+                        settings.own_pattern_settings(ui, dialog);
                     }
                 }
                 Mixing::Diffusion => {

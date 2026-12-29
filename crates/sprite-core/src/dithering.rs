@@ -4,18 +4,20 @@
 use std::collections::HashMap;
 
 use crate::{
-    Bounds, Color, Document, Image, Pixel, TRANSPARENT, color_mode::{WEIGHTS, index_pixel}, gradient::bayer,
+    Bounds, Color, DitherMatrix, Document, Image, Pixel, TRANSPARENT, color_mode::{WEIGHTS, index_pixel},
 };
 
 /// How to make up for colours that the palette lacks.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Dithering {
     /// Each pixel takes the closest colour.
     #[default]
     None,
-    /// Mixes two colours in a pattern that is this wide. There is one for each of
-    /// [`crate::DITHER_SIZES`].
-    Ordered(u32),
+    /// Mixes the two colours that come closest together, in a pattern.
+    Ordered(DitherMatrix),
+    /// Mixes the closest colour with the one that is off to the other side, which
+    /// leaves more areas plain.
+    Opposite(DitherMatrix),
     /// Pixels make up for how far off those before them are, as much as the
     /// percentage says.
     Diffusion(u8),
@@ -36,7 +38,7 @@ pub enum Matching {
 }
 
 /// How to convert a sprite to indexed colour.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Conversion {
     pub dithering: Dithering,
     pub matching: Matching,
@@ -105,6 +107,12 @@ fn lab(color: Color) -> [f64; 3] {
     [116.0 * y - 16.0, 500.0 * (x - y), 200.0 * (y - z)]
 }
 
+/// How far apart two colours are, mostly by how light they are.
+fn light_apart(a: Color, b: Color) -> u64 {
+    let weights = if a[3] == 0 || b[3] == 0 { [0, 0, 0, 20000] } else { [2126, 7152, 722, 20000] };
+    (0..4).map(|i| weights[i] * u64::from(a[i].abs_diff(b[i]))).sum()
+}
+
 /// Two entries that look like a colour together.
 #[derive(Clone, Copy)]
 struct Mix {
@@ -124,11 +132,11 @@ pub(crate) struct Converter {
 }
 
 impl Converter {
-    pub(crate) fn new(palette: &[Color], transparent: u8, how: Conversion) -> Self {
+    pub(crate) fn new(palette: &[Color], transparent: u8, how: &Conversion) -> Self {
         let entries = (0..=u8::MAX).zip(palette);
         let entries = entries.filter(|(index, color)| *index != transparent && color[3] != 0);
         Self {
-            how,
+            how: how.clone(),
             entries: entries.map(|(index, color)| (index, *color, how.matching.point(*color))).collect(),
             closest: HashMap::new(),
             mixes: HashMap::new(),
@@ -177,6 +185,24 @@ impl Converter {
         best
     }
 
+    /// The closest entry, together with the one that is closest to what is as far
+    /// off in the other direction.
+    fn opposites(&mut self, color: Color, cells: u32) -> Mix {
+        if let Some(mix) = self.mixes.get(&color) {
+            return *mix;
+        }
+        let first = self.closest(color);
+        let near = self.entries[first].1;
+        let opposite = std::array::from_fn(|i| (2 * i16::from(color[i]) - i16::from(near[i])).clamp(0, 255) as u8);
+        let second = self.closest(opposite);
+        let whole = light_apart(near, self.entries[second].1);
+        // The last cell always keeps the first colour.
+        let share = (u64::from(cells - 1) * light_apart(near, color)).checked_div(whole).unwrap_or(0);
+        let mix = Mix { pair: [first, second], second: share.min(cells.into()) as u32 };
+        self.mixes.insert(color, mix);
+        mix
+    }
+
     /// Converts all of an image, also what is past its edges.
     pub(crate) fn convert(&mut self, image: &Image) -> Image {
         if self.entries.is_empty() {
@@ -185,9 +211,10 @@ impl Converter {
         let Some((bounds, whole)) = image.whole().filter(|_| self.how.dithering != Dithering::None) else {
             return self.convert_plainly(image);
         };
-        let pixels = match self.how.dithering {
+        let pixels = match self.how.dithering.clone() {
             Dithering::Diffusion(amount) => self.diffuse(&whole, f64::from(amount.min(100)) / 100.0),
-            Dithering::Ordered(size) => self.order(&whole, bounds, size),
+            Dithering::Ordered(matrix) => self.order(&whole, bounds, &matrix, Self::mix),
+            Dithering::Opposite(matrix) => self.order(&whole, bounds, &matrix, Self::opposites),
             Dithering::None => return self.convert_plainly(image),
         };
         let whole = Image::from_pixels(whole.width(), whole.height(), pixels);
@@ -219,16 +246,21 @@ impl Converter {
         index_pixel(self.entries[entry].0)
     }
 
-    fn order(&mut self, image: &Image, bounds: Bounds, size: u32) -> Vec<Pixel> {
+    fn order(
+        &mut self,
+        image: &Image,
+        bounds: Bounds,
+        matrix: &DitherMatrix,
+        mix: fn(&mut Self, Color, u32) -> Mix,
+    ) -> Vec<Pixel> {
         let mut pixels = Vec::with_capacity(image.pixels().len());
-        let wrap = |at: i32| at.rem_euclid(size as i32) as u32;
         for (y, row) in (bounds.y..).zip(image.pixels().chunks(image.width() as usize)) {
             for (x, color) in (bounds.x..).zip(row) {
                 pixels.push(if color[3] == 0 {
                     TRANSPARENT
                 } else {
-                    let mix = self.mix(*color, size * size);
-                    self.pixel(mix.pair[usize::from(bayer(size, wrap(x), wrap(y)) < mix.second)])
+                    let mix = mix(self, *color, matrix.cells());
+                    self.pixel(mix.pair[usize::from(matrix.rank(x, y) < mix.second)])
                 });
             }
         }
@@ -314,6 +346,14 @@ mod tests {
         [value, value, value, 255]
     }
 
+    fn ordered(size: u32) -> Dithering {
+        Dithering::Ordered(DitherMatrix::bayer(size))
+    }
+
+    fn opposite(size: u32) -> Dithering {
+        Dithering::Opposite(DitherMatrix::bayer(size))
+    }
+
     fn with(dithering: Dithering) -> Conversion {
         Conversion { dithering, add_colors: false, ..Conversion::default() }
     }
@@ -335,13 +375,13 @@ mod tests {
 
     #[test]
     fn mixes_are_as_light_as_the_color() {
-        let sizes = DITHER_SIZES.map(Dithering::Ordered);
+        let sizes = DITHER_SIZES.map(ordered);
         for value in [0, 50, 128, 200, 255] {
-            for dithering in sizes.into_iter().chain([Dithering::Diffusion(100)]) {
+            for dithering in sizes.clone().into_iter().chain([Dithering::Diffusion(100)]) {
                 let mut doc = columns(&[gray(value); 32], 32, &[BLACK, WHITE]);
-                doc.convert_to_indexed_with(&with(dithering));
+                doc.convert_to_indexed_with(&with(dithering.clone()));
                 let (share, wanted) = (share_of_white(&doc), f64::from(value) / 255.0);
-                let off = if dithering == Dithering::Ordered(2) { 0.13 } else { 0.04 };
+                let off = if dithering == ordered(2) { 0.13 } else { 0.04 };
                 assert!((share - wanted).abs() < off, "{value} {dithering:?} {share}");
             }
             let mut doc = columns(&[gray(value); 32], 32, &[BLACK, WHITE]);
@@ -353,10 +393,40 @@ mod tests {
     #[test]
     fn half_gray_is_a_checkerboard() {
         let mut doc = columns(&[gray(127); 4], 4, &[BLACK, WHITE]);
-        doc.convert_to_indexed_with(&with(Dithering::Ordered(2)));
+        doc.convert_to_indexed_with(&with(ordered(2)));
         let image = doc.sprite().flatten(0);
         for (x, y) in (0..4).flat_map(|y| (0..4).map(move |x| (x, y))) {
             assert_eq!(image.get(x, y) == image.get(0, 0), (x + y) % 2 == 0, "{x} {y}");
+        }
+    }
+
+    #[test]
+    fn opposites_only_mix_colors_on_both_sides() {
+        let share = |value, dithering| {
+            let mut doc = columns(&[gray(value); 16], 16, &[BLACK, WHITE]);
+            doc.convert_to_indexed_with(&with(dithering));
+            share_of_white(&doc)
+        };
+        // Twice as far from black is still closer to that.
+        assert_eq!((share(50, opposite(8)), share(200, opposite(8))), (0.0, 1.0));
+        assert!(share(50, ordered(8)) > 0.0 && share(200, ordered(8)) < 1.0);
+        for value in [90, 127, 160] {
+            let share = share(value, opposite(8));
+            assert!((share - f64::from(value) / 255.0).abs() < 0.04, "{value} {share}");
+        }
+    }
+
+    #[test]
+    fn any_pattern_will_do() {
+        // Upright lines, three pixels apart.
+        let lines = DitherMatrix::from_values(3, 1, &[0, 5, 9]).unwrap();
+        for dithering in [Dithering::Ordered(lines.clone()), Dithering::Opposite(lines)] {
+            let mut doc = columns(&[gray(100); 9], 2, &[BLACK, WHITE]);
+            doc.convert_to_indexed_with(&with(dithering.clone()));
+            let image = doc.sprite().flatten(0);
+            let light: Vec<i32> = (0..9).filter(|x| image.get(*x, 1) == Some(WHITE)).collect();
+            let wanted: &[i32] = if matches!(dithering, Dithering::Ordered(_)) { &[0, 3, 6] } else { &[] };
+            assert_eq!(light, wanted);
         }
     }
 
@@ -408,11 +478,11 @@ mod tests {
     #[test]
     fn colors_of_the_palette_and_nothing_stay() {
         let red = [200, 40, 30, 255];
-        for dithering in [Dithering::None, Dithering::Ordered(4), Dithering::Diffusion(100)] {
+        for dithering in [Dithering::None, ordered(4), opposite(4), Dithering::Diffusion(100)] {
             let colors = [red, TRANSPARENT, BLACK, WHITE, TRANSPARENT, red];
             let mut doc = columns(&colors, 3, &[WHITE, red, BLACK]);
             let before = doc.sprite().flatten(0);
-            doc.convert_to_indexed_with(&with(dithering));
+            doc.convert_to_indexed_with(&with(dithering.clone()));
             assert_eq!(doc.sprite().flatten(0), before);
             assert_eq!(doc.sprite().palette(), [TRANSPARENT, WHITE, red, BLACK]);
         }
@@ -433,7 +503,7 @@ mod tests {
         let mut doc = columns(&[light, dark], 1, &[BLACK, WHITE]);
         assert!(doc.fits_palette());
         let kept = doc.sprite().clone();
-        doc.convert_to_indexed_with(&Conversion { add_colors: true, ..with(Dithering::Ordered(4)) });
+        doc.convert_to_indexed_with(&Conversion { add_colors: true, ..with(ordered(4)) });
         assert_eq!(doc.sprite().palette(), [TRANSPARENT, BLACK, WHITE, light, dark]);
         assert_eq!(doc.sprite().flatten(0).pixels(), [light, dark]);
         // One step.
@@ -446,7 +516,7 @@ mod tests {
 
     #[test]
     fn the_preview_shows_what_comes_out() {
-        for dithering in [Dithering::None, Dithering::Ordered(8), Dithering::Diffusion(80)] {
+        for dithering in [Dithering::None, ordered(8), opposite(4), Dithering::Diffusion(80)] {
             let colors: Vec<Color> = (0..24).map(|i| [i * 10, 255 - i * 9, 90, 255 - i]).collect();
             let mut doc = columns(&colors, 12, &[BLACK, WHITE, [250, 0, 90, 255], [0, 250, 90, 255]]);
             doc.set_layer_opacity(0, 180);
@@ -458,14 +528,14 @@ mod tests {
             doc.commit();
             let before = doc.sprite().clone();
             doc.preview_indexed(&with(Dithering::None));
-            doc.preview_indexed(&with(dithering));
+            doc.preview_indexed(&with(dithering.clone()));
             let shown = doc.sprite().flatten(1);
             assert_ne!(shown, before.flatten(1));
             assert_eq!(doc.without_preview(), &before);
             doc.end_preview();
             assert_eq!(doc.sprite(), &before);
-            doc.preview_indexed(&with(dithering));
-            doc.convert_to_indexed_with(&with(dithering));
+            doc.preview_indexed(&with(dithering.clone()));
+            doc.convert_to_indexed_with(&with(dithering.clone()));
             assert_eq!(doc.sprite().flatten(1), shown);
             doc.undo();
             assert_eq!(doc.sprite(), &before);
@@ -474,7 +544,7 @@ mod tests {
 
     #[test]
     fn links_backgrounds_and_artwork_outside_are_kept() {
-        for dithering in [Dithering::None, Dithering::Ordered(4), Dithering::Diffusion(100)] {
+        for dithering in [Dithering::None, ordered(4), opposite(4), Dithering::Diffusion(100)] {
             let mut doc = columns(&[gray(100); 16], 16, &[BLACK, WHITE]);
             doc.make_background(0);
             doc.duplicate_layer();
@@ -482,14 +552,14 @@ mod tests {
             let mut wide = Document::from_sprite(doc.sprite().clone());
             doc.set_canvas(Bounds { x: 4, y: 3, width: 7, height: 6 }).unwrap();
             assert!(doc.sprite().has_outside());
-            doc.convert_to_indexed_with(&with(dithering));
+            doc.convert_to_indexed_with(&with(dithering.clone()));
             let sprite = doc.sprite();
             assert!(sprite.has_background() && sprite.has_outside() && sprite.layers()[0].are_linked(0, 1));
             assert_eq!(sprite.color_mode(), ColorMode::Indexed { transparent: 0 });
             // The background has nothing outside, but the layer above goes on.
             if dithering == Dithering::None {
                 doc.set_canvas(Bounds { x: -4, y: -3, width: 16, height: 16 }).unwrap();
-                wide.convert_to_indexed_with(&with(dithering));
+                wide.convert_to_indexed_with(&with(dithering.clone()));
                 assert_eq!(doc.sprite().flatten(0), wide.sprite().flatten(0));
             }
         }

@@ -3438,6 +3438,64 @@ fn converting_shows_the_result_and_mixes_colors() {
 }
 
 #[test]
+fn patterns_from_images_mix_colors() {
+    let folder = std::env::temp_dir().join(format!("sprite-ui-dither-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let write = |name: &str, grays: &[u8]| {
+        let pixels = grays.iter().map(|value| [*value, *value, *value, 255]).collect();
+        let image = sprite_core::Image::from_pixels(grays.len() as u32, 1, pixels);
+        std::fs::write(folder.join(name), sprite_core::encode_png(&image).unwrap()).unwrap();
+    };
+    write("lines.png", &[0, 90, 180, 250]);
+    write("plain.png", &[7, 7]);
+
+    let mut harness = harness();
+    set_hex(&mut harness, "A0A020");
+    harness.get_by_label_contains("Fill").click();
+    harness.run();
+    stroke(&mut harness, (0, 0), (0, 0));
+    menu(&mut harness, "Palette", "Palette Presets");
+    click(&mut harness, "PICO-8 palette");
+    click(&mut harness, "Use Palette");
+    menu(&mut harness, "Sprite", "Convert to Indexed Color…");
+    click(&mut harness, "Add missing colors to the palette");
+    click(&mut harness, "Pattern");
+    let row = |harness: &Harness<'_, Option<App>>| {
+        let image = app(harness).document().sprite().flatten(0);
+        (0..8).map(|x| image.get(x, 5).unwrap()).collect::<Vec<_>>()
+    };
+    let bayer = row(&harness);
+    click(&mut harness, "Image");
+    let plain = row(&harness);
+    assert!(plain.iter().all(|color| *color == plain[0]));
+    let load = |harness: &mut Harness<'static, Option<App>>, name: &str| {
+        let loaded = harness.state_mut().as_mut().unwrap().load_dither_pattern(&folder.join(name));
+        harness.run();
+        loaded
+    };
+    assert!(load(&mut harness, "plain.png").is_err());
+    assert!(load(&mut harness, "missing.png").is_err());
+    load(&mut harness, "lines.png").unwrap();
+    harness.get_by_label("lines, 4 × 1");
+    let lines = row(&harness);
+    assert!(lines != plain && lines != bayer);
+    assert_eq!(lines[..4], lines[4..]);
+    click(&mut harness, "Convert");
+    assert_eq!(row(&harness), lines);
+
+    // It is still there in the next run.
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut second = self::harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    menu(&mut second, "Sprite", "Convert to Indexed Color…");
+    second.get_by_label("lines, 4 × 1");
+    click(&mut second, "Old Pattern");
+    second.get_by_label_contains("close to halfway");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn grayscale_sprites() {
     let mut harness = harness();
     let shown = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().color_at(0, 0, 0).unwrap();

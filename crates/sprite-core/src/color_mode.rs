@@ -240,7 +240,7 @@ impl Sprite {
             return;
         }
         let (palettes, transparent) = self.indexed_palettes(how.add_colors);
-        let new = |(number, palette): &(usize, Vec<Color>)| (*number, Converter::new(palette, transparent, *how));
+        let new = |(number, palette): &(usize, Vec<Color>)| (*number, Converter::new(palette, transparent, how));
         let mut converters: HashMap<usize, Converter> = palettes.iter().map(new).collect();
         self.map_by_palette(|palette, image, reference| match converters.get_mut(&palette) {
             Some(converter) if reference => converter.convert_plainly(image),
@@ -259,7 +259,7 @@ impl Sprite {
         let (palettes, transparent) = self.indexed_palettes(how.add_colors);
         let wanted = palettes.into_iter().find(|(number, _)| *number == self.frames[frame].palette);
         let palette = wanted.map(|(_, palette)| palette).unwrap_or_default();
-        let mut converter = Converter::new(&palette, transparent, *how);
+        let mut converter = Converter::new(&palette, transparent, how);
         let mut new = self.clone();
         new.map_images(Some(frame), |image, reference| {
             let image = if reference { converter.convert_plainly(image) } else { converter.convert(image) };

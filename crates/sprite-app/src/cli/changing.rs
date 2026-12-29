@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use sprite_core::{ColorMode, Conversion, Dithering, MAX_INDEXED, MAX_SIZE, Scaling};
+use sprite_core::{ColorMode, Conversion, DitherMatrix, Dithering, MAX_INDEXED, MAX_SIZE, Scaling};
 
 use super::{Failure, job::{Done, Job, Opened, failure}, options::Flag, values::{choice, numbers}};
 use crate::app::palettes::read_palette;
@@ -45,7 +45,7 @@ impl Colors {
     fn dithering(self) -> Dithering {
         match self.algorithm {
             Algorithm::Closest => Dithering::None,
-            Algorithm::Ordered => Dithering::Ordered(self.matrix),
+            Algorithm::Ordered => Dithering::Ordered(DitherMatrix::bayer(self.matrix)),
             Algorithm::Diffusion => Dithering::Diffusion(100),
         }
     }
@@ -121,7 +121,7 @@ impl Job<'_> {
                     if !open.has_palette {
                         open.doc.palette_from_artwork(MAX_INDEXED);
                     }
-                    let how = Conversion { dithering, add_colors: false, ..Conversion::default() };
+                    let how = Conversion { dithering: dithering.clone(), add_colors: false, ..Conversion::default() };
                     open.doc.convert_to_indexed_with(&how);
                     open.has_palette = true;
                 }
