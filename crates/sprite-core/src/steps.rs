@@ -56,6 +56,10 @@ impl Steps {
         self.all.iter()
     }
 
+    pub(crate) fn iter_mut(&mut self) -> std::slice::IterMut<'_, Step> {
+        self.all.iter_mut()
+    }
+
     pub(crate) fn start(&self) -> StateId {
         self.start
     }

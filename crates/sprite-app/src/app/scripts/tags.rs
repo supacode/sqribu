@@ -59,6 +59,7 @@ fn given(value: &Value) -> usize {
 impl UserData for TagRef {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         fields.add_meta_field("__name", "Tag");
+        super::notes::fields(fields);
         fields.add_field_method_get("sprite", |_, this| Ok(this.sprite));
         fields.add_field_method_get("fromFrame", |_, this| Ok(frame(this.sprite, this.read(|tag| tag.from)?)));
         fields.add_field_method_set("fromFrame", |_, this, value: Value| {
@@ -87,6 +88,7 @@ impl UserData for TagRef {
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         super::lenient(methods);
+        super::notes::methods(methods);
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: Value| Ok(is_same(this, &other)));
     }
 }

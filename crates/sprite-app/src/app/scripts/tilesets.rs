@@ -81,6 +81,7 @@ fn as_tileset(value: &Value) -> Option<TilesetRef> {
 impl UserData for TilesetRef {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         fields.add_meta_field("__name", "Tileset");
+        super::notes::fields(fields);
         fields.add_field_method_get("sprite", |_, this| Ok(this.sprite));
         fields.add_field_method_get("name", |_, this| this.read(|set| set.name.clone()));
         fields.add_field_method_set("name", |_, this, name: String| this.change(|set| set.name = name));
@@ -96,6 +97,7 @@ impl UserData for TilesetRef {
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         super::lenient(methods);
+        super::notes::methods(methods);
         methods.add_meta_method(MetaMethod::Len, |_, this, ()| this.read(|set| set.tiles().len()));
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: Value| Ok(is_same(this, &other)));
         methods.add_method("tile", |lua, this, index: Value| {
@@ -111,6 +113,7 @@ impl UserData for TilesetRef {
 impl UserData for TileRef {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         fields.add_meta_field("__name", "Tile");
+        super::notes::fields(fields);
         fields.add_field_method_get("index", |_, this| Ok(this.index));
         fields.add_field_method_get("image", |lua, this| or_nil(lua, tile_image(this.tileset, this.index)?));
         fields.add_field_method_set("image", |_, this, image: Value| {
@@ -125,6 +128,7 @@ impl UserData for TileRef {
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         super::lenient(methods);
+        super::notes::methods(methods);
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: Value| Ok(is_same(this, &other)));
     }
 }

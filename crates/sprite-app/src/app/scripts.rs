@@ -13,6 +13,7 @@ mod geometry;
 mod host;
 mod ids;
 mod lists;
+mod notes;
 mod palettes;
 mod parts;
 mod ranges;
@@ -26,7 +27,7 @@ mod tilesets;
 use std::{
     cell::Cell,
     collections::VecDeque,
-    rc::Rc,
+    rc::{Rc, Weak},
     time::{Duration, Instant},
 };
 
@@ -100,6 +101,8 @@ pub(super) struct Scripts {
     /// has failed.
     pub(super) result: i64,
     pub(super) failed: bool,
+    /// The transactions that have not ended, with the numbers of their projects.
+    groups: Vec<(u64, Weak<()>)>,
     /// What a script has selected in the timeline.
     range: Option<ranges::Held>,
     /// The other tile, which only scripts know about.
@@ -122,6 +125,12 @@ impl Scripts {
         while self.lines.len() > MOST_LINES {
             self.lines.pop_front();
         }
+    }
+
+    /// Whether changes to a project are a part of a transaction.
+    fn is_in_transaction(&mut self, project: u64) -> bool {
+        self.groups.retain(|(_, group)| group.strong_count() > 0);
+        self.groups.iter().any(|(other, _)| *other == project)
     }
 
     /// Whether a script is in the middle of something or asks something.
@@ -189,13 +198,17 @@ fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
         })
     })?)?;
     host.set("start_group", lua.create_function(|_, ()| {
-        host::with(|app| Ok(Group(app.project.id(), Some(app.project.doc.start_group()))))
+        host::with(|app| {
+            let (project, open) = (app.project.id(), Rc::new(()));
+            app.scripts.groups.push((project, Rc::downgrade(&open)));
+            Ok(Group(project, Some((app.project.doc.start_group(), open))))
+        })
     })?)?;
     host.set("end_group", lua.create_function(|_, (group, worked, name): (mlua::AnyUserData, bool, Option<String>)| {
         let mut group = group.borrow_mut::<Group>()?;
         host::with(|app| {
             // It may have been closed.
-            if let Some((project, steps)) = app.project_with(group.0).zip(group.1.take()) {
+            if let Some((project, (steps, _open))) = app.project_with(group.0).zip(group.1.take()) {
                 match worked {
                     true => project.doc.end_group(steps, step_name(name.as_deref().unwrap_or_default())),
                     false => project.doc.cancel_group(steps),
@@ -214,7 +227,8 @@ fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
 }
 
 /// A transaction that has not ended, with the number of the project it is in.
-struct Group(u64, Option<StepGroup>);
+/// The last part is there for as long as it goes on.
+struct Group(u64, Option<(StepGroup, Rc<()>)>);
 
 impl UserData for Group {}
 

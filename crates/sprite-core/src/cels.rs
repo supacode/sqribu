@@ -5,7 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use crate::{Area, CanvasError, Document, Image, Key, MAX_FRAMES, Sprite, UserData, document::Merge};
+use crate::{Area, CanvasError, Document, Image, Key, MAX_FRAMES, Sprite, UserData, document::Merge, extension_data::size_of_map};
 
 #[derive(Clone, Debug)]
 struct Cel {
@@ -49,13 +49,23 @@ pub(crate) struct Cels {
 impl Cels {
     /// How much memory it takes without the images.
     pub(crate) fn bytes(&self) -> usize {
-        let text: usize = self.cels.iter().map(|cel| cel.user_data.text.len()).sum();
+        let notes = self.cels.iter().map(|cel| &cel.user_data);
+        let text: usize = notes.map(|data| data.text.len() + size_of_map(&data.properties)).sum();
         size_of_val(&self.cels[..]) + size_of_val(&self.frames[..]) + text
     }
 
     /// The color, text and properties of each cel.
     pub(crate) fn all_user_data(&self) -> impl Iterator<Item = &UserData> {
         self.cels.iter().map(|cel| &cel.user_data)
+    }
+
+    /// Those of the cel with a key.
+    pub(crate) fn notes_of(&self, key: u64) -> Option<&UserData> {
+        self.cels.iter().find(|cel| cel.key.number() == key).map(|cel| &cel.user_data)
+    }
+
+    pub(crate) fn notes_of_mut(&mut self, key: u64) -> Option<&mut UserData> {
+        self.cels.iter_mut().find(|cel| cel.key.number() == key).map(|cel| &mut cel.user_data)
     }
 
     pub(crate) fn images(&self) -> impl Iterator<Item = &Arc<Image>> {

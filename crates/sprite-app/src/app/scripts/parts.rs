@@ -105,18 +105,21 @@ impl UserData for SpriteRef {
         fields.add_field_method_get("width", |_, this| this.doc(|doc| Ok(doc.sprite().width())));
         fields.add_field_method_get("height", |_, this| this.doc(|doc| Ok(doc.sprite().height())));
         super::sprite_parts::fields(fields);
+        super::notes::fields(fields);
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         super::lenient(methods);
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: Value| Ok(is_same(this, &other)));
         super::sprite_parts::methods(methods);
+        super::notes::methods(methods);
     }
 }
 
 impl UserData for LayerRef {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         fields.add_meta_field("__name", "Layer");
+        super::notes::fields(fields);
         fields.add_field_method_get("sprite", |_, this| Ok(this.sprite));
         fields.add_field_method_get("name", |_, this| this.doc(|doc, layer| Ok(doc.sprite().layers()[layer].name.clone())));
         fields.add_field_method_set("name", |_, this, name: String| {
@@ -130,6 +133,7 @@ impl UserData for LayerRef {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         super::lenient(methods);
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: Value| Ok(is_same(this, &other)));
+        super::notes::methods(methods);
     }
 }
 

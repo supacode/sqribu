@@ -49,12 +49,14 @@ impl UserData for FrameRef {
 impl UserData for CelRef {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         fields.add_meta_field("__name", "Cel");
+        super::notes::fields(fields);
         fields.add_field_method_get("sprite", |_, this| Ok(this.sprite));
         fields.add_field_method_get("frameNumber", |_, this| Ok(this.frame + 1));
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         super::lenient(methods);
+        super::notes::methods(methods);
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: Value| Ok(is_same(this, &other)));
     }
 }
