@@ -525,6 +525,17 @@ often they are made, and turns them off.
   canvas shows the result while you choose. What counts as close can be settled too: RGB
   as the eye weighs it, plain RGB, amounts of light, or CIELAB.
 
+## Command line
+
+```sh
+sprite hero.aseprite walk_01.png   # opens files, folders and palettes in the window
+sprite --help                      # all options
+```
+
+- Options can start with one or two dashes, and have their value behind a space or a `=`.
+  What comes after `--` is always a file.
+- On macOS, the program is in the app: `Sprite.app/Contents/MacOS/sprite`.
+
 ## Build and run
 
 Needs [Rust](https://rustup.rs) 1.95 or newer.

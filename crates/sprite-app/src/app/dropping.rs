@@ -20,8 +20,15 @@ impl App {
         if dropped.is_empty() || !self.takes_drops() {
             return;
         }
+        self.open_given(dropped.iter().map(|file| file.path().to_owned()).collect());
+        ctx.request_repaint();
+    }
+
+    /// Opens what was dropped or is on the command line.
+    pub fn open_given(&mut self, paths: Vec<PathBuf>) {
         let palettes = PaletteFormat::ALL.map(PaletteFormat::extension);
-        let paths = dropped.iter().map(|file| file.path().to_owned());
+        // They have to be found again in the next run.
+        let paths = paths.into_iter().map(|path| std::path::absolute(&path).unwrap_or(path));
         let (palettes, others): (Vec<PathBuf>, Vec<PathBuf>) = paths.partition(|path| has_extension(path, &palettes));
         let (folders, files): (Vec<PathBuf>, Vec<PathBuf>) = others.into_iter().partition(|path| path.is_dir());
         folders.into_iter().for_each(|path| self.open_folder(path));
@@ -30,7 +37,6 @@ impl App {
         if let Some(path) = palettes.last() {
             self.load_palette(path);
         }
-        ctx.request_repaint();
     }
 
     /// Shows that files can be dropped while they are held over the window.
