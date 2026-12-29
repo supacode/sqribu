@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Color, Document};
+use crate::{Color, Document, GifOptions, encode_gif};
 
 const RED: Color = [255, 0, 0, 255];
 const BLUE: Color = [0, 0, 255, 255];
@@ -18,21 +18,30 @@ fn artwork() -> Document {
     doc
 }
 
+fn open(bytes: &[u8]) -> Sprite {
+    decode_image(bytes, "").unwrap().1.sprite
+}
+
+fn writable() -> impl Iterator<Item = ImageFormat> {
+    ImageFormat::ALL.into_iter().filter(|format| format.can_write())
+}
+
 /// Files of all formats.
 fn files() -> Vec<(&'static str, Vec<u8>)> {
     let mut indexed = artwork();
     indexed.convert_to_indexed();
     let mut files = vec![
+        ("gif", encode_gif(artwork().sprite(), &[0], &GifOptions::default()).unwrap()),
         ("png", ImageFormat::Png.encode(indexed.sprite()).unwrap()),
     ];
     let extension = |format: ImageFormat| format.extensions()[0];
-    files.extend(ImageFormat::ALL.into_iter().map(|format| (extension(format), format.encode(artwork().sprite()).unwrap())));
+    files.extend(writable().map(|format| (extension(format), format.encode(artwork().sprite()).unwrap())));
     files
 }
 
 #[test]
 fn colors_come_back_from_every_format_that_can_be_saved() {
-    for format in ImageFormat::ALL {
+    for format in writable() {
         for sprite in [artwork(), Document::new(3, 2)].map(|doc| doc.sprite().clone()) {
             assert!(format.can_hold(&sprite));
             let bytes = format.encode(&sprite).unwrap();
@@ -93,10 +102,104 @@ fn full_palettes_without_transparency_become_colors() {
 #[test]
 fn only_flat_sprites_can_be_held() {
     let mut doc = artwork();
-    assert!(ImageFormat::ALL.into_iter().all(|format| format.can_hold(doc.sprite())));
+    assert!(writable().all(|format| format.can_hold(doc.sprite())));
+    assert!(ImageFormat::ALL.iter().filter(|format| format.can_hold(doc.sprite())).count() == 1);
+    assert_eq!(ImageFormat::Gif.encode(doc.sprite()), Err(ImageError::CannotWrite(ImageFormat::Gif)));
     doc.add_frame(false);
-    assert!(!ImageFormat::ALL.into_iter().any(|format| format.can_hold(doc.sprite())));
+    assert!(!writable().any(|format| format.can_hold(doc.sprite())));
     assert_eq!(ImageFormat::Png.encode(doc.sprite()), Err(ImageError::CannotHold(ImageFormat::Png)));
+}
+
+fn durations(sprite: &Sprite) -> Vec<u16> {
+    sprite.frames().iter().map(|frame| frame.duration_ms).collect()
+}
+
+fn animation() -> Document {
+    let mut doc = Document::new(6, 4);
+    for frame in 0..4 {
+        if frame > 0 {
+            doc.add_frame(false);
+        }
+        doc.line((0, 3), (5, 3), 1, BLUE);
+        doc.stamp(frame, 1, 1, RED);
+        doc.set_frame_duration(frame as usize, 50 * (frame as u16 + 1));
+        doc.commit();
+    }
+    doc
+}
+
+#[test]
+fn exported_gifs_come_back() {
+    let doc = animation();
+    let mut indexed = Document::from_sprite(doc.sprite().clone());
+    indexed.convert_to_indexed();
+    for sprite in [doc.sprite(), indexed.sprite()] {
+        let again = open(&encode_gif(sprite, &[0, 1, 2, 3], &GifOptions::default()).unwrap());
+        assert_eq!(durations(&again), [50, 100, 150, 200]);
+        assert!(again.is_indexed() && again.layers().len() == 1);
+        for frame in 0..4 {
+            assert_eq!(again.flatten(frame), sprite.flatten(frame), "frame {frame}");
+        }
+    }
+    // The palette is still in order.
+    let again = open(&encode_gif(indexed.sprite(), &[0], &GifOptions::default()).unwrap());
+    let count = indexed.sprite().palette().len();
+    assert_eq!(&again.palette()[..count], indexed.sprite().palette());
+    assert_eq!(again.color_mode(), indexed.sprite().color_mode());
+}
+
+#[test]
+fn gifs_with_many_colors_are_not_indexed() {
+    let pixels = |blue: u8| (0..400).map(|i| [(i % 20) as u8 * 5, (i / 20) as u8 * 5, blue, 255]).collect();
+    let mut sprite = Sprite::from_image(Image::from_pixels(20, 20, pixels(0)));
+    sprite.layers[0].cels = Cels::of(vec![sprite.layers[0].cels[0].clone(), Arc::new(Image::from_pixels(20, 20, pixels(9)))]);
+    sprite.frames.push(Frame::default());
+    let again = open(&encode_gif(&sprite, &[0, 1], &GifOptions::default()).unwrap());
+    assert!(!again.is_indexed());
+    assert_eq!(again.frames().len(), 2);
+}
+
+/// A GIF of 3×1 pixels with four colors. Each picture has its position, its
+/// numbers, how it goes away and which number is clear.
+fn gif(pictures: &[(u8, &[u8], u8, Option<u8>)]) -> Vec<u8> {
+    let mut out = b"GIF89a\x03\0\x01\0\x81\0\0".to_vec();
+    out.extend([0, 0, 0, 255, 0, 0, 0, 0, 255, 0, 255, 0]);
+    for (x, numbers, disposal, clear) in pictures {
+        out.extend([0x21, 0xF9, 4, disposal << 2 | u8::from(clear.is_some()), 5, 0, clear.unwrap_or(0), 0]);
+        out.extend([0x2C, *x, 0, 0, 0, numbers.len() as u8, 0, 1, 0, 0, 2]);
+        let data = weezl::encode::Encoder::new(weezl::BitOrder::Lsb, 2).encode(numbers).unwrap();
+        out.push(data.len() as u8);
+        out.extend(data);
+        out.push(0);
+    }
+    out.push(0x3B);
+    out
+}
+
+#[test]
+fn pictures_of_a_gif_go_away_as_they_say() {
+    let numbers = |pictures: &[(u8, &[u8], u8, Option<u8>)]| -> Vec<Vec<Option<usize>>> {
+        let sprite = open(&gif(pictures));
+        let row = |frame| (0..3).map(|x| sprite.index_at(0, frame, x, 0)).collect();
+        (0..sprite.frames().len()).map(row).collect()
+    };
+    let all: &[u8] = &[1, 2, 3];
+    // They stay, except for what is clear.
+    let kept = numbers(&[(0, all, 1, Some(0)), (1, &[0, 1], 0, Some(0)), (0, &[2], 1, None)]);
+    assert_eq!(kept, [[Some(1), Some(2), Some(3)], [Some(1), Some(2), Some(1)], [Some(2), Some(2), Some(1)]]);
+    // Only the part with the picture is cleared.
+    let cleared = numbers(&[(0, all, 1, Some(0)), (1, &[1], 2, Some(0)), (0, &[0], 1, Some(0))]);
+    assert_eq!(cleared[1..], [[Some(1), Some(1), Some(3)], [Some(1), None, Some(3)]]);
+    // Back to what was there.
+    let undone = numbers(&[(0, all, 1, Some(0)), (1, &[1, 1], 3, None), (0, &[0], 1, Some(0))]);
+    assert_eq!(undone[1..], [[Some(1), Some(1), Some(1)], [Some(1), Some(2), Some(3)]]);
+    // What goes past the edge does not matter.
+    let past = numbers(&[(0, all, 1, Some(0)), (2, &[1, 1, 1], 1, None)]);
+    assert_eq!(past[1], [Some(1), Some(2), Some(1)]);
+    // A picture without anything clear has a background with a color.
+    let solid = open(&gif(&[(0, &[1], 2, None), (1, &[2], 1, None)]));
+    let black = Some([0, 0, 0, 255]);
+    assert_eq!([0, 1, 2].map(|x| solid.color_at(1, x, 0)), [black, Some(BLUE), black]);
 }
 
 #[test]
@@ -119,6 +222,24 @@ fn half_a_file_is_an_error() {
     }
     assert_eq!(decode_image(b"hello", "txt").unwrap_err(), ImageError::Unknown);
     assert_eq!(decode_image(b"hello", "PNG").unwrap_err(), ImageError::Unreadable(ImageFormat::Png));
+}
+
+#[test]
+fn huge_images_are_refused() {
+    let huge = |result: Result<(ImageFormat, Loaded)>| matches!(result, Err(ImageError::TooLarge { .. }));
+    let mut wide = gif(&[(0, &[1], 1, None)]);
+    wide[7] = 0x20;
+    assert!(huge(decode_image(&wide, "")));
+
+    // Small files that would need a lot of memory.
+    let mut long = gif(&vec![(0, &[1][..], 2, Some(0)); 40]);
+    long[6..10].copy_from_slice(&[0, 16, 0, 16]);
+    assert_eq!(decode_image(&long, "").unwrap_err(), ImageError::TooLong);
+    assert!(decode_still(&long, "").is_ok());
+    // Frames in which nothing happens cost nothing.
+    let mut still = gif(&vec![(0, &[1][..], 1, None); 40]);
+    still[6..10].copy_from_slice(&[0, 16, 0, 16]);
+    assert_eq!(open(&still).frames().len(), 40);
 }
 
 #[test]

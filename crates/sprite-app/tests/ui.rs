@@ -823,6 +823,7 @@ fn files_keep_layers_and_frames() {
 
 #[test]
 fn images_of_other_formats() {
+    use sprite_core::{GifOptions, ImageFormat, decode_image, encode_gif};
     let folder = std::env::temp_dir().join(format!("sprite-images-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let mut harness = harness();
@@ -851,6 +852,38 @@ fn images_of_other_formats() {
     new_sprite(&mut harness, "16");
     app_mut(&mut harness, &|app| app.load_palette(&folder.join("indexed.png")));
     assert_eq!(palette(&harness), indexed.palette());
+
+    // Animations come with their timeline.
+    press(&mut harness, Modifiers::ALT, Key::N);
+    stroke(&mut harness, (1, 1), (5, 1));
+    let animated = app(&harness).document().sprite().clone();
+    let gif = folder.join("walk.gif");
+    let bytes = encode_gif(&animated, &[0, 1], &GifOptions::default()).unwrap();
+    std::fs::write(&gif, &bytes).unwrap();
+    app_mut(&mut harness, &|app| app.open(gif.clone()));
+    assert_eq!(tabs(&harness).last().unwrap(), "walk.gif");
+    let sprite = app(&harness).document().sprite();
+    assert!(sprite.is_indexed() && sprite.frames().len() == 2);
+    assert_eq!(sprite.flatten(1), animated.flatten(1));
+    // As a picture to go by, it is just the first frame.
+    app_mut(&mut harness, &|app| app.add_reference(&gif));
+    assert_eq!(layer_names(&harness), ["walk", "Layer 1"]);
+
+    // One that has another format than its name says could be saved over.
+    let wrong = folder.join("walk.png");
+    std::fs::write(&wrong, &bytes).unwrap();
+    app_mut(&mut harness, &|app| app.open(wrong.clone()));
+    click(&mut harness, "OK");
+    assert_eq!(tabs(&harness).last().unwrap(), "walk copy.aseprite");
+    let (format, _) = decode_image(&std::fs::read(&wrong).unwrap(), "png").unwrap();
+    assert_eq!(format, ImageFormat::Gif);
+
+    std::fs::write(folder.join("half.gif"), &bytes[..bytes.len() / 2]).unwrap();
+    let count = app(&harness).project_count();
+    app_mut(&mut harness, &|app| app.open(folder.join("half.gif")));
+    harness.get_by_label_contains("damaged or cut off");
+    click(&mut harness, "OK");
+    assert_eq!(app(&harness).project_count(), count);
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
