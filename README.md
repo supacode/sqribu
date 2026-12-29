@@ -337,6 +337,9 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Tilesets** can be exported as well (File → Export): all tiles as one image, in the same
   arrangements as sprite sheets, with the empty first tile unless you skip it. JSON data can
   tell where each one is.
+- **Repeating an export** (Cmd Shift X): the last export of the sprite again, with the same
+  settings and to the same files. If one of them was changed by something else since then,
+  Sprite asks before it replaces it.
 - **Importing sprite sheets**: File → Import Sprite Sheet cuts a sheet into frames, from a
   file or from the open sprite, where undo brings it back. Set the size of the tiles or
   how many columns and rows there are, where the first one starts, and the padding between
@@ -487,6 +490,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Select a cell of the grid         | Double-click with a marquee or lasso      |
 | Export sprite sheet / frame       | Cmd E / Cmd Shift E                       |
 | Export animated GIF               | Cmd Alt E                                 |
+| Repeat the last export            | Cmd Shift X                               |
 | All shortcuts                     | Cmd / or F1                               |
 
 With the slice tool, F2, Shift F2, Cmd J and Delete are for the selected slice. The arrow

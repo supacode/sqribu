@@ -13,7 +13,8 @@ use super::{
     App, DIALOG_GAP, Dialog, MARKS, dialog_buttons, enter_pressed, explain, number_field, paint_picture, pattern_field,
     picture_box, reduced, stem, theme,
 };
-use crate::widgets::primary_button;
+use super::repeat::{Export, Failure, Replacing};
+use crate::app::outside::Known;
 
 /// Those that can be written.
 const FORMATS: [(ImageFormat, &str); 4] = [
@@ -31,11 +32,11 @@ const MAX_TIMES: u32 = 20;
 #[derive(Clone, PartialEq)]
 pub(in crate::app) struct StillSettings {
     /// Instead of everything visible.
-    layer: Option<usize>,
-    format: ImageFormat,
-    scale: StillScale,
+    pub(super) layer: Option<usize>,
+    pub(super) format: ImageFormat,
+    pub(super) scale: StillScale,
     /// Those of a series.
-    frames: StillFrames,
+    pub(super) frames: StillFrames,
     /// What the images of a series are called. Empty for the usual.
     pattern: String,
 }
@@ -57,14 +58,6 @@ pub(in crate::app) struct StillPreview {
     names: Vec<String>,
     /// Whether it says that the palette gets lost.
     loses_palette: bool,
-}
-
-/// Images that would take the place of other files.
-pub(in crate::app) struct Replacing {
-    folder: PathBuf,
-    there: HashSet<PathBuf>,
-    /// Of so many images.
-    count: usize,
 }
 
 impl App {
@@ -171,7 +164,7 @@ impl App {
         pattern_field(ui, whole, "Names", &mut settings.pattern, &usual).on_hover_text(MARKS);
     }
 
-    fn still_names(&self, settings: &StillSettings) -> Result<Vec<String>, String> {
+    pub(super) fn still_names(&self, settings: &StillSettings) -> Result<Vec<String>, String> {
         let sprite = self.project.doc.sprite();
         let usual = settings.frames.usual_names(sprite);
         let pattern = if settings.pattern.trim().is_empty() { &usual } else { &settings.pattern };
@@ -245,138 +238,95 @@ impl App {
     /// Writes the current frame the way the dialog was set last. The extension
     /// decides about the format.
     pub fn write_frame(&mut self, path: &Path) {
-        match self.try_write_frame(path) {
-            Ok((path, lost_palette)) => {
-                self.wrote(&path);
-                if lost_palette {
-                    self.message(format!("{} was exported without the palette, which did not fit in that format.", path.display()));
-                }
-            }
-            Err((path, error)) => self.fail("export", &path, &error),
-        }
-    }
-
-    /// Returns where it is, and whether to tell that the palette is missing.
-    fn try_write_frame(&self, path: &Path) -> Result<(PathBuf, bool), (PathBuf, String)> {
-        let StillSettings { layer, format, scale, .. } = self.project.stills;
+        let mut settings = self.project.stills.clone();
         let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or_default();
-        let (path, chosen) = match ImageFormat::from_extension(extension) {
-            Some(chosen) => (path.to_owned(), chosen),
-            None => {
-                let mut name = path.as_os_str().to_owned();
-                name.push(format!(".{}", format.extensions()[0]));
-                let path = PathBuf::from(name);
-                // The system has only asked about the name without that.
-                if path.exists() {
-                    return Err((path, "This file is there already. Choose another name.".into()));
-                }
-                (path, format)
+        let mut path = path.to_owned();
+        if let Some(format) = ImageFormat::from_extension(extension) {
+            if !format.can_write() {
+                let error = format!("Frames can't be exported as {}. Choose PNG, BMP, TGA or QOI.", format.name());
+                return self.fail("export", &path, &error);
             }
-        };
-        if !chosen.can_write() {
-            let error = format!("Frames can't be exported as {}. Choose PNG, BMP, TGA or QOI.", chosen.name());
-            return Err((path, error));
+            settings.format = format;
+        } else {
+            path.as_mut_os_string().push(format!(".{}", settings.format.extensions()[0]));
+            // The system has only asked about the name without that.
+            if path.exists() {
+                return self.fail("export", &path, "This file is there already. Choose another name.");
+            }
         }
-        let stills = Stills::new(self.project.doc.sprite(), layer);
-        let written = stills
-            .file(self.project.doc.active_frame(), scale, chosen)
-            .map_err(|e| e.to_string())
-            .and_then(|file| std::fs::write(&path, file.bytes).map(|()| file.lost_palette).map_err(|e| e.to_string()));
-        match written {
-            // The dialog has told about the format that was chosen there.
-            Ok(lost) => Ok((path, lost && chosen != format)),
-            Err(error) => Err((path, error)),
+        let frame = self.project.doc.active_frame();
+        // The dialog has told about the format that was chosen there.
+        let loses_palette = settings.format != self.project.stills.format
+            && Stills::new(self.project.doc.sprite(), settings.layer).loses_palette(frame, settings.scale, settings.format);
+        if self.export_to(Export::Frame(settings, frame), &path, &HashSet::new(), false) && loses_palette {
+            self.message(format!("{} was exported without the palette, which did not fit in that format.", path.display()));
         }
     }
 
     /// Writes a series of images into a folder the way the dialog was set last.
     /// If some of the files are there already, it asks first.
     pub fn write_frames(&mut self, folder: &Path) {
-        let names = match self.still_names(&self.project.stills) {
-            Ok(names) => names,
+        let settings = self.project.stills.clone();
+        let paths: Vec<PathBuf> = match self.still_names(&settings) {
+            Ok(names) => names.iter().map(|name| folder.join(name)).collect(),
             Err(e) => return self.fail("export to", folder, &e),
         };
-        let mut there = HashSet::new();
-        for path in names.iter().map(|name| folder.join(name)) {
-            // A link counts even if it leads nowhere.
-            if path.symlink_metadata().is_err() {
-                continue;
-            }
-            if path.is_dir() {
-                return self.fail("export", &path, "There is a folder with this name.");
-            }
-            if self.tab_of(&path).is_some() {
-                return self.fail("export", &path, "This file is open. Close it first, or choose another name.");
-            }
-            there.insert(path);
+        match self.already_there(&paths) {
+            Ok(there) => self.replace_or_ask(Replacing {
+                export: Export::Frames(settings),
+                place: folder.to_owned(),
+                asked: there.len(),
+                there,
+                count: paths.len(),
+                again: false,
+            }),
+            Err((path, error)) => self.fail("export", &path, &error),
         }
-        if there.is_empty() {
-            self.save_frames(folder, &there);
-        } else {
-            let replacing = Replacing { folder: folder.to_owned(), there, count: names.len() };
-            self.dialog = Some(Dialog::Replace(replacing));
-        }
-    }
-
-    pub(in crate::app) fn replace_dialog(&mut self, ui: &mut Ui, about: &Replacing) -> bool {
-        let there = about.there.len();
-        ui.heading(if there == 1 { "Replace a file?" } else { "Replace files?" });
-        ui.add_space(8.0);
-        let are = if there == 1 { "is" } else { "are" };
-        let images = if about.count == 1 { "image" } else { "images" };
-        ui.label(format!("{there} of {} {images} {are} already in this folder:", about.count));
-        ui.colored_label(theme::colors().muted, about.folder.display().to_string());
-        ui.add_space(12.0);
-        ui.horizontal(|ui| {
-            if primary_button(ui, "Replace").clicked() {
-                self.save_frames(&about.folder, &about.there);
-                return true;
-            }
-            ui.button("Cancel").clicked()
-        })
-        .inner
     }
 
     /// Replaces only the files that are known to be `there`.
-    fn save_frames(&mut self, folder: &Path, there: &HashSet<PathBuf>) {
-        let settings = self.project.stills.clone();
-        let names = match self.still_names(&settings) {
-            Ok(names) => names,
-            Err(e) => return self.fail("export to", folder, &e),
-        };
+    pub(super) fn write_series(
+        &mut self,
+        settings: &StillSettings,
+        folder: &Path,
+        there: &HashSet<PathBuf>,
+        again: bool,
+    ) -> Result<Vec<(PathBuf, Known)>, Failure> {
+        let names = self.still_names(settings).map_err(|e| (folder.to_owned(), e))?;
         let sprite = self.project.doc.sprite();
         let stills = Stills::new(sprite, settings.layer);
         let first = settings.frames.range(sprite).0;
-        let (mut plain, mut noted, mut failed) = (0, false, None);
+        let (mut plain, mut noted) = (0, again);
+        let mut files = Vec::new();
         // One after the other, as all of them together can be large.
         for (index, name) in names.iter().enumerate() {
             let path = folder.join(name);
             let written = stills.file(first + index, settings.scale, settings.format).map_err(|e| e.to_string());
             let written = written.and_then(|file| {
                 write_file(&path, &file.bytes, there.contains(&path)).map_err(|e| e.to_string())?;
-                Ok(file.lost_palette)
+                Ok((Known::new(&file.bytes), file.lost_palette))
             });
             match written {
-                Ok(lost) => {
+                Ok((known, lost)) => {
                     plain += usize::from(lost);
                     // The dialog has shown the first one, and told about it.
                     noted |= index == 0 && lost;
+                    files.push((path, known));
                 }
                 Err(e) => {
-                    failed = Some((path, format!("{e}\n\n{index} of {} images were exported before that.", names.len())));
-                    break;
+                    let done = format!("{index} of {} images were exported before that.", names.len());
+                    self.wrote(&path);
+                    return Err((path, format!("{e}\n\n{done}")));
                 }
             }
         }
-        self.wrote(&folder.join(&names[0]));
-        if let Some((path, error)) = failed {
-            self.fail("export", &path, &error);
-        } else if plain > 0 && !noted {
+        if plain > 0 && !noted {
             self.message(format!(
                 "{plain} of {} images were exported without the palette, which did not fit in that format or has not all of their colors.",
                 names.len(),
             ));
         }
+        Ok(files)
     }
 }
 

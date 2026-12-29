@@ -66,8 +66,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{
-    Bounds, Brush, Channels, Clip, Color, Combine, Dab, Document, Effect, FillOptions, Image, MAX_BRUSH, MAX_INDEXED, Paint, PickSource, Picking, Pixel, Reshape, Selection, Shape, TRANSPARENT, Tag, Tile, brand::APP_NAME,
-    encode_png,
+    Bounds, Brush, Channels, Clip, Color, Combine, Dab, Document, Effect, FillOptions, MAX_BRUSH, MAX_INDEXED, Paint, PickSource, Picking, Pixel, Reshape, Selection, Shape, TRANSPARENT, Tag, Tile, brand::APP_NAME,
 };
 
 use crate::{
@@ -341,8 +340,8 @@ enum Dialog {
     Gif(GifPreview),
     Sheet(SheetPreview),
     Still(StillPreview),
-    /// Before a series of images takes the place of other files.
-    Replace(Replacing),
+    /// Before an export takes the place of other files.
+    Replace(Box<Replacing>),
     ImportSheet(Box<SheetImport>),
     /// Whether an image is part of an animation.
     Numbered(Numbered),
@@ -2089,6 +2088,7 @@ impl App {
             Command::ExportFrames => self.ask_about_frames(),
             Command::ExportGif => self.ask_about_gif(),
             Command::ExportSheet => self.ask_about_sheet(),
+            Command::RepeatExport => self.repeat_export(),
             Command::ExportTileset => self.ask_about_tileset(),
             Command::NewLayer => self.project.doc.add_layer(),
             Command::NewTilemap => self.tilemap_settings(false),
@@ -2413,26 +2413,6 @@ impl App {
                 self.fail("save", &path, &e);
                 false
             }
-        }
-    }
-
-    /// Writes a PNG next to the sprite's own file, which stays as it is.
-    fn export(&mut self, image: &Image, suffix: &str) {
-        let name = stem(Path::new(&self.project.file_name()));
-        let picked = rfd::FileDialog::new()
-            .set_title("Export PNG")
-            .set_file_name(format!("{name}{suffix}.png"))
-            .add_filter("PNG image", PNG)
-            .save_file();
-        let Some(path) = picked else {
-            return;
-        };
-        let written = encode_png(image)
-            .map_err(|e| e.to_string())
-            .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()));
-        match written {
-            Ok(()) => self.wrote(&path),
-            Err(e) => self.fail("export", &path, &e),
         }
     }
 

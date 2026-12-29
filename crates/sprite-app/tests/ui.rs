@@ -5702,6 +5702,92 @@ fn exporting_a_series_of_images() {
 }
 
 #[test]
+fn repeating_the_last_export() {
+    let folder = Folder::new("repeat");
+    let mut harness = animated();
+    let file = |name: &str| folder.0.join(name);
+    let repeat = |harness: &mut Harness<'static, Option<App>>| {
+        press(harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::X);
+    };
+    let colored = |name: &str| {
+        let image = sprite_core::decode_png(&std::fs::read(file(name)).unwrap()).unwrap();
+        image.pixels().iter().filter(|pixel| pixel[3] != 0).count()
+    };
+    // There is nothing to repeat yet.
+    repeat(&mut harness);
+    assert_eq!(std::fs::read_dir(&folder.0).unwrap().count(), 0);
+
+    // The settings are those of the export, not of the dialog since then.
+    press(&mut harness, Modifiers::COMMAND, Key::E);
+    choose(&mut harness, "Frames");
+    harness.get_by_role_and_label(Role::CheckBox, "Walk").click();
+    harness.run();
+    click(&mut harness, "Hash");
+    harness.state_mut().as_mut().unwrap().write_sheet(&file("hero.png"));
+    click(&mut harness, "No data");
+    click(&mut harness, "Cancel");
+    assert_eq!(colored("hero.png"), 10);
+    stroke(&mut harness, (20, 20), (20, 20));
+    std::fs::remove_file(file("hero.json")).unwrap();
+    repeat(&mut harness);
+    assert_eq!(colored("hero.png"), 11);
+    assert!(file("hero.json").exists());
+
+    // Something else has written there: it asks.
+    stroke(&mut harness, (22, 20), (22, 20));
+    std::fs::write(file("hero.json"), "mine").unwrap();
+    repeat(&mut harness);
+    harness.get_by_label("1 of 2 files was changed or put there by something else since the last export:");
+    click(&mut harness, "Cancel");
+    assert_eq!((colored("hero.png"), std::fs::read_to_string(file("hero.json")).unwrap().as_str()), (11, "mine"));
+    repeat(&mut harness);
+    click(&mut harness, "Replace");
+    assert_eq!(colored("hero.png"), 12);
+    assert!(std::fs::read_to_string(file("hero.json")).unwrap().contains("\"frames\""));
+
+    // Never over a file that is open.
+    harness.state_mut().as_mut().unwrap().open(file("hero.png"));
+    harness.run();
+    // That one has no export of its own.
+    repeat(&mut harness);
+    click(&mut harness, "Untitled.aseprite");
+    repeat(&mut harness);
+    harness.get_by_label_contains("This file is open.");
+    click(&mut harness, "OK");
+    click(&mut harness, "Close hero.png");
+
+    // Without the tag there is nothing to go by.
+    harness.get_by_label("Tag Walk").click();
+    harness.run();
+    click(&mut harness, "Delete tag");
+    repeat(&mut harness);
+    harness.get_by_label_contains("The tag “Walk” of the last export is no longer there.");
+    click(&mut harness, "OK");
+
+    // A slice, wherever it is by then.
+    press(&mut harness, Modifiers::NONE, Key::S);
+    stroke(&mut harness, (19, 19), (22, 20));
+    harness.state_mut().as_mut().unwrap().write_slice(&file("slice.png"));
+    assert_eq!(colored("slice.png"), 2);
+    press(&mut harness, Modifiers::NONE, Key::B);
+    stroke(&mut harness, (21, 20), (21, 20));
+    repeat(&mut harness);
+    assert_eq!(colored("slice.png"), 3);
+
+    // A series, of which something is missing or new.
+    export_menu(&mut harness, "Export Frames as Images");
+    harness.state_mut().as_mut().unwrap().write_frames(&folder.0);
+    click(&mut harness, "Cancel");
+    std::fs::remove_file(file("Untitled_1.png")).unwrap();
+    repeat(&mut harness);
+    assert!(file("Untitled_1.png").exists() && harness.query_by_label("Replace").is_none());
+    std::fs::write(file("Untitled_4.png"), "mine").unwrap();
+    press(&mut harness, Modifiers::ALT, Key::N);
+    repeat(&mut harness);
+    harness.get_by_label("1 of 4 files was changed or put there by something else since the last export:");
+}
+
+#[test]
 fn exporting_a_gif() {
     let folder = Folder::new("gif");
     let mut harness = animated();
