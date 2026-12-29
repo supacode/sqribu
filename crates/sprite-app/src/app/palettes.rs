@@ -14,7 +14,7 @@ use sprite_core::{
 };
 
 use super::{
-    ASEPRITE, App, Command, Dialog, dialog_buttons, enter_pressed, has_extension, images, menu::Menu,
+    ASEPRITE, App, Command, Dialog, Project, dialog_buttons, enter_pressed, has_extension, images, menu::Menu,
     stem, theme,
 };
 use crate::widgets::{checker, choices, color32, small_icon};
@@ -44,6 +44,9 @@ impl App {
     pub(super) fn palette_menu(&self, menu: &mut Menu) {
         self.item(menu, Command::PalettePresets);
         self.item(menu, Command::SavePreset);
+        menu.separator();
+        self.item(menu, Command::LoadDefaultPalette);
+        self.item(menu, Command::SaveDefaultPalette);
         menu.separator();
         self.item(menu, Command::LoadPalette);
         self.item(menu, Command::SavePalette);
@@ -86,17 +89,21 @@ impl App {
 
     /// Uses the palette in a file, or the colours of an image.
     pub fn load_palette(&mut self, path: &Path) {
-        let mut colors = match read_palette(path) {
-            Ok(colors) => colors,
-            Err(e) => return self.fail("load", path, &e),
-        };
+        match read_palette(path) {
+            Ok(colors) => self.offer_palette(stem(path), colors),
+            Err(e) => self.fail("load", path, &e),
+        }
+    }
+
+    /// Uses a palette, after asking about the artwork if it is indexed.
+    pub(super) fn offer_palette(&mut self, name: String, mut colors: Vec<Color>) {
         let count = colors.len();
         colors.truncate(MOST);
         if self.project.doc.sprite().is_indexed() {
             // What happens to the artwork is up to the user.
             self.dialog = Some(Dialog::Palette(PaletteChoice {
                 loaded: Some(OwnPreset {
-                    name: stem(path),
+                    name,
                     colors,
                 }),
                 selected: 0,
@@ -106,7 +113,25 @@ impl App {
         }
         self.use_palette(&colors, false);
         if count > MOST {
-            self.message(format!("The file has {count} colors. The first {MOST} were loaded."));
+            self.message(format!("The palette has {count} colors. The first {MOST} were loaded."));
+        }
+    }
+
+    pub(super) fn save_default_palette(&mut self) {
+        let sprite = self.project.doc.sprite();
+        let palette = sprite.palette().iter().enumerate();
+        // An indexed sprite gets an entry for what is transparent anyway.
+        let colors: Vec<Color> = palette.filter(|(i, _)| !sprite.is_transparent_index(*i)).map(|(_, c)| *c).collect();
+        if !colors.is_empty() {
+            self.default_palette = colors;
+            self.message("New sprites start with this palette from now on.".into());
+        }
+    }
+
+    /// For the empty sprite that is there before the settings are.
+    pub(super) fn start_with_default_palette(&mut self) {
+        if self.project.is_unused() {
+            self.project = Project::placeholder(&self.ctx, self.project.id(), &self.default_palette);
         }
     }
 

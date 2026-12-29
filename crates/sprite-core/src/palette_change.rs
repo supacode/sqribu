@@ -65,6 +65,14 @@ impl PaletteOrder {
 }
 
 impl Sprite {
+    /// The same sprite with other colours to draw with, for one that is not indexed.
+    pub fn with_palette(mut self, colors: &[Color]) -> Self {
+        if !self.is_indexed() && !colors.is_empty() {
+            self.palette = colors.into();
+        }
+        self
+    }
+
     /// Exchanges the palette. In an indexed sprite, pixels either keep their
     /// position in it, as far as there still is one, or take the closest colour.
     fn replace_palette(&mut self, colors: &[Color], keep_positions: bool) {

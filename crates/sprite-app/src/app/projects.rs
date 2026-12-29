@@ -10,7 +10,7 @@ use eframe::egui::{
     accesskit::Role, pos2, scroll_area::ScrollBarVisibility, text::LayoutJob, vec2,
 };
 use egui_phosphor::regular as icon;
-use sprite_core::{Document, Selection, SheetCells, Sprite, Tile};
+use sprite_core::{Color, Document, Selection, SheetCells, Sprite, Tile};
 
 use super::{
     App, Command, Dialog, Pending, Reorder, menus, theme,
@@ -147,11 +147,11 @@ impl Project {
     }
 
     /// The empty sprite that is there when nothing else is open.
-    pub(super) fn placeholder(ctx: &Context, id: u64) -> Self {
+    pub(super) fn placeholder(ctx: &Context, id: u64, palette: &[Color]) -> Self {
         let name = format!("{UNTITLED}.aseprite");
         Self {
             placeholder: true,
-            ..Self::new(ctx, id, Sprite::new(32, 32), None, name)
+            ..Self::new(ctx, id, Sprite::new(32, 32).with_palette(palette), None, name)
         }
     }
 
@@ -178,7 +178,7 @@ impl Project {
         self.layers = None;
     }
 
-    fn is_unused(&self) -> bool {
+    pub(super) fn is_unused(&self) -> bool {
         self.placeholder
             && self.path.is_none()
             && !self.doc.is_modified()
@@ -473,7 +473,7 @@ impl App {
         let place = self.position;
         let next = if self.others.is_empty() {
             let id = self.next_id();
-            Project::placeholder(&self.ctx, id)
+            Project::placeholder(&self.ctx, id, &self.default_palette)
         } else {
             // The one after it takes over, or the one before if it was the last.
             self.position = self.position.min(self.others.len() - 1);
