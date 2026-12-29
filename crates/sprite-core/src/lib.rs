@@ -98,7 +98,7 @@ pub use palette_change::PaletteOrder;
 pub use palette_file::{PaletteError, PaletteFormat, colors_from_text, colors_to_text, palette_from_image};
 pub use picking::{PickSource, Picking};
 pub use picture::{BrushError, BrushImage, ImageBrush, MAX_BRUSH_IMAGE, Pattern};
-pub use placement::Placement;
+pub use placement::{MAX_SKEW, Placement};
 pub use playing::Playing;
 pub use png_io::{PngError, decode_png, encode_png};
 pub use reference::{Area, Piece};

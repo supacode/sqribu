@@ -287,10 +287,11 @@ Reloading is an undo step, so nothing that was drawn is lost.
   over an edge is still there: it comes back when you move the layer again, and is
   saved in `.aseprite` files. Tilemaps move by whole tiles.
 - **Copying by dragging**: with a selection tool, hold Cmd and drag what is selected.
-- **Scaling and turning a selection**: drag the handles around it. Shift keeps the
+- **Scaling, turning and skewing a selection**: drag the handles around it. Shift keeps the
   proportions, Alt scales around the middle, and going past the other side flips it.
-  A little outside of a corner it turns, with Shift by angles that suit pixels. The
-  size and angle can also be typed in the bar above. It turns around the pivot, which
+  A little outside of a corner it turns, with Shift by angles that suit pixels. A little
+  outside of a handle in the middle of a side it skews, by dragging along that side. The
+  size and angle can also be typed in the bar above. It turns and skews around the pivot, which
   can be moved once anything is turned, or after switching it on in the bar. All of
   that starts from the pixels first selected, so nothing gets worse on the way until
   you deselect or draw. RotSprite, also in the bar, gives smoother edges.
@@ -459,6 +460,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Move the selection by 1 / 8       | Arrow keys / Shift arrow keys             |
 | Scale the selection               | Drag a handle (Shift: proportions, Alt: middle) |
 | Turn the selection                | Drag outside a corner, Shift: even angles |
+| Skew the selection                | Drag along a side, just outside its handle |
 | Flip the selection, or the layer  | Shift H / Shift V                         |
 | Resize the sprite / the canvas    | Cmd Alt I / C                             |
 | Sprite properties                 | Cmd P                                     |

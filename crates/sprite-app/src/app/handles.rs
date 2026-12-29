@@ -1,4 +1,4 @@
-//! The handles around what is selected, to scale and turn it.
+//! The handles around what is selected, to scale, turn and skew it.
 
 use std::f64::consts::PI;
 
@@ -18,6 +18,8 @@ const OFFSET: f32 = 7.0;
 const REACH: f32 = 9.0;
 /// The same for turning, around the corners.
 const TURN_REACH: f32 = 26.0;
+/// And for skewing, around the handles between them.
+const SKEW_REACH: f32 = 20.0;
 /// Shorter sides only have handles at their ends.
 const SHORT: f32 = 36.0;
 const PIVOT: f32 = 5.0;
@@ -30,6 +32,8 @@ const HANDLES: [(i8, i8); 8] = [(-1, -1), (1, -1), (1, 1), (-1, 1), (0, -1), (1,
 enum Part {
     Scale((i8, i8)),
     Turn,
+    /// Dragging a side along itself.
+    Skew((i8, i8)),
     Pivot,
 }
 
@@ -43,12 +47,27 @@ pub(super) struct HandleDrag {
     cels: CelRange,
 }
 
-/// How to scale and turn, for all sprites.
+/// How to scale, turn and skew, for all sprites.
 #[derive(Default)]
 pub(super) struct Turning {
     pub(super) how: Scaling,
     /// Whether to show the pivot even before anything is turned.
     show_pivot: bool,
+}
+
+/// Whether the sides of a box are not those of the selection.
+fn is_turned(placement: &Placement) -> bool {
+    placement.angle != 0.0 || placement.skew != 0.0
+}
+
+/// The cursor for dragging something along a line on screen.
+fn resize_cursor(along: Vec2) -> CursorIcon {
+    match ((f64::from(along.angle()) / (PI / 4.0)).round() as i64).rem_euclid(4) {
+        0 => CursorIcon::ResizeHorizontal,
+        1 => CursorIcon::ResizeNwSe,
+        2 => CursorIcon::ResizeVertical,
+        _ => CursorIcon::ResizeNeSw,
+    }
 }
 
 impl App {
@@ -82,7 +101,7 @@ impl App {
 
     /// Where the pivot is in the sprite, and whether it can be seen.
     fn pivot(&self, placement: &Placement) -> ((f64, f64), bool) {
-        let shown = self.turning.show_pivot || placement.angle != 0.0;
+        let shown = self.turning.show_pivot || is_turned(placement);
         // While it is hidden there is no telling where it was left.
         let at = if shown { self.project.pivot } else { (0.0, 0.0) };
         (placement.point(at), shown)
@@ -96,15 +115,23 @@ impl App {
         }
         let handles = self.box_handles(&placement);
         let closest = handles.iter().min_by(|a, b| a.1.distance(pos).total_cmp(&b.1.distance(pos)));
-        if let Some((handle, _)) = closest.filter(|(_, at)| at.distance(pos) <= REACH) {
+        let (handle, at) = closest?;
+        let distance = at.distance(pos);
+        if distance <= REACH {
             return Some(Part::Scale(*handle));
         }
         let within = placement.within(self.project.canvas.position_at(pos, self.canvas_rect));
         let outside = within.0.abs() > 0.5 || within.1.abs() > 0.5;
+        if !outside {
+            return None;
+        }
         let near = |(handle, at): &((i8, i8), Pos2)| {
             handle.0 != 0 && handle.1 != 0 && at.distance(pos) <= TURN_REACH
         };
-        (outside && handles.iter().any(near)).then_some(Part::Turn)
+        if (handle.0 == 0 || handle.1 == 0) && distance <= SKEW_REACH {
+            return Some(Part::Skew(*handle));
+        }
+        handles.iter().any(near).then_some(Part::Turn)
     }
 
     /// The cursor over the handles, or while dragging one of them.
@@ -125,13 +152,12 @@ impl App {
                 let (sin, cos) = (placement.angle + down.atan2(across)).sin_cos();
                 // Pixels may not be square on screen.
                 let pixel = self.project.canvas.scale();
-                let angle = (sin * f64::from(pixel.y)).atan2(cos * f64::from(pixel.x));
-                match ((angle / (PI / 4.0)).round() as i64).rem_euclid(4) {
-                    0 => CursorIcon::ResizeHorizontal,
-                    1 => CursorIcon::ResizeNwSe,
-                    2 => CursorIcon::ResizeVertical,
-                    _ => CursorIcon::ResizeNeSw,
-                }
+                resize_cursor(vec2(cos as f32 * pixel.x, sin as f32 * pixel.y))
+            }
+            Part::Skew(handle) => {
+                let placement = self.project.doc.placement()?;
+                let end = if handle.0 == 0 { (0.5, 0.0) } else { (0.0, 0.5) };
+                resize_cursor(self.on_screen(placement.point(end)) - self.on_screen(placement.center))
             }
         })
     }
@@ -169,6 +195,10 @@ impl App {
                 };
                 start.pulled(handle, (at.0 - from.0, at.1 - from.1), fixed, modifiers.shift)
             }
+            Part::Skew(handle) => {
+                let (pivot, _) = self.pivot(start);
+                start.skewed(handle, (at.0 - from.0, at.1 - from.1), start.within(pivot))
+            }
             Part::Turn => {
                 let (pivot, _) = self.pivot(start);
                 let angle = |at: (f64, f64)| (at.1 - pivot.1).atan2(at.0 - pivot.0);
@@ -200,7 +230,7 @@ impl App {
         let Some(placement) = self.handled_box().filter(|_| !trying) else {
             return;
         };
-        if placement.angle != 0.0 {
+        if is_turned(&placement) {
             let corners = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)];
             let corners = corners.map(|corner| self.on_screen(placement.point(corner)));
             let line = Stroke::new(1.0, theme::ACCENT_HOVER);
@@ -266,8 +296,9 @@ impl App {
             to = to.turned(pivot, angle.to_radians() - placement.angle);
         }
         let hint = "Show the point to turn around, to move it";
-        let shown = placement.angle != 0.0 || self.turning.show_pivot;
-        let pivot = toggle_button(ui, icon::CROSSHAIR_SIMPLE, "Pivot", hint, shown, placement.angle == 0.0);
+        let turned = is_turned(placement);
+        let shown = turned || self.turning.show_pivot;
+        let pivot = toggle_button(ui, icon::CROSSHAIR_SIMPLE, "Pivot", hint, shown, !turned);
         if pivot.clicked() {
             self.turning.show_pivot ^= true;
         }
