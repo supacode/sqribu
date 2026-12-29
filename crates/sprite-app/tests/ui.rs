@@ -2204,6 +2204,32 @@ fn shift_clicking_draws_lines() {
 }
 
 #[test]
+fn other_layers_can_be_dimmed() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 4), (12, 4));
+    click(&mut harness, "New layer");
+    let before = app(&harness).document().sprite().clone();
+    press(&mut harness, Modifiers::SHIFT, Key::F7);
+    assert!(app(&harness).dims_other_layers());
+    click(&mut harness, "Dim other layers");
+    assert!(!app(&harness).dims_other_layers());
+    // Changing how much turns it on.
+    click(&mut harness, "Dimming settings");
+    type_into(&mut harness, Role::SpinButton, "Opacity of the others", "60");
+    assert!(app(&harness).dims_other_layers());
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    // The sprite itself stays as it is.
+    assert_eq!(app(&harness).document().sprite(), &before);
+
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut second = self::harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    second.run();
+    assert!(app(&second).dims_other_layers());
+}
+
+#[test]
 fn onion_skin_settings() {
     let mut harness = harness();
     stroke(&mut harness, (4, 4), (12, 4));
@@ -3863,6 +3889,16 @@ fn reference_screenshots() {
     click(&mut harness, "Background");
     click(&mut harness, "Hide Layer 1");
     save(&mut harness, "background.png");
+    click(&mut harness, "Show Layer 1");
+    press(&mut harness, Modifiers::SHIFT, Key::F7);
+    save(&mut harness, "dim-background.png");
+    click(&mut harness, "Layer 1");
+    stroke(&mut harness, (4, 20), (28, 24));
+    click(&mut harness, "Dimming settings");
+    save(&mut harness, "dim-layer.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press(&mut harness, Modifiers::SHIFT, Key::F7);
+    click(&mut harness, "Background");
     menu(&mut harness, "Layer", "Convert to Tilemap…");
     save(&mut harness, "convert-to-tilemap.png");
     click(&mut harness, "8");

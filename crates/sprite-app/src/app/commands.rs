@@ -167,6 +167,8 @@ pub(super) enum Command {
     ZoomOut,
     Fit,
     ToggleTimeline,
+    /// Whether the layers that are not selected are fainter.
+    ToggleDimming,
     ToggleOnionSkin,
     ToggleMirror(Axis),
     /// Repeats the sprite left and right, or up and down.
@@ -329,6 +331,7 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::LayerFromSelection { cut: true }, &[command_shift(Key::J)]),
             (Command::MergeLayers, &[alt(Key::E)]),
             (Command::SoloLayer, &[alt(Key::X)]),
+            (Command::ToggleDimming, &[shift(Key::F7)]),
             (Command::ToggleLayerVisible, &[shift(Key::X)]),
             (Command::ToggleLayerLocked, &[shift(Key::L)]),
             (Command::Group, &[command(Key::G)]),
@@ -612,6 +615,7 @@ impl Command {
             Self::ZoomOut => "Zoom Out",
             Self::Fit => "Fit to Window",
             Self::ToggleTimeline => "Timeline",
+            Self::ToggleDimming => "Dim Other Layers",
             Self::ToggleOnionSkin => "Onion Skin",
             Self::ToggleMirror(axis) => axis.label(),
             Self::ToggleTiled { across: true } => "Repeat Left and Right",
@@ -748,6 +752,7 @@ impl Command {
             Self::ZoomOut => icon::MAGNIFYING_GLASS_MINUS,
             Self::Fit => icon::CORNERS_OUT,
             Self::ToggleTimeline => Section::Timeline.icon(),
+            Self::ToggleDimming => icon::FLASHLIGHT,
             Self::ToggleOnionSkin => icon::CARDS,
             Self::ToggleMirror(axis) => axis.icon(),
             Self::ToggleTiled { across: true } => icon::DOTS_THREE_OUTLINE,
