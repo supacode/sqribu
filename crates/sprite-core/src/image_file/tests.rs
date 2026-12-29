@@ -330,6 +330,30 @@ fn pcx_with_and_without_planes() {
     assert_eq!((image.get(0, 0), image.get(2, 1)), (Some([0, 8, 16, 255]), Some([28, 36, 44, 255])));
 }
 
+#[test]
+fn pcx_comes_back_with_a_background() {
+    let options = WriteOptions { background: [20, 210, 200, 9], ..WriteOptions::default() };
+    let mut indexed = artwork();
+    indexed.convert_to_indexed();
+    for (sprite, is_indexed) in [(artwork().sprite(), false), (indexed.sprite(), true)] {
+        let bytes = ImageFormat::Pcx.export(sprite, &options).unwrap();
+        let again = open_as(&bytes, ImageFormat::Pcx);
+        assert_eq!(again.flatten(0), on_background(&sprite.flatten(0), options.background));
+        assert_eq!(again.is_indexed(), is_indexed);
+    }
+    // Everything has its old number, also what was transparent.
+    let sprite = indexed.sprite();
+    let ColorMode::Indexed { transparent } = sprite.color_mode() else { unreachable!() };
+    let again = open(&ImageFormat::Pcx.export(sprite, &options).unwrap());
+    assert_eq!(again.index_at(0, 0, 18, 6), Some(transparent.into()));
+    assert_eq!(again.index_at(0, 0, 3, 0), sprite.index_at(0, 0, 3, 0));
+    assert_eq!(again.palette()[usize::from(transparent)], [20, 210, 200, 255]);
+    // Long runs, and a width that is not even.
+    let image = Image::from_pixels(201, 2, vec![[200, 0, 255, 255]; 402]);
+    let bytes = ImageFormat::Pcx.export(&Sprite::from_image(image.clone()), &options).unwrap();
+    assert_eq!(open(&bytes).flatten(0), image);
+}
+
 fn chunk(name: &[u8; 4], content: &[u8]) -> Vec<u8> {
     let mut out = name.to_vec();
     out.extend((content.len() as u32).to_le_bytes());
