@@ -4,7 +4,7 @@ use crate::Color;
 pub(crate) const MAX_EXTENT: i32 = 1 << 20;
 
 /// A rectangle that may lie outside the sprite.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Bounds {
     pub x: i32,
     pub y: i32,
@@ -31,6 +31,17 @@ impl Bounds {
             y,
             width: (self.x + self.width).min(other.x + other.width) - x,
             height: (self.y + self.height).min(other.y + other.height) - y,
+        }
+    }
+
+    /// The smallest ones around both.
+    pub(crate) fn union(self, other: Self) -> Self {
+        let (x, y) = (self.x.min(other.x), self.y.min(other.y));
+        Self {
+            x,
+            y,
+            width: (self.x + self.width).max(other.x + other.width) - x,
+            height: (self.y + self.height).max(other.y + other.height) - y,
         }
     }
 

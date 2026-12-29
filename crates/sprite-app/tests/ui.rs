@@ -2678,6 +2678,36 @@ fn resizing_the_canvas() {
 }
 
 #[test]
+fn artwork_outside_the_canvas() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 6), (20, 6));
+    let at_pixel = |harness: &Harness<'_, Option<App>>, x: i32, y: i32| {
+        app(harness).document().sprite().color_at(0, x, y)
+    };
+    let color = at_pixel(&harness, 20, 6);
+    let width = |harness: &mut Harness<'_, Option<App>>, width: &str, cut: bool| {
+        menu(harness, "Sprite", "Resize Canvas");
+        type_into(harness, Role::SpinButton, "Width", width);
+        click(harness, "Left edge");
+        if cut {
+            click(harness, "Cut off artwork outside");
+        }
+        harness.run();
+        click(harness, "Resize");
+    };
+    width(&mut harness, "10", false);
+    assert_eq!(size(&harness), (10, 32));
+    // Drawing does not change that there is more.
+    stroke(&mut harness, (2, 2), (5, 2));
+    width(&mut harness, "32", false);
+    assert_eq!(at_pixel(&harness, 20, 6), color);
+    width(&mut harness, "10", true);
+    width(&mut harness, "32", false);
+    assert_eq!(at_pixel(&harness, 9, 6), color);
+    assert_ne!(at_pixel(&harness, 20, 6), color);
+}
+
+#[test]
 fn cropping_and_trimming() {
     let mut harness = harness();
     stroke(&mut harness, (4, 6), (9, 6));

@@ -90,6 +90,7 @@ impl Transform {
             let pixel = image.pixels()[(y * old.0 + x) as usize];
             if tiles { self.tile(pixel) } else { pixel }
         });
-        Image::from_pixels(width as u32, height as u32, pixels.collect())
+        let turned = Image::from_pixels(width as u32, height as u32, pixels.collect());
+        turned.with_outside(image, |bounds, outside| (self.place(bounds, old), self.image(outside, tiles)))
     }
 }

@@ -138,8 +138,8 @@ color, custom properties and so on) open as a copy, which protects the original.
   selected cels and groups, along with the selection. Shift keeps it straight, Escape
   puts it back, and the arrow keys work too. "Auto-select layer" goes to the one you
   click on. With any other tool, hold Cmd and drag to do that right away. What goes
-  over an edge comes back when you move the layer again, until you change something
-  else on it or close the sprite. Tilemaps move by whole tiles.
+  over an edge is still there: it comes back when you move the layer again, and is
+  saved in `.aseprite` files. Tilemaps move by whole tiles.
 - **Copying by dragging**: with a selection tool, hold Cmd and drag what is selected.
 - **Scaling and turning a selection**: drag the handles around it. Shift keeps the
   proportions, Alt scales around the middle, and going past the other side flips it.
@@ -151,7 +151,8 @@ color, custom properties and so on) open as a copy, which protects the original.
 - **Size of the sprite**: the Sprite menu stretches the sprite, or cuts and extends
   the canvas around it. It also crops to the selection, trims what is empty on
   every layer and frame, and flips or rotates everything at once. Slices come
-  along. Artwork outside of the new canvas is gone, except by undoing. Tilemaps
+  along. Artwork outside of the new canvas is kept and shows again when there is
+  room for it, unless you choose to cut it off when resizing the canvas. Tilemaps
   stay tilemaps, but if they no longer line up with their tiles, new tiles are
   added to the tileset.
 - **Palettes**: the Palette menu, also behind a button above the colors, has

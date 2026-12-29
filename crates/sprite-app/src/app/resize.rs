@@ -66,6 +66,8 @@ pub(super) struct CanvasSize {
     /// Which part of the canvas the artwork sticks to when its size changes: 0
     /// for the left or top, 1 for the middle and 2 for the right or bottom.
     anchor: (i32, i32),
+    /// Whether to forget about artwork that is outside of it.
+    cut: bool,
 }
 
 impl CanvasSize {
@@ -73,6 +75,7 @@ impl CanvasSize {
         Self {
             bounds: whole(sprite),
             anchor: (1, 1),
+            cut: false,
         }
     }
 
@@ -237,6 +240,9 @@ impl App {
                 sides(ui, &mut size.bounds, old);
             });
         });
+        ui.add_space(8.0);
+        check_box(ui, &mut size.cut, "Cut off artwork outside")
+            .on_hover_text("Otherwise it is kept, and shows again once there is room for it");
         if self.project.doc.splits_tiles((size.bounds.x, size.bounds.y)) {
             ui.add_space(4.0);
             let note = "Tilemaps will not line up with their tiles, so new tiles get added.";
@@ -246,7 +252,8 @@ impl App {
 
         let (resize, cancel) = dialog_buttons(ui, "Resize", enter);
         if resize {
-            let result = self.project.doc.set_canvas(size.bounds);
+            let doc = &mut self.project.doc;
+            let result = if size.cut { doc.cut_canvas(size.bounds) } else { doc.set_canvas(size.bounds) };
             self.reshaped(result);
         }
         resize || cancel

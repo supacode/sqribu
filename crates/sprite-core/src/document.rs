@@ -6,7 +6,7 @@ use std::{
 use crate::{
     BlendMode, Bounds, Brush, CelRange, Color, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
     MAX_TILE_SIZE, MAX_TILES, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Symmetry, Tile, Tileset, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, picture::{ImageBrush, Painting}, cels::{self, Cels}, clip::Floating, placement::Enlarged, shape, shift::Shifted, symmetry::Mirror,
+    Symmetry, Tile, Tileset, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, picture::{ImageBrush, Painting}, cels::{self, Cels}, clip::Floating, placement::Enlarged, shape, symmetry::Mirror,
 };
 
 struct PixelChange {
@@ -194,8 +194,6 @@ pub struct Document {
     pub(crate) changes: Changes,
     /// For turning something repeatedly, until the next commit.
     pub(crate) enlarged: Option<Enlarged>,
-    /// Artwork that was moved, with what went over an edge.
-    pub(crate) shifted: Vec<Shifted>,
 }
 
 impl Document {
@@ -236,7 +234,6 @@ impl Document {
             saved_at: Some(0),
             changes,
             enlarged: None,
-            shifted: Vec::new(),
         }
     }
 
@@ -2356,11 +2353,12 @@ mod tests {
         for layer in &sprite.layers {
             assert_eq!(layer.cels.frame_count(), sprite.frames.len());
             for cel in layer.cels.iter() {
-                let painted = cel.pixels().iter().any(|p| p[3] != 0);
-                assert_eq!(cel.is_blank(), !painted);
+                let painted = cel.sheets().flatten().filter(|p| p[3] != 0).count();
+                assert_eq!(cel.painted_anywhere(), painted);
+                assert_eq!(cel.is_blank(), painted == 0);
                 if let Some(tileset) = layer.tileset() {
                     let tiles = sprite.tilesets[tileset].tiles.len();
-                    let used = cel.pixels().iter().map(|p| Tile::from_pixel(*p).index);
+                    let used = cel.sheets().flatten().map(|p| Tile::from_pixel(*p).index);
                     assert!(used.map(usize::from).max().unwrap() < tiles);
                 }
             }
@@ -2405,7 +2403,7 @@ mod tests {
             let depth = doc.undo.len();
             let layer = random(doc.sprite().layers.len());
             let frame = random(doc.sprite().frames.len());
-            match random(54) {
+            match random(57) {
                 0 => doc.add_layer(),
                 48..=52 => {
                     let mut cel = || {
@@ -2430,6 +2428,21 @@ mod tests {
                         _ => doc.link_cels(&range),
                     }
                 }
+                54 => {
+                    if let Some(shift) = doc.grab(&CelRange::between((layer, frame), (layer, frame))) {
+                        doc.shift(&shift, (random(9) as i32 - 4, random(9) as i32 - 4));
+                    }
+                }
+                55 => {
+                    let mut by = || random(3) as i32 - 1;
+                    let bounds = Bounds { x: by(), y: by(), width: 6, height: 5 };
+                    if random(4) == 0 {
+                        doc.cut_canvas(bounds).unwrap();
+                    } else {
+                        doc.set_canvas(bounds).unwrap();
+                    }
+                }
+                56 => doc.transform_sprite([Transform::FlipX, Transform::HalfTurn][random(2)]).unwrap(),
                 1 => doc.remove_layer(),
                 2 => doc.move_layer(layer, random(4) as u16),
                 3 => doc.toggle_layer_visible(layer),

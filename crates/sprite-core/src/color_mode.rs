@@ -107,7 +107,7 @@ impl Sprite {
                 continue;
             }
             let mut last = TRANSPARENT;
-            for pixel in image.pixels().iter().filter(|p| p[3] != 0) {
+            for pixel in image.sheets().flatten().filter(|p| p[3] != 0) {
                 if *pixel != last && seen.insert(*pixel) {
                     colors.push(*pixel);
                     if colors.len() > limit {
@@ -167,7 +167,7 @@ impl Sprite {
         };
         let colors: HashSet<Color> = self
             .pictures()
-            .flat_map(|image| image.pixels().iter().copied())
+            .flat_map(|image| image.sheets().flatten().copied())
             .collect();
         let pixels: HashMap<Color, Pixel> = colors
             .into_iter()
