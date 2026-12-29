@@ -64,6 +64,11 @@ pub(super) struct MoveDrag {
 }
 
 impl MoveDrag {
+    /// How far it is from where it was, with its corner at a position.
+    pub(super) fn moved_by(&self, corner: (i32, i32)) -> (i32, i32) {
+        (corner.0 - self.corner.0, corner.1 - self.corner.1)
+    }
+
     pub(super) fn has_moved(&self) -> bool {
         self.moved
     }

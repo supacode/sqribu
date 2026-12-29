@@ -29,6 +29,12 @@ pub(super) struct GradientDrag {
     to: (i32, i32),
 }
 
+impl GradientDrag {
+    pub(super) fn ends(&self) -> ((i32, i32), (i32, i32)) {
+        (self.from, self.to)
+    }
+}
+
 impl App {
     pub(super) fn start_gradient(&self, from: (i32, i32), secondary: bool) -> Option<GradientDrag> {
         let doc = &self.project.doc;
