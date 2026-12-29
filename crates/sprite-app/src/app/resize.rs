@@ -311,7 +311,7 @@ impl App {
                 painter.rect_filled(part, 0.0, shade);
             }
         }
-        painter.rect_stroke(new, 0.0, Stroke::new(1.5, theme::ACCENT), StrokeKind::Outside);
+        painter.rect_stroke(new, 0.0, Stroke::new(1.5, theme::colors().accent), StrokeKind::Outside);
 
         let pos = pos2(rect.center().x, rect.bottom() - caption / 2.0);
         let font = FontId::proportional(12.0);
@@ -351,14 +351,14 @@ fn anchors(ui: &mut Ui, size: &mut CanvasSize, old: Bounds) {
             let response = ui.interact(cell, ui.scope_id().with(name), Sense::click());
             let hot = response.hovered() || response.has_focus();
             let fill = if selected {
-                theme::ACCENT
+                theme::colors().accent
             } else if hot {
                 colors.hover
             } else {
                 colors.raised
             };
             ui.painter().rect_filled(cell, 4.0, fill);
-            let color = if selected { theme::ON_ACCENT } else { colors.muted };
+            let color = if selected { theme::colors().on_accent } else { colors.muted };
             paint_icon(ui.painter(), cell, icons[y][x], 14.0, color);
             response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, name));
             if response.on_hover_text(name).clicked() {

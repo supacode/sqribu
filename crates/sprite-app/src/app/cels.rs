@@ -233,7 +233,7 @@ impl App {
         });
         if let Some(area) = grid.area(&to) {
             let area = area.shrink(1.0);
-            let color = if possible { theme::ACCENT_HOVER } else { theme::colors().muted };
+            let color = if possible { theme::colors().accent_hover } else { theme::colors().muted };
             ui.painter().rect_filled(area, 4.0, color.gamma_multiply(0.25));
             ui.painter().rect_stroke(area, 4.0, Stroke::new(2.0, color), StrokeKind::Inside);
         }
@@ -314,14 +314,14 @@ impl App {
             let first = links.next().unwrap_or(active_frame);
             let last = links.last().unwrap_or(first);
             let (from, to) = (grid.cell(row, first).center(), grid.cell(row, last).center());
-            painter.line_segment([from, to], Stroke::new(1.0, theme::ACCENT));
+            painter.line_segment([from, to], Stroke::new(1.0, theme::colors().accent));
         }
         for frame in grid.visible_frames(count.saturating_sub(1)) {
             if layer.are_linked(frame, frame + 1) {
                 let (from, to) = (grid.cell(row, frame).center(), grid.cell(row, frame + 1).center());
                 let bar = Rect::from_two_pos(from, to).expand2(vec2(0.0, 2.5));
                 let same = active && layer.are_linked(frame, active_frame);
-                let color = if same { theme::ACCENT } else { theme::colors().muted };
+                let color = if same { theme::colors().accent } else { theme::colors().muted };
                 painter.rect_filled(bar, 0.0, color);
             }
         }
@@ -341,10 +341,10 @@ impl App {
         let painter = ui.painter();
         let is_active = (index, frame) == self.active_cel();
         if selected && !range.is_single() {
-            painter.rect_filled(place, 4.0, theme::ACCENT.gamma_multiply(0.3));
+            painter.rect_filled(place, 4.0, theme::colors().accent.gamma_multiply(0.3));
         }
         if is_active || response.hovered() {
-            let color = if is_active { theme::ACCENT } else { colors.muted };
+            let color = if is_active { theme::colors().accent } else { colors.muted };
             let line = Stroke::new(1.0, color);
             painter.rect_stroke(place, CornerRadius::same(4), line, StrokeKind::Inside);
         }
@@ -366,7 +366,7 @@ impl App {
             let label = layer.cel_user_data(frame).color.map(color32);
             let own = label.or(layer.user_data.color.map(color32));
             // The bars show links as well, so its own color can stay.
-            let color = if same && label.is_none() { theme::ACCENT_HOVER } else { own.unwrap_or(colors.text) };
+            let color = if same && label.is_none() { theme::colors().accent_hover } else { own.unwrap_or(colors.text) };
             if let Some(picture) = picture {
                 if own.is_some() || same {
                     painter.rect_stroke(picture, 0.0, Stroke::new(1.5, color), StrokeKind::Outside);

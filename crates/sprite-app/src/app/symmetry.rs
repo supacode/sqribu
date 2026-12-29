@@ -224,12 +224,12 @@ impl App {
             };
             // Fainter if it is only there because of the others.
             let strength = if axis.is_on(chosen) { 1.0 } else { 0.4 };
-            for (width, color) in [(3.0, Color32::from_black_alpha(70)), (1.0, theme::ACCENT_HOVER)] {
+            for (width, color) in [(3.0, Color32::from_black_alpha(70)), (1.0, theme::colors().accent_hover)] {
                 lines.line_segment(ends, Stroke::new(width, color.gamma_multiply(strength)));
             }
         }
         for (_, handle) in self.handles() {
-            painter.circle(handle, HANDLE, theme::ACCENT, Stroke::new(1.5, Color32::WHITE));
+            painter.circle(handle, HANDLE, theme::colors().accent, Stroke::new(1.5, Color32::WHITE));
         }
     }
 }

@@ -180,9 +180,9 @@ impl Names {
         let colors = theme::colors();
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         if current || response.hovered() {
-            painter.rect_filled(rect, theme::RADIUS, if current { theme::ACCENT } else { colors.hover });
+            painter.rect_filled(rect, theme::RADIUS, if current { theme::colors().accent } else { colors.hover });
         }
-        let color = if current { theme::ON_ACCENT } else { colors.text };
+        let color = if current { theme::colors().on_accent } else { colors.text };
         let start = pos2(rect.left() + 8.0, rect.center().y);
         match self.pictures.get(name) {
             Some(Some(texture)) => {

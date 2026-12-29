@@ -131,7 +131,7 @@ often they are made, and turns them off.
   Selection tools, the eraser and others with their own use for the button keep that,
   except that panning works with all of them.
 - **Light mode**: View → Light Mode switches between dark and light. The choice
-  is remembered.
+  is remembered. With an extension that has themes, there is View → Theme instead.
 - **Groups**: Cmd G puts the active layer into a new group. Drag layers in and
   out; moving sideways while dragging chooses the group where there is a choice.
 - **Several layers**: Shift-click or Cmd-click layers to select more than one. They
@@ -780,8 +780,12 @@ turned off and removed.
   put there yourself work as well, from the next start on.
 - Palettes are among the palette presets, and patterns for dithering are in the dialog for converting
   to indexed color. Scripts find both by their names.
+- Themes are in View → Theme, next to dark and light. Only their colors are used, and changed a bit
+  where texts could not be read otherwise. Buttons, letters and sizes stay those of this app, as it
+  has no pictures of them that a theme could replace.
 - Shortcuts work until you give other ones to those commands in the list of shortcuts. Those for
   certain moments only, and for the mouse, are left out.
+- Languages are listed, but not used, as the app only has one.
 
 ## Command line
 

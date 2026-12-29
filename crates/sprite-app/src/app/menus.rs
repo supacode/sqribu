@@ -17,7 +17,6 @@ use super::{
     timeline_clipboard::Part,
     symmetry::Axis,
     system_menu::Choice,
-    theme,
 };
 use crate::widgets::drop_down_button;
 #[cfg(target_os = "macos")]
@@ -243,7 +242,7 @@ impl App {
         menu.separator();
         self.check_item(menu, self.dimming.on, Command::ToggleDimming);
         self.check_item(menu, self.onion.on, Command::ToggleOnionSkin);
-        self.check_item(menu, theme::is_light(), Command::ToggleLightMode);
+        self.look_menu(menu);
         menu.submenu(icon::LAYOUT, "Layouts", self.layout_menu());
     }
 

@@ -107,7 +107,7 @@ impl App {
         let other = below.filter(|layer| *layer != active).and_then(|layer| self.known_artwork(layer));
         for bounds in [Some(own), other].into_iter().flatten() {
             let rect = self.project.canvas.screen_rect(bounds, self.canvas_rect);
-            painter.rect_stroke(rect, 0.0, Stroke::new(1.0, theme::ACCENT), StrokeKind::Outside);
+            painter.rect_stroke(rect, 0.0, Stroke::new(1.0, theme::colors().accent), StrokeKind::Outside);
         }
         for distance in distances(own, other.unwrap_or_else(|| self.whole_canvas())) {
             self.paint_distance(painter, distance);
@@ -139,7 +139,7 @@ impl App {
         let nearest = at.clamp(2 * edge.0, 2 * edge.1);
         if nearest != at {
             let from = self.guide_place(across, to, nearest);
-            painter.extend(Shape::dashed_line(&[from, ends[1]], Stroke::new(1.0, theme::ACCENT), 2.0, 3.0));
+            painter.extend(Shape::dashed_line(&[from, ends[1]], Stroke::new(1.0, theme::colors().accent), 2.0, 3.0));
         }
 
         let text = painter.layout_no_wrap(format!("{} px", distance.length()), FontId::proportional(LABEL_SIZE), Color32::WHITE);
@@ -157,7 +157,7 @@ impl App {
             return;
         }
         let center = pos2(center.x.clamp(area.left(), area.right()), center.y.clamp(area.top(), area.bottom()));
-        painter.rect_filled(Rect::from_center_size(center, size), 4.0, theme::ACCENT);
+        painter.rect_filled(Rect::from_center_size(center, size), 4.0, theme::colors().accent);
         let corner = Align2::CENTER_CENTER.anchor_size(center, text.size()).min;
         painter.galley(corner, text, Color32::WHITE);
     }
@@ -167,5 +167,5 @@ impl App {
 fn paint_line(painter: &Painter, ends: [Pos2; 2]) {
     let line = Rect::from_two_pos(ends[0], ends[1]);
     let line = Rect::from_min_max(line.min.floor(), line.max.floor() + vec2(1.0, 1.0));
-    painter.rect_filled(line, 0.0, theme::ACCENT);
+    painter.rect_filled(line, 0.0, theme::colors().accent);
 }

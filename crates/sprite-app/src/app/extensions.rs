@@ -4,6 +4,7 @@
 mod installing;
 mod keys;
 mod package;
+mod themes;
 mod window;
 
 use std::{
@@ -23,6 +24,7 @@ use super::{
 };
 use installing::Offer;
 use package::{Kind, Package, Part};
+pub(super) use themes::Look;
 pub(super) use window::ExtensionsDialog;
 
 const PACKAGE: &str = "package.json";
@@ -70,6 +72,9 @@ pub(super) struct Extensions {
     pub(super) off: BTreeSet<String>,
     palettes: Vec<GivenPalette>,
     matrices: Vec<GivenMatrix>,
+    themes: Vec<themes::GivenTheme>,
+    /// The key of the one that was chosen. It can be gone for a while.
+    pub(super) theme: Option<String>,
 }
 
 impl Extensions {
@@ -112,6 +117,7 @@ impl Extensions {
     fn read_parts(&mut self) -> Vec<ExtraKey> {
         self.palettes.clear();
         self.matrices.clear();
+        self.themes.clear();
         let mut shortcuts = Vec::new();
         for extension in &mut self.list {
             let Extension { folder, package, on, problems } = extension;
@@ -131,6 +137,13 @@ impl Extensions {
             for part in package.parts(Kind::Matrices) {
                 match small(&folder.join(&part.path)).and_then(|path| read_pattern(&path)) {
                     Ok(matrix) => self.matrices.push(GivenMatrix { id: part.id.clone(), name: part.name.clone(), matrix }),
+                    Err(problem) => say(part, problem),
+                }
+            }
+            for part in package.parts(Kind::Themes) {
+                let text = small(&folder.join(&part.path).join("theme.xml")).and_then(|path| fs::read_to_string(path).map_err(|e| e.to_string()));
+                match text.and_then(|text| themes::read_theme(&text)) {
+                    Ok(colors) => self.themes.push(themes::GivenTheme { key: format!("{}/{}", package.name, part.id), name: part.name.clone(), colors }),
                     Err(problem) => say(part, problem),
                 }
             }
@@ -181,6 +194,7 @@ impl App {
     fn use_extension_parts(&mut self) {
         let shortcuts = self.extensions.read_parts();
         self.use_extra_keys(shortcuts);
+        self.follow_theme();
     }
 
     pub(super) fn has_extensions(&self) -> bool {
@@ -224,6 +238,7 @@ impl App {
         let done = installing::remove(&folder);
         if done.is_ok() {
             self.extensions.off.remove(name);
+            self.extensions.theme.take_if(|key| key.split('/').next() == Some(name));
         }
         self.extensions.look();
         self.use_extension_parts();

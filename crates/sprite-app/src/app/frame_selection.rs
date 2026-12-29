@@ -273,12 +273,12 @@ impl App {
         // Next to the first one there is no gap.
         let x = x.max(strip.shown.left() + 1.0);
         let line = egui::Rangef::new(strip.shown.top(), strip.shown.bottom());
-        ui.painter().vline(x, line, Stroke::new(2.0, theme::ACCENT_HOVER));
+        ui.painter().vline(x, line, Stroke::new(2.0, theme::colors().accent_hover));
     }
 }
 
 /// Marks the number of a frame that is one of several selected.
 pub(super) fn paint_selected_number(ui: &Ui, number: Rect) {
     let rect = Rect::from_center_size(pos2(number.center().x, number.center().y + 1.0), vec2(number.width(), 13.0));
-    ui.painter().rect_filled(rect, 4.0, theme::ACCENT.gamma_multiply(0.45));
+    ui.painter().rect_filled(rect, 4.0, theme::colors().accent.gamma_multiply(0.45));
 }

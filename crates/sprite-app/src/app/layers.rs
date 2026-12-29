@@ -215,9 +215,9 @@ impl App {
         row.widget_info(|| WidgetInfo::selected(Role::ListItem, true, selected, &name));
         if selected && chosen.len() > 1 {
             // As in the timeline.
-            ui.painter().rect_filled(rect, theme::RADIUS, theme::ACCENT.gamma_multiply(0.3));
+            ui.painter().rect_filled(rect, theme::RADIUS, theme::colors().accent.gamma_multiply(0.3));
             if index == self.project.doc.active_layer() {
-                let line = egui::Stroke::new(1.0, theme::ACCENT);
+                let line = egui::Stroke::new(1.0, theme::colors().accent);
                 ui.painter().rect_stroke(rect, theme::RADIUS, line, egui::StrokeKind::Inside);
             }
         } else if selected {

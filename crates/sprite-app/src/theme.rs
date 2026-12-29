@@ -7,7 +7,8 @@ use eframe::egui::{
     Margin, Shadow, Stroke, TextStyle, epaint::text::VariationCoords, vec2,
 };
 
-/// The colours that differ between dark and light mode.
+/// The colours of the interface, which differ between dark and light mode.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Colors {
     /// Behind everything: the gutters between the sections.
     pub window: Color32,
@@ -26,6 +27,11 @@ pub struct Colors {
     /// Behind selected text and entries, which are drawn in `on_selection`.
     pub selection: Color32,
     pub on_selection: Color32,
+    /// What is on or chosen, and the most important button.
+    pub accent: Color32,
+    pub accent_hover: Color32,
+    /// On top of the accent colour.
+    pub on_accent: Color32,
     /// What went wrong, as text.
     pub error: Color32,
     pub shadow: Color32,
@@ -36,7 +42,7 @@ pub struct Colors {
     pub tile_grid: Color32,
 }
 
-static DARK: Colors = Colors {
+pub static DARK: Colors = Colors {
     window: Color32::from_rgb(13, 14, 17),
     canvas: Color32::from_rgb(36, 38, 45),
     panel: Color32::from_rgb(26, 27, 33),
@@ -49,6 +55,9 @@ static DARK: Colors = Colors {
     muted: Color32::from_rgb(142, 146, 160),
     selection: ACCENT,
     on_selection: Color32::WHITE,
+    accent: ACCENT,
+    accent_hover: ACCENT_HOVER,
+    on_accent: Color32::WHITE,
     error: Color32::from_rgb(255, 133, 128),
     shadow: Color32::from_black_alpha(80),
     canvas_checker: [Color32::from_gray(52), Color32::from_gray(64)],
@@ -56,7 +65,7 @@ static DARK: Colors = Colors {
     tile_grid: Color32::from_rgba_premultiplied(56, 56, 56, 56),
 };
 
-static LIGHT: Colors = Colors {
+pub static LIGHT: Colors = Colors {
     window: Color32::from_rgb(222, 224, 230),
     canvas: Color32::from_rgb(196, 199, 208),
     panel: Color32::from_rgb(250, 250, 252),
@@ -69,6 +78,9 @@ static LIGHT: Colors = Colors {
     muted: Color32::from_rgb(92, 96, 110),
     selection: Color32::from_rgb(158, 197, 255),
     on_selection: Color32::from_rgb(28, 30, 36),
+    accent: ACCENT,
+    accent_hover: ACCENT_HOVER,
+    on_accent: Color32::WHITE,
     error: Color32::from_rgb(190, 32, 40),
     shadow: Color32::from_black_alpha(40),
     canvas_checker: [Color32::from_gray(255), Color32::from_gray(228)],
@@ -79,21 +91,43 @@ static LIGHT: Colors = Colors {
 thread_local! {
     /// The interface lives on one thread, so this needs no passing around.
     static IS_LIGHT: Cell<bool> = const { Cell::new(false) };
+    /// Those of a theme, instead of the usual ones.
+    static OWN: Cell<Option<&'static Colors>> = const { Cell::new(None) };
 }
 
-/// The colours of the current mode.
+/// The colours of the current mode or theme.
 pub fn colors() -> &'static Colors {
-    if is_light() { &LIGHT } else { &DARK }
+    OWN.get().unwrap_or(if IS_LIGHT.get() { &LIGHT } else { &DARK })
 }
 
+/// Whether the colours are light ones, also those of a theme.
 pub fn is_light() -> bool {
+    OWN.get().map_or(IS_LIGHT.get(), Colors::are_light)
+}
+
+/// The mode that was chosen, which is there again without a theme.
+pub fn light_mode() -> bool {
     IS_LIGHT.get()
 }
 
-pub const ACCENT: Color32 = Color32::from_rgb(13, 110, 253);
-pub const ACCENT_HOVER: Color32 = Color32::from_rgb(51, 134, 255);
-/// On top of the accent colour.
-pub const ON_ACCENT: Color32 = Color32::WHITE;
+pub fn has_own_colors() -> bool {
+    OWN.get().is_some()
+}
+
+impl Colors {
+    pub fn are_light(&self) -> bool {
+        brightness(self.panel) > brightness(self.text)
+    }
+}
+
+/// How much light there is, from 0 to 1.
+pub fn brightness(color: Color32) -> f32 {
+    let [r, g, b, _] = egui::Rgba::from(color).to_array();
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+const ACCENT: Color32 = Color32::from_rgb(13, 110, 253);
+const ACCENT_HOVER: Color32 = Color32::from_rgb(51, 134, 255);
 /// On top of the colours of tags and slices.
 pub const INK: Color32 = Color32::from_rgb(13, 14, 17);
 
@@ -167,14 +201,28 @@ pub fn floating(radius: u8, padding: i8) -> Frame {
 
 pub fn install(ctx: &egui::Context) {
     set_font(ctx, None, 1.0);
+    OWN.set(None);
     set_light(ctx, false);
 }
 
 /// Switches between light and dark mode.
 pub fn set_light(ctx: &egui::Context, light: bool) {
     IS_LIGHT.set(light);
+    apply(ctx);
+}
+
+/// Uses the colours of a theme, or again those of the mode.
+pub fn set_own(ctx: &egui::Context, own: Option<&Colors>) {
+    if own != OWN.get() {
+        // They are needed everywhere, and nobody changes them often.
+        OWN.set(own.map(|own| &*Box::leak(Box::new(*own))));
+        apply(ctx);
+    }
+}
+
+fn apply(ctx: &egui::Context) {
     let colors = colors();
-    ctx.set_theme(if light {
+    ctx.set_theme(if is_light() {
         egui::Theme::Light
     } else {
         egui::Theme::Dark

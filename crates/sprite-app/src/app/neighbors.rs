@@ -197,8 +197,8 @@ fn direction_grid(ui: &mut Ui, directions: &mut Directions) {
         }
         let hot = response.hovered() || response.has_focus();
         let fill = match (*on, hot) {
-            (true, true) => theme::ACCENT_HOVER,
-            (true, false) => theme::ACCENT,
+            (true, true) => theme::colors().accent_hover,
+            (true, false) => theme::colors().accent,
             (false, _) => colors.raised,
         };
         let line = Stroke::new(1.0, if hot { colors.muted } else { colors.edge });

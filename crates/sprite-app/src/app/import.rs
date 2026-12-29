@@ -238,7 +238,7 @@ fn paint_cells(painter: &Painter, target: Rect, cells: &SheetCells, size: (u32, 
     ] {
         painter.rect_filled(Rect::from_min_max(from, to), 0.0, shade);
     }
-    let line = Stroke::new(1.0, theme::ACCENT);
+    let line = Stroke::new(1.0, theme::colors().accent);
     if count > MOST_OUTLINES || first.size().min_elem() < 3.0 {
         painter.rect_stroke(all, 0.0, line, StrokeKind::Inside);
         return;

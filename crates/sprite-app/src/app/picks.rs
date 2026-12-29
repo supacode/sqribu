@@ -35,7 +35,7 @@ impl Picks {
         self.area = ui.clip_rect();
         self.area.min.y -= 40.0;
         // A band around what is selected, which connects what is next to each other.
-        let color = if self.has_keys { theme::ACCENT } else { theme::colors().muted };
+        let color = if self.has_keys { theme::colors().accent } else { theme::colors().muted };
         for place in self.selected.iter().filter(|place| **place < grid.count) {
             ui.painter().rect_filled(grid.rect(*place).expand(grid.gap / 2.0), 0.0, color);
         }
@@ -173,7 +173,7 @@ impl Picks {
         let target = ui.clip_rect().contains(pos).then(|| grid.gap_at(pos)).filter(|_| room || !copy);
         if let Some((_, line)) = target {
             ui.painter().rect_filled(line.expand(1.0), 2.0, theme::colors().panel);
-            ui.painter().rect_filled(line, 1.0, theme::ACCENT);
+            ui.painter().rect_filled(line, 1.0, theme::colors().accent);
         }
         ui.set_cursor_icon(match target {
             None => CursorIcon::NotAllowed,
@@ -184,10 +184,10 @@ impl Picks {
         let what = if copy { "Copy" } else { "Move" };
         let text = if count == 1 { format!("{what} {name}") } else { format!("{what} {count} {name}s") };
         let painter = ui.ctx().layer_painter(LayerId::new(Order::Tooltip, Id::unique("dragged")));
-        let text = painter.layout_no_wrap(text, FontId::proportional(13.0), theme::ON_ACCENT);
+        let text = painter.layout_no_wrap(text, FontId::proportional(13.0), theme::colors().on_accent);
         let label = Align2::LEFT_CENTER.anchor_size(pos + vec2(14.0, 14.0), text.size() + vec2(16.0, 10.0));
-        painter.rect_filled(label, theme::RADIUS, theme::ACCENT);
-        painter.galley(label.min + vec2(8.0, 5.0), text, theme::ON_ACCENT);
+        painter.rect_filled(label, theme::RADIUS, theme::colors().accent);
+        painter.galley(label.min + vec2(8.0, 5.0), text, theme::colors().on_accent);
 
         if ui.input(|i| i.pointer.any_released()) {
             self.drag = None;

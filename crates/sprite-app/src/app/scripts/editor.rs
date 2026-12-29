@@ -265,10 +265,10 @@ impl App {
         }
         if asked.rulers {
             for x in [columns.min, columns.max] {
-                painter.rect_filled(Rect::from_min_size(eframe::egui::pos2(x.floor(), view.top()), vec2(1.0, view.height())), 0.0, theme::ACCENT);
+                painter.rect_filled(Rect::from_min_size(eframe::egui::pos2(x.floor(), view.top()), vec2(1.0, view.height())), 0.0, theme::colors().accent);
             }
             for y in [rows.min, rows.max] {
-                painter.rect_filled(Rect::from_min_size(eframe::egui::pos2(view.left(), y.floor()), vec2(view.width(), 1.0)), 0.0, theme::ACCENT);
+                painter.rect_filled(Rect::from_min_size(eframe::egui::pos2(view.left(), y.floor()), vec2(view.width(), 1.0)), 0.0, theme::colors().accent);
             }
         }
         let lines = Selection::rect(bounds).map_or_else(Vec::new, |pixel| pixel.outline());

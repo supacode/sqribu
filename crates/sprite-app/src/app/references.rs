@@ -100,10 +100,10 @@ impl App {
             return;
         };
         let rect = self.reference_rect(area);
-        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, theme::ACCENT_HOVER), StrokeKind::Outside);
+        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, theme::colors().accent_hover), StrokeKind::Outside);
         for corner in CORNERS {
             let handle = Rect::from_center_size(corner_of(rect, corner), Vec2::splat(SIZE));
-            painter.rect(handle, 2.0, Color32::WHITE, Stroke::new(1.5, theme::ACCENT), StrokeKind::Inside);
+            painter.rect(handle, 2.0, Color32::WHITE, Stroke::new(1.5, theme::colors().accent), StrokeKind::Inside);
         }
     }
 }

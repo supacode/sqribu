@@ -370,19 +370,19 @@ impl App {
             let target = place.map_or(header, |place| {
                 Rect::from_min_size(area.min + vec2(0.0, ROW * place as f32), vec2(area.width(), ROW))
             });
-            let line = Stroke::new(1.5, theme::ACCENT);
+            let line = Stroke::new(1.5, theme::colors().accent);
             ui.painter().rect_stroke(target, theme::RADIUS, line, StrokeKind::Inside);
         }
         ui.set_cursor_icon(if moving.is_some() || tab.is_some() { CursorIcon::Grabbing } else { CursorIcon::NotAllowed });
         let painter = ui.ctx().layer_painter(LayerId::new(Order::Tooltip, Id::unique("dragged files")));
         if let Some((_, _, line)) = &tab {
-            painter.rect_filled(*line, 1.0, theme::ACCENT);
+            painter.rect_filled(*line, 1.0, theme::colors().accent);
         }
         let font = egui::FontId::proportional(13.0);
-        let text = painter.layout_no_wrap(count(tab.as_ref().map_or(paths, |(sprites, ..)| sprites)), font, theme::ON_ACCENT);
+        let text = painter.layout_no_wrap(count(tab.as_ref().map_or(paths, |(sprites, ..)| sprites)), font, theme::colors().on_accent);
         let label = Align2::LEFT_CENTER.anchor_size(pos + vec2(14.0, 14.0), text.size() + vec2(16.0, 10.0));
-        painter.rect_filled(label, theme::RADIUS, theme::ACCENT);
-        painter.galley(label.min + vec2(8.0, 5.0), text, theme::ON_ACCENT);
+        painter.rect_filled(label, theme::RADIUS, theme::colors().accent);
+        painter.galley(label.min + vec2(8.0, 5.0), text, theme::colors().on_accent);
 
         if ui.input(|i| i.pointer.any_released()) {
             self.files.dragged = None;

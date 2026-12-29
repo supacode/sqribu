@@ -488,7 +488,7 @@ fn tab_button(ui: &mut Ui, window: &mut Window, index: usize, place: usize, rect
     painter.hline(rect.x_range(), y, Stroke::new(1.0, colors.line));
     if is_chosen {
         let y = if at_bottom { rect.top() + 1.0 } else { rect.bottom() - 1.0 };
-        painter.hline(rect.x_range(), y, Stroke::new(2.0, theme::ACCENT));
+        painter.hline(rect.x_range(), y, Stroke::new(2.0, theme::colors().accent));
     }
     let label = [&tab.text, &tab.id].into_iter().find(|text| !text.is_empty()).map_or("Tab", String::as_str);
     response.widget_info(|| WidgetInfo::selected(Role::Tab, enabled, is_chosen, label));

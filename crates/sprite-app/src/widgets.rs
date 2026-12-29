@@ -153,9 +153,9 @@ pub fn check_box(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     let painter = ui.painter();
     let line = Stroke::new(1.0, if hot { colors.muted } else { colors.edge });
     painter.rect(square, 4.0, colors.raised, line, StrokeKind::Inside);
-    let accent = if hot { theme::ACCENT_HOVER } else { theme::ACCENT };
+    let accent = if hot { theme::colors().accent_hover } else { theme::colors().accent };
     painter.rect_filled(square, 4.0, accent.gamma_multiply(filled));
-    paint_icon(painter, square, icon::CHECK, 12.0, theme::ON_ACCENT.gamma_multiply(filled));
+    paint_icon(painter, square, icon::CHECK, 12.0, theme::colors().on_accent.gamma_multiply(filled));
     let pos = pos2(square.right() + GAP, rect.center().y - text.size().y / 2.0);
     painter.galley(pos, text, colors.text);
     response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, *on, label));
@@ -174,8 +174,8 @@ pub fn radio_button(ui: &mut Ui, on: bool, label: &str) -> Response {
     let middle = pos2(rect.left() + SIDE / 2.0, rect.center().y);
     let painter = ui.painter();
     if on {
-        painter.circle_filled(middle, SIDE / 2.0, if hot { theme::ACCENT_HOVER } else { theme::ACCENT });
-        painter.circle_filled(middle, 3.0, theme::ON_ACCENT);
+        painter.circle_filled(middle, SIDE / 2.0, if hot { theme::colors().accent_hover } else { theme::colors().accent });
+        painter.circle_filled(middle, 3.0, theme::colors().on_accent);
     } else {
         let line = Stroke::new(1.0, if hot { colors.muted } else { colors.edge });
         painter.circle(middle, SIDE / 2.0 - 0.5, colors.raised, line);
@@ -211,7 +211,7 @@ fn paint_switch(ui: &Ui, row: Rect, response: &Response, on: bool) {
     );
     let slid = ui.ctx().animate_bool_with_time(response.id, on, 0.12);
     let hot = response.hovered() || response.has_focus();
-    let accent = if hot { theme::ACCENT_HOVER } else { theme::ACCENT };
+    let accent = if hot { theme::colors().accent_hover } else { theme::colors().accent };
     let fill = theme::colors().edge.lerp_to_gamma(accent, slid);
     let radius = size.y / 2.0;
     ui.painter().rect_filled(track, radius, fill);
@@ -298,7 +298,7 @@ pub fn choices(ui: &mut Ui, labels: &[&str], selected: Option<usize>, gap: f32) 
             let selected = selected == Some(index);
             let mut button = egui::Button::new(*label).selected(selected);
             if selected {
-                button = button.stroke(Stroke::new(1.5, theme::ACCENT));
+                button = button.stroke(Stroke::new(1.5, theme::colors().accent));
             }
             if ui.add_sized(size, button).clicked() {
                 clicked = Some(index);
@@ -339,7 +339,7 @@ pub fn tool_button(
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(theme::TOOL_SIZE), Sense::click());
     let hovered = response.hovered() || (target && ui.rect_contains_pointer(rect));
     let fill = if selected {
-        theme::ACCENT
+        theme::colors().accent
     } else if hovered || response.has_focus() {
         theme::colors().raised
     } else {
@@ -347,7 +347,7 @@ pub fn tool_button(
     };
     ui.painter().rect_filled(rect, theme::RADIUS, fill);
     let color = if selected {
-        theme::ON_ACCENT
+        theme::colors().on_accent
     } else {
         theme::colors().text
     };
@@ -367,15 +367,15 @@ pub fn primary_button(ui: &mut Ui, label: &str) -> Response {
 pub fn primary_button_sized(ui: &mut Ui, label: &str, size: Vec2) -> Response {
     ui.scope(|ui| {
         let widgets = &mut ui.visuals_mut().widgets;
-        widgets.inactive.weak_bg_fill = theme::ACCENT;
-        widgets.hovered.weak_bg_fill = theme::ACCENT_HOVER;
-        widgets.active.weak_bg_fill = theme::ACCENT;
+        widgets.inactive.weak_bg_fill = theme::colors().accent;
+        widgets.hovered.weak_bg_fill = theme::colors().accent_hover;
+        widgets.active.weak_bg_fill = theme::colors().accent;
         for state in [
             &mut widgets.inactive,
             &mut widgets.hovered,
             &mut widgets.active,
         ] {
-            state.fg_stroke.color = theme::ON_ACCENT;
+            state.fg_stroke.color = theme::colors().on_accent;
         }
         ui.spacing_mut().button_padding.x = 14.0;
         ui.add(egui::Button::new(label).min_size(size))

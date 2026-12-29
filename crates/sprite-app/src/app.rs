@@ -129,6 +129,7 @@ use brushes::Brushes;
 use checkerboard::CheckerboardDialog;
 use commands::Command;
 use converting::{ConversionDialog, ConversionSettings};
+use extensions::Look;
 use export::{GifPreview, Replacing, SheetPreview, StillPreview};
 use files::{Files, FolderColors, MoveFiles, RenameSeveral};
 use freehand::Freehand;
@@ -239,6 +240,7 @@ const UNDO_KEY: &str = "undo";
 const COLORS_KEY: &str = "color profiles";
 const START_PAGE_KEY: &str = "start page";
 const SHORTCUTS_KEY: &str = "shortcuts";
+const THEME_KEY: &str = "theme";
 const EXTENSIONS_KEY: &str = "extensions turned off";
 const WHEEL_KEY: &str = "mouse wheel";
 const SCALE_KEY: &str = "interface size";
@@ -979,6 +981,9 @@ impl App {
         }
         if let Some(changes) = eframe::get_value(storage, SHORTCUTS_KEY) {
             self.restore_shortcuts(changes);
+        }
+        if let Some(theme) = eframe::get_value(storage, THEME_KEY) {
+            self.extensions.theme = theme;
         }
         if let Some(off) = eframe::get_value(storage, EXTENSIONS_KEY) {
             self.extensions.off = off;
@@ -2633,7 +2638,8 @@ impl App {
             | Command::DeleteLayout
             | Command::MirrorLayout
             | Command::ResetLayout => self.change_layout(command),
-            Command::ToggleLightMode => theme::set_light(ctx, !theme::is_light()),
+            Command::ToggleLightMode => self.use_look(if theme::is_light() { Look::Dark } else { Look::Light }),
+            Command::UseLook(look) => self.use_look(look),
             Command::Shortcuts => self.dialog = Some(Dialog::Shortcuts(self.open_shortcuts())),
             Command::RunByName => self.search_commands(),
             Command::Settings => self.dialog = Some(Dialog::Settings(SettingsPage::General)),
@@ -3041,7 +3047,8 @@ impl eframe::App for App {
         eframe::set_value(storage, LAYOUT_KEY, &self.layout);
         eframe::set_value(storage, LAYOUTS_KEY, &self.layouts);
         eframe::set_value(storage, SLICE_ART_KEY, &self.move_slice_art);
-        eframe::set_value(storage, LIGHT_KEY, &theme::is_light());
+        eframe::set_value(storage, LIGHT_KEY, &theme::light_mode());
+        eframe::set_value(storage, THEME_KEY, &self.extensions.theme);
         eframe::set_value(storage, RIGHT_CLICK_KEY, &self.right_click_menus);
         eframe::set_value(storage, ONION_KEY, &self.onion);
         eframe::set_value(storage, TIMELINE_KEY, &self.timeline_settings);
