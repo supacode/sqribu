@@ -79,7 +79,7 @@ use menus::Opening;
 use onion::Onion;
 use outside::{Known, Outside};
 use palettes::{OwnPreset, PaletteChoice};
-use playback::PlaybackSettings;
+use playback::{FrameField, PlaybackSettings};
 use projects::{Preview, Project};
 use recent::Recent;
 use effects::{EffectDialog, EffectKind};
@@ -336,6 +336,7 @@ enum Dialog {
         tag: Tag,
         notes: Box<Notes>,
     },
+    GoToFrame(FrameField),
     /// The color, text and custom properties of layers, cels or a slice.
     UserData(Box<UserDataDialog>),
     Unsaved(Pending),
@@ -2111,6 +2112,7 @@ impl App {
             Command::FirstFrame => self.go_to_frame(0),
             Command::LastFrame => self.go_to_frame(usize::MAX),
             Command::GoToFrame(frame) => self.go_to_frame(frame),
+            Command::AskForFrame => self.ask_for_frame(),
             Command::NewTag => self.new_tag(),
             Command::EditTag(index) => self.edit_tag(index),
             Command::DeleteTag(index) => self.project.doc.remove_tag(index),
@@ -2371,6 +2373,7 @@ impl App {
                         height,
                     } => self.tilemap_dialog(ui, *convert, tileset, width, height),
                     Dialog::Tag { index, tag, notes } => self.tag_dialog(ui, *index, tag, notes),
+                    Dialog::GoToFrame(field) => self.go_to_frame_dialog(ui, field),
                     Dialog::UserData(data) => self.user_data_dialog(ui, data),
                     Dialog::Unsaved(pending) => self.unsaved_dialog(ui, *pending),
                     Dialog::Outside(about) => self.outside_dialog(ui, *about),

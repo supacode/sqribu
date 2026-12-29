@@ -392,6 +392,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | New tag                           | Alt T                                     |
 | Previous / next frame             | Left / Right                              |
 | First / last frame                | Home / End                                |
+| Go to a frame by number or tag    | Alt G                                     |
 | Play / pause, play once           | Enter, Shift Enter                        |
 | Flip the tile to place            | Shift H / Shift V                         |
 | Show / hide timeline              | Cmd T                                     |

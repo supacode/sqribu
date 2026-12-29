@@ -1,12 +1,15 @@
-//! Playing the animation.
+//! Playing the animation, and going to a frame by its number.
 
 use std::time::Duration;
 
-use eframe::egui::Context;
+use eframe::egui::{
+    self, Context, Ui,
+    text::{CCursor, CCursorRange},
+};
 use serde::{Deserialize, Serialize};
-use sprite_core::{Direction, Playing};
+use sprite_core::{Direction, Playing, Sprite};
 
-use super::{App, Command, menu::Menu};
+use super::{App, Command, Dialog, dialog_buttons, enter_pressed, menu::Menu, theme};
 
 /// How fast it can play, in percent.
 const SPEEDS: [u16; 6] = [25, 50, 100, 150, 200, 300];
@@ -39,6 +42,14 @@ pub(super) struct Playback {
     once: bool,
     /// The frame it was started from.
     started: usize,
+}
+
+/// The frame to go to.
+pub(super) struct FrameField {
+    /// Its number, or the name of a tag.
+    text: String,
+    /// Whether to type there next, over what there is.
+    focus: bool,
 }
 
 pub(super) fn speed_label(percent: u16) -> &'static str {
@@ -171,4 +182,62 @@ impl App {
         menu.separator();
         self.check_item(menu, self.playback.returns, Command::ToggleReturnOnStop);
     }
+
+    pub(super) fn ask_for_frame(&mut self) {
+        self.project.playback = None;
+        let text = (self.project.doc.active_frame() + 1).to_string();
+        self.dialog = Some(Dialog::GoToFrame(FrameField { text, focus: true }));
+    }
+
+    pub(super) fn go_to_frame_dialog(&mut self, ui: &mut Ui, about: &mut FrameField) -> bool {
+        let enter = enter_pressed(ui.ctx());
+        let sprite = self.project.doc.sprite();
+        ui.heading("Go to frame");
+        ui.add_space(8.0);
+        let tagged = !sprite.tags().is_empty();
+        let label = if tagged { "Number or name of a tag" } else { "Number" };
+        let label = ui.colored_label(theme::colors().muted, label).id;
+        let id = ui.scope_id().with("frame to go to");
+        let field = egui::TextEdit::singleline(&mut about.text).id(id).char_limit(200).desired_width(f32::INFINITY);
+        let mut output = field.show(ui);
+        let response = output.response.response.labelled_by(label);
+        if std::mem::take(&mut about.focus) {
+            response.request_focus();
+            let all = CCursorRange::two(CCursor::new(0), CCursor::new(about.text.chars().count()));
+            output.state.cursor.set_char_range(Some(all));
+            output.state.store(ui.ctx(), id);
+        }
+        let found = find_frame(sprite, &about.text);
+        ui.add_space(4.0);
+        let count = sprite.frames().len();
+        let note = match found {
+            Some(frame) => format!("Frame {} of {count}", frame + 1),
+            None if tagged => format!("There are {count} frames, and no tag with that name."),
+            None => format!("There are {count} frames."),
+        };
+        ui.colored_label(theme::colors().muted, note);
+        ui.add_space(12.0);
+        let (go, cancel) = dialog_buttons(ui, "Go", enter);
+        match found {
+            Some(frame) if go => self.go_to_frame(frame),
+            _ => about.focus = go,
+        }
+        go && found.is_some() || cancel
+    }
+}
+
+/// The frame that is meant by a number, counting from one, or by the name of a
+/// tag or a part of it. Numbers that are too high mean the last one.
+fn find_frame(sprite: &Sprite, text: &str) -> Option<usize> {
+    let text = text.trim().to_lowercase();
+    if text.is_empty() {
+        return None;
+    }
+    if let Ok(number) = text.parse::<usize>() {
+        return Some(number.clamp(1, sprite.frames().len()) - 1);
+    }
+    let named = |fits: &dyn Fn(&str) -> bool| {
+        sprite.tags().iter().find(|tag| fits(&tag.name.to_lowercase())).map(|tag| tag.from)
+    };
+    named(&|name| name == text).or_else(|| named(&|name| name.contains(&text)))
 }

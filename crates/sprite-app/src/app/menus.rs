@@ -556,6 +556,7 @@ impl App {
         let duration = doc.sprite().frames()[doc.active_frame()].duration_ms;
         let label = format!("Use {duration} ms for All Frames");
         self.item_as(menu, &label, Command::UseDurationForAll);
+        self.item(menu, Command::AskForFrame);
         self.item(menu, Command::ExportFrame);
         menu.separator();
         self.cel_menu(menu);
