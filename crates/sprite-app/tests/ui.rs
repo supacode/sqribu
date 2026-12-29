@@ -8138,6 +8138,50 @@ fn settings_are_kept_between_runs() {
 }
 
 #[test]
+fn the_interface_can_be_larger() {
+    let mut first = harness();
+    menu(&mut first, "File", "Settings…");
+    choose(&mut first, "Interface size");
+    click(&mut first, "125%");
+    assert_eq!(first.ctx.zoom_factor(), 1.25);
+    click(&mut first, "Done");
+    let mut storage = Memory::default();
+    eframe::App::save(first.state_mut().as_mut().unwrap(), &mut storage);
+    let mut second = harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    second.run();
+    assert_eq!(second.ctx.zoom_factor(), 1.25);
+}
+
+#[test]
+fn dialogs_fit_in_small_windows() {
+    let mut harness = harness();
+    menu(&mut harness, "File", "Settings…");
+    click(&mut harness, "Mouse");
+    harness.set_size(Vec2::new(860.0, 420.0));
+    harness.run();
+    let height = |harness: &Harness<'_, Option<App>>| harness.ctx.content_rect().height();
+    assert!(harness.get_by_role_and_label(Role::Button, "Done").rect().bottom() > height(&harness));
+    harness.hover_at(harness.get_by_label("Settings").rect().center());
+    harness.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Page,
+        delta: Vec2::new(0.0, -4.0),
+        source: MouseWheelSource::Unknown,
+        phase: TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run();
+    harness.run();
+    let done = harness.get_by_role_and_label(Role::Button, "Done").rect();
+    assert!(done.bottom() < height(&harness), "{done}");
+    if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+        harness.render().unwrap().save(std::path::Path::new(&folder).join("dialog-small.png")).unwrap();
+    }
+    click(&mut harness, "Done");
+    assert!(harness.query_by_label("Settings").is_none());
+}
+
+#[test]
 fn the_wheel_does_what_was_chosen() {
     let mut harness = harness();
     let wheel = |harness: &mut Harness<'_, Option<App>>, modifiers: Modifiers, y: f32| {

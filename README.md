@@ -86,6 +86,8 @@ often they are made, and turns them off.
   button to hide the section; the View menu brings it back, and File → Undo History the
   History section. The layout is
   remembered; View → Reset Layout brings back the original one.
+- **Interface size**: File → Settings makes everything smaller or larger, from 75% to 300%,
+  as far as the screen has room for it. Dialogs that are too high for the window scroll.
 - **Menus**: on macOS they are those of the system, at the top of the screen.
   Everywhere, right-click layers, frames, tags, slices, tiles, colors, tabs or the
   canvas for what can be done with them. On the canvas, dragging with the right

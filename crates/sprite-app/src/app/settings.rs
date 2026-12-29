@@ -111,6 +111,7 @@ impl App {
     }
 
     fn general_settings(&mut self, ui: &mut Ui) {
+        self.scale_row(ui);
         let backups = &mut self.backups.settings;
         switch_row(ui, &mut backups.on, "Back up unsaved changes")
             .on_hover_text("After a crash, the next start offers to open them");

@@ -51,6 +51,7 @@ mod projects;
 mod recent;
 mod right_button;
 mod run_command;
+mod scale;
 mod references;
 mod resize;
 mod screen;
@@ -133,6 +134,7 @@ use color_range::{ColorRange, RangeSettings};
 use effects::{EffectDialog, EffectKind};
 use resize::{CanvasSize, SpriteSize};
 use right_button::{Borrowed, RightButton};
+pub use scale::SMALLEST;
 use corners::CORNERS_HINT;
 use dimming::Dimming;
 use display::Display;
@@ -170,6 +172,8 @@ const GAP: f32 = theme::GAP;
 const ANGLE_WIDTH: f32 = 46.0;
 /// Room for the window buttons, which macOS draws on top of our bar.
 const WINDOW_BUTTONS: f32 = if cfg!(target_os = "macos") { 84.0 } else { 0.0 };
+/// How far from the edge the first one is.
+const BUTTONS_START: f32 = if cfg!(target_os = "macos") { 18.0 } else { 0.0 };
 
 const ASEPRITE: &[&str] = &["aseprite", "ase"];
 const PNG: &[&str] = &["png"];
@@ -211,6 +215,7 @@ const BACKUPS_KEY: &str = "backups";
 const UNDO_KEY: &str = "undo";
 const SHORTCUTS_KEY: &str = "shortcuts";
 const WHEEL_KEY: &str = "mouse wheel";
+const SCALE_KEY: &str = "interface size";
 const RIGHT_BUTTON_KEY: &str = "right mouse button";
 /// The open folder and its tabs.
 const FOLDER_KEY: &str = "folder";
@@ -677,6 +682,9 @@ pub struct App {
     backups: Backups,
     undo_settings: UndoSettings,
     keymap: Keymap,
+    scale: scale::Scale,
+    /// The one that the size of the window was last adapted to.
+    scale_of_window: f32,
     wheel: WheelSettings,
     /// What two fingers have moved since the last step.
     wheel_rest: f32,
@@ -790,6 +798,8 @@ impl App {
             backups: Backups::default(),
             undo_settings: UndoSettings::default(),
             keymap: Keymap::default(),
+            scale: scale::Scale::default(),
+            scale_of_window: 1.0,
             wheel: WheelSettings::default(),
             wheel_rest: 0.0,
             quitting: false,
@@ -888,6 +898,9 @@ impl App {
         if let Some(changes) = eframe::get_value(storage, SHORTCUTS_KEY) {
             self.restore_shortcuts(changes);
         }
+        if let Some(scale) = eframe::get_value(storage, SCALE_KEY) {
+            self.scale = scale;
+        }
         if let Some(wheel) = eframe::get_value(storage, WHEEL_KEY) {
             self.wheel = wheel;
         }
@@ -965,6 +978,7 @@ impl App {
         self.project.doc.set_tileset_mode(self.tileset_mode);
         self.settle_step_name();
         self.limit_undo();
+        self.follow_scale(&ctx);
 
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
             // Asking about unsaved changes may lead to closing after all.
@@ -1104,7 +1118,8 @@ impl App {
         self.window_drag(ui, bar);
 
         let fullscreen = ui.input(|i| i.viewport().fullscreen.unwrap_or(false));
-        let left = if fullscreen { 0.0 } else { WINDOW_BUTTONS };
+        // The buttons themselves are always equally large.
+        let left = if fullscreen { 0.0 } else { BUTTONS_START + (WINDOW_BUTTONS - BUTTONS_START) / ui.ctx().zoom_factor() };
         ui.horizontal_centered(|ui| {
             if self.slim {
                 ui.add_space(left);
@@ -2631,7 +2646,8 @@ impl App {
                 let data = matches!(dialog, Dialog::UserData(_) | Dialog::Sprite(_) | Dialog::Tileset(_) | Dialog::Tag { .. });
                 let width = if data { user_data::WIDTH } else { 300.0 };
                 ui.set_width(if wide { 640.0 } else if list { 440.0 } else { width });
-                match &mut dialog {
+                let kind = egui::Id::unique(("dialog height", std::mem::discriminant(&dialog)));
+                scale::fitted(ui, kind, |ui| match &mut dialog {
                     Dialog::New { width, height, folder } => self.new_dialog(ui, width, height, folder.as_deref()),
                     Dialog::Trash { paths, has_folder } => self.trash_dialog(ui, paths, *has_folder),
                     Dialog::RenameFiles(about) => self.rename_files_dialog(ui, about),
@@ -2677,7 +2693,7 @@ impl App {
                         ui.add_space(12.0);
                         ui.button("OK").clicked()
                     }
-                }
+                })
             });
         let mut close = modal.should_close();
         if let Dialog::Effect(effect) = &mut dialog {
@@ -2755,7 +2771,7 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let bar = egui::Rangef::new(0.0, theme::BAR_HEIGHT);
-        frame.set_traffic_lights_position(ui.ctx(), bar, 18.0);
+        frame.set_traffic_lights_position(ui.ctx(), bar, BUTTONS_START);
         self.show(ui);
     }
 
@@ -2797,6 +2813,7 @@ impl eframe::App for App {
         eframe::set_value(storage, BACKUPS_KEY, &self.backups.settings);
         eframe::set_value(storage, UNDO_KEY, &self.undo_settings);
         eframe::set_value(storage, SHORTCUTS_KEY, self.changed_shortcuts());
+        eframe::set_value(storage, SCALE_KEY, &self.scale);
         eframe::set_value(storage, WHEEL_KEY, &self.wheel);
         eframe::set_value(storage, RIGHT_BUTTON_KEY, &self.right_button);
         eframe::set_value(storage, FOLDER_KEY, &self.session());

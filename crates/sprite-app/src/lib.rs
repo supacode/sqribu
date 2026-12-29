@@ -7,4 +7,4 @@ mod picture;
 mod theme;
 mod widgets;
 
-pub use app::{App, Tool};
+pub use app::{App, SMALLEST, Tool};
