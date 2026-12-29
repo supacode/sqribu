@@ -7,6 +7,7 @@ mod gif;
 mod ico;
 mod jpeg;
 mod jpeg_writer;
+mod palette;
 mod pcx;
 mod psd;
 mod qoi;

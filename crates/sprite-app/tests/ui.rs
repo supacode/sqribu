@@ -7858,7 +7858,7 @@ fn palettes_in_files() {
         run(harness.state_mut().as_mut().unwrap());
         harness.run();
     };
-    for extension in ["gpl", "hex", "pal", "act", "COL"] {
+    for extension in ["gpl", "hex", "pal", "act", "COL", "png", "bmp", "tga", "QOI"] {
         let path = folder.join(format!("colors.{extension}"));
         app_mut(&mut harness, &|app| app.save_palette(path.clone()));
         menu(&mut harness, "Palette", "Sort by Red");

@@ -8,7 +8,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{
-    Color, ColorNames, PaletteFormat, PaletteOrder, decode_aseprite, decode_still,
+    Color, ColorNames, ImageFormat, PaletteFormat, PaletteOrder, decode_aseprite, decode_still,
     palette::PRESETS,
     palette_from_image,
 };
@@ -165,6 +165,9 @@ impl App {
         for format in PaletteFormat::ALL {
             dialog = dialog.add_filter(format.name(), &[format.extension()]);
         }
+        for format in writable_images() {
+            dialog = dialog.add_filter(format!("{} image", format.name()), format.extensions());
+        }
         if let Some(path) = dialog.save_file() {
             self.save_palette(path);
         }
@@ -172,17 +175,19 @@ impl App {
 
     /// Writes the palette in the format that the name asks for.
     pub fn save_palette(&mut self, path: PathBuf) {
-        let written = match palette_format(&path) {
-            Some(format) => {
-                let sprite = self.project.doc.sprite();
-                let bytes = format.encode_named(sprite.palette(), sprite.color_names(), &stem(&path));
-                std::fs::write(&path, bytes).map_err(|e| e.to_string())
-            }
-            None => {
-                let known = PaletteFormat::ALL.map(|format| format!(".{}", format.extension()));
-                Err(format!("The name has to end in one of {}.", known.join(", ")))
-            }
+        let sprite = self.project.doc.sprite();
+        let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or_default();
+        let bytes = if let Some(format) = palette_format(&path) {
+            Ok(format.encode_named(sprite.palette(), sprite.color_names(), &stem(&path)))
+        } else if let Some(format) = writable_images().find(|format| ImageFormat::from_extension(extension) == Some(*format)) {
+            format.encode_palette(sprite.palette()).map_err(|e| e.to_string())
+        } else {
+            let known = PaletteFormat::ALL.into_iter().map(PaletteFormat::extension);
+            let known = known.chain(writable_images().map(|format| format.extensions()[0]));
+            let known: Vec<String> = known.map(|extension| format!(".{extension}")).collect();
+            Err(format!("The name has to end in one of {}.", known.join(", ")))
         };
+        let written = bytes.and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()));
         match written {
             Ok(()) => self.wrote(&path),
             Err(e) => self.fail("save", &path, &e),
@@ -421,6 +426,11 @@ fn paint_preset(ui: &Ui, rect: Rect, name: &str, author: &str, colors: &[Color])
         let part = Rect::from_x_y_ranges(edge(i)..=edge(i + 1), strip.y_range());
         painter.rect_filled(part, 0.0, color32(*color));
     }
+}
+
+/// Formats for saving the colors as an image.
+fn writable_images() -> impl Iterator<Item = ImageFormat> {
+    ImageFormat::ALL.into_iter().filter(|format| format.can_write())
 }
 
 fn palette_format(path: &Path) -> Option<PaletteFormat> {
