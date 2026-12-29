@@ -108,7 +108,7 @@ impl App {
         if let Some(Area { x, y, width, height }) = edges.area {
             let place = |x, y| self.project.canvas.screen_position((x, y), self.canvas_rect);
             let rect = Rect::from_min_max(place(x, y), place(x + width, y + height));
-            painter.rect_stroke(rect, 0.0, Stroke::new(1.0, theme::ACCENT), StrokeKind::Outside);
+            painter.rect_stroke(rect, 0.0, Stroke::new(1.0, theme::colors().accent), StrokeKind::Outside);
         }
         self.project.edges = Some(edges);
     }

@@ -293,9 +293,9 @@ impl App {
             paint_selected_number(ui, number);
         }
         let (color, width) = if active {
-            (theme::ACCENT, 2.0)
+            (theme::colors().accent, 2.0)
         } else if selected {
-            (theme::ACCENT, 1.0)
+            (theme::colors().accent, 1.0)
         } else if response.hovered() {
             (theme::colors().muted, 1.0)
         } else {

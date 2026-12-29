@@ -785,7 +785,7 @@ impl App {
         }
         // In gray, as above, while the keys are for something else.
         if selected && self.files.has_keys {
-            ui.painter().rect_filled(rect, theme::RADIUS, theme::ACCENT.gamma_multiply(0.4));
+            ui.painter().rect_filled(rect, theme::RADIUS, theme::colors().accent.gamma_multiply(0.4));
         }
         paint_lines(ui, rect, item, look.lines);
 
@@ -816,7 +816,7 @@ impl App {
         text.max.x -= 6.0;
         if tab == Some(true) {
             let center = pos2(text.right() - 4.0, rect.center().y);
-            ui.painter().circle_filled(center, 3.5, theme::ACCENT);
+            ui.painter().circle_filled(center, 3.5, theme::colors().accent);
             text.max.x -= 14.0;
         }
         if self.files.rename.as_ref().is_some_and(|rename| rename.path == item.path) {

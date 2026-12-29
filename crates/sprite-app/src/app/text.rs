@@ -406,7 +406,7 @@ impl App {
         let (caret, other) = typing.caret;
         for (line, from, to) in set.ranges(caret.min(other), caret.max(other)) {
             let part = Rect::from_min_max(place(from, line), place(to, line) + vec2(0.0, height));
-            painter.rect_filled(part, 0.0, theme::ACCENT.gamma_multiply(0.4));
+            painter.rect_filled(part, 0.0, theme::colors().accent.gamma_multiply(0.4));
         }
         let since = ui.input(|i| i.time) - typing.moved;
         let next = BLINK - since.rem_euclid(BLINK);

@@ -233,12 +233,12 @@ impl App {
         if is_turned(&placement) {
             let corners = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)];
             let corners = corners.map(|corner| self.on_screen(placement.point(corner)));
-            let line = Stroke::new(1.0, theme::ACCENT_HOVER);
+            let line = Stroke::new(1.0, theme::colors().accent_hover);
             painter.add(egui::Shape::closed_line(corners.to_vec(), line));
         }
         for (_, at) in self.box_handles(&placement) {
             let rect = Rect::from_center_size(at, Vec2::splat(SIZE));
-            painter.rect(rect, 2.0, Color32::WHITE, Stroke::new(1.5, theme::ACCENT), StrokeKind::Inside);
+            painter.rect(rect, 2.0, Color32::WHITE, Stroke::new(1.5, theme::colors().accent), StrokeKind::Inside);
         }
         let (pivot, shown) = self.pivot(&placement);
         if shown {

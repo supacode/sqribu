@@ -759,7 +759,7 @@ impl App {
             let color = if strong { theme::colors().text } else { theme::colors().muted };
             paint_icon(ui.painter(), square, icon::X, 13.0, color);
         } else if modified {
-            ui.painter().circle_filled(center, 3.5, theme::ACCENT);
+            ui.painter().circle_filled(center, 3.5, theme::colors().accent);
         }
 
         if close.clicked() || response.middle_clicked() {

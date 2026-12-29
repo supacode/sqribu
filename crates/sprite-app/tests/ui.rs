@@ -7890,6 +7890,61 @@ fn extensions_bring_palettes_patterns_and_shortcuts() {
 }
 
 #[test]
+fn themes_of_extensions_are_chosen_like_light_mode() {
+    let folder = Folder::new("extension-themes");
+    let package = r#"{ "name": "dusk", "contributes": { "themes": [{ "id": "dusk", "path": "." }, { "id": "Paper", "path": "./paper" }] } }"#;
+    let dusk = br##"<theme><colors><color id="text" value="#f0e0ff"/><color id="face" value="#2a2140"/><color id="workspace" value="#181028"/>
+        <color id="editor_face" value="#3a2f58"/><color id="selected" value="#ff8a50"/><color id="selected_text" value="#201020"/></colors></theme>"##;
+    let paper = br##"<theme><colors><color id="text" value="#302010"/><color id="face" value="#f4ecd8"/><color id="workspace" value="#d8ccb0"/>
+        <color id="editor_face" value="#c0b490"/><color id="selected" value="#a04020"/></colors></theme>"##;
+    let file = extension(&folder, "dusk.aseprite-extension", package, &[("theme.xml", dusk), ("paper/theme.xml", paper)]);
+    let mut harness = harness();
+    let save = |harness: &mut Harness<'_, Option<App>>, name: &str| {
+        if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+            harness.render().unwrap().save(std::path::Path::new(&folder).join(name)).unwrap();
+        }
+    };
+    let panel = |harness: &Harness<'_, Option<App>>| harness.ctx.global_style().visuals.panel_fill;
+    let dark = panel(&harness);
+    harness.state_mut().as_mut().unwrap().use_extensions(folder.0.join("extensions"));
+    drop_files(&mut harness, &[file]);
+    click(&mut harness, "Install");
+    click(&mut harness, "Done");
+    assert_eq!(panel(&harness), dark);
+
+    menu(&mut harness, "View", "Theme");
+    save(&mut harness, "theme-menu.png");
+    click(&mut harness, "dusk");
+    assert_eq!(panel(&harness), Color32::from_rgb(0x2a, 0x21, 0x40));
+    save(&mut harness, "theme-dusk.png");
+    menu(&mut harness, "View", "Theme");
+    click(&mut harness, "Paper");
+    assert_eq!(panel(&harness), Color32::from_rgb(0xf4, 0xec, 0xd8));
+    menu(&mut harness, "File", "Settings…");
+    save(&mut harness, "theme-paper.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    // It is remembered, along with the mode below it.
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut next = self::harness();
+    next.state_mut().as_mut().unwrap().restore(&storage);
+    next.run();
+    assert_eq!(panel(&next), dark);
+    next.state_mut().as_mut().unwrap().use_extensions(folder.0.join("extensions"));
+    next.run();
+    assert_eq!(panel(&next), Color32::from_rgb(0xf4, 0xec, 0xd8));
+
+    // Without the extension there is only light and dark.
+    menu(&mut harness, "File", "Scripts");
+    entry(&mut harness, "Extensions…");
+    click(&mut harness, "Use dusk");
+    click(&mut harness, "Done");
+    assert_eq!(panel(&harness), dark);
+    menu(&mut harness, "View", "Light Mode");
+    assert_ne!(panel(&harness), dark);
+}
+
+#[test]
 fn scripts_print_to_the_console() {
     let mut harness = harness();
     let save = |harness: &mut Harness<'_, Option<App>>, name: &str| {

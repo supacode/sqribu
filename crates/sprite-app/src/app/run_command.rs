@@ -251,7 +251,7 @@ fn command_row<A>(ui: &mut Ui, entry: &Entry<A>, path: &str, selected: bool) -> 
     let muted = colors.muted.gamma_multiply(fade);
     let icon = Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), vec2(16.0, 16.0));
     let mark = if entry.checked == Some(true) { icon::CHECK } else { entry.icon };
-    paint_icon(ui.painter(), icon, mark, 16.0, if entry.checked == Some(true) { theme::ACCENT } else { muted });
+    paint_icon(ui.painter(), icon, mark, 16.0, if entry.checked == Some(true) { theme::colors().accent } else { muted });
 
     let font = egui::TextStyle::Body.resolve(ui.style());
     let mut right = rect.right() - 10.0;

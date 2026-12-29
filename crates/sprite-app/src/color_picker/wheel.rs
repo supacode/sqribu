@@ -70,7 +70,7 @@ impl ColorPicker {
                 let dot = Stroke::new(1.5, theme::colors().panel);
                 let pos = place(*hsv, rect, &view);
                 ui.painter().circle(pos, 4.5, opaque(from_hsv(*hsv)), dot);
-                ui.painter().circle_stroke(pos, 3.5, Stroke::new(1.5, theme::ON_ACCENT));
+                ui.painter().circle_stroke(pos, 3.5, Stroke::new(1.5, theme::colors().on_accent));
             }
         }
         paint_knob(ui, place(hsv, rect, &view), opaque(rgb));

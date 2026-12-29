@@ -255,7 +255,7 @@ impl App {
         // Curves have no corners to go back to, but points that are not on them.
         let handles = if made.tool == Tool::Curve { &made.corners[..] } else { &made.corners[..1] };
         for corner in handles {
-            let color = if closes { theme::ACCENT } else { Color32::WHITE };
+            let color = if closes { theme::colors().accent } else { Color32::WHITE };
             painter.circle(self.cell_center(*corner), 3.5, color, line);
         }
         self.project.corners = Some(made);

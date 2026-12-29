@@ -15,6 +15,7 @@ use super::{
     open_with::With,
     second_view::ViewSide,
     screenshot::Screenshot,
+    extensions::Look,
     viewer::ViewerSetting,
     symmetry::Axis,
     swatches::SwatchSize, tilesets,
@@ -336,6 +337,7 @@ pub(super) enum Command {
     MirrorLayout,
     ResetLayout,
     ToggleLightMode,
+    UseLook(Look),
     Shortcuts,
     /// Asks which one, by its name.
     RunByName,
@@ -977,6 +979,7 @@ impl Command {
             Self::MirrorLayout => "Mirror Layout",
             Self::ResetLayout => "Reset Layout",
             Self::ToggleLightMode => "Light Mode",
+            Self::UseLook(_) => "Use Theme",
             Self::Shortcuts => "Keyboard Shortcuts",
         }
     }
@@ -1220,7 +1223,7 @@ impl Command {
             Self::SaveLayout => icon::BOOKMARK_SIMPLE,
             Self::DeleteLayout => icon::TRASH,
             Self::MirrorLayout => icon::ARROWS_LEFT_RIGHT,
-            Self::ToggleLightMode => icon::SUN,
+            Self::ToggleLightMode | Self::UseLook(_) => icon::SUN,
             Self::Shortcuts => icon::KEYBOARD,
         }
     }
@@ -1594,6 +1597,9 @@ impl App {
         entry.shortcut = self.shortcut(command);
         if let Command::RunScript(place) = command {
             entry.label = self.script_files.title(place);
+        }
+        if let Command::UseLook(look) = command {
+            entry.label = self.look_name(look);
         }
         entry
     }

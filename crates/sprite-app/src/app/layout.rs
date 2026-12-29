@@ -984,7 +984,7 @@ impl App {
                 let grip = Rect::from_center_size(center, grip);
                 ui.painter().rect_filled(grip, 1.5, theme::colors().grip);
                 let strength = ui.ctx().animate_bool_with_time(id, on, 0.12);
-                let color = theme::ACCENT.gamma_multiply(strength);
+                let color = theme::colors().accent.gamma_multiply(strength);
                 ui.painter().rect_filled(line, 0.0, color);
             }
         }
@@ -1053,7 +1053,7 @@ impl App {
             let shade = theme::colors().window.gamma_multiply(0.55);
             painter.rect_filled(*rect, theme::CARD_RADIUS, shade);
         }
-        let accent = theme::ACCENT.gamma_multiply(moving.strength);
+        let accent = theme::colors().accent.gamma_multiply(moving.strength);
         let rect = moving.highlight;
         painter.rect(
             rect,
@@ -1087,7 +1087,7 @@ impl App {
         let chip = Rect::from_min_size(pos - moving.grab, size);
         let frame = theme::floating(theme::CARD_RADIUS, 0);
         painter.add(frame.shadow.as_shape(chip, frame.corner_radius));
-        let line = Stroke::new(1.0, theme::ACCENT);
+        let line = Stroke::new(1.0, theme::colors().accent);
         let fill = theme::colors().raised;
         painter.rect(chip, theme::CARD_RADIUS, fill, line, StrokeKind::Inside);
         let text = Align2::CENTER_CENTER.align_size_within_rect(galley.size(), chip);

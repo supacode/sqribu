@@ -24,7 +24,7 @@ const DOUBLE_CLICK: (f64, f32) = (0.3, 6.0);
 /// What was drawn, and which version of it is on the screen.
 struct Picture {
     surface: Rc<RefCell<Surface>>,
-    is_light: bool,
+    colors: &'static theme::Colors,
     texture: Option<(Option<u64>, TextureHandle)>,
 }
 
@@ -69,12 +69,12 @@ impl Canvas {
         // More than that can't be shown at once.
         let most = (ui.input(|i| i.max_texture_side) as f64 / scale) as i32;
         let (width, height) = ((rect.width() as i32).min(most), (rect.height() as i32).min(most));
-        let fits = |picture: &Picture| picture.is_light == theme::is_light() && picture.surface.borrow().fits(width, height, scale);
+        let fits = |picture: &Picture| std::ptr::eq(picture.colors, theme::colors()) && picture.surface.borrow().fits(width, height, scale);
         if !self.picture.as_ref().is_some_and(fits) {
             // What it shows stays until there is something new.
             let texture = self.picture.take().and_then(|picture| picture.texture).map(|(_, texture)| (None, texture));
             let surface = Rc::new(RefCell::new(Surface::new(width, height, scale)));
-            self.picture = Some(Picture { surface, is_light: theme::is_light(), texture });
+            self.picture = Some(Picture { surface, colors: theme::colors(), texture });
             self.is_old = true;
             told.paints = true;
         }

@@ -176,7 +176,7 @@ impl App {
         if GROUPS[group].len() > 1 {
             let corner = rect.max - Vec2::splat(5.0);
             let points = vec![corner, corner - vec2(5.0, 0.0), corner - vec2(0.0, 5.0)];
-            let color = if selected { theme::ON_ACCENT } else { theme::colors().muted };
+            let color = if selected { theme::colors().on_accent } else { theme::colors().muted };
             ui.painter().add(Shape::convex_polygon(points, color, Stroke::NONE));
         }
         let pressed = pressed && response.is_pointer_button_down_on();
@@ -243,7 +243,7 @@ impl App {
 
 /// Fills the icon of a tool that draws filled shapes. The font only has outlines.
 fn fill_icon(ui: &Ui, tool: Tool, button: Rect, selected: bool) {
-    let color = if selected { theme::ON_ACCENT } else { theme::colors().text };
+    let color = if selected { theme::colors().on_accent } else { theme::colors().text };
     let middle = button.center();
     match tool {
         Tool::FilledRectangle => {

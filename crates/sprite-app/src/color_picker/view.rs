@@ -165,7 +165,7 @@ fn harmony_button(ui: &mut Ui, harmony: Harmony, selected: bool) -> Response {
     let fill = if hot { colors.hover } else { colors.raised };
     painter.rect_filled(rect, theme::RADIUS, fill);
     if selected {
-        let line = Stroke::new(1.5, theme::ACCENT);
+        let line = Stroke::new(1.5, theme::colors().accent);
         painter.rect_stroke(rect, theme::RADIUS, line, StrokeKind::Inside);
     }
     const RADIUS: f32 = 13.0;

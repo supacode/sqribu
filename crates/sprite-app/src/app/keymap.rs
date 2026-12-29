@@ -107,7 +107,7 @@ const MORE: &[(&str, &[Command])] = &[
         ],
     ),
     ("Palette", &[Command::ToggleKeepArtwork, Command::RemapArtwork, Command::SeparatePalette, Command::JoinPalette]),
-    ("View", &[Command::ToggleFullScreen]),
+    ("View", &[Command::ToggleFullScreen, Command::ToggleLightMode]),
 ];
 
 /// Whether a command is about one certain thing in the sprite or a list, which
@@ -120,6 +120,7 @@ fn is_about_one_thing(command: Command) -> bool {
             | Command::OpenWith(With::Known(_))
             | Command::GoToStep(_)
             | Command::UseLayout(_)
+            | Command::UseLook(_)
             | Command::SelectLayer(_)
             | Command::GoToFrame(_)
             | Command::EditTag(_)

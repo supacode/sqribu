@@ -298,7 +298,7 @@ impl App {
             (ViewSide::Below, false) => all.with_min_y(all.center().y),
         };
         let painter = ui.ctx().layer_painter(LayerId::new(Order::Tooltip, Id::unique("dragged view")));
-        painter.rect_filled(half.shrink(4.0), theme::RADIUS, theme::ACCENT.gamma_multiply(0.3));
+        painter.rect_filled(half.shrink(4.0), theme::RADIUS, theme::colors().accent.gamma_multiply(0.3));
         true
     }
 
@@ -364,7 +364,7 @@ impl App {
         self.canvas_rect = here;
         // Tells which one the buttons for the zoom are about.
         let line = used.with_max_y(used.top() + 2.0);
-        ui.painter().rect_filled(line, 0.0, theme::ACCENT);
+        ui.painter().rect_filled(line, 0.0, theme::colors().accent);
         self.divider(ui, between, covered);
     }
 
@@ -394,7 +394,7 @@ impl App {
         let on = response.hovered() || response.dragged();
         let painter = ui.painter();
         painter.rect_filled(between, 0.0, theme::colors().window);
-        let color = if on { theme::ACCENT } else { theme::colors().grip };
+        let color = if on { theme::colors().accent } else { theme::colors().grip };
         painter.rect_filled(Rect::from_center_size(between.center(), grip), 1.5, color);
         response.on_hover_and_drag_cursor(cursor);
     }

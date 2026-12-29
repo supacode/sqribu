@@ -484,10 +484,10 @@ fn curve_editor(ui: &mut Ui, curve: &mut Curve, point: &mut usize) {
     painter.line_segment([area.left_bottom(), area.right_top()], line);
     let values = curve.values();
     let path = (0..=255).map(|x| to_screen(x, values[usize::from(x)]));
-    painter.add(Shape::line(path.collect(), Stroke::new(2.0, theme::ACCENT)));
+    painter.add(Shape::line(path.collect(), Stroke::new(2.0, theme::colors().accent)));
     for (index, (x, y)) in curve.points().iter().enumerate() {
         let handle = Rect::from_center_size(to_screen(*x, *y), Vec2::splat(9.0));
-        let fill = if index == *point { theme::ACCENT } else { colors.canvas };
+        let fill = if index == *point { theme::colors().accent } else { colors.canvas };
         painter.rect(handle, 2.0, fill, Stroke::new(1.5, colors.text), StrokeKind::Middle);
     }
     if let Some(pos) = response.hover_pos() {

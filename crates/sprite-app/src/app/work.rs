@@ -241,7 +241,7 @@ fn progress_bar(ui: &mut Ui, width: f32, done: Option<f32>) {
     });
     ui.painter().rect_filled(rect, BAR_HEIGHT / 2.0, theme::colors().edge);
     let filled = rect.with_max_x(rect.left() + rect.width() * done);
-    ui.painter().rect_filled(filled, BAR_HEIGHT / 2.0, theme::ACCENT);
+    ui.painter().rect_filled(filled, BAR_HEIGHT / 2.0, theme::colors().accent);
 }
 
 #[cfg(test)]

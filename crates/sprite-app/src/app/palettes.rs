@@ -247,7 +247,7 @@ impl App {
                     ui.painter().rect_filled(rect, theme::RADIUS, fill);
                 }
                 if on {
-                    let line = Stroke::new(1.5, theme::ACCENT);
+                    let line = Stroke::new(1.5, theme::colors().accent);
                     ui.painter().rect_stroke(rect, theme::RADIUS, line, StrokeKind::Inside);
                 }
                 paint_preset(ui, rect, name, author, colors);

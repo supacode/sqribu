@@ -634,7 +634,7 @@ impl App {
         let fill = if response.hovered() { colors.hover } else { colors.raised };
         painter.rect_filled(rect, 4.0, fill);
         if chosen {
-            painter.rect_stroke(rect, 4.0, Stroke::new(1.5, theme::ACCENT), StrokeKind::Inside);
+            painter.rect_stroke(rect, 4.0, Stroke::new(1.5, theme::colors().accent), StrokeKind::Inside);
         }
         let inside = rect.shrink(5.0);
         match saved {

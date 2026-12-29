@@ -182,7 +182,7 @@ impl Dynamics {
         painter.rect_filled(part(slow, fast), 0.0, colors.hover);
         let level = self.speed.level();
         if level > STILL {
-            painter.rect_filled(part(0.0, level), 4.0, theme::ACCENT);
+            painter.rect_filled(part(0.0, level), 4.0, theme::colors().accent);
         }
     }
 }

@@ -281,17 +281,17 @@ impl Slot {
         });
         let hot = response.as_ref().is_some_and(|r| r.hovered() || r.has_focus());
         let painter = ui.painter();
-        painter.rect_filled(body, ROUNDING, if own.is_some() { theme::ACCENT } else { fill });
+        painter.rect_filled(body, ROUNDING, if own.is_some() { theme::colors().accent } else { fill });
         if hot {
-            let line = Stroke::new(1.5, theme::ACCENT);
-            let fill = theme::ACCENT.gamma_multiply(0.35);
+            let line = Stroke::new(1.5, theme::colors().accent);
+            let fill = theme::colors().accent.gamma_multiply(0.35);
             painter.rect(body, ROUNDING, fill, line, StrokeKind::Inside);
         }
         let step = (TAB.x + 2.0).min((body.width() + 2.0) / tabs.max(1) as f32);
         for index in 0..tabs {
             let min = self.rect.min + vec2(step * index as f32, 0.0);
             let mark = Rect::from_min_size(min, vec2(step - 2.0, TAB.y));
-            let color = if own == Some(index) { theme::ACCENT } else { colors.grip };
+            let color = if own == Some(index) { theme::colors().accent } else { colors.grip };
             painter.rect_filled(mark, 1.0, color);
         }
         let clicked = response?.on_hover_text(label).clicked();

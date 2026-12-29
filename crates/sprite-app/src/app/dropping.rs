@@ -53,10 +53,10 @@ impl App {
         }
         let painter = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::unique("drop hint")));
         let rect = self.canvas_space.shrink(4.0);
-        painter.rect_stroke(rect, theme::RADIUS, Stroke::new(2.0, theme::ACCENT), StrokeKind::Inside);
-        let text = painter.layout_no_wrap("Drop to open".to_owned(), theme::semibold(13.0), theme::ON_ACCENT);
+        painter.rect_stroke(rect, theme::RADIUS, Stroke::new(2.0, theme::colors().accent), StrokeKind::Inside);
+        let text = painter.layout_no_wrap("Drop to open".to_owned(), theme::semibold(13.0), theme::colors().on_accent);
         let label = Align2::CENTER_CENTER.anchor_size(rect.center(), text.size());
-        painter.rect_filled(label.expand2([12.0, 8.0].into()), theme::RADIUS, theme::ACCENT);
-        painter.galley(label.min, text, theme::ON_ACCENT);
+        painter.rect_filled(label.expand2([12.0, 8.0].into()), theme::RADIUS, theme::colors().accent);
+        painter.galley(label.min, text, theme::colors().on_accent);
     }
 }

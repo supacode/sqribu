@@ -351,7 +351,7 @@ impl App {
         // Marks what is not as usual.
         if command.is_some_and(|command| self.keymap.is_changed(command)) {
             right -= 10.0;
-            painter.circle_filled(pos2(right, rect.center().y), 3.0, theme::ACCENT);
+            painter.circle_filled(pos2(right, rect.center().y), 3.0, theme::colors().accent);
         }
         let color = if selected { colors.text } else { colors.muted };
         let room = Rect::from_x_y_ranges(rect.left() + 6.0..=(right - 8.0).max(rect.left() + 6.0), rect.y_range());

@@ -10,7 +10,7 @@ use super::{
     color::Color,
     surface::{Clip, Mode, Paint, Surface},
 };
-use crate::theme::{self, ACCENT, ACCENT_HOVER, ON_ACCENT};
+use crate::theme;
 
 /// The colors and sizes of the interface.
 pub(super) struct Theme;
@@ -33,10 +33,10 @@ fn color(name: &str) -> Option<Color32> {
         "menuitem_hot_face" | "menuitem_highlight_face" | "timeline_hover" => colors.hover,
         "selected" | "listitem_selected_face" | "filelist_selected_row_face" => colors.selection,
         "selected_text" | "listitem_selected_text" | "filelist_selected_row_text" => colors.on_selection,
-        "button_selected_text" | "slider_full_text" => ON_ACCENT,
-        "timeline_active" | "timeline_clicked" | "flag_active" | "flag_clicked" | "link_text" | "workspace_link" => ACCENT,
-        "timeline_active_text" | "timeline_active_hover_text" | "timeline_clicked_text" | "timeline_focused_text" => ON_ACCENT,
-        "timeline_active_hover" | "link_hover" | "workspace_link_hover" | "timeline_band_highlight" => ACCENT_HOVER,
+        "button_selected_text" | "slider_full_text" => colors.on_accent,
+        "timeline_active" | "timeline_clicked" | "flag_active" | "flag_clicked" | "link_text" | "workspace_link" => colors.accent,
+        "timeline_active_text" | "timeline_active_hover_text" | "timeline_clicked_text" | "timeline_focused_text" => colors.on_accent,
+        "timeline_active_hover" | "link_hover" | "workspace_link_hover" | "timeline_band_highlight" => colors.accent_hover,
         "editor_face" | "editor_view_face" => colors.canvas,
         "workspace" | "status_bar_face" => colors.window,
         "editor_sprite_border" | "editor_sprite_bottom_border" | "popup_window_border" => colors.line,
@@ -92,7 +92,7 @@ impl Theme {
         let is_chosen = ["selected", "clicked", "active", "full"].iter().any(|part| name.contains(part));
         let is_ground = ["window", "tooltip", "menu"].iter().any(|part| name.starts_with(part));
         let inside = if is_chosen {
-            ACCENT
+            colors.accent
         } else if name.contains("hot") || name.contains("hover") {
             colors.hover
         } else if is_ground {
@@ -100,7 +100,7 @@ impl Theme {
         } else {
             colors.raised
         };
-        let edge = if name.contains("focus") { ACCENT } else { colors.line };
+        let edge = if name.contains("focus") { colors.accent } else { colors.line };
         let side = |place: i32| f64::from(place).clamp(-1e6, 1e6);
         let whole = kurbo::Rect::new(
             side(rect.x),
@@ -113,10 +113,10 @@ impl Theme {
             let paint = Paint { color: color.to_srgba_unmultiplied(), mode: Mode::OVER, smooth: true, clip: clip.clone() };
             surface.fill(&RoundedRect::from_rect(rect, radius).to_path(0.05), &paint);
         };
-        if inside != ACCENT {
+        if inside != colors.accent {
             fill(whole, radius, edge);
         }
-        let around = if inside == ACCENT || whole.width().min(whole.height()) < 3.0 { 0.0 } else { 1.0 };
+        let around = if inside == colors.accent || whole.width().min(whole.height()) < 3.0 { 0.0 } else { 1.0 };
         fill(whole.inset(-around), (radius - around).max(0.0), inside);
     }
 }
