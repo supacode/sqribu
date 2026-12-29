@@ -1,4 +1,6 @@
-//! The dialogs for exporting animated GIFs and sprite sheets.
+//! The dialogs for exporting animated GIFs and sprite sheets, and frames as images.
+
+mod stills;
 
 use std::{path::{Path, PathBuf}, time::Duration};
 
@@ -18,6 +20,8 @@ use crate::{
     canvas::to_texture,
     widgets::{check_box, checker, choices, color32},
 };
+
+pub(super) use stills::{StillPreview, StillSettings};
 
 const GIF: &[&str] = &["gif"];
 const JSON: &str = "json";

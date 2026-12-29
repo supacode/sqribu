@@ -11,8 +11,8 @@ lines, curves, rectangles, ellipses, contours, polygons, gradients, blur, jumble
 Sprites are saved as `.aseprite`, so they open in Aseprite too. PNG, BMP, TGA
 and QOI files can be opened, and saved as long as they have one layer and one frame.
 GIF, JPEG, WebP, ICO and PCX files can only be opened, so saving asks for a new file.
-Animated GIF and WebP files keep their frames and durations. Any frame, or all
-of them as a sprite sheet, can be exported as PNG.
+Animated GIF and WebP files keep their frames and durations. Any frame can be exported
+as an image, and all of them as a sprite sheet or an animated GIF.
 
 Images with a palette, such as indexed PNG files, open as indexed sprites. Indexed sprites
 are saved with their palette as PNG, or as BMP and TGA. BMP can't have transparent
@@ -315,6 +315,10 @@ Reloading is an undo step, so nothing that was drawn is lost.
   Sorting never changes the artwork. In an indexed sprite, another palette can
   give the artwork the closest colors, or those at the same positions. HEX, ACT and
   COL have no transparency, so transparent colors are left out there.
+- **Frames as images** (File menu): export the current frame as PNG, BMP, TGA or QOI, with
+  everything visible or a single layer. It can be enlarged up to 20 times, or reduced to
+  a half or less. Indexed sprites keep their palette where the format allows it, and the
+  dialog says so where it does not.
 - **Animated GIFs** (File menu): export all frames or a tag, everything visible or
   a single layer, in any direction and enlarged up to 20 times. Up to 255 colors
   are kept exactly; with more, each frame gets its own. Pixels of a GIF are either
