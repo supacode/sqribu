@@ -3113,6 +3113,43 @@ fn choosing_what_the_eyedropper_takes() {
 }
 
 #[test]
+fn choosing_where_the_eyedropper_looks() {
+    let mut harness = with_reference();
+    let from = |harness: &mut Harness<'_, Option<App>>, source: &str| {
+        press(harness, Modifiers::NONE, Key::I);
+        choose(harness, "From");
+        harness.get_by_role_and_label(Role::CheckBox, source).click();
+        harness.run();
+    };
+    let pick = |harness: &mut Harness<'_, Option<App>>, pos: Pos2| {
+        button(harness, pos, true);
+        button(harness, pos, false);
+        app(harness).primary()
+    };
+    // The reference has two pixels for each one of the sprite, from the 8th row on.
+    let quarter = Vec2::splat(app(&harness).sprite_rect().width() / 32.0 / 4.0);
+    let pos = at(&harness, 4, 8);
+    press(&mut harness, Modifiers::NONE, Key::I);
+    let background = pick(&mut harness, pos);
+    from(&mut harness, "Reference layer");
+    assert_eq!(pick(&mut harness, pos - quarter), [40, 120, 200, 255]);
+    let (left, right) = (at(&harness, 6, 8) - quarter, at(&harness, 6, 8) + Vec2::new(quarter.x, -quarter.y));
+    assert_eq!(pick(&mut harness, left), [48, 200, 0, 255]);
+    assert_eq!(pick(&mut harness, right), [52, 200, 0, 255]);
+    // The menu is as exact.
+    pick(&mut harness, pos - quarter);
+    right_click(&mut harness, right);
+    entry(&mut harness, "Pick as Left Color");
+    assert_eq!(app(&harness).primary(), [52, 200, 0, 255]);
+
+    click(&mut harness, "Background");
+    from(&mut harness, "Current layer");
+    assert_eq!(pick(&mut harness, right), background);
+    from(&mut harness, "All layers");
+    assert_eq!(pick(&mut harness, right), background);
+}
+
+#[test]
 fn round_brushes_and_fill_settings() {
     let mut harness = harness();
     let painted = |harness: &Harness<'_, Option<App>>| {
@@ -3878,6 +3915,9 @@ fn screenshots() {
     press(&mut harness, Modifiers::NONE, Key::I);
     choose(&mut harness, "Pick");
     save(&mut harness, "eyedropper.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    choose(&mut harness, "From");
+    save(&mut harness, "eyedropper-from.png");
     press(&mut harness, Modifiers::NONE, Key::Escape);
     menu_check(&mut harness, "Repeat Left and Right");
     click(&mut harness, "Tiled mode");

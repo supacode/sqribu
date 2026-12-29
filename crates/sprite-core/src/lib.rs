@@ -74,7 +74,7 @@ pub use matrix::{MAX_MATRIX, Matrix, ReadyMade};
 pub use onion::OnionSkin;
 pub use palette_change::PaletteOrder;
 pub use palette_file::{PaletteError, PaletteFormat, palette_from_image};
-pub use picking::Picking;
+pub use picking::{PickSource, Picking};
 pub use picture::{BrushError, BrushImage, ImageBrush, MAX_BRUSH_IMAGE, Pattern};
 pub use placement::Placement;
 pub use png_io::{PngError, decode_png, encode_png};

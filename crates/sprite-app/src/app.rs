@@ -50,7 +50,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{
-    Bounds, Brush, Channels, Clip, Color, Combine, Dab, Document, Effect, FillOptions, Image, MAX_BRUSH, MAX_INDEXED, MAX_SIZE, Paint, Picking, Pixel, Reshape, Selection, Shape, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
+    Bounds, Brush, Channels, Clip, Color, Combine, Dab, Document, Effect, FillOptions, Image, MAX_BRUSH, MAX_INDEXED, MAX_SIZE, Paint, PickSource, Picking, Pixel, Reshape, Selection, Shape, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
     decode_aseprite, decode_png, encode_aseprite, encode_png, is_aseprite,
 };
 
@@ -411,8 +411,8 @@ pub struct App {
     /// Whether right-clicking the canvas and the palette opens menus. Otherwise
     /// it is for the second color, as dragging always is.
     right_click_menus: bool,
-    /// The pixel that the canvas menu is about.
-    menu_at: (i32, i32),
+    /// The position on the sprite that the canvas menu is about.
+    menu_at: (f64, f64),
     /// Whether the left button counts as the right one until released.
     ctrl_click: bool,
     /// Tabs that are being closed, by the id of their project.
@@ -456,6 +456,8 @@ pub struct App {
     gradient: GradientOptions,
     /// What the eyedropper takes, also with Alt and from the menu.
     picking: Picking,
+    /// Where it looks.
+    pick_source: PickSource,
     /// What was copied or pasted last.
     clip: Option<Clip>,
     primary: Ink,
@@ -505,7 +507,7 @@ impl App {
             opening: None,
             picked: None,
             right_click_menus: true,
-            menu_at: (0, 0),
+            menu_at: (0.0, 0.0),
             ctrl_click: false,
             closing: Vec::new(),
             canvas_rect: Rect::ZERO,
@@ -536,6 +538,7 @@ impl App {
             fill: FillOptions::default(),
             gradient: GradientOptions::default(),
             picking: Picking::default(),
+            pick_source: PickSource::default(),
             clip: None,
             primary: Ink::from_palette(10),
             secondary: Ink::from_palette(6),
@@ -1501,7 +1504,7 @@ impl App {
                 }
             }
             Some(Drag::Pick { secondary }) => {
-                self.pick(position, *secondary);
+                self.pick(self.exact_position(pos), *secondary);
             }
             Some(Drag::Draw { paint, last, drawn }) => {
                 // Letting go does not count as moving fast.
@@ -1747,25 +1750,21 @@ impl App {
         }
     }
 
-    /// Takes the colour, or tile, at a position.
-    fn pick(&mut self, at: (i32, i32), secondary: bool) {
-        let (x, y) = self.project.doc.wrap_pixel(at);
+    /// Takes the colour, or tile, at a position on the sprite.
+    fn pick(&mut self, at: (f64, f64), secondary: bool) {
         let (layer, frame) = (self.project.doc.active_layer(), self.project.doc.active_frame());
         let sprite = self.project.doc.sprite();
         if self.project.doc.places_tiles() {
-            let tile = sprite.tile_at(layer, frame, x, y);
+            let tile = sprite.tile_at(layer, frame, at.0.floor() as i32, at.1.floor() as i32);
             if let Some(tile) = tile.filter(|tile| *tile != Tile::EMPTY) {
                 self.project.tile = tile;
             }
             return;
         }
-        // Picks what is visible, not just the active layer.
-        if let Some(color) = sprite.color_at(frame, x, y) {
-            let index = sprite.index_at(layer, frame, x, y);
-            let index = index.filter(|i| sprite.palette().get(*i) == Some(&color));
+        if let Some(found) = sprite.find_color(self.pick_source, layer, frame, at) {
             let current = if secondary { self.secondary } else { self.primary };
             let current = (current.color, current.index);
-            let (color, index) = sprite.picked(self.picking, (color, index), current);
+            let (color, index) = sprite.picked(self.picking, found, current);
             self.editing_secondary = secondary;
             *self.edited_ink() = Ink { color, index };
         }
@@ -1860,7 +1859,7 @@ impl App {
             Command::NewBrush => self.new_brush(),
             Command::UseBrush(place) => self.use_saved_brush(place),
             Command::TransformBrush(transform) => self.transform_brush(transform),
-            Command::Pick { at, secondary } => self.pick(at, secondary),
+            Command::Pick { secondary } => self.pick(self.menu_at, secondary),
             Command::SwapColors => std::mem::swap(&mut self.primary, &mut self.secondary),
             Command::CopyHex([r, g, b, _]) => ctx.copy_text(format!("#{r:02X}{g:02X}{b:02X}")),
             Command::AddToPalette(color) => {

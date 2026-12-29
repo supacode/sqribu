@@ -69,9 +69,8 @@ pub(super) enum Command {
     /// Of a brush made of pixels.
     TransformBrush(Transform),
 
-    /// Takes the colour or tile at a pixel.
+    /// Takes the colour or tile that the canvas menu is about.
     Pick {
-        at: (i32, i32),
         secondary: bool,
     },
     SwapColors,
@@ -542,7 +541,7 @@ impl Command {
                 Transform::Counterclockwise => "Rotate Brush 90° Counterclockwise",
                 Transform::HalfTurn => "Rotate Brush 180°",
             },
-            Self::Pick { secondary, .. } => {
+            Self::Pick { secondary } => {
                 if secondary {
                     "Pick as Right Color"
                 } else {
@@ -723,7 +722,7 @@ impl Command {
             Self::TurnBrush { clockwise: false } => icon::ARROW_COUNTER_CLOCKWISE,
             Self::TurnBrush { clockwise: true } => icon::ARROW_CLOCKWISE,
             Self::NewBrush | Self::UseBrush(_) => icon::PAINT_BRUSH,
-            Self::Pick { secondary, .. } | Self::UsePaletteColor { secondary, .. } => {
+            Self::Pick { secondary } | Self::UsePaletteColor { secondary, .. } => {
                 if secondary {
                     icon::MOUSE_RIGHT_CLICK
                 } else {
