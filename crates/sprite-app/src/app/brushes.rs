@@ -19,7 +19,7 @@ use super::{
     inks::Kind,
     theme,
 };
-use crate::widgets::{check_box, checker, choices, color32, icon_button, toggle_button};
+use crate::{shown::sprite_color, widgets::{check_box, checker, choices, icon_button, toggle_button}};
 
 const WIDTH: f32 = 276.0;
 /// How many there are keys for, which is also how many are in a row.
@@ -630,7 +630,7 @@ impl App {
             Some(SavedBrush { image: Some(image), .. }) => paint_image(painter, inside, image),
             Some(saved) => {
                 let side = (saved.size as f32).clamp(3.0, inside.width());
-                let color = if saved.keeps.left { color32(saved.left.0) } else { colors.text };
+                let color = if saved.keeps.left { sprite_color(saved.left.0) } else { colors.text };
                 let middle = inside.center();
                 let (sin, cos) = (-saved.angle as f32).to_radians().sin_cos();
                 let along = vec2(cos, sin) * side / 2.0;
@@ -726,7 +726,7 @@ fn paint_image(painter: &Painter, area: Rect, image: &BrushImage) {
             let color = image.colors().get(x * step + step / 2, y * step + step / 2);
             if let Some(color) = color.filter(|color| color[3] != 0) {
                 let min = rect.min + vec2(x as f32, y as f32) * unit;
-                painter.rect_filled(Rect::from_min_size(min, vec2(unit, unit)), 0.0, color32(color));
+                painter.rect_filled(Rect::from_min_size(min, vec2(unit, unit)), 0.0, sprite_color(color));
             }
         }
     }

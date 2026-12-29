@@ -7,7 +7,7 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 use sprite_core::{Color, calculate, number_text};
 
-use crate::theme;
+use crate::{shown::sprite_color, theme};
 
 pub fn color32(color: Color) -> Color32 {
     let [r, g, b, a] = color;
@@ -376,7 +376,7 @@ pub fn labelled_swatch(
     if color[3] == 0 {
         checker(ui.painter(), rect.shrink(1.0), size / 4.0);
     }
-    ui.painter().rect_filled(rect, 4.0, color32(color));
+    ui.painter().rect_filled(rect, 4.0, sprite_color(color));
     if selected {
         let painter = ui.painter();
         let ring = Stroke::new(2.0, theme::colors().text);

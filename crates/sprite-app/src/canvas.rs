@@ -253,9 +253,8 @@ impl Canvas {
                     let same = |other: &&Reference| Arc::ptr_eq(&other.image, &image) && other.palette == palette;
                     let texture = known.iter().chain(&self.references).find(same).map(|other| other.texture.clone());
                     let texture = texture.unwrap_or_else(|| {
-                        let colors = image.pixels().iter().flat_map(|pixel| sprite.resolve_in(sprite.palette_of(frame), *pixel)).collect::<Vec<u8>>();
-                        let size = [image.width() as usize, image.height() as usize];
-                        ctx.load_texture("reference", ColorImage::from_rgba_unmultiplied(size, &colors), PICTURE)
+                        let colors = image.map(|pixel| sprite.resolve_in(sprite.palette_of(frame), pixel));
+                        ctx.load_texture("reference", to_texture(&colors), PICTURE)
                     });
                     let opacity = u32::from(layer.opacity) * u32::from(layer.cel_opacity(frame)) / 255;
                     self.references.push(Reference { image, palette, texture: texture.clone() });
@@ -266,6 +265,12 @@ impl Canvas {
         if onion {
             self.pieces.push(Shown::Onion);
         }
+    }
+
+    /// Has all pictures made again from the next [`Self::upload`] on, which has to be
+    /// all of the sprite.
+    pub fn forget_colors(&mut self) {
+        self.references.clear();
     }
 
     /// Has some layers shown fainter from the next [`Self::upload`] on, which has to

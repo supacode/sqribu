@@ -20,8 +20,8 @@ use shade::{Shade, from_hsv};
 use view::{Mode, View};
 
 use crate::{
-    theme,
-    widgets::{checker, color32},
+    shown::{self, sprite_color},
+    theme, widgets::checker,
 };
 
 /// Of the square, the spectrum and the wheels.
@@ -73,7 +73,7 @@ impl ColorPicker {
     /// The same for colours that cannot be seen through.
     pub fn opaque_ui(&mut self, ui: &mut Ui, color: &mut Color) {
         self.follow(*color);
-        if self.square(ui) | self.hue_strip(ui) {
+        if shown::as_interface(|| self.square(ui) | self.hue_strip(ui)) {
             color[..3].copy_from_slice(&self.shade.rgb());
         }
         self.shown = *color;
@@ -125,13 +125,17 @@ impl ColorPicker {
         }
 
         let [hue, saturation, value] = self.shade.hsv();
-        let full = opaque(from_hsv([hue, 1.0, 1.0]));
         let painter = ui.painter();
-        let white = Color32::WHITE;
-        painter.add(gradient(rect, [white, full, full, white]));
-        let clear = Color32::TRANSPARENT;
-        let black = Color32::BLACK;
-        painter.add(gradient(rect, [clear, clear, black, black]));
+        if shown::converts() {
+            painter.add(exact_square(rect, hue));
+        } else {
+            let full = opaque(from_hsv([hue, 1.0, 1.0]));
+            let white = Color32::WHITE;
+            painter.add(gradient(rect, [white, full, full, white]));
+            let clear = Color32::TRANSPARENT;
+            let black = Color32::BLACK;
+            painter.add(gradient(rect, [clear, clear, black, black]));
+        }
         round_corners(ui, rect);
         let knob = pos2(
             lerp(rect.x_range(), saturation as f32),
@@ -220,7 +224,7 @@ fn alpha_strip(ui: &mut Ui, color: &mut Color, width: f32) -> Response {
         .add(gradient(rect, [clear, solid, solid, clear]));
     round_corners(ui, rect);
     let knob = pos2(lerp(track(rect), f32::from(a) / 255.0), rect.center().y);
-    paint_knob(ui, knob, color32(*color));
+    paint_knob(ui, knob, sprite_color(*color));
     response
 }
 
@@ -246,14 +250,15 @@ fn strip_picks(
     width: f32,
     shown: impl Fn(f64) -> [u8; 3],
 ) -> (Response, Option<f64>) {
-    // Hues change evenly within these, and all else does too.
-    const PARTS: u8 = 6;
+    // Hues change evenly within a sixth, and all else does too. Other color
+    // profiles bend that.
+    let parts: u8 = if shown::converts() { 48 } else { 6 };
     let response = strip(ui, label, width);
     let rect = response.rect;
     let pos = response.interact_pointer_pos();
     let share = pos.map(|pos| remap_clamp(pos.x, track(rect), 0.0..=1.0).into());
-    for i in 0..PARTS {
-        let at = |i: u8| f64::from(i) / f64::from(PARTS);
+    for i in 0..parts {
+        let at = |i: u8| f64::from(i) / f64::from(parts);
         let x = |i: u8| lerp(rect.x_range(), at(i) as f32);
         let part = Rect::from_x_y_ranges(x(i)..=x(i + 1), rect.y_range());
         let [left, right] = [i, i + 1].map(|i| opaque(shown(at(i))));
@@ -280,7 +285,27 @@ fn name(response: &Response, label: &str) {
 }
 
 fn opaque([r, g, b]: [u8; 3]) -> Color32 {
-    Color32::from_rgb(r, g, b)
+    sprite_color([r, g, b, 255])
+}
+
+/// Saturation and brightness in many small steps, for when the colors in between do
+/// not change evenly.
+fn exact_square(rect: Rect, hue: f64) -> Shape {
+    const STEPS: u32 = 24;
+    let mut mesh = Mesh::default();
+    let share = |step: u32| f64::from(step) / f64::from(STEPS);
+    for y in 0..=STEPS {
+        for x in 0..=STEPS {
+            let pos = pos2(lerp(rect.x_range(), share(x) as f32), lerp(rect.y_range(), share(y) as f32));
+            mesh.colored_vertex(pos, opaque(from_hsv([hue, share(x), 1.0 - share(y)])));
+            if x < STEPS && y < STEPS {
+                let first = y * (STEPS + 1) + x;
+                mesh.add_triangle(first, first + 1, first + STEPS + 1);
+                mesh.add_triangle(first + 1, first + STEPS + 1, first + STEPS + 2);
+            }
+        }
+    }
+    Shape::mesh(mesh)
 }
 
 /// Corner colours run clockwise from the top left.

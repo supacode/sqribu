@@ -9,6 +9,8 @@ use eframe::egui::{ColorImage, Context};
 use egui_phosphor::regular as icon;
 use sprite_core::{Image, MAX_SIZE, Sprite, encode_png};
 
+use crate::shown;
+
 use super::{App, Command, menu::Menu};
 
 /// How many frames to wait, so that the menu is gone.
@@ -71,11 +73,12 @@ impl App {
         let Ok(taken) = taken.try_recv() else {
             return;
         };
+        let taken = shown::window_in_srgb(&taken);
         let purpose = wanted.purpose;
         self.screenshot = None;
         match purpose {
             Screenshot::Save => self.ask_where_to_save_screenshot(&taken),
-            Screenshot::Copy => ctx.copy_image(ColorImage::clone(&taken)),
+            Screenshot::Copy => ctx.copy_image(ColorImage::clone(&*taken)),
             Screenshot::Open if taken.width().max(taken.height()) > MAX_SIZE as usize => {
                 self.message(format!("The screenshot is larger than the {MAX_SIZE} × {MAX_SIZE} px of a sprite."));
             }

@@ -203,7 +203,7 @@ impl Image {
     }
 
     /// Changes every pixel, also those past the edges.
-    pub(crate) fn map(&self, f: impl Fn(Pixel) -> Pixel) -> Self {
+    pub fn map(&self, f: impl Fn(Pixel) -> Pixel) -> Self {
         let change = |image: &Self| {
             let pixels = image.pixels.iter().map(|pixel| f(*pixel)).collect();
             Self::from_pixels(image.width, image.height, pixels)

@@ -6,6 +6,7 @@ mod cel_pictures;
 mod cels;
 mod checkerboard;
 mod color_profiles;
+mod color_settings;
 mod color_range;
 mod commands;
 mod converting;
@@ -105,14 +106,15 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{
-    Bounds, Brush, Channels, Clip, Color, ColorMode, ColorNames, Combine, Dab, Document, Effect, FillOptions, MAX_BRUSH, MAX_INDEXED, Paint, PickSource, Picking, Pixel, Reshape, Selection, Shape, TRANSPARENT, Tag, Tile, TileFlips, TilesetMode, brand::APP_NAME,
+    Bounds, Brush, Channels, Clip, Color, ColorMode, ColorNames, Combine, Dab, Document, Effect, FillOptions, Loaded, MAX_BRUSH, MAX_INDEXED, Paint, PickSource, Picking, Pixel, Reshape, Selection, Shape, TRANSPARENT, Tag, Tile, TileFlips, TilesetMode, brand::APP_NAME,
 };
 
 use crate::{
     color_picker::ColorPicker,
+    shown::sprite_color,
     theme,
     widgets::{
-        checker, choices, color32, icon_button, primary_button, primary_button_sized, slider, switch_row, toggle_button, tolerance_field, with_math,
+        checker, choices, icon_button, primary_button, primary_button_sized, slider, switch_row, toggle_button, tolerance_field, with_math,
     },
 };
 use backups::Backups;
@@ -160,6 +162,7 @@ use inks::InkSettings;
 use mixing::Strengths;
 use moving::ShiftDrag;
 use new_sprite::NewSettings;
+use color_settings::{ColorSettings, ProfileQuestion};
 use numbered::Numbered;
 use select::{EdgeSettings, MoveDrag, SelectDrag};
 use selection_settings::SelectionSettings;
@@ -226,6 +229,7 @@ const CONVERSION_KEY: &str = "conversion";
 const NEW_KEY: &str = "new sprite";
 const BACKUPS_KEY: &str = "backups";
 const UNDO_KEY: &str = "undo";
+const COLORS_KEY: &str = "color profiles";
 const SHORTCUTS_KEY: &str = "shortcuts";
 const WHEEL_KEY: &str = "mouse wheel";
 const SCALE_KEY: &str = "interface size";
@@ -442,6 +446,8 @@ enum Dialog {
     ImportSheet(Box<SheetImport>),
     /// Whether an image is part of an animation.
     Numbered(Numbered),
+    /// What to do about the color profile of a file.
+    ColorProfile(ProfileQuestion),
     /// The name for the palette.
     SavePreset(String),
     /// The name for the layout.
@@ -708,6 +714,9 @@ pub struct App {
     dialog: Option<Dialog>,
     backups: Backups,
     undo_settings: UndoSettings,
+    colors: ColorSettings,
+    /// About the color profiles of sprites that were opened.
+    profile_questions: Vec<ProfileQuestion>,
     keymap: Keymap,
     scale: scale::Scale,
     interface_font: interface_font::InterfaceFont,
@@ -831,6 +840,8 @@ impl App {
             dialog: None,
             backups: Backups::default(),
             undo_settings: UndoSettings::default(),
+            colors: ColorSettings::default(),
+            profile_questions: Vec::new(),
             keymap: Keymap::default(),
             scale: scale::Scale::default(),
             interface_font: Default::default(),
@@ -936,6 +947,9 @@ impl App {
         }
         if let Some(settings) = eframe::get_value(storage, UNDO_KEY) {
             self.undo_settings = settings;
+        }
+        if let Some(settings) = eframe::get_value(storage, COLORS_KEY) {
+            self.use_color_settings(settings);
         }
         if let Some(changes) = eframe::get_value(storage, SHORTCUTS_KEY) {
             self.restore_shortcuts(changes);
@@ -1115,6 +1129,7 @@ impl App {
             self.run(command, &ctx);
         }
         self.ask_about_numbered();
+        self.ask_about_profiles();
         self.show_dialog(&ctx);
         self.paint_drop_hint(&ctx);
         self.tidy_layer_selection();
@@ -1134,9 +1149,15 @@ impl App {
 
     /// Brings the showing sprite's textures up to date. Returns whether anything had changed.
     fn redraw(&mut self, ctx: &egui::Context) -> bool {
-        let changes = self.project.doc.take_changes();
+        let window = self.window_profile();
+        let recolored = self.project.follow_profiles(&window);
+        let mut changes = self.project.doc.take_changes();
+        if recolored {
+            changes.region = Some(self.project.doc.sprite().full_region());
+            changes.all_frames = true;
+        }
         let dim = self.dim();
-        let mut dim_changed = self.project.canvas.set_dim(dim);
+        let mut dim_changed = self.project.canvas.set_dim(dim) || recolored;
         if self.project.canvas.set_smooth(self.display.smooth) {
             dim_changed = true;
             self.project.onion = None;
@@ -1986,7 +2007,7 @@ impl App {
     fn preview_color(&self, secondary: bool) -> egui::Color32 {
         let doc = &self.project.doc;
         if self.tool == Tool::Eraser && doc.sprite().is_background(doc.active_layer()) {
-            return color32(doc.background_color());
+            return sprite_color(doc.background_color());
         }
         if self.tool == Tool::Eraser || self.tool.mixes() || doc.places_tiles() || self.has_own_colors(secondary) {
             egui::Color32::from_white_alpha(90)
@@ -2639,7 +2660,7 @@ impl App {
             }
             return;
         }
-        let ReadFile { sprite, unsupported, known } = match read {
+        let ReadFile { loaded: Loaded { mut sprite, unsupported, has_profile }, known } = match read {
             Ok(read) => read,
             Err(FileFailure { error, missing }) => {
                 if missing {
@@ -2648,11 +2669,12 @@ impl App {
                 return self.fail("open", &path, &error);
             }
         };
+        let (asks, problem) = self.colors.settle(&mut sprite, has_profile);
         // Without a path, saving cannot overwrite the original.
         let copy = !unsupported.is_empty();
         let (own, name) = if copy { (None, Some(copy_name(&path))) } else { (Some(path.clone()), None) };
         if preview {
-            self.show_preview(sprite, own, name, Preview { file: path, unsupported });
+            self.show_preview(sprite, own, name, Preview { file: path, unsupported, asks: asks.then_some(has_profile) });
         } else {
             self.recent.add_file(&path);
             if copy {
@@ -2661,6 +2683,12 @@ impl App {
             self.add_project(sprite, own, name);
         }
         self.project.known = (!copy).then_some(known);
+        if asks && !preview {
+            self.ask_about_profile(has_profile);
+        }
+        if let Some(problem) = problem {
+            self.message(problem);
+        }
     }
 
     fn explain_copy(&mut self, path: &Path, unsupported: &[&'static str]) {
@@ -2764,7 +2792,8 @@ impl App {
                 let wide = matches!(dialog, Dialog::Shortcuts(_) | Dialog::Sheet(_) | Dialog::ImportSheet(_));
                 let list = matches!(dialog, Dialog::Palette(_) | Dialog::Recovery(_) | Dialog::RunCommand(_));
                 let data = matches!(dialog, Dialog::UserData(_) | Dialog::Sprite(_) | Dialog::Tileset(_) | Dialog::Tag { .. });
-                let width = if data { user_data::WIDTH } else { 300.0 };
+                let settings = matches!(dialog, Dialog::Settings(_));
+                let width = if data { user_data::WIDTH } else if settings { 380.0 } else { 300.0 };
                 ui.set_width(if wide { 640.0 } else if list { 440.0 } else { width });
                 let kind = egui::Id::unique(("dialog height", std::mem::discriminant(&dialog)));
                 scale::fitted(ui, kind, |ui| match &mut dialog {
@@ -2783,6 +2812,7 @@ impl App {
                     Dialog::Replace(about) => self.replace_dialog(ui, about),
                     Dialog::ImportSheet(import) => self.import_dialog(ui, import),
                     Dialog::Numbered(images) => self.numbered_dialog(ui, images),
+                    Dialog::ColorProfile(question) => self.color_profile_dialog(ui, question),
                     Dialog::SavePreset(name) => self.save_preset_dialog(ui, name),
                     Dialog::SaveLayout(name) => self.save_layout_dialog(ui, name),
                     Dialog::DeleteLayout => self.delete_layout_dialog(ui),
@@ -2938,6 +2968,7 @@ impl eframe::App for App {
         eframe::set_value(storage, MOVING_KEY, &self.moves_without_asking);
         eframe::set_value(storage, BACKUPS_KEY, &self.backups.settings);
         eframe::set_value(storage, UNDO_KEY, &self.undo_settings);
+        eframe::set_value(storage, COLORS_KEY, &self.colors);
         eframe::set_value(storage, SHORTCUTS_KEY, self.changed_shortcuts());
         eframe::set_value(storage, SCALE_KEY, &self.scale);
         eframe::set_value(storage, FONT_KEY, &self.interface_font);
@@ -2965,8 +2996,7 @@ fn corners_switch(ui: &mut egui::Ui, fill: &mut FillOptions) {
 
 /// What was read from a file.
 struct ReadFile {
-    sprite: sprite_core::Sprite,
-    unsupported: Vec<&'static str>,
+    loaded: Loaded,
     known: Known,
 }
 
@@ -2978,8 +3008,8 @@ struct FileFailure {
 fn read_file(path: &Path) -> Result<ReadFile, FileFailure> {
     let bytes = std::fs::read(path)
         .map_err(|e| FileFailure { error: e.to_string(), missing: e.kind() == std::io::ErrorKind::NotFound })?;
-    let (sprite, unsupported) = images::decode(path, &bytes).map_err(|error| FileFailure { error, missing: false })?;
-    Ok(ReadFile { sprite, unsupported, known: Known::new(&bytes) })
+    let loaded = images::read(path, &bytes).map_err(|error| FileFailure { error, missing: false })?;
+    Ok(ReadFile { loaded, known: Known::new(&bytes) })
 }
 
 /// The settings for filling pixels that are needed less often.
@@ -3113,7 +3143,7 @@ fn color_chip(
     }
     let square = Rect::from_center_size(rect.left_center() + vec2(16.0, 0.0), Vec2::splat(18.0));
     checker(painter, square.shrink(1.0), 4.0);
-    painter.rect_filled(square, 4.0, color32(color));
+    painter.rect_filled(square, 4.0, sprite_color(color));
     let text = if selected { theme::colors().text } else { theme::colors().muted };
     let pos = rect.left_center() + vec2(32.0, 0.0);
     let font = egui::FontId::proportional(13.0);

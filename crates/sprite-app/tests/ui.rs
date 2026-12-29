@@ -2192,6 +2192,142 @@ fn sprites_have_a_color_profile() {
 }
 
 #[test]
+fn colors_show_the_way_their_profile_says() {
+    use sprite_core::{ColorProfile, ProfileConversion};
+    let mut harness = harness();
+    stroke(&mut harness, (4, 6), (4, 6));
+    let [r, g, b, _] = app(&harness).document().sprite().flatten(0).get(4, 6).unwrap();
+    let swatch = harness.get_by_role_and_label(Role::Button, &format!("#{r:02X}{g:02X}{b:02X}")).rect().center();
+    let look = |harness: &mut Harness<'_, Option<App>>| {
+        harness.event(Event::PointerMoved(Pos2::new(620.0, 20.0)));
+        harness.run();
+        let pixel = at(harness, 4, 6);
+        colors_at(harness, &[pixel, swatch])
+    };
+    assert_eq!(look(&mut harness), [[r, g, b]; 2]);
+
+    press(&mut harness, Modifiers::COMMAND, Key::P);
+    choose(&mut harness, "Color profile");
+    entry_of_dialog(&mut harness, "Display P3");
+    click(&mut harness, "Assign");
+    click(&mut harness, "Cancel");
+    let wide = ColorProfile::well_known().remove(0);
+    let conversion = ProfileConversion::new(&wide, &ColorProfile::Srgb, false).unwrap().unwrap();
+    let [x, y, z, _] = conversion.color([r, g, b, 255]);
+    assert_ne!([x, y, z], [r, g, b]);
+    assert_eq!(look(&mut harness), [[x, y, z]; 2]);
+    // What is drawn looks the same right away.
+    stroke(&mut harness, (8, 6), (8, 6));
+    let place = at(&harness, 8, 6);
+    harness.event(Event::PointerMoved(Pos2::new(620.0, 20.0)));
+    harness.run();
+    assert_eq!(colors_at(&mut harness, &[place]), [[x, y, z]]);
+
+    // Nothing is left to do if the window has the same one.
+    menu(&mut harness, "File", "Settings…");
+    click(&mut harness, "Colors");
+    choose(&mut harness, "Window");
+    entry_of_dialog(&mut harness, "Display P3");
+    if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+        let folder = std::path::Path::new(&folder);
+        harness.render().unwrap().save(folder.join("color-settings.png")).unwrap();
+    }
+    click(&mut harness, "Done");
+    assert_eq!(look(&mut harness), [[r, g, b]; 2]);
+    // The setting stays, and other sprites are shown for it.
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut second = self::harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    second.run();
+    stroke(&mut second, (4, 6), (4, 6));
+    let back = ProfileConversion::new(&ColorProfile::Srgb, &wide, false).unwrap().unwrap();
+    let [x, y, z, _] = back.color([r, g, b, 255]);
+    assert_eq!(look(&mut second), [[x, y, z]; 2]);
+}
+
+#[test]
+fn files_go_by_the_color_settings() {
+    use sprite_core::{ColorProfile, Image, Sprite};
+    let folder = std::env::temp_dir().join(format!("sprite-color-settings-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let red = [255, 0, 0, 255];
+    let mut wide = Sprite::from_image(Image::from_pixels(1, 1, vec![red]));
+    let plain = folder.join("plain.png");
+    std::fs::write(&plain, ImageFormat::Png.encode(&wide).unwrap()).unwrap();
+    wide.set_color_profile(ColorProfile::well_known().remove(0));
+    let tagged = folder.join("wide.png");
+    std::fs::write(&tagged, ImageFormat::Png.encode(&wide).unwrap()).unwrap();
+
+    let mut harness = harness();
+    let open = |harness: &mut Harness<'_, Option<App>>, path: &std::path::Path| {
+        harness.state_mut().as_mut().unwrap().open(path.to_owned());
+        harness.run();
+    };
+    let state = |harness: &Harness<'_, Option<App>>| {
+        let doc = app(harness).document();
+        assert!(!doc.is_modified() && !doc.can_undo());
+        (doc.sprite().color_profile().name(), doc.sprite().flatten(0).pixels()[0] == red)
+    };
+    let set = |harness: &mut Harness<'_, Option<App>>, label: &str, value: &str| {
+        menu(harness, "File", "Settings…");
+        click(harness, "Colors");
+        choose(harness, label);
+        entry_of_dialog(harness, value);
+        click(harness, "Done");
+    };
+    let close = |harness: &mut Harness<'_, Option<App>>| press(harness, Modifiers::COMMAND, Key::W);
+
+    // The usual way keeps what there is.
+    open(&mut harness, &tagged);
+    assert_eq!(state(&harness), ("Display P3".into(), true));
+    close(&mut harness);
+    open(&mut harness, &plain);
+    assert_eq!(state(&harness), ("sRGB".into(), true));
+    close(&mut harness);
+
+    set(&mut harness, "Files with a profile", "Convert to Working Profile");
+    open(&mut harness, &tagged);
+    assert_eq!(state(&harness).0, "sRGB");
+    close(&mut harness);
+
+    set(&mut harness, "Files with a profile", "Ask");
+    set(&mut harness, "Files without one", "Ask");
+    open(&mut harness, &tagged);
+    harness.get_by_label_contains("wide.png has the color profile “Display P3”");
+    if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+        let folder = std::path::Path::new(&folder);
+        harness.render().unwrap().save(folder.join("color-question.png")).unwrap();
+    }
+    click(&mut harness, "Remove the Profile");
+    assert_eq!(state(&harness), ("None".into(), true));
+    close(&mut harness);
+    open(&mut harness, &tagged);
+    // Without an answer it stays as it is.
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    assert_eq!(state(&harness), ("Display P3".into(), true));
+    close(&mut harness);
+    open(&mut harness, &plain);
+    click(&mut harness, "Leave Without One");
+    assert_eq!(state(&harness), ("None".into(), true));
+    close(&mut harness);
+
+    // Looking through files asks nothing before one is kept.
+    harness.state_mut().as_mut().unwrap().preview(tagged.clone());
+    harness.run();
+    assert!(harness.query_by_label("Remove the Profile").is_none());
+    open(&mut harness, &tagged);
+    click(&mut harness, "Keep the Profile");
+    close(&mut harness);
+
+    // New sprites have the working profile.
+    set(&mut harness, "Working profile", "Adobe RGB (1998)");
+    new_sprite(&mut harness, "16");
+    assert_eq!(app(&harness).document().sprite().color_profile().name(), "Adobe RGB (1998)");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn pixels_can_have_any_ratio() {
     let mut harness = harness();
     let ratio = |harness: &Harness<'_, Option<App>>| {

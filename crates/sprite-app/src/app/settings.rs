@@ -32,6 +32,7 @@ impl UndoSettings {
 pub(super) enum SettingsPage {
     General,
     Canvas,
+    Colors,
     Mouse,
     Dragging,
 }
@@ -65,15 +66,16 @@ impl App {
         let enter = enter_pressed(ui.ctx()) && !Popup::is_any_open(ui.ctx());
         ui.heading("Settings");
         ui.add_space(8.0);
-        let pages = [SettingsPage::General, SettingsPage::Canvas, SettingsPage::Mouse, SettingsPage::Dragging];
+        let pages = [SettingsPage::General, SettingsPage::Canvas, SettingsPage::Colors, SettingsPage::Mouse, SettingsPage::Dragging];
         let current = pages.iter().position(|other| other == page);
-        if let Some(chosen) = choices(ui, &["General", "Canvas", "Mouse", "Dragging"], current, 6.0) {
+        if let Some(chosen) = choices(ui, &["General", "Canvas", "Colors", "Mouse", "Dragging"], current, 6.0) {
             *page = pages[chosen];
         }
         ui.add_space(8.0);
         match page {
             SettingsPage::General => self.general_settings(ui),
             SettingsPage::Canvas => self.canvas_settings(ui),
+            SettingsPage::Colors => self.color_settings(ui),
             SettingsPage::Mouse => self.mouse_settings(ui),
             SettingsPage::Dragging => {
                 ui.spacing_mut().item_spacing.y = 4.0;

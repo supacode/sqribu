@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use sprite_core::{
-    Clip, Image, ImageFormat, Loaded, PixelShape, Sprite, decode_aseprite, decode_image, decode_still, encode_aseprite, is_aseprite,
+    Clip, ColorProfile, Image, ImageFormat, Loaded, PixelShape, Sprite, decode_aseprite, decode_image, decode_still, encode_aseprite, is_aseprite,
 };
 
 use super::{ASEPRITE, has_extension};
@@ -27,18 +27,27 @@ pub(super) fn is_sprite(path: &Path) -> bool {
     has_extension(path, ASEPRITE) || format(path).is_some_and(ImageFormat::can_read)
 }
 
-/// Reads a sprite, and names what in it would not be kept when saving.
+/// Reads a sprite, and names what in it would not be kept when saving. If it has no
+/// color profile, it is taken for sRGB.
 pub(crate) fn decode(path: &Path, bytes: &[u8]) -> Result<(Sprite, Vec<&'static str>), String> {
-    if is_aseprite(bytes) {
-        let loaded = decode_aseprite(bytes).map_err(|e| e.to_string())?;
-        return Ok((loaded.sprite, loaded.unsupported));
-    }
-    let (found, Loaded { sprite, mut unsupported, .. }) = decode_other(path, bytes)?;
-    // The name would allow to save over it in another format.
-    if !found.can_write() && format(path).is_none_or(ImageFormat::can_write) {
-        unsupported.push("a format that is not the one in its name");
+    let Loaded { mut sprite, unsupported, has_profile } = read(path, bytes)?;
+    if !has_profile {
+        sprite.set_color_profile(ColorProfile::Srgb);
     }
     Ok((sprite, unsupported))
+}
+
+/// The same with the color profile just as it is.
+pub(super) fn read(path: &Path, bytes: &[u8]) -> Result<Loaded, String> {
+    if is_aseprite(bytes) {
+        return decode_aseprite(bytes).map_err(|e| e.to_string());
+    }
+    let (found, mut loaded) = decode_other(path, bytes)?;
+    // The name would allow to save over it in another format.
+    if !found.can_write() && format(path).is_none_or(ImageFormat::can_write) {
+        loaded.unsupported.push("a format that is not the one in its name");
+    }
+    Ok(loaded)
 }
 
 /// Reads an image that is no sprite file, and names what of it is missing.

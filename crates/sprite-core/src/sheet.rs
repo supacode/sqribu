@@ -608,6 +608,11 @@ impl Sheet {
         Image::from_pixels(self.width, self.height, pixels)
     }
 
+    /// What the colors of the image stand for.
+    pub fn color_profile(&self) -> &ColorProfile {
+        &self.color_profile
+    }
+
     /// The same as a sprite, which also has the color profile.
     pub fn sprite(&self) -> Sprite {
         Sprite { color_profile: self.color_profile.clone(), ..Sprite::from_image(self.image()) }

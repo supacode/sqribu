@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sprite_core::{Color, Document, MAX_SIZE, PixelShape, Sprite, SpriteProperties, ToGray};
 
 use super::{App, Dialog, dialog_buttons, enter_pressed, pixel_shapes::{ShapeChoice, shape_fields}, size_fields, size_preview, theme};
-use crate::{canvas::shape_size, widgets::{choices, color32}};
+use crate::{canvas::shape_size, shown::sprite_color, widgets::{choices}};
 
 /// Square sizes offered for a new sprite.
 const SIZE_PRESETS: [u32; 5] = [16, 32, 64, 128, 256];
@@ -90,7 +90,7 @@ impl App {
         ui.add_space(4.0);
         let canvas = size_preview(ui, *width, *height, shape_size(self.new_sprite.pixels.shape()));
         if let Some(color) = self.new_background() {
-            ui.painter().rect_filled(canvas, 0.0, color32(color));
+            ui.painter().rect_filled(canvas, 0.0, sprite_color(color));
         }
         ui.add_space(4.0);
 
@@ -127,7 +127,8 @@ impl App {
         if create {
             let size = [*width, *height];
             self.new_sprite.size = Some(size);
-            let sprite = new_sprite(size, &self.default_palette, self.new_sprite.mode, self.new_background(), self.new_sprite.pixels.shape());
+            let mut sprite = new_sprite(size, &self.default_palette, self.new_sprite.mode, self.new_background(), self.new_sprite.pixels.shape());
+            sprite.set_color_profile(self.colors.working().clone());
             match folder {
                 Some(folder) => self.new_file(folder, &sprite),
                 None => self.add_project(sprite, None, None),

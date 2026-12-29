@@ -2,7 +2,7 @@
 //! other numbers.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use moxcms::{
     ColorProfile as Icc, DataColorSpace, Layout, LocalizableString, ParsingOptions, ProfileText, ToneReprCurve,
@@ -112,6 +112,11 @@ impl ColorProfile {
 
     /// The well-known ones besides sRGB.
     pub fn well_known() -> Vec<Self> {
+        static KNOWN: LazyLock<Vec<ColorProfile>> = LazyLock::new(ColorProfile::make_well_known);
+        KNOWN.clone()
+    }
+
+    fn make_well_known() -> Vec<Self> {
         let known = [
             (Icc::new_display_p3(), "Display P3"),
             (Icc::new_adobe_rgb(), "Adobe RGB (1998)"),
@@ -436,7 +441,7 @@ pub(crate) mod tests {
         assert_ne!(srgb, ColorProfile::Srgb);
         assert!(same(&srgb, &ColorProfile::Srgb) && same(&ColorProfile::Srgb, &srgb));
         // They are made the same way every time.
-        assert_eq!(ColorProfile::well_known(), ColorProfile::well_known());
+        assert_eq!(ColorProfile::make_well_known(), ColorProfile::well_known());
         assert!(ColorProfile::well_known().iter().all(|profile| profile.check(false).is_ok() && profile.check(true).is_ok()));
     }
 
@@ -562,9 +567,16 @@ pub(crate) mod tests {
             sprite.set_color_profile(profile.clone());
             let loaded = decode_aseprite(&encode_aseprite(&sprite)).unwrap();
             assert_eq!((&loaded.sprite, loaded.unsupported.len()), (&sprite, 0));
-            assert_eq!(loaded.has_profile, profile != ColorProfile::None);
+            // Having none on purpose counts as well.
+            assert!(loaded.has_profile);
             assert_eq!(loaded.sprite.color_profile(), &profile);
         }
+        // Others say nothing about it.
+        let mut file = encode_aseprite(&Sprite::new(3, 2));
+        let place = file.windows(2).position(|bytes| bytes == [0x07, 0x20]).unwrap();
+        file[place] = 0xFF;
+        let loaded = decode_aseprite(&file).unwrap();
+        assert_eq!((loaded.has_profile, loaded.sprite.color_profile()), (false, &ColorProfile::None));
     }
 
     #[test]

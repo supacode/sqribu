@@ -1,6 +1,6 @@
 //! Choosing color profiles.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use eframe::egui::{Button, Label, Ui, vec2};
 use sprite_core::{ColorProfile, IccProfile};
@@ -17,25 +17,28 @@ pub(super) struct ProfileChoice {
     all: Vec<ColorProfile>,
     chosen: usize,
     /// What did not work.
-    problem: Option<String>,
+    pub(super) problem: Option<String>,
+    /// Where the last one from a file is.
+    pub(super) file: Option<PathBuf>,
 }
 
 /// Reads a profile that can be used for colors.
-fn read_profile(path: &Path) -> Result<ColorProfile, String> {
+pub(super) fn read_profile(path: &Path, or_gray: bool) -> Result<ColorProfile, String> {
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if size > LARGEST_FILE {
         return Err("The file is too large for a color profile.".into());
     }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let profile = ColorProfile::Icc(IccProfile::new(bytes));
-    // Those for grays are of use too, but only for grayscale sprites.
-    profile.check(false).or_else(|error| profile.check(true).map_err(|_| error)).map_err(|e| e.to_string())?;
+    // Those for grays are only for grayscale sprites.
+    let for_grays = |error| if or_gray { profile.check(true).map_err(|_| error) } else { Err(error) };
+    profile.check(false).or_else(for_grays).map_err(|e| e.to_string())?;
     Ok(profile)
 }
 
 impl ProfileChoice {
     pub(super) fn of(current: &ColorProfile) -> Self {
-        let mut choice = Self { all: vec![ColorProfile::None, ColorProfile::Srgb], chosen: 0, problem: None };
+        let mut choice = Self { all: vec![ColorProfile::None, ColorProfile::Srgb], chosen: 0, problem: None, file: None };
         choice.all.extend(ColorProfile::well_known());
         choice.choose(current.clone());
         choice
@@ -53,10 +56,10 @@ impl ProfileChoice {
         });
     }
 
-    fn load(&mut self, path: &Path) {
-        match read_profile(path) {
+    fn load(&mut self, path: &Path, or_gray: bool) {
+        match read_profile(path, or_gray) {
             Ok(profile) => {
-                self.problem = None;
+                (self.problem, self.file) = (None, Some(path.to_owned()));
                 self.choose(profile);
             }
             Err(e) => self.problem = Some(e),
@@ -73,14 +76,15 @@ impl ProfileChoice {
         menu
     }
 
-    /// Takes what was picked from the menu.
-    pub(super) fn pick(&mut self, picked: usize) {
+    /// Takes what was picked from the menu, which can be a file. Whether that may
+    /// have a profile that is only for grays is up to `or_gray`.
+    pub(super) fn pick(&mut self, picked: usize, or_gray: bool) {
         if picked < self.all.len() {
             (self.chosen, self.problem) = (picked, None);
         } else {
             let dialog = rfd::FileDialog::new().set_title("Choose a color profile").add_filter("Color profiles", PROFILES);
             if let Some(path) = dialog.pick_file() {
-                self.load(&path);
+                self.load(&path, or_gray);
             }
         }
     }
@@ -100,7 +104,7 @@ impl App {
             .on_hover_text("What the numbers of the colors stand for");
         ui.horizontal(|ui| {
             if let Some(picked) = self.drop_down(ui, "Color profile", 200.0, label.id, choice.menu()) {
-                choice.pick(picked);
+                choice.pick(picked, true);
             }
             let sprite = self.project.doc.sprite();
             let (current, is_gray) = (sprite.color_profile(), sprite.is_gray());
@@ -136,7 +140,7 @@ mod tests {
 
         let bad = folder.join("bad.icc");
         std::fs::write(&bad, [9; 500]).unwrap();
-        choice.load(&bad);
+        choice.load(&bad, true);
         assert!(choice.problem.is_some());
         assert_eq!((choice.chosen(), choice.all.len()), (&ColorProfile::Srgb, count));
 
@@ -146,7 +150,7 @@ mod tests {
         };
         let good = folder.join("good.icc");
         std::fs::write(&good, known.bytes()).unwrap();
-        choice.load(&good);
+        choice.load(&good, false);
         assert_eq!((choice.problem.is_none(), choice.all.len()), (true, count));
         assert_eq!(choice.chosen(), &ColorProfile::Icc(known));
         std::fs::remove_dir_all(&folder).unwrap();

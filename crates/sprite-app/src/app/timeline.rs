@@ -10,7 +10,7 @@ use sprite_core::Sprite;
 use super::{
     App, Command, Reorder, cels::Grid, frame_selection::{Strip, paint_selected_number}, theme,
 };
-use crate::{canvas::pixel_size, widgets::{checker, icon_button}};
+use crate::{canvas::pixel_size, picture::to_texture, widgets::{checker, icon_button}};
 
 const TILE: f32 = 48.0;
 const TILE_GAP: f32 = 6.0;
@@ -60,8 +60,7 @@ fn thumbnail(sprite: &Sprite, frame: usize) -> ColorImage {
     let columns = spread(width, sprite.width());
     let rows = spread(height, sprite.height());
     let image = sprite.sample(frame, &columns, &rows);
-    let size = [width as usize, height as usize];
-    ColorImage::from_rgba_unmultiplied(size, image.pixels().as_flattened())
+    to_texture(&image)
 }
 
 impl App {
