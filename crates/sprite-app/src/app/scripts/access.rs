@@ -21,6 +21,7 @@ use std::{
 use mlua::{IntoLuaMulti, Lua, MultiValue, Table, Value};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
+use sprite_core::brand::APP_SLUG;
 
 use super::{App, Request, host, parts::error};
 pub(super) use files::{name_in, real, real_name};
@@ -107,11 +108,39 @@ impl Need {
     pub(super) fn clipboard(kind: u8) -> Self {
         Self { kind, what: What::Clipboard }
     }
+
+    /// Whether it changes a file right in this folder, or the folder or one around it.
+    fn changes(&self, folder: &Path) -> bool {
+        let is_in = |path: &PathBuf| {
+            path.parent().is_some_and(|parent| is_same_place(parent, folder)) || folder.ancestors().any(|around| is_same_place(path, around))
+        };
+        self.kind & WRITE != 0
+            && match &self.what {
+                What::Files(paths) => paths.iter().any(is_in),
+                What::Move(from, to, _) => is_in(from) || is_in(to),
+                What::Remove(path) | What::Folder(path) => is_in(path),
+                _ => false,
+            }
+    }
 }
 
 /// Tells contents apart, also if someone tries to make two that look the same.
 pub(super) fn hash(content: &[u8]) -> String {
     Sha256::digest(content).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Whether both are the same folder, however they are written.
+fn is_same_place(one: &Path, other: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let place = |path: &Path| std::fs::metadata(path).ok().map(|about| (about.dev(), about.ino()));
+        if let (Some(one), Some(other)) = (place(one), place(other)) {
+            return one == other;
+        }
+    }
+    let real = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    real(one) == real(other)
 }
 
 /// What the user has allowed a script for good.
@@ -132,6 +161,8 @@ pub(in crate::app) struct Access {
     pub(in crate::app) trusted: Trusted,
     /// What is allowed a single time, with the number of the owner.
     once: Vec<(u64, Need)>,
+    /// The folder with the settings, if it is not the usual one.
+    settings: Option<PathBuf>,
 }
 
 /// What is kept between runs.
@@ -160,6 +191,11 @@ impl Access {
             return false;
         };
         if trust.allows & need.kind != need.kind {
+            return false;
+        }
+        // Whoever may change what is remembered here could allow itself the rest.
+        let settings = self.settings.clone().or_else(|| eframe::storage_dir(APP_SLUG));
+        if trust.allows != ALL && settings.is_some_and(|settings| need.changes(&settings)) {
             return false;
         }
         let What::Code(path, content) = &need.what else {
