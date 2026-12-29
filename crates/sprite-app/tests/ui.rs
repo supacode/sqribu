@@ -8509,6 +8509,37 @@ fn exporting_a_frame() {
     assert!(harness.query_by_label_contains("was exported without the palette").is_none());
 }
 
+#[test]
+fn exporting_a_jpeg() {
+    let folder = Folder::new("jpeg");
+    let mut harness = animated();
+    // The two colors trade places, and now the right one is known.
+    let right = app(&harness).primary();
+    press(&mut harness, Modifiers::NONE, Key::X);
+    let export = |harness: &mut Harness<'static, Option<App>>, name: &str| {
+        harness.state_mut().as_mut().unwrap().write_frame(&folder.0.join(name));
+        harness.run();
+        let bytes = std::fs::read(folder.0.join(name)).unwrap();
+        let (format, loaded) = sprite_core::decode_image(&bytes, "").unwrap();
+        assert_eq!(format, ImageFormat::Jpeg);
+        (loaded.sprite.color_at(0, 31, 31).unwrap(), bytes.len())
+    };
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::E);
+    assert!(harness.query_by_label("Quality").is_none());
+    choose(&mut harness, "Format");
+    entry(&mut harness, "JPEG");
+    let (corner, large) = export(&mut harness, "white.jpg");
+    assert_eq!(corner, [255; 4]);
+    click(&mut harness, "Black");
+    type_into(&mut harness, Role::SpinButton, "Quality", "10");
+    let (corner, small) = export(&mut harness, "black.jpeg");
+    assert_eq!(corner, [0, 0, 0, 255]);
+    assert!(small < large);
+    click(&mut harness, "As right color");
+    let corner = export(&mut harness, "right.jpg").0;
+    assert!(std::iter::zip(corner, right).all(|(a, b)| a.abs_diff(b) < 12), "{corner:?} {right:?}");
+}
+
 fn export_menu(harness: &mut Harness<'_, Option<App>>, label: &str) {
     harness.get_by_role_and_label(Role::Button, "File").click();
     harness.run();

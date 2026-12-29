@@ -7,22 +7,21 @@ use std::{
 };
 
 use eframe::egui::{DragValue, TextureHandle, TextureOptions, Ui};
-use sprite_core::{ImageFormat, StillFrames, StillScale, Sprite, Stills};
+use sprite_core::{ImageFormat, StillFrames, StillScale, Sprite, Stills, WriteOptions};
 
 use super::{
     App, DIALOG_GAP, Dialog, MARKS, dialog_buttons, enter_pressed, explain, number_field, paint_picture, pattern_field,
     picture_box, reduced, shape_box, shape_of, stem, theme,
 };
+use super::choices::Behind;
 use super::repeat::{Export, Failure, Replacing};
 use crate::app::outside::Known;
 
 /// Those that can be written.
-const FORMATS: [(ImageFormat, &str); 4] = [
-    (ImageFormat::Png, "PNG image"),
-    (ImageFormat::Bmp, "BMP image"),
-    (ImageFormat::Tga, "TGA image"),
-    (ImageFormat::Qoi, "QOI image"),
-];
+fn formats() -> impl Iterator<Item = ImageFormat> {
+    ImageFormat::ALL.into_iter().filter(|format| format.can_export())
+}
+
 /// Reduced to one of so many pixels.
 const PARTS: [u32; 5] = [8, 6, 4, 3, 2];
 /// Most times that an image can be enlarged.
@@ -41,17 +40,29 @@ pub(in crate::app) struct StillSettings {
     pub(super) frames: StillFrames,
     /// What the images of a series are called. Empty for the usual.
     pattern: String,
+    /// The background there is that of `behind`.
+    pub(super) options: WriteOptions,
+    behind: Behind,
 }
 
 impl Default for StillSettings {
     fn default() -> Self {
-        Self { layer: None, format: ImageFormat::Png, scale: StillScale::default(), shape: false, frames: StillFrames::All, pattern: String::new() }
+        Self {
+            layer: None,
+            format: ImageFormat::Png,
+            scale: StillScale::default(),
+            shape: false,
+            frames: StillFrames::All,
+            pattern: String::new(),
+            options: WriteOptions::default(),
+            behind: Behind::default(),
+        }
     }
 }
 
 impl StillSettings {
     pub(super) fn stills(&self, sprite: &Sprite) -> Stills {
-        Stills::new(sprite, self.layer, shape_of(sprite, self.shape))
+        Stills::new(sprite, self.layer, shape_of(sprite, self.shape)).with(self.options)
     }
 }
 
@@ -124,9 +135,7 @@ impl App {
                 return cancel;
             }
             let format = self.project.stills.format;
-            // The others are there too, as the name decides.
-            let (_, kind) = FORMATS.into_iter().find(|(known, _)| *known == format).unwrap_or(FORMATS[0]);
-            if let Some(path) = self.ask_where("", kind, format.extensions()) {
+            if let Some(path) = self.ask_where("", &format!("{} image", format.name()), format.extensions()) {
                 self.write_frame(&path);
                 return true;
             }
@@ -187,10 +196,11 @@ impl App {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = DIALOG_GAP;
-            let names = FORMATS.map(|(format, _)| format.name());
-            let chosen = FORMATS.iter().position(|(format, _)| *format == settings.format).unwrap_or(0);
+            let formats: Vec<ImageFormat> = formats().collect();
+            let names: Vec<&str> = formats.iter().map(|format| format.name()).collect();
+            let chosen = formats.iter().position(|format| *format == settings.format).unwrap_or(0);
             if let Some(chosen) = self.list_field(ui, column, "Format", &names, chosen) {
-                settings.format = FORMATS[chosen].0;
+                settings.format = formats[chosen];
             }
             let parts = PARTS.into_iter().map(StillScale::Part);
             let scales: Vec<StillScale> = parts.chain((1..=MAX_TIMES).map(StillScale::Times)).collect();
@@ -202,6 +212,14 @@ impl App {
             }
         });
         shape_box(ui, self.project.doc.sprite(), &mut settings.shape);
+        self.format_fields(ui, settings.format, &mut settings.options, &mut settings.behind);
+    }
+
+    /// The settings of the dialog, with the right color of now.
+    fn still_settings(&self) -> StillSettings {
+        let mut settings = self.project.stills.clone();
+        settings.options.background = settings.behind.color(self.secondary.color);
+        settings
     }
 
     fn still_preview(&self, ui: &mut Ui, preview: &mut StillPreview) {
@@ -211,7 +229,7 @@ impl App {
             let frame = if preview.series { settings.frames.range(sprite).0 } else { self.project.doc.active_frame() };
             let names = if preview.series { self.still_names(settings) } else { Ok(Vec::new()) };
             let stills = settings.stills(sprite);
-            let picture = stills.picture(frame, settings.scale).map_err(|e| e.to_string());
+            let picture = stills.look(frame, settings.scale, settings.format).map_err(|e| e.to_string());
             let picture = picture.and_then(|picture| names.map(|names| (picture, names)));
             preview.loses_palette =
                 picture.is_ok() && stills.loses_palette(frame, settings.scale, settings.format);
@@ -247,12 +265,13 @@ impl App {
     /// Writes the current frame the way the dialog was set last. The extension
     /// decides about the format.
     pub fn write_frame(&mut self, path: &Path) {
-        let mut settings = self.project.stills.clone();
+        let mut settings = self.still_settings();
         let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or_default();
         let mut path = path.to_owned();
         if let Some(format) = ImageFormat::from_extension(extension) {
-            if !format.can_write() {
-                let error = format!("Frames can't be exported as {}. Choose PNG, BMP, TGA or QOI.", format.name());
+            if !format.can_export() {
+                let names: Vec<&str> = formats().map(|format| format.name()).collect();
+                let error = format!("Frames can't be exported as {}. Choose one of these: {}.", format.name(), names.join(", "));
                 return self.fail("export", &path, &error);
             }
             settings.format = format;
@@ -275,7 +294,7 @@ impl App {
     /// Writes a series of images into a folder the way the dialog was set last.
     /// If some of the files are there already, it asks first.
     pub fn write_frames(&mut self, folder: &Path) {
-        let settings = self.project.stills.clone();
+        let settings = self.still_settings();
         let paths: Vec<PathBuf> = match self.still_names(&settings) {
             Ok(names) => names.iter().map(|name| folder.join(name)).collect(),
             Err(e) => return self.fail("export to", folder, &e),
@@ -352,7 +371,7 @@ fn palette_note(ui: &mut Ui, preview: &StillPreview, format: ImageFormat) {
     if preview.loses_palette {
         ui.add_space(4.0);
         let why = match format {
-            ImageFormat::Qoi => "QOI files have no palette.",
+            ImageFormat::Qoi | ImageFormat::Jpeg => &format!("{} files have no palette.", format.name()),
             ImageFormat::Bmp => "BMP files with a palette can't be transparent.",
             _ => "Some colors are not in the palette.",
         };

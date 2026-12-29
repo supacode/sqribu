@@ -2,7 +2,7 @@
 
 use std::{collections::HashSet, fmt, sync::Arc};
 
-use crate::{Image, ImageError, ImageFormat, PixelShape, Sprite, scaling::nearest, sheet::{Named, named}};
+use crate::{Image, ImageError, ImageFormat, PixelShape, Sprite, WriteOptions, image_file::on_background, scaling::nearest, sheet::{Named, named}};
 
 /// Largest width or height.
 const MAX_SIDE: u64 = 16_384;
@@ -176,6 +176,7 @@ pub struct Stills {
     /// The same without tilemaps, if its palette can be kept.
     plain: Option<Sprite>,
     shape: PixelShape,
+    options: WriteOptions,
 }
 
 /// The contents of an image file.
@@ -192,7 +193,12 @@ impl Stills {
     pub fn new(sprite: &Sprite, layer: Option<usize>, shape: PixelShape) -> Self {
         let sprite = layer.map_or_else(|| sprite.clone(), |layer| sprite.layer_shown_alone(layer));
         let plain = sprite.is_indexed().then(|| sprite.without_tilemaps());
-        Self { sprite, plain, shape }
+        Self { sprite, plain, shape, options: WriteOptions::default() }
+    }
+
+    /// With other choices for what the formats leave open.
+    pub fn with(self, options: WriteOptions) -> Self {
+        Self { options, ..self }
     }
 
     /// What a frame looks like.
@@ -201,13 +207,19 @@ impl Stills {
         scale.apply(self.sprite.flatten(frame), self.shape)
     }
 
+    /// The same, with the background that some formats need.
+    pub fn look(&self, frame: usize, scale: StillScale, format: ImageFormat) -> Result<Image, ImageError> {
+        let picture = self.picture(frame, scale)?;
+        Ok(if format.needs_background() { on_background(&picture, self.options.background) } else { picture })
+    }
+
     /// Keeps the palette if the format can, and if all colors are in there.
     pub fn file(&self, frame: usize, scale: StillScale, format: ImageFormat) -> Result<StillFile, ImageError> {
         let picture = self.picture(frame, scale)?;
-        let indexed = self.indexed(frame, scale, &picture)?.filter(|sprite| format.can_hold(sprite));
+        let indexed = self.indexed(frame, scale, &picture)?.filter(|sprite| format.keeps_palette(sprite));
         let lost_palette = self.plain.is_some() && indexed.is_none();
         let sprite = indexed.unwrap_or_else(|| Sprite::from_image(picture));
-        Ok(StillFile { bytes: format.encode(&sprite)?, lost_palette })
+        Ok(StillFile { bytes: format.export(&sprite, &self.options)?, lost_palette })
     }
 
     /// Whether [`Self::file`] has to leave out the palette.
@@ -215,7 +227,7 @@ impl Stills {
         self.plain.is_some()
             && self.picture(frame, scale).is_ok_and(|picture| {
                 let indexed = self.indexed(frame, scale, &picture);
-                !indexed.is_ok_and(|sprite| sprite.is_some_and(|sprite| format.can_hold(&sprite)))
+                !indexed.is_ok_and(|sprite| sprite.is_some_and(|sprite| format.keeps_palette(&sprite)))
             })
     }
 
@@ -292,6 +304,27 @@ mod tests {
         assert_eq!(picture.pixels()[..6], picture.pixels()[6..]);
         assert_eq!(stills.picture(0, StillScale::Part(3)).unwrap().pixels(), [BLUE]);
         assert!(stills.file(0, StillScale::Times(1), ImageFormat::Gif).is_err());
+    }
+
+    #[test]
+    fn jpeg_has_a_background() {
+        let mut doc = Document::from_sprite(small());
+        doc.convert_to_indexed();
+        for sprite in [&small(), doc.sprite()] {
+            let stills = Stills::new(sprite, None, PixelShape::Square);
+            let stills = stills.with(WriteOptions { background: [0, 255, 0, 0], quality: 100, ..Default::default() });
+            for (scale, size) in [(StillScale::Times(9), (27, 9)), (StillScale::Part(3), (1, 1))] {
+                let file = stills.file(0, scale, ImageFormat::Jpeg).unwrap();
+                assert_eq!(file.lost_palette, sprite.is_indexed());
+                let image = opened(&file, ImageFormat::Jpeg).flatten(0);
+                assert_eq!((image.width(), image.height()), size);
+            }
+            let image = opened(&stills.file(0, StillScale::Times(8), ImageFormat::Jpeg).unwrap(), ImageFormat::Jpeg).flatten(0);
+            for (x, color) in [(3, RED), (11, BLUE), (20, [0, 255, 0, 255])] {
+                let found = image.get(x, 4).unwrap();
+                assert!(std::iter::zip(found, color).all(|(a, b)| a.abs_diff(b) < 4), "{found:?} {color:?}");
+            }
+        }
     }
 
     #[test]

@@ -316,6 +316,25 @@ fn jpeg_is_opaque() {
     assert!(r.abs_diff(200) < 9 && g.abs_diff(40) < 9 && b.abs_diff(30) < 9 && a == 255);
 }
 
+#[test]
+fn jpeg_quality() {
+    let pixels: Vec<Color> = (0..37 * 21).map(|i| [(i % 37 * 6) as u8, (i / 37 * 12) as u8, (i * 7 % 256) as u8, 255]).collect();
+    let sprite = Sprite::from_image(Image::from_pixels(37, 21, pixels.clone()));
+    let write = |quality: u8| ImageFormat::Jpeg.export(&sprite, &WriteOptions { quality, ..WriteOptions::default() }).unwrap();
+    // How far off the colors are, all together.
+    let distance = |bytes: &[u8]| -> u64 {
+        let image = open(bytes).flatten(0);
+        assert_eq!((image.width(), image.height()), (37, 21));
+        let channels = image.pixels().as_flattened().iter().zip(pixels.as_flattened());
+        channels.map(|(a, b)| u64::from(a.abs_diff(*b))).sum()
+    };
+    let files = [0, 10, 50, 90, 100].map(write);
+    assert_eq!(files[0], write(1));
+    assert!(files.is_sorted_by_key(Vec::len));
+    assert!(files.iter().map(|file| std::cmp::Reverse(distance(file))).is_sorted());
+    assert!(distance(&files[4]) < 37 * 21 * 4);
+}
+
 fn animation() -> Document {
     let mut doc = Document::new(6, 4);
     for frame in 0..4 {
