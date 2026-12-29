@@ -9026,6 +9026,379 @@ fn dialogs_fit_in_small_windows() {
     assert!(harness.query_by_label("Settings").is_none());
 }
 
+/// Runs a script, and goes on until nothing moves.
+fn run_lua(harness: &mut Harness<'_, Option<App>>, source: &str) {
+    harness.state_mut().as_mut().unwrap().run_lua(source);
+    harness.run();
+    harness.run();
+}
+
+/// Saves a picture in dark and light mode, if those are wanted.
+fn picture_of_dialog(harness: &mut Harness<'_, Option<App>>, name: &str) {
+    let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") else {
+        return;
+    };
+    for mode in ["dark", "light"] {
+        let path = std::path::Path::new(&folder).join(format!("{name}-{mode}.png"));
+        harness.render().unwrap().save(path).unwrap();
+        menu(harness, "View", "Light Mode");
+        harness.run();
+    }
+}
+
+const ALL_WIDGETS: &str = r##"
+    dlg = Dialog{ title="Every Widget" }
+    local function out(text) return function() dlg:modify{ id="out", text=text } end end
+    dlg:label{ id="out", label="Result:", text="nothing yet" }
+       :separator{ text="Fields" }
+       :entry{ id="name", label="Name:", text="hero", onchange=out("name") }
+       :number{ id="width", label="Size:", text="32", decimals=0 }
+       :number{ id="height", text="1.5", decimals=2 }
+       :slider{ id="opacity", label="Opacity:", min=0, max=255, value=128, onchange=out("slides"), onrelease=out("released") }
+       :combobox{ id="mode", label="Mode:", option="Multiply", options={ "Normal", "Multiply", "Screen" }, onchange=out("mode") }
+       :color{ id="color", label="Color:", color=Color(230, 120, 40) }
+       :shades{ id="shades", label="Shades:", colors={ Color(40, 20, 60), Color(120, 60, 100), Color(230, 120, 40), Color(250, 220, 90) },
+                onclick=function(ev) dlg:modify{ id="out", text="shade " .. ev.button .. " " .. ev.color.red } end }
+       :file{ id="file", label="File:", filename="hero.png", open=true, filetypes={ "png" } }
+       :file{ id="path", label="Save to:", filename="out.gif", save=true, entry=true }
+       :separator()
+       :check{ id="loop", label="Options:", text="Loop", selected=true, onclick=out("loop") }
+       :check{ id="trim", text="Trim" }
+       :check{ id="off", text="Not now", enabled=false }
+       :radio{ id="small", label="Scale:", text="Small", selected=true }
+       :radio{ id="large", text="Large" }
+       :separator()
+       :button{ id="ok", text="&OK", focus=true }
+       :button{ id="cancel", text="Cancel" }
+       :button{ id="help", text="Tell Me", onclick=out("help") }
+"##;
+
+#[test]
+fn scripts_make_dialogs_with_every_widget() {
+    let mut harness = harness();
+    let has = |harness: &Harness<'_, Option<App>>, text: &str| harness.query_by_label(text).is_some();
+    run_lua(&mut harness, &format!("{ALL_WIDGETS} dlg:show{{ wait=false }}"));
+    picture_of_dialog(&mut harness, "script-widgets");
+    // Keys are for the field, and not for tools.
+    let tool = app(&harness).tool();
+    type_into(&mut harness, Role::TextInput, "Name:", "be");
+    press(&mut harness, Modifiers::NONE, Key::E);
+    assert!(app(&harness).tool() == tool && has(&harness, "name"));
+    choose(&mut harness, "Mode:");
+    entry_of_dialog(&mut harness, "Screen");
+    assert!(has(&harness, "mode"));
+    click(&mut harness, "Loop");
+    assert!(has(&harness, "loop"));
+    click(&mut harness, "Large");
+    let swatches = harness.get_by_label("Shades:").rect().right_center();
+    button(&mut harness, swatches + Vec2::new(20.0, 0.0), true);
+    button(&mut harness, swatches + Vec2::new(20.0, 0.0), false);
+    assert!(has(&harness, "shade 1 40"));
+    let slider = harness.get_by_role_and_label(Role::Slider, "Opacity:").rect();
+    button(&mut harness, slider.center(), true);
+    harness.event(Event::PointerMoved(slider.right_center()));
+    harness.run();
+    assert!(has(&harness, "slides"));
+    button(&mut harness, slider.right_center(), false);
+    assert!(has(&harness, "released"));
+    click(&mut harness, "Tell Me");
+    assert!(has(&harness, "help"));
+    run_lua(
+        &mut harness,
+        "local d = dlg.data
+         assert(d.name == 'be' and d.width == 32 and d.height == 1.5 and d.opacity == 255 and d.mode == 'Screen')
+         assert(d.color == Color(230, 120, 40) and d.file:sub(-8) == 'hero.png' and d.path:sub(-7) == 'out.gif')
+         assert(not d.loop and not d.trim and d.large and not d.small and d.help and not d.ok)
+         dlg.data = { name='x', width=7.9, opacity=9, mode='Normal', loop=true, small=true, height=2 }
+         d = dlg.data
+         assert(d.name == 'x' and d.width == 7 and d.opacity == 9 and d.mode == 'Normal' and d.loop and d.small and not d.large)
+         dlg:modify{ id='opacity', min=20, max=30 }:modify{ id='mode', options={ 'A', 'B' }, option='B' }
+         dlg:modify{ id='trim', visible=false }:modify{ id='ok', enabled=false, text='Fine' }:modify{ title='New Name' }
+         assert(dlg.data.opacity == 20 and dlg.data.mode == 'B')
+         assert(not pcall(dlg.modify, dlg, { id='nothing' }))
+         print('fine')",
+    );
+    assert!(!has(&harness, "Trim") && has(&harness, "New Name"));
+    assert!(harness.get_by_label("Fine").accesskit_node().is_disabled());
+    // Those without a function close it.
+    click(&mut harness, "Cancel");
+    assert!(!has(&harness, "New Name"));
+    run_lua(&mut harness, "assert(dlg.data.cancel) Dialog('Good'):show{ wait=false }");
+    assert!(has(&harness, "Good"));
+}
+
+#[test]
+fn scripts_wait_for_their_dialogs() {
+    let mut harness = harness();
+    new_sprite(&mut harness, "32");
+    let has = |harness: &Harness<'_, Option<App>>, text: &str| harness.query_by_label(text).is_some();
+    let source = "local d = Dialog{ title='First', onclose=function() app.layer.name = app.layer.name .. '!' end }
+        d:entry{ id='text', label='Text:' }
+         :button{ text='&More', onclick=function()
+           local chosen = app.alert{ title='Sure?', buttons={ 'Yes', 'No' } }
+           local inner = Dialog('Second')
+           inner:label{ text='chosen ' .. chosen }:button{ id='deep', text='Deep' }:show()
+           d:modify{ id='text', text='deep ' .. tostring(inner.data.deep) }
+         end }
+         :button{ id='ok', text='OK', focus=true }
+        d:show()
+        app.layer.name = d.data.text .. ' ' .. tostring(d.data.ok)";
+    run_lua(&mut harness, source);
+    assert!(has(&harness, "First"));
+    // Nothing else can be used, and the first field has the keys.
+    harness.event(Event::Text("typed".into()));
+    press(&mut harness, Modifiers::NONE, Key::E);
+    stroke(&mut harness, (1, 1), (1, 1));
+    assert!(!app(&harness).document().is_modified() && app(&harness).tool() == Tool::Pencil);
+    assert_eq!(harness.get_by_role_and_label(Role::TextInput, "Text:").value().as_deref(), Some("typed"));
+    press(&mut harness, Modifiers::ALT, Key::M);
+    click(&mut harness, "No");
+    assert!(has(&harness, "Second") && has(&harness, "chosen 2") && has(&harness, "First"));
+    // The one below has to wait.
+    click(&mut harness, "OK");
+    assert!(has(&harness, "First"));
+    click(&mut harness, "Deep");
+    assert!(!has(&harness, "Second"));
+    assert_eq!(harness.get_by_role_and_label(Role::TextInput, "Text:").value().as_deref(), Some("deep true"));
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    harness.run();
+    assert!(!has(&harness, "First"));
+    assert_eq!(layer_names(&harness), ["deep true true"]);
+
+    // Escape and the cross close it without a button.
+    for by_key in [true, false] {
+        run_lua(&mut harness, "local d = Dialog('Again') d:button{ id='ok', text='OK' }:show() app.layer.name = tostring(d.data.ok)");
+        match by_key {
+            true => press(&mut harness, Modifiers::NONE, Key::Escape),
+            false => click(&mut harness, "Close dialog"),
+        }
+        harness.run();
+        assert!(!has(&harness, "Again") && layer_names(&harness) == ["false"]);
+    }
+    // All of the app can be used again.
+    press(&mut harness, Modifiers::NONE, Key::E);
+    assert_eq!(app(&harness).tool(), Tool::Eraser);
+}
+
+#[test]
+fn drawing_goes_on_beside_a_script_dialog() {
+    let mut harness = harness();
+    new_sprite(&mut harness, "32");
+    let has = |harness: &Harness<'_, Option<App>>, text: &str| harness.query_by_label(text).is_some();
+    let color = app(&harness).primary();
+    run_lua(
+        &mut harness,
+        "dlg = Dialog{ title='Beside', resizeable=true }
+         dlg:label{ text='some text' }:button{ text='Name', onclick=function() app.layer.name = 'from there' end }
+         dlg:show{ wait=false, bounds=Rectangle(560, 340, 200, 160) }
+         assert(dlg.bounds == Rectangle(560, 340, 200, 160))",
+    );
+    let place = harness.get_by_label("Beside").rect().center();
+    stroke(&mut harness, (1, 1), (4, 1));
+    assert_eq!(app(&harness).document().active_cel().get(2, 1), Some(color));
+    // Clicks and drags on it are not for what is below.
+    let inside = Pos2::new(700.0, 420.0);
+    let before = app(&harness).document().sprite().flatten(0);
+    button(&mut harness, inside, true);
+    harness.event(Event::PointerMoved(inside + Vec2::new(0.0, 30.0)));
+    harness.run();
+    button(&mut harness, inside + Vec2::new(0.0, 30.0), false);
+    assert_eq!(app(&harness).document().sprite().flatten(0), before);
+    click(&mut harness, "Name");
+    harness.run();
+    assert_eq!(layer_names(&harness), ["from there"]);
+    // Its keys are those of the app while nothing is typed.
+    press(&mut harness, Modifiers::NONE, Key::E);
+    assert_eq!(app(&harness).tool(), Tool::Eraser);
+
+    // It moves by its title, and gets larger at its corner.
+    drag_to(&mut harness, place, place + Vec2::new(-60.0, 50.0));
+    let moved = harness.get_by_label("Beside").rect().center() - place;
+    assert!((moved - Vec2::new(-60.0, 50.0)).length() < 2.0, "{moved}");
+    let corner = Pos2::new(500.0 + 200.0 - 3.0, 390.0 + 160.0 - 3.0);
+    drag_to(&mut harness, corner, corner + Vec2::new(40.0, 30.0));
+    run_lua(&mut harness, "local b = dlg.bounds app.layer.name = b.x .. ' ' .. b.y .. ' ' .. b.width .. ' ' .. b.height");
+    assert_eq!(layer_names(&harness), ["500 390 240 190"]);
+
+    // Other sprites do not matter to it.
+    new_sprite(&mut harness, "64");
+    assert!(has(&harness, "Beside"));
+    run_lua(&mut harness, "dlg:close()");
+    assert!(!has(&harness, "Beside"));
+    run_lua(&mut harness, "assert(dlg:show{ wait=false } == dlg) dlg = nil collectgarbage()");
+    assert!(has(&harness, "Beside"));
+}
+
+#[test]
+fn script_dialogs_with_tabs() {
+    let mut harness = harness();
+    new_sprite(&mut harness, "32");
+    let has = |harness: &Harness<'_, Option<App>>, text: &str| harness.query_by_label(text).is_some();
+    run_lua(
+        &mut harness,
+        "dlg = Dialog('Pages')
+         dlg:tab{ id='size', text='Size' }
+              :number{ id='w', label='Width:', text='16' }:number{ id='h', label='Height:', text='16' }
+            :tab{ id='look', text='Look', onclick=function() app.layer.name = app.layer.name .. '+' end }
+              :color{ label='Color:', color=Color(200, 40, 40) }:check{ text='Outline' }
+            :tab{ id='more', text='More', enabled=false }
+              :label{ text='nothing' }
+            :endtabs{ id='pages', selected='look', onchange=function(ev) dlg:modify{ id='out', text=ev.tab } end }
+            :label{ id='out', text='-' }
+            :button{ text='OK' }
+         dlg:show{ wait=false }
+         assert(dlg.data.pages == 'look')",
+    );
+    assert!(has(&harness, "Outline") && !has(&harness, "Width:"));
+    picture_of_dialog(&mut harness, "script-tabs");
+    harness.get_by_role_and_label(Role::Tab, "Size").click();
+    harness.run();
+    assert!(!has(&harness, "Outline") && has(&harness, "Width:") && has(&harness, "size"));
+    harness.get_by_role_and_label(Role::Tab, "Look").click();
+    harness.run();
+    assert!(has(&harness, "look"));
+    assert_eq!(layer_names(&harness), ["Layer 1+"]);
+    run_lua(&mut harness, "dlg:modify{ id='size', text='Measures' }:modify{ id='more', visible=false } dlg.data = { pages='size' }");
+    assert!(has(&harness, "Measures") && has(&harness, "Width:") && !has(&harness, "More"));
+}
+
+#[test]
+fn problems_in_script_dialogs_are_said_once() {
+    let mut harness = harness();
+    let count = |harness: &Harness<'_, Option<App>>| harness.query_all_by_label_contains("did not work").count();
+    run_lua(
+        &mut harness,
+        "dlg = Dialog('Broken')
+         dlg:entry{ id='e', label='Text:', onchange=function(ev) error('works badly') end }
+         dlg:show{ wait=false }",
+    );
+    type_into(&mut harness, Role::TextInput, "Text:", "a");
+    assert_eq!(count(&harness), 1);
+    click(&mut harness, "OK");
+    type_into(&mut harness, Role::TextInput, "Text:", "b");
+    assert_eq!(count(&harness), 0);
+    run_lua(&mut harness, "dlg:close()");
+    assert!(harness.query_by_label("Broken").is_none());
+}
+
+#[test]
+fn scripts_have_menus_and_colors_to_sort() {
+    let mut harness = harness();
+    let has = |harness: &Harness<'_, Option<App>>, text: &str| harness.query_by_label(text).is_some();
+    let source = "chosen = ''
+        local menu = Dialog()
+        menu:menuItem{ text='First', onclick=function() chosen = 'first' end }:menuItem{ text='Second' }
+        menu:showMenu{ position=Point(600, 300) }
+        Dialog('After ' .. chosen):show{ wait=false }";
+    run_lua(&mut harness, source);
+    click(&mut harness, "First");
+    harness.run();
+    assert!(has(&harness, "After first") && !has(&harness, "Second"));
+    // A click elsewhere closes it, and does nothing more.
+    run_lua(&mut harness, source);
+    let place = at(&harness, 1, 1);
+    button(&mut harness, place, true);
+    button(&mut harness, place, false);
+    harness.run();
+    assert!(has(&harness, "After ") && !has(&harness, "Second"));
+    assert!(!app(&harness).document().is_modified());
+
+    run_lua(
+        &mut harness,
+        "dlg = Dialog('Sorting')
+         dlg:shades{ id='s', label='Colors:', mode='sort', colors={ Color(1, 0, 0), Color(2, 0, 0), Color(3, 0, 0) } }
+            :color{ id='c', label='One:', color=Color(9, 8, 7), onchange=function(ev) dlg:modify{ id='o', text='red ' .. ev.color.red } end }
+            :label{ id='o', text='-' }
+         function order() local t = {} for i, c in ipairs(dlg.data.s) do t[i] = c.red end return table.concat(t, ' ') end
+         dlg:show{ wait=false, bounds=Rectangle(500, 100, 300, 160) }",
+    );
+    let middle = |harness: &Harness<'_, Option<App>>, place: f32| {
+        let rect = harness.get_by_role_and_label(Role::ListBox, "Colors").rect();
+        rect.left_center() + Vec2::new(rect.width() * (place + 0.5) / 3.0, 0.0)
+    };
+    let (from, to) = (middle(&harness, 0.0), middle(&harness, 2.0));
+    drag_to(&mut harness, from, to);
+    run_lua(&mut harness, "assert(order() == '2 3 1', order()) dlg:modify{ id='c', color=Color(77, 0, 0) }");
+    assert!(has(&harness, "red 77"));
+    // It is gone if it is dropped elsewhere.
+    let from = middle(&harness, 1.0);
+    drag_to(&mut harness, from, Pos2::new(700.0, 500.0));
+    run_lua(&mut harness, "dlg:modify{ id='o', text=order() }");
+    assert!(has(&harness, "2 1"));
+}
+
+#[test]
+fn odd_script_dialogs_do_no_harm() {
+    let mut harness = harness();
+    run_lua(
+        &mut harness,
+        "local huge, nan = math.huge, 0 / 0
+         local names = { 'label', 'entry', 'number', 'slider', 'combobox', 'color', 'shades', 'file', 'check',
+                         'radio', 'button', 'separator', 'menuItem', 'tab', 'newrow', 'samerow', 'endtabs' }
+         local values = { nan, huge, -huge, math.mininteger, math.maxinteger, '', '\\0 \\n x', {}, true, print }
+         local keys = { 'id', 'label', 'text', 'min', 'max', 'value', 'decimals', 'options', 'option', 'color', 'colors',
+                        'width', 'height', 'filename', 'filetypes', 'selected', 'align', 'labelalign', 'entry', 'mode' }
+         for round, value in ipairs(values) do
+           local d = Dialog{ title=value, autofit=value, resizeable=value }
+           for _, name in ipairs(names) do
+             d[name](d) d[name](d, value)
+             local options = {}
+             for _, key in ipairs(keys) do options[key] = value end
+             pcall(d[name], d, options)
+             options.id = name
+             pcall(d[name], d, options)
+           end
+           d:tab{ text='unfinished' }:label{ text='lost' }
+           for _, name in ipairs(names) do
+             local options = {}
+             for _, key in ipairs(keys) do options[key] = value end
+             options.id, options.focus, options.title, options.mouseCursor = name, true, value, value
+             pcall(d.modify, d, options)
+             pcall(function() d.data = { [name]=value } end)
+           end
+           pcall(function() d.bounds = Rectangle(math.mininteger, math.maxinteger, math.maxinteger, 1) end)
+           local _ = d.data, d.sizeHint, d.bounds
+           pcall(d.show, d, { wait=false, bounds=value })
+           if not pcall(d.show, d, { wait=false }) then error('round ' .. round) end
+           d:show{ wait=false, bounds=Rectangle(-50000, 50000, 2000000000, 1) }:repaint()
+         end
+         last = Dialog('Last') last:show{ wait=false }",
+    );
+    harness.get_by_label("Last");
+    harness.set_size(Vec2::new(860.0, 420.0));
+    harness.run();
+    harness.set_size(Vec2::new(1240.0, 800.0));
+    harness.run();
+    assert!(harness.query_by_label_contains("did not work").is_none());
+}
+
+#[test]
+fn large_script_dialogs_scroll() {
+    let mut harness = harness();
+    let source = "dlg = Dialog('Long')
+        for i = 1, 60 do dlg:entry{ label='Line ' .. i .. ':' } end
+        dlg:button{ text='At The End' }:show{ wait=false }";
+    run_lua(&mut harness, source);
+    let rect = harness.ctx.content_rect();
+    let last = |harness: &Harness<'_, Option<App>>| harness.get_by_role_and_label(Role::Button, "At The End").rect();
+    assert!(last(&harness).top() > rect.bottom());
+    picture_of_dialog(&mut harness, "script-long");
+    harness.hover_at(harness.get_by_label("Line 5:").rect().center());
+    harness.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Page,
+        delta: Vec2::new(0.0, -20.0),
+        source: MouseWheelSource::Unknown,
+        phase: TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+    });
+    for _ in 0..40 {
+        harness.step();
+    }
+    assert!(last(&harness).bottom() < rect.bottom());
+    click(&mut harness, "At The End");
+    assert!(harness.query_by_label("Long").is_none());
+}
+
 #[test]
 fn the_wheel_does_what_was_chosen() {
     let mut harness = harness();

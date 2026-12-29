@@ -9,6 +9,7 @@
 mod app_object;
 mod app_parts;
 mod color;
+mod dialogs;
 mod geometry;
 mod host;
 mod ids;
@@ -32,7 +33,7 @@ use std::{
 };
 
 use eframe::egui::{Context, Ui};
-use mlua::{Function, HookTriggers, IntoLuaMulti, Lua, LuaOptions, MetaMethod, MultiValue, StdLib, Table, Thread, UserData, UserDataMethods, Value, VmState};
+use mlua::{AnyUserData, Function, HookTriggers, IntoLuaMulti, Lua, LuaOptions, MetaMethod, MultiValue, StdLib, Table, Thread, UserData, UserDataMethods, Value, VmState};
 use sprite_core::{StepGroup, step_name};
 
 use super::{App, Dialog};
@@ -40,6 +41,8 @@ use crate::widgets::primary_button;
 
 /// How long scripts run before the window gets its turn.
 const SLICE: Duration = Duration::from_millis(80);
+/// How long a function runs that a script has left behind until that is shown.
+const QUIET: Duration = Duration::from_millis(500);
 /// How many steps Lua makes until the time is looked at.
 const STEPS: u32 = 5_000;
 /// How many lines the console keeps.
@@ -48,6 +51,8 @@ const MOST_LINES: usize = 2_000;
 /// What a script asks the user. It goes on with the answer.
 pub(super) enum Request {
     Alert(Alert),
+    /// A dialog of its own, until that closes.
+    Window(dialogs::Shared),
 }
 
 impl UserData for Request {}
@@ -78,6 +83,8 @@ struct Signals {
 
 struct Run {
     title: String,
+    /// Whether it is a function that a script has left behind.
+    is_call: bool,
     thread: Thread,
     /// What it gets when it goes on.
     given: MultiValue,
@@ -94,6 +101,10 @@ pub(super) struct Scripts {
     /// Those that wait for an answer. The last one has the dialog.
     asking: Vec<Run>,
     ready: VecDeque<Run>,
+    /// Its dialogs that are open, the last one on top.
+    windows: Vec<dialogs::Open>,
+    /// What its dialogs have functions for, in this order.
+    events: VecDeque<dialogs::Event>,
     /// Whether there is no window, and so nobody to ask.
     pub(super) headless: bool,
     pub(super) lines: VecDeque<Line>,
@@ -204,7 +215,7 @@ fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
             Ok(Group(project, Some((app.project.doc.start_group(), open))))
         })
     })?)?;
-    host.set("end_group", lua.create_function(|_, (group, worked, name): (mlua::AnyUserData, bool, Option<String>)| {
+    host.set("end_group", lua.create_function(|_, (group, worked, name): (AnyUserData, bool, Option<String>)| {
         let mut group = group.borrow_mut::<Group>()?;
         host::with(|app| {
             // It may have been closed.
@@ -222,8 +233,14 @@ fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
         _ => Ok(None),
     })?)?;
     host.set("alert", lua.create_function(|_, options: Value| alert(&options))?)?;
-    lua.load(include_str!("scripts/prelude.lua")).set_name("=prelude").call::<()>(host)?;
+    lua.load(include_str!("scripts/prelude.lua")).set_name("=prelude").call::<()>(&host)?;
+    dialogs::install(&lua, &host)?;
     Ok(lua)
+}
+
+/// Whether Lua takes something for true.
+fn truth(value: &Value) -> bool {
+    !matches!(value, Value::Nil | Value::Boolean(false))
 }
 
 /// A transaction that has not ended, with the number of the project it is in.
@@ -285,7 +302,6 @@ impl App {
     /// Runs a script, as soon as nothing is in the way. `chunk` is what errors call
     /// it: a path after `@`, or a name after `=`. The `parameters` are what it finds
     /// in `app.params`.
-    #[cfg_attr(not(test), expect(dead_code, reason = "for the menu and the command line"))]
     pub(super) fn run_script(&mut self, title: &str, source: &str, chunk: &str, parameters: &[(String, String)]) {
         let start = || -> mlua::Result<Run> {
             let lua = self.scripts.lua()?;
@@ -294,7 +310,7 @@ impl App {
             // Some start with a line for the shell.
             let source = if source.starts_with('#') { format!("--{source}") } else { source.to_owned() };
             let script = lua.load(source).set_name(chunk).set_mode(mlua::chunk::ChunkMode::Text).into_function()?;
-            Ok(Run { title: title.to_owned(), thread: lua.create_thread(script)?, given: MultiValue::new(), waits: None })
+            Ok(Run { title: title.to_owned(), is_call: false, thread: lua.create_thread(script)?, given: MultiValue::new(), waits: None })
         };
         let start = { start }();
         match start {
@@ -303,12 +319,16 @@ impl App {
         }
     }
 
+    /// Runs a script that is only a text.
+    pub fn run_lua(&mut self, source: &str) {
+        self.run_script("Script", source, "=script", &[]);
+    }
+
     /// Runs a function that a script has left to be called later.
-    #[expect(dead_code, reason = "for dialogs, events and timers")]
     pub(super) fn run_function(&mut self, title: &str, function: Function, given: impl IntoLuaMulti) {
         let start = self.scripts.lua().and_then(|lua| {
             let thread = lua.create_thread(function)?;
-            Ok(Run { title: title.to_owned(), thread, given: given.into_lua_multi(&lua)?, waits: None })
+            Ok(Run { title: title.to_owned(), is_call: true, thread, given: given.into_lua_multi(&lua)?, waits: None })
         });
         match start {
             Ok(run) => self.scripts.ready.push_back(run),
@@ -361,12 +381,20 @@ impl App {
         let start = Instant::now();
         while is_free && start.elapsed() < SLICE {
             let Some(run) = self.scripts.busy.take().or_else(|| self.scripts.ready.pop_front()) else {
-                break;
+                match self.follow_script_events() {
+                    true => continue,
+                    false => break,
+                }
             };
-            self.go_on(run, Some(SLICE));
+            // Most of those are short, and a dialog for a moment would flicker.
+            let slice = if run.is_call { QUIET } else { SLICE };
+            self.go_on(run, Some(slice));
         }
-        if self.scripts.busy.is_some() || !self.scripts.ready.is_empty() {
+        if self.scripts.busy.is_some() || !self.scripts.ready.is_empty() || !self.scripts.events.is_empty() {
             ctx.request_repaint();
+        }
+        if matches!(self.dialog, Some(Dialog::Script)) && !self.scripts.needs_dialog() {
+            self.dialog = None;
         }
         if self.scripts.needs_dialog() && self.dialog.is_none() {
             self.dialog = Some(Dialog::Script);
@@ -403,6 +431,8 @@ impl App {
         let mut clicked = None;
         match self.scripts.asking.last().and_then(|run| run.waits.as_ref()) {
             None => return true,
+            // It is not in here.
+            Some(Request::Window(_)) => return false,
             Some(Request::Alert(alert)) => {
                 if !alert.title.is_empty() {
                     ui.heading(alert.title.as_str());

@@ -162,6 +162,29 @@ pub fn check_box(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     response
 }
 
+/// One of several, of which only one is on.
+pub fn radio_button(ui: &mut Ui, on: bool, label: &str) -> Response {
+    const SIDE: f32 = 16.0;
+    const GAP: f32 = 7.0;
+    let colors = theme::colors();
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let text = ui.painter().layout_no_wrap(label.to_owned(), font, colors.text);
+    let (rect, response) = ui.allocate_exact_size(vec2(SIDE + GAP + text.size().x, 28.0), Sense::click());
+    let hot = response.hovered() || response.has_focus();
+    let middle = pos2(rect.left() + SIDE / 2.0, rect.center().y);
+    let painter = ui.painter();
+    if on {
+        painter.circle_filled(middle, SIDE / 2.0, if hot { theme::ACCENT_HOVER } else { theme::ACCENT });
+        painter.circle_filled(middle, 3.0, theme::ON_ACCENT);
+    } else {
+        let line = Stroke::new(1.0, if hot { colors.muted } else { colors.edge });
+        painter.circle(middle, SIDE / 2.0 - 0.5, colors.raised, line);
+    }
+    painter.galley(pos2(rect.left() + SIDE + GAP, rect.center().y - text.size().y / 2.0), text, colors.text);
+    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, ui.is_enabled(), on, label));
+    response
+}
+
 /// A setting with a switch at the end of the row. All of the row can be clicked.
 pub fn switch_row(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     let size = vec2(ui.available_width(), 28.0);
