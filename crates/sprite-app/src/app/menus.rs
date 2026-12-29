@@ -105,6 +105,7 @@ impl App {
         menu.submenu(icon::EXPORT, "Export", export);
         self.screenshot_menu(menu);
         menu.submenu(icon::ARROW_SQUARE_OUT, "Open With", self.open_with_commands());
+        menu.submenu(icon::SCROLL, "Scripts", self.scripts_menu());
         menu.separator();
         self.item(menu, Command::CloseTab);
         self.item(menu, Command::CloseAllTabs);

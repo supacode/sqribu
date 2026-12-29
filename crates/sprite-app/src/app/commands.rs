@@ -47,6 +47,12 @@ pub(super) enum Command {
     ExportTileset,
     /// With the same settings and files.
     RepeatExport,
+    /// One of the user's folder, by its place.
+    RunScript(usize),
+    RunScriptFile,
+    RunLastScript,
+    OpenScriptsFolder,
+    RescanScripts,
     CloseTab,
     CloseAllTabs,
     NextTab,
@@ -682,6 +688,12 @@ impl Command {
             Self::ExportSheet => "Export Sprite Sheet…",
             Self::RepeatExport => "Repeat Last Export",
             Self::ExportTileset => "Export Tileset…",
+            // Menus have the names instead.
+            Self::RunScript(_) => "Run Script",
+            Self::RunScriptFile => "Run Script File…",
+            Self::RunLastScript => "Run Last Script",
+            Self::OpenScriptsFolder => "Open Scripts Folder",
+            Self::RescanScripts => "Rescan Scripts Folder",
             Self::CloseTab => "Close",
             Self::CloseAllTabs => "Close All",
             Self::NextTab => "Next Tab",
@@ -985,6 +997,11 @@ impl Command {
             Self::ExportSheet => icon::SQUARES_FOUR,
             Self::RepeatExport => icon::REPEAT,
             Self::ExportTileset => icon::GRID_FOUR,
+            Self::RunScript(_) => icon::SCROLL,
+            Self::RunScriptFile => icon::PLAY,
+            Self::RunLastScript => icon::REPEAT,
+            Self::OpenScriptsFolder => icon::FOLDER_OPEN,
+            Self::RescanScripts => icon::ARROWS_CLOCKWISE,
             Self::CloseTab => icon::X,
             Self::CloseAllTabs => icon::X_SQUARE,
             Self::Quit => icon::SIGN_OUT,
@@ -1423,6 +1440,9 @@ impl App {
             Command::OpenWith(_) => self.can_open_with(),
             Command::RepeatExport => self.project.last_export.is_some(),
             Command::DeleteLayout => self.has_named_layout(),
+            Command::RunScript(_) | Command::RunLastScript | Command::OpenScriptsFolder | Command::RescanScripts => {
+                self.can_run_on_scripts(command)
+            }
             Command::ExportTileset => !sprite.tilesets().is_empty(),
             Command::Undo => {
                 doc.can_undo() || self.project.corners.is_some() || self.project.typing.is_some()
@@ -1564,6 +1584,9 @@ impl App {
         let enabled = self.can_run(command);
         let mut entry = Entry::new(command.icon(), command.label(), enabled, command);
         entry.shortcut = self.shortcut(command);
+        if let Command::RunScript(place) = command {
+            entry.label = self.script_files.title(place);
+        }
         entry
     }
 

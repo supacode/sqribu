@@ -65,6 +65,7 @@ mod resize;
 mod screen;
 mod scrolling;
 mod screenshot;
+mod script_files;
 mod scripts;
 mod select;
 mod selection_numbers;
@@ -739,6 +740,7 @@ pub struct App {
     /// What goes on in the background.
     works: work::Works,
     scripts: scripts::Scripts,
+    script_files: script_files::ScriptFiles,
     quitting: bool,
     title: String,
 }
@@ -864,6 +866,7 @@ impl App {
             wheel_rest: 0.0,
             works: Default::default(),
             scripts: Default::default(),
+            script_files: Default::default(),
             quitting: false,
             title: String::new(),
         }
@@ -1062,6 +1065,7 @@ impl App {
         self.follow_font();
         self.follow_screenshot(&ctx);
         self.follow_work(&ctx);
+        self.follow_script_files(&ctx);
         self.follow_scripts(&ctx);
 
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
@@ -2267,6 +2271,11 @@ impl App {
             }
             Command::ReopenTab => self.reopen_tab(),
             Command::ImportSheet => self.ask_about_import(),
+            Command::RunScript(_)
+            | Command::RunScriptFile
+            | Command::RunLastScript
+            | Command::OpenScriptsFolder
+            | Command::RescanScripts => self.run_for_scripts(command),
             Command::CloseTab => self.close_view(self.position, self.project.views.selected()),
             Command::CloseAllTabs => self.close_tabs(0..self.project_count()),
             Command::NextTab => self.step_project(true),

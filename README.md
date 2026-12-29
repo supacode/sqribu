@@ -635,8 +635,20 @@ often they are made, and turns them off.
 
 ## Scripts
 
-Scripts are written in Lua. Names and constants are the ones that many
-scripts for pixel art use already, so those often run as they are.
+Scripts in Lua work on the sprite and on Sprite itself.
+
+- **Your scripts**: File → Scripts has all `.lua` files of the scripts folder, and folders in it
+  become menus of their own. Open Scripts Folder shows where that is, and makes the folder
+  if there is none yet. New files are found when you come back to the window, or with Rescan
+  Scripts Folder. Files and folders whose names start with a dot are left out.
+- **Other scripts**: Run Script File in the same menu takes one from anywhere, and Run Last
+  Script runs the one before again, with what has changed in its file.
+- **Shortcuts** for scripts are in Help → Keyboard Shortcuts under "All commands", and Run
+  Command finds scripts by name. A shortcut goes by the name of the file, so it stays when other
+  scripts come and go.
+
+The names and constants are the ones that many scripts for pixel art use already, so those
+often run as they are.
 
 - **Colors**: `Color` takes red, green and blue, hue and saturation, a gray or a palette
   entry, and turns one into the other. `app.pixelColor` does the same for the plain

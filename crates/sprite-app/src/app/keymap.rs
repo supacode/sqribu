@@ -22,11 +22,13 @@ pub(super) struct Keymap {
     /// Every command that has shortcuts, in the order of the list.
     bindings: Vec<(Command, Vec<KeyboardShortcut>)>,
     changes: Changes,
+    /// The names of the scripts, by their places.
+    scripts: Vec<String>,
 }
 
 impl Default for Keymap {
     fn default() -> Self {
-        let mut keymap = Self { bindings: Vec::new(), changes: Changes::new() };
+        let mut keymap = Self { bindings: Vec::new(), changes: Changes::new(), scripts: Vec::new() };
         keymap.resolve(&[]);
         keymap
     }
@@ -123,11 +125,6 @@ fn is_about_one_thing(command: Command) -> bool {
     )
 }
 
-/// The name of a command in files.
-fn id(command: Command) -> String {
-    format!("{command:?}")
-}
-
 fn usual(command: Command) -> &'static [KeyboardShortcut] {
     bindings().find(|(bound, _)| *bound == command).map_or(&[], |(_, keys)| *keys)
 }
@@ -216,11 +213,19 @@ fn decode(text: &str) -> Option<KeyboardShortcut> {
 }
 
 impl Keymap {
+    /// The name of a command in files. Scripts have other places in the next run.
+    fn id(&self, command: Command) -> String {
+        match command {
+            Command::RunScript(place) => format!("Script {}", self.scripts.get(place).map_or("", String::as_str)),
+            command => format!("{command:?}"),
+        }
+    }
+
     /// Works out all shortcuts. Changes count for commands that are `known` or
     /// have a usual shortcut.
     fn resolve(&mut self, known: &[Command]) {
         let changed = |command| {
-            let keys = self.changes.get(&id(command))?;
+            let keys = self.changes.get(&self.id(command))?;
             Some(keys.iter().filter_map(|text| decode(text)).collect::<Vec<_>>())
         };
         let mut all: Vec<_> =
@@ -266,7 +271,7 @@ impl Keymap {
     }
 
     pub(super) fn is_changed(&self, command: Command) -> bool {
-        self.changes.contains_key(&id(command))
+        self.changes.contains_key(&self.id(command))
     }
 
     pub(super) fn has_changes(&self) -> bool {
@@ -277,9 +282,9 @@ impl Keymap {
     fn set(&mut self, command: Command, keys: &[KeyboardShortcut]) {
         let pressed = |keys: &[KeyboardShortcut]| keys.iter().map(pressed_for).collect::<Vec<_>>();
         if pressed(keys) == pressed(usual(command)) {
-            self.changes.remove(&id(command));
+            self.changes.remove(&self.id(command));
         } else {
-            self.changes.insert(id(command), keys.iter().map(encode).collect());
+            self.changes.insert(self.id(command), keys.iter().map(encode).collect());
         }
     }
 
@@ -291,9 +296,9 @@ impl Keymap {
         );
         for (command, keys) in self.bindings() {
             let keys: Vec<_> = keys.iter().map(encode).collect();
-            text += &format!("{} = {}\n", id(command), keys.join(", "));
+            text += &format!("{} = {}\n", self.id(command), keys.join(", "));
         }
-        let bound: Vec<String> = self.bindings().map(|(command, _)| id(command)).collect();
+        let bound: Vec<String> = self.bindings().map(|(command, _)| self.id(command)).collect();
         for (command, keys) in self.changes.iter().filter(|(command, _)| !bound.contains(command)) {
             text += &format!("{command} = {}\n", keys.join(", "));
         }
@@ -303,14 +308,15 @@ impl Keymap {
 
 /// Reads a file with shortcuts. Returns the changes and what made no sense, or
 /// `None` if nothing did.
-fn read(text: &str, known: &[Command]) -> Option<(Keymap, Vec<String>)> {
-    let mut keymap = Keymap::default();
+fn read(text: &str, known: &[Command], scripts: &[String]) -> Option<(Keymap, Vec<String>)> {
+    let mut keymap = Keymap { scripts: scripts.to_vec(), ..Keymap::default() };
     let mut problems = Vec::new();
     let mut any = false;
     let lines = text.trim_start_matches('\u{feff}').lines().map(str::trim);
     for line in lines.filter(|line| !line.is_empty() && !line.starts_with('#')) {
-        let command = line.split_once('=').and_then(|(name, keys)| {
-            Some((known.iter().find(|command| id(**command) == name.trim())?, keys))
+        // The names of scripts can have a `=` too.
+        let command = known.iter().find_map(|command| {
+            Some((command, line.strip_prefix(&keymap.id(*command))?.trim_start().strip_prefix('=')?))
         });
         let Some((command, keys)) = command else {
             problems.push(line.to_owned());
@@ -322,7 +328,7 @@ fn read(text: &str, known: &[Command]) -> Option<(Keymap, Vec<String>)> {
             match decode(text) {
                 Some(key) if !good.contains(&key) => good.push(key),
                 Some(_) => {}
-                None => problems.push(format!("{}: {}", id(*command), text.trim())),
+                None => problems.push(format!("{}: {}", keymap.id(*command), text.trim())),
             }
         }
         // Keys that can't be read are no wish to have none.
@@ -349,6 +355,7 @@ impl App {
         // Menus have other names for some, depending on what is there.
         for listed in &mut all {
             listed.entry.label = match listed.entry.action {
+                Command::RunScript(place) => self.script_files.title(place),
                 Command::UseBrush(place) => format!("Use Saved Brush {}", place + 1),
                 Command::Nudge { x, y } => {
                     let way = match (x.signum(), y.signum()) {
@@ -368,6 +375,12 @@ impl App {
     fn resolve_shortcuts(&mut self) {
         let known: Vec<_> = self.known_commands().iter().map(|listed| listed.entry.action).collect();
         self.keymap.resolve(&known);
+    }
+
+    /// Says which scripts there are. Shortcuts wait for those that are gone.
+    pub(super) fn name_scripts(&mut self, names: Vec<String>) {
+        self.keymap.scripts = names;
+        self.resolve_shortcuts();
     }
 
     /// What is worth remembering of the shortcuts.
@@ -402,7 +415,10 @@ impl App {
     /// Brings back the usual shortcuts of a command, or of all.
     pub(super) fn reset_shortcuts(&mut self, command: Option<Command>) {
         match command {
-            Some(command) => _ = self.keymap.changes.remove(&id(command)),
+            Some(command) => {
+                let id = self.keymap.id(command);
+                self.keymap.changes.remove(&id);
+            }
             None => self.keymap.changes.clear(),
         }
         self.resolve_shortcuts();
@@ -418,7 +434,7 @@ impl App {
     pub fn import_shortcuts(&mut self, path: &Path) -> Result<Vec<String>, String> {
         let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
         let known: Vec<_> = self.known_commands().iter().map(|listed| listed.entry.action).collect();
-        let read = read(&String::from_utf8_lossy(&bytes), &known);
+        let read = read(&String::from_utf8_lossy(&bytes), &known, &self.keymap.scripts);
         let (keymap, problems) = read.ok_or("There are no shortcuts in this file.")?;
         self.keymap = keymap;
         Ok(problems)
@@ -458,10 +474,11 @@ mod tests {
 
     #[test]
     fn every_command_with_a_shortcut_is_known_by_its_own_name() {
-        let known = app().known_commands();
-        let mut names: Vec<_> = known.iter().map(|listed| id(listed.entry.action)).collect();
+        let app = app();
+        let known = app.known_commands();
+        let mut names: Vec<_> = known.iter().map(|listed| app.keymap.id(listed.entry.action)).collect();
         for (command, _) in bindings() {
-            assert!(names.contains(&id(*command)), "{command:?}");
+            assert!(names.contains(&app.keymap.id(*command)), "{command:?}");
         }
         assert!(names.iter().all(|name| !name.contains('=')));
         let count = names.len();
