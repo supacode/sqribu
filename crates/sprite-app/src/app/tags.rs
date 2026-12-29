@@ -220,6 +220,7 @@ mod tests {
             text: String::new(),
             properties: Vec::new(),
             extensions: Default::default(),
+            key: Default::default(),
         };
         let tags = [tag(0, 3), tag(4, 5), tag(3, 4), tag(6, 6), tag(0, 9)];
         assert_eq!(rows(&tags), [0, 0, 1, 0, 2]);

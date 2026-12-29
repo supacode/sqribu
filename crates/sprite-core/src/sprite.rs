@@ -1,7 +1,7 @@
 use std::{cmp::Reverse, ops::Range, sync::Arc};
 
 use crate::{
-    BlendMode, Color, ColorMode, ColorNames, ColorProfile, Grid, Image, Pixel, PixelShape, Region, Slice, TRANSPARENT, Tag, Tile, Tileset, Trial, UserData, Uuid,
+    BlendMode, Color, ColorMode, ColorNames, ColorProfile, Grid, Image, Key, Pixel, PixelShape, Region, Slice, TRANSPARENT, Tag, Tile, Tileset, Trial, UserData, Uuid,
     blend::{blend, scale_u8}, cels::Cels, external_files::ExternalFiles, frame_palettes::FramePalettes, palette,
 };
 
@@ -58,6 +58,7 @@ pub struct Layer {
     pub user_data: UserData,
     /// See [`Sprite::has_layer_ids`].
     pub(crate) id: Option<Uuid>,
+    pub(crate) key: Key,
 }
 
 impl Layer {
@@ -173,6 +174,7 @@ impl Sprite {
                 background: false,
                 user_data: UserData::default(),
                 id: None,
+                key: Key::new(),
             }],
             frames: vec![Frame::default()],
             palette: palette::DEFAULT.into(),

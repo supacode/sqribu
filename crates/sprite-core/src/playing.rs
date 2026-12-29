@@ -311,6 +311,7 @@ mod tests {
                 text: String::new(),
                 properties: Vec::new(),
                 extensions: Default::default(),
+                key: Default::default(),
             });
         }
         doc.sprite().clone()

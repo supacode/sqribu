@@ -565,6 +565,7 @@ fn build(header: &Header, records: Vec<Record>, notes: &mut Notes) -> Result<Spr
             background,
             user_data: UserData { color: record.color, ..UserData::default() },
             id: None,
+            key: Default::default(),
         });
     }
     // Groups that have a start but no end.

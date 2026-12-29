@@ -1066,6 +1066,7 @@ mod tests {
             text: String::new(),
             properties: Properties::new(),
             extensions: Default::default(),
+            key: Default::default(),
         }
     }
 
