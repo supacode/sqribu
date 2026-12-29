@@ -5702,6 +5702,42 @@ fn exporting_a_series_of_images() {
 }
 
 #[test]
+fn exports_can_keep_the_shape_of_pixels() {
+    let folder = Folder::new("shape");
+    let mut harness = animated();
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::E);
+    // Square ones have nothing to keep.
+    assert!(harness.query_by_label_contains("Keep pixels").is_none());
+    click(&mut harness, "Cancel");
+    press(&mut harness, Modifiers::COMMAND, Key::P);
+    click(&mut harness, "Double-Wide");
+    click(&mut harness, "Apply");
+
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::E);
+    harness.get_by_label("Preview, 32 × 32 px");
+    click(&mut harness, "Keep pixels double-wide");
+    harness.get_by_label("Preview, 64 × 32 px");
+    let path = folder.0.join("wide.png");
+    harness.state_mut().as_mut().unwrap().write_frame(&path);
+    let image = sprite_core::decode_png(&std::fs::read(&path).unwrap()).unwrap();
+    let color = app(&harness).primary();
+    let row: Vec<usize> = (0..64).filter(|x| image.get(*x as i32, 4) == Some(color)).collect();
+    assert_eq!((image.width(), image.height(), row), (64, 32, vec![12, 13]));
+    click(&mut harness, "Cancel");
+
+    press(&mut harness, Modifiers::COMMAND | Modifiers::ALT, Key::E);
+    harness.get_by_label("Preview, 32 × 32 px, 3 frames, 0.3 s");
+    click(&mut harness, "Keep pixels double-wide");
+    harness.get_by_label("Preview, 64 × 32 px, 3 frames, 0.3 s");
+    let path = folder.0.join("wide.gif");
+    harness.state_mut().as_mut().unwrap().write_gif(&path);
+    let bytes = std::fs::read(&path).unwrap();
+    let sprite = sprite_core::decode_image(&bytes, "gif").unwrap().1.sprite;
+    assert_eq!((sprite.width(), sprite.height(), sprite.frames().len()), (64, 32, 3));
+    assert_eq!([11, 12, 13, 14].map(|x| sprite.color_at(2, x, 4) == Some(color)), [false, true, true, false]);
+}
+
+#[test]
 fn repeating_the_last_export() {
     let folder = Folder::new("repeat");
     let mut harness = animated();

@@ -11,7 +11,7 @@ use eframe::egui::{
     Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 use sprite_core::{
-    Color, Direction, GifOptions, Image, Sheet, SheetData, SheetLayout, SheetNames, SheetOptions,
+    Color, Direction, GifOptions, Image, PixelShape, Sheet, SheetData, SheetLayout, SheetNames, SheetOptions,
     SheetTrim, Sprite, encode_gif, encode_png, gif_frame,
 };
 
@@ -56,6 +56,8 @@ pub(super) struct GifSettings {
     inner_tags: bool,
     /// Whether the right color goes behind the artwork.
     fill: bool,
+    /// Whether double-wide and double-high pixels stay that.
+    shape: bool,
     options: GifOptions,
 }
 
@@ -211,6 +213,7 @@ impl App {
             check_box(ui, &mut gif.inner_tags, "Play tags inside their own way")
                 .on_hover_text("In their own direction, and as often as they say");
         }
+        shape_box(ui, self.project.doc.sprite(), &mut gif.shape);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             check_box(ui, &mut gif.fill, "Right color as background")
@@ -252,7 +255,8 @@ impl App {
             };
         }
         let scale = gif.options.scale;
-        let size = format!("{} × {} px", sprite.width() * scale, sprite.height() * scale);
+        let pixel = shape_of(sprite, gif.shape).size();
+        let size = format!("{} × {} px", sprite.width() * scale * pixel.0, sprite.height() * scale * pixel.1);
         let (Some(shown), Some(order)) = (&preview.sprite, &preview.order) else {
             let room = picture_box(ui, 156.0, &size);
             explain(ui, room, "The tags repeat too often for a GIF.");
@@ -295,7 +299,7 @@ impl App {
             }
         }
         if let Some((_, texture)) = &preview.texture {
-            paint_picture(ui, room, texture);
+            paint_shaped(ui, room, texture, vec2(pixel.0 as f32, pixel.1 as f32));
         }
     }
 
@@ -308,7 +312,7 @@ impl App {
 
     fn gif_file(&self, gif: &GifSettings, background: Option<Color>) -> Result<Vec<u8>, String> {
         let sprite = gif.sprite(self.project.doc.sprite());
-        let options = GifOptions { background, ..gif.options };
+        let options = GifOptions { background, shape: shape_of(&sprite, gif.shape), ..gif.options };
         match gif.order(&sprite) {
             Some(order) => encode_gif(&sprite, &order, &options).map_err(|e| e.to_string()),
             None => Err("The tags repeat too often for a GIF.".into()),
@@ -711,6 +715,22 @@ pub(super) fn file_safe(name: &str) -> String {
     name.replace(['/', '\\', ':'], "-")
 }
 
+/// The pixels that an export has, if it can keep those of the sprite.
+fn shape_of(sprite: &Sprite, keep: bool) -> PixelShape {
+    if keep { sprite.pixel_shape() } else { PixelShape::Square }
+}
+
+/// Only for sprites whose pixels are not square, as all images have square ones.
+fn shape_box(ui: &mut Ui, sprite: &Sprite, keep: &mut bool) {
+    let (label, hint) = match sprite.pixel_shape() {
+        PixelShape::Square => return,
+        PixelShape::Wide => ("Keep pixels double-wide", "Makes the image twice as wide"),
+        PixelShape::High => ("Keep pixels double-high", "Makes the image twice as high"),
+    };
+    ui.add_space(4.0);
+    check_box(ui, keep, label).on_hover_text(hint);
+}
+
 pub(super) fn number_field(ui: &mut Ui, width: f32, label: &str, field: egui::DragValue<'_>) -> egui::Response {
     ui.vertical(|ui| {
         ui.set_width(width);
@@ -770,7 +790,12 @@ fn explain(ui: &Ui, room: Rect, text: &str) {
 
 /// As large as there is room for. Returns where it is.
 pub(super) fn paint_picture(ui: &Ui, room: Rect, texture: &TextureHandle) -> Rect {
-    let size = texture.resolution_vec2();
+    paint_shaped(ui, room, texture, Vec2::splat(1.0))
+}
+
+/// The same with pixels that may not be square.
+pub(super) fn paint_shaped(ui: &Ui, room: Rect, texture: &TextureHandle, pixel: Vec2) -> Rect {
+    let size = texture.resolution_vec2() * pixel;
     let scale = (room.width() / size.x).min(room.height() / size.y);
     // Only whole steps keep all pixels equally large.
     let scale = if scale > 1.0 { scale.floor() } else { scale };

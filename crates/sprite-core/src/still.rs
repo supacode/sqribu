@@ -2,7 +2,7 @@
 
 use std::{collections::HashSet, fmt, sync::Arc};
 
-use crate::{Image, ImageError, ImageFormat, Sprite, sheet::{Named, named}};
+use crate::{Image, ImageError, ImageFormat, PixelShape, Sprite, scaling::nearest, sheet::{Named, named}};
 
 /// Largest width or height.
 const MAX_SIDE: u64 = 16_384;
@@ -46,23 +46,19 @@ impl StillScale {
         fits.then_some((width as u32, height as u32))
     }
 
-    /// Without any new colors.
-    fn apply(self, image: Image) -> Result<Image, ImageError> {
-        let size = self.size((image.width(), image.height())).ok_or_else(too_large)?;
+    fn shaped_size(self, (width, height): (u32, u32), shape: PixelShape) -> Option<(u32, u32)> {
+        let (across, down) = shape.size();
+        self.size((width * across, height * down))
+    }
+
+    /// Without any new colors. The image has pixels of the given shape, and gets
+    /// square ones.
+    fn apply(self, image: Image, shape: PixelShape) -> Result<Image, ImageError> {
+        let size = self.shaped_size((image.width(), image.height()), shape).ok_or_else(too_large)?;
         if size == (image.width(), image.height()) {
             return Ok(image);
         }
-        // From the middle of what each pixel stands for.
-        let from = |count: u32, side: u32| {
-            (0..u64::from(count)).map(move |i| ((2 * i + 1) * u64::from(side) / (2 * u64::from(count))) as usize)
-        };
-        let columns: Vec<usize> = from(size.0, image.width()).collect();
-        let mut pixels = Vec::with_capacity(size.0 as usize * size.1 as usize);
-        for row in from(size.1, image.height()) {
-            let row = &image.pixels()[row * image.width() as usize..];
-            pixels.extend(columns.iter().map(|column| row[*column]));
-        }
-        Ok(Image::from_pixels(size.0, size.1, pixels))
+        Ok(nearest(&image, size.0, size.1))
     }
 }
 
@@ -179,6 +175,7 @@ pub struct Stills {
     sprite: Sprite,
     /// The same without tilemaps, if its palette can be kept.
     plain: Option<Sprite>,
+    shape: PixelShape,
 }
 
 /// The contents of an image file.
@@ -191,16 +188,17 @@ pub struct StillFile {
 
 impl Stills {
     /// `layer` is a single layer or group, instead of everything visible.
-    pub fn new(sprite: &Sprite, layer: Option<usize>) -> Self {
+    /// Pixels of that shape become several square ones.
+    pub fn new(sprite: &Sprite, layer: Option<usize>, shape: PixelShape) -> Self {
         let sprite = layer.map_or_else(|| sprite.clone(), |layer| sprite.layer_shown_alone(layer));
         let plain = sprite.is_indexed().then(|| sprite.without_tilemaps());
-        Self { sprite, plain }
+        Self { sprite, plain, shape }
     }
 
     /// What a frame looks like.
     pub fn picture(&self, frame: usize, scale: StillScale) -> Result<Image, ImageError> {
-        scale.size((self.sprite.width, self.sprite.height)).ok_or_else(too_large)?;
-        scale.apply(self.sprite.flatten(frame))
+        scale.shaped_size((self.sprite.width, self.sprite.height), self.shape).ok_or_else(too_large)?;
+        scale.apply(self.sprite.flatten(frame), self.shape)
     }
 
     /// Keeps the palette if the format can, and if all colors are in there.
@@ -226,7 +224,7 @@ impl Stills {
         let Some(plain) = &self.plain else {
             return Ok(None);
         };
-        let numbers = scale.apply(plain.merged(frame, &plain.shown_layers()).without_outside())?;
+        let numbers = scale.apply(plain.merged(frame, &plain.shown_layers()).without_outside(), self.shape)?;
         let mut pixels = std::iter::zip(numbers.pixels(), picture.pixels());
         if !pixels.all(|(number, color)| plain.resolve(*number) == *color) {
             return Ok(None);
@@ -269,7 +267,7 @@ mod tests {
         // A long strip is fine, but not one that nothing can show.
         assert!(StillScale::Times(16).size((1024, 1)).is_some());
         assert!(StillScale::Times(17).size((1024, 1)).is_none());
-        let huge = Stills::new(&Sprite::new(4096, 4096), None);
+        let huge = Stills::new(&Sprite::new(4096, 4096), None, PixelShape::Square);
         assert_eq!(huge.file(0, StillScale::Times(20), ImageFormat::Png).err(), Some(too_large()));
     }
 
@@ -278,7 +276,7 @@ mod tests {
         let mut indexed = Document::from_sprite(small());
         indexed.convert_to_indexed();
         for sprite in [&small(), indexed.sprite()] {
-            let stills = Stills::new(sprite, None);
+            let stills = Stills::new(sprite, None, PixelShape::Square);
             for format in WRITTEN {
                 for scale in [StillScale::Times(1), StillScale::Times(3), StillScale::Part(3)] {
                     let file = stills.file(0, scale, format).unwrap();
@@ -288,7 +286,7 @@ mod tests {
                 }
             }
         }
-        let stills = Stills::new(&small(), None);
+        let stills = Stills::new(&small(), None, PixelShape::Square);
         let picture = stills.picture(0, StillScale::Times(2)).unwrap();
         assert_eq!(picture.pixels()[..6], [RED, RED, BLUE, BLUE, [0; 4], [0; 4]]);
         assert_eq!(picture.pixels()[..6], picture.pixels()[6..]);
@@ -297,17 +295,33 @@ mod tests {
     }
 
     #[test]
+    fn pixels_of_another_shape() {
+        let stills = |shape| Stills::new(&small(), None, shape);
+        let size = |shape, scale| {
+            let picture = stills(shape).picture(0, scale).unwrap();
+            (picture.width(), picture.height())
+        };
+        let wide = stills(PixelShape::Wide).picture(0, StillScale::Times(1)).unwrap();
+        assert_eq!(wide.pixels(), [RED, RED, BLUE, BLUE, [0; 4], [0; 4]]);
+        assert_eq!(size(PixelShape::Wide, StillScale::Times(3)), (18, 3));
+        assert_eq!(size(PixelShape::Wide, StillScale::Part(2)), (3, 1));
+        assert_eq!(size(PixelShape::High, StillScale::Times(1)), (3, 2));
+        let huge = Stills::new(&Sprite::new(4096, 4096), None, PixelShape::High);
+        assert!(huge.picture(0, StillScale::Times(2)).is_err());
+    }
+
+    #[test]
     fn palettes_are_kept_where_that_works() {
         let mut doc = Document::from_sprite(small());
         doc.convert_to_indexed();
         let mut sprite = doc.sprite().clone();
         let lost = |sprite: &Sprite| {
-            let stills = Stills::new(sprite, None);
+            let stills = Stills::new(sprite, None, PixelShape::Square);
             WRITTEN.map(|format| stills.file(0, StillScale::Times(2), format).unwrap().lost_palette)
         };
         // BMP has none with transparency, and QOI none at all.
         assert_eq!(lost(&sprite), [false, true, false, true]);
-        let file = Stills::new(&sprite, None).file(0, StillScale::Times(2), ImageFormat::Png).unwrap();
+        let file = Stills::new(&sprite, None, PixelShape::Square).file(0, StillScale::Times(2), ImageFormat::Png).unwrap();
         let back = opened(&file, ImageFormat::Png);
         assert!(matches!(back.color_mode(), ColorMode::Indexed { .. }));
         assert_eq!(back.palette()[..sprite.palette().len()], *sprite.palette());
@@ -360,7 +374,7 @@ mod tests {
         doc.add_layer();
         let sprite = doc.sprite();
         let size = StillScale::default();
-        assert!(Stills::new(sprite, Some(1)).picture(0, size).unwrap().is_blank());
-        assert_eq!(Stills::new(sprite, Some(0)).picture(0, size), Stills::new(sprite, None).picture(0, size));
+        assert!(Stills::new(sprite, Some(1), PixelShape::Square).picture(0, size).unwrap().is_blank());
+        assert_eq!(Stills::new(sprite, Some(0), PixelShape::Square).picture(0, size), Stills::new(sprite, None, PixelShape::Square).picture(0, size));
     }
 }

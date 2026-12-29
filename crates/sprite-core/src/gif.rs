@@ -10,7 +10,7 @@ use std::{
 use weezl::{BitOrder, encode::Encoder};
 
 use crate::{
-    BlendMode, Color, ColorMode, Image, MAX_INDEXED, Region, Sprite, TRANSPARENT, blend::blend,
+    BlendMode, Color, ColorMode, Image, MAX_INDEXED, PixelShape, Region, Sprite, TRANSPARENT, blend::blend,
     palette_change::reduced,
 };
 
@@ -29,6 +29,8 @@ pub struct GifOptions {
     pub loops: bool,
     /// How many pixels wide and high each pixel becomes.
     pub scale: u32,
+    /// What the enlarged pixels look like. A GIF itself has square ones.
+    pub shape: PixelShape,
     /// What goes behind the artwork. Pixels of a GIF are either opaque or fully
     /// transparent, so without one, faint colours are lost.
     pub background: Option<Color>,
@@ -39,6 +41,7 @@ impl Default for GifOptions {
         Self {
             loops: true,
             scale: 1,
+            shape: PixelShape::Square,
             background: None,
         }
     }
@@ -70,8 +73,9 @@ pub fn encode_gif(
     options: &GifOptions,
 ) -> Result<Vec<u8>, GifError> {
     let scale = options.scale.max(1);
-    let scaled = |side: u32| u64::from(side) * u64::from(scale);
-    let (width, height) = (scaled(sprite.width), scaled(sprite.height));
+    let scaled = |side: u32, pixel: u32| u64::from(side) * u64::from(scale) * u64::from(pixel);
+    let shape = options.shape.size();
+    let (width, height) = (scaled(sprite.width, shape.0), scaled(sprite.height, shape.1));
     if width.max(height) > u64::from(u16::MAX) || width * height > MAX_PIXELS {
         return Err(GifError::TooLarge { width, height });
     }
@@ -82,7 +86,7 @@ pub fn encode_gif(
     let mut writer = Writer {
         out: b"GIF89a".to_vec(),
         width: sprite.width,
-        scale,
+        scale: (scale * shape.0, scale * shape.1),
         shown: vec![TRANSPARENT; sprite.width as usize * sprite.height as usize],
         table,
     };
@@ -252,7 +256,8 @@ struct Writer {
     out: Vec<u8>,
     /// Of the sprite.
     width: u32,
-    scale: u32,
+    /// Across and down.
+    scale: (u32, u32),
     /// What a viewer has on screen by now.
     shown: Vec<Color>,
     /// For all pictures. Otherwise each has its own.
@@ -342,8 +347,9 @@ impl Writer {
         self.out.extend([0x21, 0xF9, 4, flags]);
         self.number(delay);
         self.out.extend([clear.unwrap_or(0), 0, 0x2C]);
-        for side in [region.x, region.y, region.width, region.height] {
-            self.number((side * self.scale) as u16);
+        let (across, down) = self.scale;
+        for side in [region.x * across, region.y * down, region.width * across, region.height * down] {
+            self.number(side as u16);
         }
         match &own {
             Some(table) => {
@@ -408,19 +414,19 @@ fn table_for(colors: &[Color], same: &[bool]) -> Table {
     Table::with_clear(reduced(drawn, MAX_INDEXED - usize::from(needs_clear)))
 }
 
-/// Each pixel becomes `scale` pixels wide and high on the way.
-fn compress(numbers: &[u8], width: u32, scale: u32, bits: u8) -> Vec<u8> {
+/// Each pixel becomes as many pixels wide and high as `scale` on the way.
+fn compress(numbers: &[u8], width: u32, scale: (u32, u32), bits: u8) -> Vec<u8> {
     let mut large = Vec::new();
-    let pixels = if scale == 1 {
+    let pixels = if scale == (1, 1) {
         numbers
     } else {
-        let scale = scale as usize;
-        large.reserve(numbers.len() * scale * scale);
+        let (across, down) = (scale.0 as usize, scale.1 as usize);
+        large.reserve(numbers.len() * across * down);
         for row in numbers.chunks_exact(width as usize) {
             let start = large.len();
-            large.extend(row.iter().flat_map(|number| std::iter::repeat_n(*number, scale)));
+            large.extend(row.iter().flat_map(|number| std::iter::repeat_n(*number, across)));
             let end = large.len();
-            for _ in 1..scale {
+            for _ in 1..down {
                 large.extend_from_within(start..end);
             }
         }
@@ -579,6 +585,12 @@ mod tests {
         assert_eq!(shown.width, 18);
         for (frame, (picture, _)) in shown.frames.iter().enumerate() {
             let large = crate::scaling::nearest(&sprite.flatten(frame), 18, 12);
+            assert_eq!(picture, large.pixels());
+        }
+        let options = GifOptions { shape: PixelShape::High, ..options };
+        let shown = view(&encode_gif(sprite, &all(sprite), &options).unwrap());
+        for (frame, (picture, _)) in shown.frames.iter().enumerate() {
+            let large = crate::scaling::nearest(&sprite.flatten(frame), 18, 24);
             assert_eq!(picture, large.pixels());
         }
         let options = GifOptions { scale: 20_000, ..Default::default() };

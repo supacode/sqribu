@@ -6,7 +6,7 @@ use std::{
 };
 
 use eframe::egui::Ui;
-use sprite_core::{Color, StillFrames, Stills, encode_png};
+use sprite_core::{Color, StillFrames, encode_png};
 
 use super::{App, Dialog, GifSettings, SheetSettings, stills::StillSettings, theme};
 use crate::{app::{outside::Known, slices::on_canvas}, widgets::primary_button};
@@ -137,7 +137,7 @@ impl App {
         let bytes = match export {
             Export::Sheet(settings) => return self.sheet_files(place, settings, again),
             Export::Gif(settings, background) => self.gif_file(settings, *background),
-            Export::Frame(settings, frame) => Stills::new(sprite, settings.layer)
+            Export::Frame(settings, frame) => settings.stills(sprite)
                 .file(*frame, settings.scale, settings.format)
                 .map(|file| file.bytes)
                 .map_err(|e| e.to_string()),
