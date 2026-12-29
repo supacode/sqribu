@@ -123,13 +123,14 @@ impl App {
             return;
         }
         let now = ctx.input(|i| i.time);
-        // After a long stall, carry on instead of racing to catch up.
-        if now - playback.since > 2.0 {
-            playback.since = now;
-        }
         let speed = f64::from(self.playback.speed.max(1)) / 100.0;
         let seconds = |frame: usize| f64::from(sprite.frames()[frame].duration_ms.max(1)) / 1000.0 / speed;
         let mut frame = self.project.doc.active_frame();
+        // After a long stall, carry on instead of racing to catch up. Frames may
+        // be that long themselves.
+        if now - playback.since > seconds(frame) + 2.0 {
+            playback.since = now - seconds(frame);
+        }
         let mut ended = false;
         while now - playback.since >= seconds(frame) {
             let Some(next) = playback.playing.next_frame(sprite, frame) else {
