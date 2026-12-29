@@ -1493,6 +1493,37 @@ fn repeats_of_tags_count_during_playback() {
 }
 
 #[test]
+fn going_to_a_frame_by_number_or_tag() {
+    let mut harness = harness();
+    for _ in 0..4 {
+        press(&mut harness, Modifiers::ALT, Key::N);
+    }
+    click(&mut harness, "New tag");
+    type_into(&mut harness, Role::TextInput, "Name", "Walk left");
+    type_into(&mut harness, Role::SpinButton, "From frame", "3");
+    click(&mut harness, "Create");
+    let go = |harness: &mut Harness<'_, Option<App>>, text: &str| {
+        press(harness, Modifiers::ALT, Key::G);
+        // It is ready to type in.
+        harness.event(Event::Text(text.to_owned()));
+        harness.run();
+        press(harness, Modifiers::NONE, Key::Enter);
+        app(harness).document().active_frame()
+    };
+    assert_eq!(go(&mut harness, "2"), 1);
+    assert_eq!(go(&mut harness, "99"), 4);
+    assert_eq!(go(&mut harness, "walk"), 2);
+    assert!(!app(&harness).is_playing());
+    // There is no such tag, so it keeps asking.
+    assert_eq!(go(&mut harness, "run"), 2);
+    harness.get_by_label("Go to frame");
+    harness.event(Event::Text("1".to_owned()));
+    harness.run();
+    click(&mut harness, "Go");
+    assert_eq!(app(&harness).document().active_frame(), 0);
+}
+
+#[test]
 fn reversing_the_selected_frames() {
     let mut harness = harness();
     let color = app(&harness).primary();
@@ -4706,6 +4737,9 @@ fn screenshots() {
     press(&mut harness, Modifiers::NONE, Key::Escape);
     click(&mut harness, "Playback settings");
     save(&mut harness, "playback.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press(&mut harness, Modifiers::ALT, Key::G);
+    save(&mut harness, "go-to-frame.png");
     press(&mut harness, Modifiers::NONE, Key::Escape);
     press(&mut harness, Modifiers::NONE, Key::F3);
     press(&mut harness, Modifiers::ALT, Key::C);

@@ -165,6 +165,8 @@ pub(super) enum Command {
     FirstFrame,
     LastFrame,
     GoToFrame(usize),
+    /// Which one to go to.
+    AskForFrame,
     Play,
     PlayOnce,
     /// In percent.
@@ -390,6 +392,7 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::NextFrame, &[key(Key::ArrowRight)]),
             (Command::FirstFrame, &[key(Key::Home)]),
             (Command::LastFrame, &[key(Key::End)]),
+            (Command::AskForFrame, &[alt(Key::G)]),
             (Command::NewFrame, &[alt(Key::N)]),
             (Command::NewEmptyFrame, &[alt(Key::B)]),
             (Command::DeleteFrame, &[alt(Key::C)]),
@@ -656,6 +659,7 @@ impl Command {
             Self::FirstFrame => "First Frame",
             Self::LastFrame => "Last Frame",
             Self::GoToFrame(_) => "Go to Frame",
+            Self::AskForFrame => "Go to Frame…",
             Self::Play => "Play / Pause",
             Self::PlayOnce => "Play Once",
             Self::PlaybackSpeed(percent) => speed_label(percent),
@@ -812,7 +816,7 @@ impl Command {
             Self::NextFrame | Self::NextTab => icon::CARET_RIGHT,
             Self::FirstFrame => icon::SKIP_BACK,
             Self::LastFrame => icon::SKIP_FORWARD,
-            Self::GoToFrame(_) => icon::FILM_STRIP,
+            Self::GoToFrame(_) | Self::AskForFrame => icon::FILM_STRIP,
             Self::Play => icon::PLAY,
             Self::PlayOnce => icon::MONITOR_PLAY,
             Self::PlaybackSpeed(_) => icon::TIMER,
@@ -1091,7 +1095,7 @@ impl App {
             Command::ReverseCels => doc.can_reverse_cels(&self.selected_cels()),
             // Without them there is nothing inside.
             Command::TogglePlayInnerTags => !self.playback.all_frames,
-            Command::Play | Command::PlayOnce | Command::DeleteFrame | Command::UseDurationForAll => {
+            Command::Play | Command::PlayOnce | Command::AskForFrame | Command::DeleteFrame | Command::UseDurationForAll => {
                 sprite.frames().len() > 1
             }
             Command::EditTag(index) | Command::DeleteTag(index) => index < sprite.tags().len(),
