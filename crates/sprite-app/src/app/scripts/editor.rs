@@ -6,6 +6,7 @@ use sprite_core::{Bounds, Selection};
 
 use super::{
     super::{App, projects::Project, theme},
+    events::{About, EventsRef},
     geometry::{Point, whole},
     host,
     parts::{SpriteRef, is_same},
@@ -155,6 +156,7 @@ pub(super) struct Window;
 impl UserData for Window {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         fields.add_meta_field("__name", "Window");
+        fields.add_field_method_get("events", |_, _| Ok(EventsRef(About::Window)));
         fields.add_field_method_get("width", |_, _| host::with(|app| Ok(app.ctx.content_rect().width().round() as i32)));
         fields.add_field_method_get("height", |_, _| host::with(|app| Ok(app.ctx.content_rect().height().round() as i32)));
     }

@@ -8,7 +8,6 @@ use sprite_core::Bounds;
 
 use super::{
     color::Color,
-    host,
     surface::{Clip, Mode, Paint, Surface},
 };
 use crate::theme::{self, ACCENT, ACCENT_HOVER, ON_ACCENT};

@@ -162,6 +162,8 @@ pub struct Document {
     pub(crate) name: Option<&'static str>,
     pub(crate) usual_name: &'static str,
     pub(crate) revision: u64,
+    /// How often steps were undone or done again.
+    pub(crate) travels: u64,
     /// How many bytes the steps may take, and whether some are new since that
     /// was checked.
     pub(crate) undo_limit: Option<(usize, bool)>,
@@ -235,6 +237,7 @@ impl Document {
             name: None,
             usual_name: "",
             revision: 0,
+            travels: 0,
             undo_limit: None,
             ledger: None,
             tip: None,
@@ -1295,12 +1298,14 @@ impl Document {
 
     pub fn undo(&mut self) {
         self.commit();
+        self.travels += 1;
         self.step_back();
     }
 
     /// If there are several ways on, this takes the one that was used last.
     pub fn redo(&mut self) {
         self.commit();
+        self.travels += 1;
         if let Some(next) = self.steps.next() {
             self.step_on(next);
         }

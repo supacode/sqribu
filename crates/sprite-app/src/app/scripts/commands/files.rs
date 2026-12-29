@@ -169,6 +169,7 @@ fn save_to(app: &mut App, path: &Path, params: &Params, moves: bool) -> bool {
     app.wrote(&path);
     if moves {
         app.project.doc.mark_saved();
+        app.scripts.heard.saved(app.project.id());
         app.recent.add_file(&path);
         app.project.path = Some(path);
         app.project.known = None;

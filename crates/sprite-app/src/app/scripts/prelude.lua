@@ -80,6 +80,42 @@ function app.alert(options)
   if request then return host.ask(request) end
 end
 
+-- Calls a listener. What goes wrong there is not the problem of whoever has caused
+-- the event.
+function host.tell(listener, event)
+  if event.tileIndex and event.layer then event.tileset = event.layer.tileset end
+  local ok, problem = pcall(listener, event)
+  if host.is_stopped() then error(problem, 0) end
+  if not ok then host.print_error(problem) end
+end
+
+-- Listeners that run commands don't hear of those.
+local telling = {}
+
+local function tell(before, event)
+  local listeners = not telling[before] and host.listeners(before)
+  if not listeners then return end
+  telling[before] = true
+  for _, listener in ipairs(listeners) do host.tell(listener, event) end
+  telling[before] = nil
+end
+
+-- Returns whether a listener has stopped the command.
+local function tellBefore(name, params)
+  local stopped = false
+  tell(true, { name = name, params = params or {}, stopPropagation = function() stopped = true end })
+  return stopped
+end
+
+local function tellAfter(name, params)
+  tell(false, { name = name, params = params or {} })
+end
+
+-- The user wants to run a command that has listeners.
+function host.user_command(name)
+  host.end_command(not tellBefore(name))
+end
+
 -- What the app can do. A dialog that this opens is waited for.
 local function command(name)
   return setmetatable({}, {
@@ -88,8 +124,11 @@ local function command(name)
       if key == "enabled" then return host.can_command(name) end
     end,
     __call = function(_, params)
+      if tellBefore(name, params) then return false end
+      local can = host.can_command(name)
       local worked, request = host.run_command(name, params)
       if request then host.ask(request) end
+      if can then tellAfter(name, params) end
       return worked
     end,
     __tostring = function() return "Command: " .. name end,

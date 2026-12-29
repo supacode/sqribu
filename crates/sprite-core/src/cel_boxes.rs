@@ -178,6 +178,11 @@ impl Document {
         }
     }
 
+    /// Whether pixels were drawn that way since the last commit.
+    pub fn is_writing(&self) -> bool {
+        self.merge == Some(Merge::Written)
+    }
+
     /// Has the images show all that was written so far. The undo step goes on.
     pub fn settle_writing(&mut self) {
         for ((layer, frame), pixels) in std::mem::take(&mut self.past_edges) {

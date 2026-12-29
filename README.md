@@ -669,6 +669,11 @@ Scripts in Lua work on the sprite and on Sprite itself.
   `app.editor.spritePos` the pixel under the pointer. `app.editor:askPoint{ title="Center?",
   onclick=function(ev) print(ev.point) end }` has the user click a point; Esc cancels that.
   `app.window` has the size of the window.
+- **Events**: `app.sprite.events:on("change", function(ev) … end)` runs a function whenever the
+  sprite changes, whether you do that or a script. There are events for other names and saved
+  files, layers and new tiles, for the active layer and frame and the two colors with
+  `app.events:on("sitechange", …)`, for commands, which `ev.stopPropagation()` stops before they run,
+  and for the size of the window. `off` ends it. A function never hears of what it does itself.
 
 The names and constants are the ones that many scripts for pixel art use already, so those
 often run as they are.

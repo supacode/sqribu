@@ -10,6 +10,7 @@ use sprite_core::{
 
 use super::{
     super::{App, Tool, freehand::Freehand, inks::Kind},
+    app_parts::unpacked,
     brushes::Brush,
     color::Color,
     commands,
@@ -110,6 +111,7 @@ struct Use {
     colors: [super::super::Ink; 2],
     /// Whether these were given.
     has_colors: [bool; 2],
+    tiles: [Tile; 2],
     brush: Brush,
     opacity: u8,
     tolerance: u8,
@@ -172,10 +174,21 @@ impl Use {
         };
         let mut colors = host::with(|app| Ok([app.primary, app.secondary]))?;
         let mut has_colors = [false; 2];
+        let mut tiles = host::with(|app| Ok([app.project.tile, app.scripts.other_tile]))?;
         for (place, name) in ["color", "bgColor"].into_iter().enumerate() {
             let color = get(name)?;
             if !color.is_nil() {
-                colors[place] = commands::ink(Color::from_lua(color, lua)?)?;
+                let is_number = matches!(color, Value::Integer(_) | Value::Number(_));
+                let number = if is_number { Some(color.clone()) } else { None };
+                let color = Color::from_lua(color, lua)?;
+                // It can also say which tile to draw with.
+                tiles[place] = match (number, color) {
+                    (Some(number), _) => unpacked(&number),
+                    (None, Color::Tile(number)) => unpacked(&Value::Integer(number.into())),
+                    (None, Color::Index(index)) => Tile { index: u16::try_from(index).unwrap_or(0), ..Tile::EMPTY },
+                    _ => tiles[place],
+                };
+                colors[place] = commands::ink(color)?;
                 has_colors[place] = true;
             }
         }
@@ -222,6 +235,7 @@ impl Use {
             }),
             colors,
             has_colors,
+            tiles,
             brush,
             opacity: amount("opacity", 255)?,
             tolerance: amount("tolerance", 0)?,
@@ -244,7 +258,6 @@ struct Settings {
     radius: i32,
     shade: Vec<sprite_core::Color>,
     spray: Vec<(i32, i32)>,
-    tile: Tile,
 }
 
 /// The pixel for a color on the active layer.
@@ -289,7 +302,6 @@ impl App {
             radius: self.corner_radius,
             shade: self.ink.shade.clone(),
             spray,
-            tile: self.project.tile,
         };
         let tileset_mode = self.tileset_mode;
         let project = self.project_with(id).ok_or_else(|| wrong("This sprite is gone."))?;
@@ -363,15 +375,12 @@ fn ink_of(doc: &Document, by: &Use, main: Pixel, shade: &[sprite_core::Color]) -
 fn draw(doc: &mut Document, by: &Use, settings: &Settings) {
     let tiles = doc.places_tiles();
     let on_background = doc.sprite().is_background(doc.active_layer());
-    let tile = |place: usize, usual: Pixel| match by.colors[place].index {
-        Some(index) if by.has_colors[place] => {
-            let known = doc.active_tileset().is_some_and(|tileset| (1..doc.sprite().tilesets()[tileset].tiles().len()).contains(&index));
-            if known { Tile { index: index as u16, ..Tile::EMPTY }.to_pixel() } else { TRANSPARENT }
-        }
-        _ => usual,
+    let tile = |tile: Tile| {
+        let count = doc.active_tileset().map_or(0, |tileset| doc.sprite().tilesets()[tileset].tiles().len());
+        if (1..count).contains(&usize::from(tile.index)) { tile.to_pixel() } else { TRANSPARENT }
     };
     let pixels = match tiles {
-        true => [tile(0, settings.tile.to_pixel()), tile(1, TRANSPARENT)],
+        true => by.tiles.map(tile),
         false => by.colors.map(|color| pixel_of(doc, color)),
     };
     let mut pixel = pixels[usize::from(by.secondary)];
@@ -680,5 +689,9 @@ false\ttest:4: 1073741824, 0 is too far away to draw there.");
         assert_eq!((tiles(&app), app.document().places_tiles()), ([1, 1], false));
         run(&mut app, "app.useTool{ tool='eraser', tilemapMode=1, points={ Point(3, 3) } } app.useTool{ tilemapMode=1, color=9, points={ Point(5, 3) } }");
         assert_eq!(tiles(&app), [0, 0]);
+        run(&mut app, "app.useTool{ tilemapMode=1, color=Color{ tile=1 | 0x80000000 }, points={ Point(0, 0) } }
+            app.bgTile = 1 app.useTool{ tilemapMode=1, button=2, points={ Point(5, 3) } }");
+        assert_eq!(tiles(&app), [1, 1]);
+        assert!(app.document().sprite().tile_at(1, 0, 0, 0).unwrap().flip_x);
     }
 }

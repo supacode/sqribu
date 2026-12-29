@@ -1150,8 +1150,9 @@ impl App {
 
         let command = command.or(self.command.take());
         if let Some(command) = command {
-            self.run(command, &ctx);
+            self.run_told(command, &ctx);
         }
+        self.run_allowed(&ctx);
         self.ask_about_numbered();
         self.ask_about_profiles();
         self.console(&ctx);
@@ -2809,6 +2810,7 @@ impl App {
             Ok(known) => {
                 self.project.known = Some(known);
                 self.project.doc.mark_saved();
+                self.scripts.saved(self.project.id());
                 self.recent.add_file(&path);
                 self.wrote(&path);
                 if self.project.path.as_ref() != Some(&path) {

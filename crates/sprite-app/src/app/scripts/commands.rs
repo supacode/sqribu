@@ -253,7 +253,7 @@ const MOST: usize = 10_000;
 
 impl Given {
     /// Takes it out of Lua, as that can't be used while a command is run.
-    fn of(value: Value, lua: &Lua, depth: usize) -> mlua::Result<Option<Self>> {
+    fn of(value: Value, depth: usize) -> mlua::Result<Option<Self>> {
         Ok(Some(match value {
             Value::Boolean(flag) => Self::Flag(flag),
             Value::Integer(number) => Self::Number(number as f64),
@@ -268,7 +268,7 @@ impl Given {
                 for pair in table.pairs::<Value, Value>().take(MOST) {
                     let (name, value) = pair?;
                     let name = name.as_string().map(|name| name.to_string_lossy());
-                    parts.extend(Self::of(value, lua, depth + 1)?.map(|value| (name, value)));
+                    parts.extend(Self::of(value, depth + 1)?.map(|value| (name, value)));
                 }
                 Self::Table(parts)
             }
@@ -328,9 +328,9 @@ pub(super) struct Params {
 }
 
 impl Params {
-    fn of(value: Value, lua: &Lua) -> mlua::Result<Self> {
+    fn of(value: Value) -> mlua::Result<Self> {
         let window = host::with(|app| Ok(!app.scripts.headless))?;
-        let given = match Given::of(value, lua, 0)? {
+        let given = match Given::of(value, 0)? {
             Some(Given::Table(parts)) => parts.into_iter().filter_map(|(name, value)| Some((name?, value))).collect(),
             _ => Vec::new(),
         };
@@ -491,11 +491,41 @@ impl App {
     }
 }
 
+/// What scripts call a command of the app, if they know it.
+pub(super) fn name_of(command: Command) -> Option<&'static str> {
+    // Those that do more for scripts than for the user.
+    let others = [
+        (Command::Save, "SaveFile"),
+        (Command::SaveAs, "SaveFileAs"),
+        (Command::CloseTab, "CloseFile"),
+        (Command::CloseAllTabs, "CloseAllFiles"),
+        (Command::New, "NewFile"),
+        (Command::Open, "OpenFile"),
+        (Command::Undo, "Undo"),
+        (Command::Cut, "Cut"),
+        (Command::Copy, "Copy"),
+        (Command::CopyMerged, "CopyMerged"),
+        (Command::Paste, "Paste"),
+        (Command::Clear, "Clear"),
+        (Command::ResizeSprite, "SpriteSize"),
+        (Command::ResizeCanvas, "CanvasSize"),
+        (Command::CropToSelection, "CropSprite"),
+        (Command::NewLayer, "NewLayer"),
+        (Command::NewFrame, "NewFrame"),
+        (Command::Quit, "Exit"),
+    ];
+    let own = COMMANDS.iter().filter_map(|(name, does)| match does {
+        Is(other) | Shows(other) => Some((*other, *name)),
+        _ => None,
+    });
+    others.into_iter().chain(own).find(|(other, _)| *other == command).map(|(_, name)| name)
+}
+
 pub(super) fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
     host.set("has_command", lua.create_function(|_, name: String| Ok(find(&name).is_some()))?)?;
     host.set("can_command", lua.create_function(|_, name: String| host::with(|app| Ok(app.can_do(&name))))?)?;
     host.set("run_command", lua.create_function(|lua, (name, params): (String, Value)| {
-        let params = Params::of(params, lua)?;
+        let params = Params::of(params)?;
         let (worked, request) = host::with(|app| Ok(app.do_for_script(&name, &params)))?;
         let request = request.map_or(Ok(Value::Nil), |request| lua.create_userdata(request).map(Value::UserData))?;
         Ok(MultiValue::from_vec(vec![Value::Boolean(worked), request]))

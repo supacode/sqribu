@@ -8,6 +8,7 @@ use super::{
     host,
     brushes::{self, Brush},
     editor::{EditorRef, Window},
+    events::{About, EventsRef},
     images::ImageRef,
     looks::Theme,
     parts::{CelRef, LayerRef, SpriteRef, error, or_nil},
@@ -151,6 +152,7 @@ impl UserData for AppObject {
         }
         fields.add_field_method_get("editor", |lua, _| or_nil(lua, host::with(|app| Ok(EditorRef::active(app)))?));
         fields.add_field_method_get("window", |lua, _| or_nil(lua, host::with(|app| Ok((!app.scripts.headless).then_some(Window)))?));
+        fields.add_field_method_get("events", |_, _| Ok(EventsRef(About::App)));
         fields.add_field_method_get("preferences", |_, _| Ok(Section::ALL));
         fields.add_field_method_get("isUIAvailable", |_, _| host::with(|app| Ok(!app.scripts.headless)));
         fields.add_field_method_get("theme", |_, _| Ok(Theme));

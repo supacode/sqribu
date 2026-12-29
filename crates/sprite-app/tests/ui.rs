@@ -7723,6 +7723,31 @@ fn scripts_ask_for_a_point() {
 }
 
 #[test]
+fn scripts_hear_of_what_the_user_does() {
+    let mut harness = harness();
+    stroke(&mut harness, (1, 1), (1, 1));
+    let source = "app.sprite.events:on('change', function(ev) print(ev.fromUndo and 'undone' or 'drawn') end)
+        app.events:on('beforecommand', function(ev) if ev.name == 'Redo' then print('no') ev.stopPropagation() end end)
+        app.events:on('aftercommand', function(ev) print('did ' .. ev.name) end)";
+    harness.state_mut().as_mut().unwrap().run_lua(source);
+    harness.run();
+    stroke(&mut harness, (3, 30), (9, 30));
+    harness.run();
+    // One stroke is one change.
+    assert_eq!(harness.get_all_by_label("drawn").count(), 1);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    harness.run();
+    harness.get_by_label("undone");
+    harness.get_by_label("did Undo");
+    assert_eq!(app(&harness).document().active_cel().get(3, 30), Some(TRANSPARENT));
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    harness.run();
+    harness.get_by_label("no");
+    assert!(harness.query_by_label("did Redo").is_none());
+    assert_eq!(app(&harness).document().active_cel().get(3, 30), Some(TRANSPARENT));
+}
+
+#[test]
 fn scripts_print_to_the_console() {
     let mut harness = harness();
     let save = |harness: &mut Harness<'_, Option<App>>, name: &str| {

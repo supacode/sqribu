@@ -7,6 +7,7 @@ use super::{
     super::palettes::read_palette,
     cels::{image_for, unit_at},
     color_space::ColorSpace,
+    events::{About, EventsRef},
     frames::FrameRef,
     geometry::{Point, Rectangle, Size},
     host,
@@ -239,6 +240,7 @@ impl UserData for SpriteRef {
             host::with(|app| Ok((0..app.project_count()).any(|place| app.project_at(place).id() == this.0)))
         });
         fields.add_field_method_get("id", |_, this| this.with(|project| Ok(project.id())));
+        fields.add_field_method_get("events", |_, this| Ok(EventsRef(About::Sprite(this.0))));
         fields.add_field_method_get("filename", |_, this| {
             this.with(|project| Ok(project.path.as_ref().map_or(project.name.clone(), |path| path.to_string_lossy().into_owned())))
         });

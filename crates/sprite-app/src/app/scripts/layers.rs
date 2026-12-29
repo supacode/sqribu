@@ -4,6 +4,7 @@ use mlua::{MetaMethod, UserData, UserDataFields, UserDataMethods, Value};
 use sprite_core::{BlendMode, LayerFlag, LayerKind, Sprite};
 
 use super::{
+    host,
     ids::Uuid,
     notes,
     parts::{CelRef, LayerRef, SpriteRef, error, is_same, or_nil},
@@ -118,6 +119,12 @@ impl LayerRef {
     fn set_flag(self, flag: LayerFlag, on: bool) -> mlua::Result<()> {
         self.doc(|doc, layer| {
             doc.set_layer_flag(layer, flag, on);
+            Ok(())
+        })?;
+        host::with(|app| {
+            if flag == LayerFlag::Visible {
+                app.scripts.heard.set_visible(self);
+            }
             Ok(())
         })
     }

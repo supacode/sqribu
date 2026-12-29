@@ -23,7 +23,7 @@ fn packed(tile: Tile) -> u32 {
     u32::from(tile.index) | flag(tile.flip_x, FLIP_X) | flag(tile.flip_y, FLIP_Y) | flag(tile.swap_axes, SWAP_AXES)
 }
 
-fn unpacked(value: &Value) -> Tile {
+pub(super) fn unpacked(value: &Value) -> Tile {
     let number = match value {
         Value::Integer(number) => *number as u32,
         // Such as with a calculation that was not in whole numbers.
