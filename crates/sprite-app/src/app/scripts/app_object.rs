@@ -6,6 +6,7 @@ use super::{
     super::{App, Command},
     color::Color,
     host,
+    brushes::{self, Brush},
     images::ImageRef,
     looks::{AppWindow, Theme},
     parts::{CelRef, LayerRef, SpriteRef, error, or_nil},
@@ -13,6 +14,7 @@ use super::{
     site::Site,
     tips,
     values::{List, frame_place, text, thing},
+    tools::{self, ToolRef},
 };
 
 /// What `app` is made of. Values that are not from here can be added to it, which
@@ -123,6 +125,28 @@ impl UserData for AppObject {
                 })
             });
         }
+        for name in ["tool", "activeTool"] {
+            fields.add_field_method_get(name, |_, _| host::with(|app| Ok(ToolRef(app.tool))));
+            fields.add_field_method_set(name, |_, _, to: Value| {
+                let tool = ToolRef::of(&to);
+                host::with(|app| {
+                    if let Some(ToolRef(tool)) = tool {
+                        (app.tool, app.brushes.taking) = (tool, false);
+                    }
+                    Ok(())
+                })
+            });
+        }
+        for name in ["brush", "activeBrush"] {
+            fields.add_field_method_get(name, |_, _| brushes::active());
+            fields.add_field_method_set(name, |lua, _, to: Value| {
+                let brush = Brush::of(&to, lua)?;
+                host::with(|app| {
+                    brush.choose(app);
+                    Ok(())
+                })
+            });
+        }
         fields.add_field_method_get("isUIAvailable", |_, _| host::with(|app| Ok(!app.scripts.headless)));
         fields.add_field_method_get("theme", |_, _| Ok(Theme));
         // Dialogs have the same units as the interface, whatever its scale.
@@ -134,6 +158,7 @@ impl UserData for AppObject {
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_function("useTool", |lua, options: Value| tools::use_tool(&options, lua));
         methods.add_function("undo", |_, ()| {
             host::with(|app| {
                 app.project.doc.undo();

@@ -34,14 +34,23 @@ impl SpraySettings {
     pub(super) fn start(&mut self) {
         self.spray.start();
     }
+
+    /// Where drops land in the longest time that counts at once.
+    pub(super) fn drops(&mut self, from: (i32, i32), to: (i32, i32)) -> Vec<(i32, i32)> {
+        self.drops_in(from, to, MAX_TIME)
+    }
+
+    fn drops_in(&mut self, from: (i32, i32), to: (i32, i32), time: f32) -> Vec<(i32, i32)> {
+        let Self { radius, rate, spray } = self;
+        let per_second = DROPS * (*radius * *radius) as f32 * *rate as f32 / 100.0;
+        spray.drops(from, to, *radius, per_second * time.min(MAX_TIME))
+    }
 }
 
 impl App {
     /// Sprays while the pointer goes from one position to another, or stays.
     pub(super) fn spray_along(&mut self, from: (i32, i32), to: (i32, i32), pixel: Pixel, time: f32) {
-        let SpraySettings { radius, rate, spray } = &mut self.spray;
-        let per_second = DROPS * (*radius * *radius) as f32 * *rate as f32 / 100.0;
-        for (x, y) in spray.drops(from, to, *radius, per_second * time.min(MAX_TIME)) {
+        for (x, y) in self.spray.drops_in(from, to, time) {
             self.project.doc.stamp(x, y, self.brush_size, pixel);
         }
     }

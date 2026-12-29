@@ -14,9 +14,9 @@ use crate::widgets::{choices, icon_button, switch_row, toggle_button, tolerance_
 /// How the tool works.
 #[derive(Default)]
 pub(super) struct GradientOptions {
-    kind: GradientKind,
-    dither: Option<u32>,
-    fill: FillOptions,
+    pub(super) kind: GradientKind,
+    pub(super) dither: Option<u32>,
+    pub(super) fill: FillOptions,
 }
 
 /// A gradient being drawn. It is drawn anew whenever the pointer moves.

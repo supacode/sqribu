@@ -140,6 +140,8 @@ pub struct Document {
     pub(crate) merge: Option<Merge>,
     /// Whether drawing on a tilemap places tiles rather than changing them.
     pub(crate) tile_mode: bool,
+    /// Whether hidden and locked layers can be drawn on.
+    draws_anywhere: bool,
     pub(crate) brush: Turned,
     /// Used instead of the brush.
     pub(crate) image_brush: Option<ImageBrush>,
@@ -218,6 +220,7 @@ impl Document {
             current: Vec::new(),
             merge: None,
             tile_mode: false,
+            draws_anywhere: false,
             brush: Turned::default(),
             image_brush: None,
             painting: None,
@@ -270,7 +273,14 @@ impl Document {
 
     pub fn can_draw(&self) -> bool {
         let State { sprite, layer, .. } = &self.state;
-        sprite.layers[*layer].is_artwork() && sprite.is_visible(*layer) && !sprite.is_locked(*layer)
+        sprite.layers[*layer].is_artwork()
+            && (self.draws_anywhere || sprite.is_visible(*layer) && !sprite.is_locked(*layer))
+    }
+
+    /// Lets hidden and locked layers be drawn on as well, for scripts.
+    pub fn set_draws_anywhere(&mut self, anywhere: bool) {
+        self.commit();
+        self.draws_anywhere = anywhere;
     }
 
     /// The tileset of the active layer, if that is a tilemap.
@@ -2094,6 +2104,10 @@ mod tests {
         doc.toggle_layer_visible(0);
         doc.stamp(0, 0, 1, RED);
         assert!(doc.active_cel().is_blank());
+        doc.toggle_layer_locked(0);
+        doc.set_draws_anywhere(true);
+        doc.stamp(0, 0, 1, RED);
+        assert_eq!(doc.active_cel().get(0, 0), Some(RED));
     }
 
     #[test]

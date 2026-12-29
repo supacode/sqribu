@@ -8,6 +8,7 @@
 
 mod app_object;
 mod app_parts;
+mod brushes;
 mod cels;
 mod color;
 mod color_space;
@@ -27,6 +28,7 @@ mod notes;
 mod palettes;
 mod parts;
 mod picture;
+mod pictures;
 mod pixel_color;
 mod ranges;
 mod saving;
@@ -40,6 +42,7 @@ mod tags;
 mod tilesets;
 mod timers;
 mod tips;
+mod tools;
 mod values;
 
 use std::{
@@ -196,6 +199,11 @@ impl Scripts {
         self.groups.iter().any(|(other, _)| *other == project)
     }
 
+    /// Whether a script has begun and not ended.
+    fn is_running(&self) -> bool {
+        self.busy.is_some() || !self.asking.is_empty()
+    }
+
     /// Whether a script is in the middle of something or asks something.
     fn needs_dialog(&self) -> bool {
         // While it waits for a dialog of the app or the clipboard there is nothing to show.
@@ -296,6 +304,7 @@ fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
         _ => Ok(None),
     })?)?;
     host.set("alert", lua.create_function(|_, options: Value| alert(&options))?)?;
+    brushes::install(&lua)?;
     commands::install(&lua, &host)?;
     lua.load(include_str!("scripts/prelude.lua")).set_name("=prelude").call::<()>(&host)?;
     dialogs::install(&lua, &host)?;
@@ -381,7 +390,7 @@ impl App {
         let start = { start }();
         match start {
             Ok(run) => {
-                self.scripts.copied &= self.scripts.needs_dialog();
+                self.scripts.copied &= self.scripts.is_running();
                 self.scripts.ready.push_back(run);
             }
             Err(error) => self.script_failed(&error),
@@ -694,7 +703,7 @@ pub(super) mod tests {
     pub(in crate::app::scripts) fn follow(app: &mut App) -> usize {
         for frames in 1.. {
             app.follow_scripts(&app.ctx.clone());
-            if !app.scripts.needs_dialog() && app.scripts.ready.is_empty() {
+            if !app.scripts.is_running() && app.scripts.ready.is_empty() {
                 return frames;
             }
             assert!(frames < 1000);
@@ -741,7 +750,7 @@ pub(super) mod tests {
         app.close_script_dialog();
         app.follow_scripts(&app.ctx.clone());
         assert_eq!(app.scripts.lines.back().unwrap().text, "2");
-        assert!(!app.scripts.needs_dialog() && app.scripts.lines.len() == 2);
+        assert!(!app.scripts.is_running() && app.scripts.lines.len() == 2);
         // Without a window there is nobody to ask.
         assert_eq!(ran("print(app.alert('x'))").1, "");
     }

@@ -286,15 +286,24 @@ impl Document {
     /// up to `tolerance` difference in each channel. `connected` leaves out
     /// those that cannot be reached from there.
     pub fn similar(&self, at: (i32, i32), tolerance: u8, connected: bool) -> Option<Selection> {
-        let options = FillOptions {
-            tolerance,
-            connected,
-            ..FillOptions::default()
-        };
+        self.similar_by(at, &FillOptions { tolerance, connected, ..FillOptions::default() })
+    }
+
+    /// The same with all options that filling has. What is selected does not
+    /// matter.
+    pub fn similar_by(&self, at: (i32, i32), options: &FillOptions) -> Option<Selection> {
         let sprite = self.sprite();
-        let look = |pixel| if self.places_tiles() { pixel } else { sprite.resolve(pixel) };
         let at = self.wrap(at);
-        let cells = self.matching(at, &options, |x, y| self.read(x, y).map(look))?;
+        let pixels = !self.places_tiles();
+        let limit = (options.stop_at_grid && pixels).then(|| self.layer_grid().cell_bounds(at));
+        let inside = |x, y| limit.is_none_or(|cell| cell.contains(x, y));
+        let cells = if options.all_layers && pixels {
+            let image = sprite.flatten(self.active_frame());
+            self.matching(at, options, |x, y| image.get(x, y).filter(|_| inside(x, y)))?
+        } else {
+            let look = |pixel| if pixels { sprite.resolve(pixel) } else { pixel };
+            self.matching(at, options, |x, y| self.read(x, y).filter(|_| inside(x, y)).map(look))?
+        };
         Some(cells.scaled(self.cell_size()))
     }
 
@@ -885,6 +894,15 @@ mod tests {
         assert_eq!(count((3, 3), 5, false), Some(9));
         assert_eq!(count((3, 3), 5, true), Some(8));
         assert_eq!(count((8, 0), 0, true), None);
+
+        doc.set_grid(crate::Grid { x: 0, y: 0, width: 4, height: 4 });
+        doc.select(doc.rectangle((0, 0), (0, 0)));
+        let count = |options| doc.similar_by((5, 5), &options).map(|s| s.pixels().count());
+        let options = FillOptions { stop_at_grid: true, ..FillOptions::default() };
+        assert_eq!(count(options), Some(15));
+        doc.add_layer();
+        let count = |options| doc.similar_by((5, 5), &options).map(|s| s.pixels().count());
+        assert_eq!((count(options), count(FillOptions { all_layers: true, ..options })), (Some(16), Some(15)));
     }
 
     #[test]
