@@ -85,7 +85,8 @@ often they are made, and turns them off.
   small map of the window to choose a place on, arrows to reorder tabs, and a
   button to hide the section; the View menu brings it back, and File → Undo History the
   History section. The layout is
-  remembered; View → Reset Layout brings back the original one.
+  remembered. View → Layouts keeps others under a name to switch between, turns the left and
+  right side around, and has Reset Layout for the original one.
 - **Interface size**: File → Settings makes everything smaller or larger, from 75% to 300%,
   as far as the screen has room for it. Dialogs that are too high for the window scroll.
 - **Menus**: on macOS they are those of the system, at the top of the screen.

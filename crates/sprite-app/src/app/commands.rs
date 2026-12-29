@@ -302,6 +302,12 @@ pub(super) enum Command {
     ToggleSection(Section),
     /// Undoes or redoes until so many steps are left.
     GoToStep(usize),
+    /// One that has a name, by its place.
+    UseLayout(usize),
+    SaveLayout,
+    DeleteLayout,
+    /// Puts what is on the left to the right.
+    MirrorLayout,
     ResetLayout,
     ToggleLightMode,
     Shortcuts,
@@ -913,6 +919,10 @@ impl Command {
             Self::SelectionAsGrid => "Use Selection as Grid",
             Self::GoToStep(_) => "Go to Step",
             Self::ToggleSection(section) => section.title(),
+            Self::UseLayout(_) => "Use Layout",
+            Self::SaveLayout => "Save Layout…",
+            Self::DeleteLayout => "Delete Layout…",
+            Self::MirrorLayout => "Mirror Layout",
             Self::ResetLayout => "Reset Layout",
             Self::ToggleLightMode => "Light Mode",
             Self::Shortcuts => "Keyboard Shortcuts",
@@ -1135,7 +1145,10 @@ impl Command {
             Self::SelectionAsGrid => icon::SELECTION,
             Self::GoToStep(_) => icon::CLOCK_COUNTER_CLOCKWISE,
             Self::ToggleSection(section) => section.icon(),
-            Self::ResetLayout => icon::LAYOUT,
+            Self::UseLayout(_) | Self::ResetLayout => icon::LAYOUT,
+            Self::SaveLayout => icon::BOOKMARK_SIMPLE,
+            Self::DeleteLayout => icon::TRASH,
+            Self::MirrorLayout => icon::ARROWS_LEFT_RIGHT,
             Self::ToggleLightMode => icon::SUN,
             Self::Shortcuts => icon::KEYBOARD,
         }
@@ -1361,6 +1374,7 @@ impl App {
             Command::RecoverWork => self.can_recover(),
             Command::ReopenTab => self.can_reopen_tab(),
             Command::RepeatExport => self.project.last_export.is_some(),
+            Command::DeleteLayout => self.has_named_layout(),
             Command::ExportTileset => !sprite.tilesets().is_empty(),
             Command::Undo => {
                 doc.can_undo() || self.project.corners.is_some() || self.project.typing.is_some()

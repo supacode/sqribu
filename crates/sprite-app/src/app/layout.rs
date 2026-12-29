@@ -18,7 +18,9 @@ use serde::{Deserialize, Serialize};
 use super::{App, theme};
 use crate::widgets::paint_icon;
 
+mod named;
 mod picker;
+pub(super) use named::Layouts;
 use picker::SectionAction;
 
 const GUTTER: f32 = theme::GUTTER;
