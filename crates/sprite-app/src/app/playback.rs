@@ -9,7 +9,7 @@ use eframe::egui::{
 use serde::{Deserialize, Serialize};
 use sprite_core::{Direction, Playing, Sprite};
 
-use super::{App, Command, Dialog, dialog_buttons, enter_pressed, menu::Menu, theme};
+use super::{App, Command, Dialog, dialog_buttons, enter_pressed, menu::Menu, theme, timeline_settings::TimelineSettings};
 
 /// How fast it can play, in percent.
 pub(super) const SPEEDS: [u16; 6] = [25, 50, 100, 150, 200, 300];
@@ -208,7 +208,7 @@ impl App {
 
     pub(super) fn ask_for_frame(&mut self) {
         self.project.playback = None;
-        let text = (self.project.doc.active_frame() + 1).to_string();
+        let text = self.frame_number(self.project.doc.active_frame()).to_string();
         self.dialog = Some(Dialog::GoToFrame(FrameField { text, focus: true }));
     }
 
@@ -230,11 +230,11 @@ impl App {
             output.state.cursor.set_char_range(Some(all));
             output.state.store(ui.ctx(), id);
         }
-        let found = find_frame(sprite, &about.text);
+        let found = find_frame(sprite, &about.text, self.timeline_settings);
         ui.add_space(4.0);
         let count = sprite.frames().len();
         let note = match found {
-            Some(frame) => format!("Frame {} of {count}", frame + 1),
+            Some(frame) => format!("Frame {} of {}", self.frame_number(frame), self.frame_number(count - 1)),
             None if tagged => format!("There are {count} frames, and no tag with that name."),
             None => format!("There are {count} frames."),
         };
@@ -249,15 +249,15 @@ impl App {
     }
 }
 
-/// The frame that is meant by a number, counting from one, or by the name of a
-/// tag or a part of it. Numbers that are too high mean the last one.
-fn find_frame(sprite: &Sprite, text: &str) -> Option<usize> {
+/// The frame that is meant by its number, or by the name of a tag or a part of
+/// it. Numbers that are too high mean the last one.
+fn find_frame(sprite: &Sprite, text: &str, numbers: TimelineSettings) -> Option<usize> {
     let text = text.trim().to_lowercase();
     if text.is_empty() {
         return None;
     }
     if let Ok(number) = text.parse::<usize>() {
-        return Some(number.clamp(1, sprite.frames().len()) - 1);
+        return Some(numbers.frame(number).min(sprite.frames().len() - 1));
     }
     let named = |fits: &dyn Fn(&str) -> bool| {
         sprite.tags().iter().find(|tag| fits(&tag.name.to_lowercase())).map(|tag| tag.from)

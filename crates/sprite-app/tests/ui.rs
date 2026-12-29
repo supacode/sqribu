@@ -2477,6 +2477,45 @@ fn one_duration_for_the_selected_frames() {
 }
 
 #[test]
+fn frames_can_be_counted_from_zero() {
+    let mut harness = harness();
+    for _ in 0..2 {
+        press(&mut harness, Modifiers::ALT, Key::N);
+    }
+    click(&mut harness, "Timeline settings");
+    type_into(&mut harness, Role::SpinButton, "Number of the first frame", "0");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    shot(&mut harness, "timeline-settings.png");
+    close_popup(&mut harness);
+    // Everywhere.
+    harness.get_by_label("2 / 2");
+    harness.get_by_label("Frame 2 of 2");
+    click(&mut harness, "Frame 0");
+    assert_eq!(app(&harness).document().active_frame(), 0);
+    harness.get_by_role_and_label(Role::Cell, "Layer 1, frame 0");
+    press(&mut harness, Modifiers::ALT, Key::G);
+    harness.event(Event::Text("1".to_owned()));
+    harness.run();
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(app(&harness).document().active_frame(), 1);
+    click(&mut harness, "New tag");
+    let field = |label| harness.get_by_role_and_label(Role::SpinButton, label).value();
+    assert_eq!((field("From frame").as_deref(), field("To frame").as_deref()), (Some("1"), Some("1")));
+    type_into(&mut harness, Role::SpinButton, "From frame", "0");
+    click(&mut harness, "Create");
+    let tag = app(&harness).document().sprite().tags()[0].clone();
+    assert_eq!((tag.from, tag.to), (0, 1));
+
+    // The next run counts the same way.
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut second = self::harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    press(&mut second, Modifiers::ALT, Key::N);
+    second.get_by_label("Frame 1 of 1");
+}
+
+#[test]
 fn dragging_several_frames() {
     let mut harness = harness();
     numbered_frames(&mut harness, 5);

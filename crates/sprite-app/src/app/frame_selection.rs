@@ -183,7 +183,7 @@ impl App {
         let bottom = strip.shown.bottom();
         let rect = Rect::from_min_max(pos2(left(from), bottom - 6.0), pos2(left(to + 1) - strip.gap, bottom));
         let response = ui.interact(rect, ui.scope_id().with("loop"), Sense::click());
-        let label = format!("Loop of frames {}–{}", from + 1, to + 1);
+        let label = format!("Loop of frames {}–{}", self.frame_number(from), self.frame_number(to));
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
         let color = if response.hovered() { theme::colors().text } else { theme::colors().muted };
         let line = Rect::from_center_size(rect.center(), vec2(rect.width(), 3.0));

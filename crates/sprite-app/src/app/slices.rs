@@ -404,7 +404,7 @@ impl App {
 
         if self.project.doc.sprite().frames().len() > 1 {
             ui.add_space(4.0);
-            let text = format!("Set on frame {}, lasts until changed.", key.frame + 1);
+            let text = format!("Set on frame {}, lasts until changed.", self.frame_number(key.frame));
             ui.colored_label(theme::colors().muted, text);
             let button = egui::Button::new("Change from this frame on");
             if ui

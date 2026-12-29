@@ -101,11 +101,10 @@ impl App {
     }
 
     pub(super) fn timeline(&mut self, ui: &mut Ui) {
-        let frame = self.project.doc.active_frame();
         let count = self.project.doc.sprite().frames().len();
         let several = count > 1;
         // Side by side if there is room for both groups of buttons.
-        let wide = ui.available_width() > 396.0;
+        let wide = ui.available_width() > 428.0;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             let hint = self.hint(ui.ctx(), Command::PreviousFrame);
@@ -130,10 +129,11 @@ impl App {
                 self.step_frame(true);
             }
             // The buttons on the right need this much; the tiles have numbers too.
-            if ui.available_width() > 344.0 {
+            if ui.available_width() > 376.0 {
                 ui.add_space(6.0);
-                ui.colored_label(theme::colors().muted, format!("{} / {count}", frame + 1));
+                ui.colored_label(theme::colors().muted, self.frame_of_all(" / "));
             }
+            self.timeline_settings_button(ui);
 
             if wide {
                 let layout = Layout::right_to_left(Align::Center);
@@ -253,7 +253,7 @@ impl App {
             ui.allocate_exact_size(vec2(TILE, TILE + 16.0), Sense::click_and_drag());
         let active = frame == self.project.doc.active_frame();
         let selected = self.is_frame_selected(frame);
-        let label = format!("Frame {}", frame + 1);
+        let label = format!("Frame {}", self.frame_number(frame));
         response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, selected, &label));
         let number = rect.with_min_y(rect.top() + TILE);
         self.click_frame(ui, &response, frame, number);
@@ -302,7 +302,7 @@ impl App {
         painter.text(
             pos2(rect.center().x, rect.bottom()),
             Align2::CENTER_BOTTOM,
-            frame + 1,
+            self.frame_number(frame),
             FontId::proportional(11.0),
             if selected { theme::colors().text } else { theme::colors().muted },
         );

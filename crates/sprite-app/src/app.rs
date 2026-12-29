@@ -60,6 +60,7 @@ mod text;
 mod tiled;
 mod tiles;
 mod timeline;
+mod timeline_settings;
 mod user_data;
 mod viewer;
 
@@ -96,6 +97,7 @@ use layers::Rename;
 use layout::{Layout, Moving, Resizing, Section};
 use menus::Opening;
 use onion::Onion;
+use timeline_settings::TimelineSettings;
 use outside::{Known, Outside};
 use palettes::{OwnPreset, PaletteChoice};
 use swatches::{SwatchSize, Swatches};
@@ -145,6 +147,7 @@ const LIGHT_KEY: &str = "light mode";
 /// Whether right-clicking the canvas and the palette opens menus.
 const RIGHT_CLICK_KEY: &str = "right-click menus";
 const ONION_KEY: &str = "onion skin";
+const TIMELINE_KEY: &str = "timeline";
 const PLAYBACK_KEY: &str = "playback";
 const VIEWER_KEY: &str = "preview";
 const DIMMING_KEY: &str = "dim other layers";
@@ -533,6 +536,7 @@ pub struct App {
     /// Whether the move tool goes to the layer that is clicked.
     auto_select: bool,
     onion: Onion,
+    timeline_settings: TimelineSettings,
     playback: PlaybackSettings,
     /// The same for the preview.
     viewer: ViewerSettings,
@@ -650,6 +654,7 @@ impl App {
             used_effects: Vec::new(),
             auto_select: false,
             onion: Onion::default(),
+            timeline_settings: TimelineSettings::default(),
             playback: PlaybackSettings::default(),
             viewer: ViewerSettings::default(),
             only_canvas: None,
@@ -712,6 +717,9 @@ impl App {
         }
         if let Some(onion) = eframe::get_value(storage, ONION_KEY) {
             self.onion = onion;
+        }
+        if let Some(settings) = eframe::get_value(storage, TIMELINE_KEY) {
+            self.timeline_settings = settings;
         }
         if let Some(playback) = eframe::get_value(storage, PLAYBACK_KEY) {
             self.playback = playback;
@@ -1303,7 +1311,7 @@ impl App {
         let mut facts = vec![
             format!("{} × {} px", sprite.width(), sprite.height()),
             color.to_owned(),
-            format!("Frame {} of {}", doc.active_frame() + 1, sprite.frames().len()),
+            format!("Frame {}", self.frame_of_all(" of ")),
         ];
         // These come and go, so they are last.
         if let Some(selection) = doc.selection() {
@@ -2571,6 +2579,7 @@ impl eframe::App for App {
         eframe::set_value(storage, LIGHT_KEY, &theme::is_light());
         eframe::set_value(storage, RIGHT_CLICK_KEY, &self.right_click_menus);
         eframe::set_value(storage, ONION_KEY, &self.onion);
+        eframe::set_value(storage, TIMELINE_KEY, &self.timeline_settings);
         eframe::set_value(storage, PLAYBACK_KEY, &self.playback);
         eframe::set_value(storage, VIEWER_KEY, &self.viewer);
         eframe::set_value(storage, DIMMING_KEY, &self.dimming);
