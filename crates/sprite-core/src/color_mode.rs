@@ -6,7 +6,7 @@ use std::{
 };
 
 use crate::{
-    Color, Conversion, Image, LayerKind, Pixel, Sprite, TRANSPARENT, dithering::Converter, frame_palettes::Colors,
+    Color, Conversion, Image, LayerKind, Pixel, Sprite, TRANSPARENT, background::solid, dithering::Converter, frame_palettes::Colors,
 };
 
 /// Most palette entries an indexed sprite can use.
@@ -19,8 +19,9 @@ pub enum ColorMode {
     /// Only grays, see [`crate::gray`].
     Gray,
     Indexed {
-        /// The palette entry that stands for "nothing here". Pixels never use
-        /// it: empty ones are [`TRANSPARENT`].
+        /// The palette entry that stands for "nothing here". Pixels do not use
+        /// it: empty ones are [`TRANSPARENT`]. Only the background can, where
+        /// nothing is empty.
         transparent: u8,
     },
 }
@@ -55,9 +56,9 @@ impl Sprite {
         match self.color_mode {
             ColorMode::Rgb | ColorMode::Gray => pixel,
             ColorMode::Indexed { .. } if pixel[3] == 0 => TRANSPARENT,
-            ColorMode::Indexed { .. } => {
-                let color = palette.get(usize::from(pixel[0]));
-                color.copied().unwrap_or([0, 0, 0, 255])
+            ColorMode::Indexed { transparent } => {
+                let color = palette.get(usize::from(pixel[0])).copied().unwrap_or([0, 0, 0, 255]);
+                if pixel[0] == transparent { solid(color) } else { color }
             }
         }
     }
@@ -284,6 +285,18 @@ impl Sprite {
             return;
         }
         let used = self.uses_entry(index);
+        if self.uses_entry(old.into()) {
+            // The background still needs it.
+            let own = self.palette.get(usize::from(old)).copied();
+            if let Some(color) = own.filter(|color| color[3] != 255) {
+                Arc::make_mut(&mut self.palette)[usize::from(old)] = solid(color);
+            }
+            for other in self.other_palettes_mut() {
+                if let Some(color) = other.palette.get(usize::from(old)).copied().filter(|color| color[3] != 255) {
+                    Arc::make_mut(&mut other.palette)[usize::from(old)] = solid(color);
+                }
+            }
+        }
         let mut former = self.all_former_colors();
         if let Some(color) = former.get_mut(usize::from(old)) {
             // Nothing was drawn with it so far.
@@ -313,6 +326,7 @@ impl Sprite {
             *i != index && self.palette[*i] == color && former[*i] == former[index] && self.other_palettes().all(same)
         };
         let same = (0..self.palette.len().min(MAX_INDEXED)).find(alike);
+        let trades = same.is_none() && usize::from(old) < self.palette.len();
         let new = same.unwrap_or_else(|| {
             let mut palette = self.palette.to_vec();
             let place = if usize::from(old) < palette.len() { usize::from(old) } else { palette.len() };
@@ -341,7 +355,13 @@ impl Sprite {
         });
         self.keep_former(former);
         let new = index_pixel(new as u8);
-        self.map_pixels(|pixel| if pixel[3] != 0 && usize::from(pixel[0]) == index { new } else { pixel });
+        self.map_pixels(|pixel| match usize::from(pixel[0]) {
+            _ if pixel[3] == 0 => pixel,
+            place if place == index => new,
+            // Only on the background.
+            place if place == usize::from(old) && trades => index_pixel(index as u8),
+            _ => pixel,
+        });
     }
 
     /// Switches to plain colours, which changes nothing visible.

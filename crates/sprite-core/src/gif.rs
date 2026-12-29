@@ -249,9 +249,15 @@ fn shared_table(sprite: &Sprite, frames: &[usize], background: Option<Color>) ->
     if let ColorMode::Indexed { transparent } = sprite.color_mode
         && frames.iter().all(|frame| sprite.palette_of(*frame) == palette)
     {
-        let known: HashSet<Color> = palette.iter().copied().collect();
+        let others = palette.iter().enumerate().filter(|(index, _)| *index != usize::from(transparent));
+        let mut known: HashSet<Color> = others.map(|(_, color)| *color).collect();
         if seen.is_subset(&known) {
             return Some(Table::new(palette.to_vec(), Some(transparent)));
+        }
+        // A background can also have the entry that means transparent.
+        known.extend(palette.get(usize::from(transparent)));
+        if !see_through && seen.is_subset(&known) {
+            return Some(Table::new(palette.to_vec(), None));
         }
     }
     Some(Table::with_clear(colors))

@@ -280,7 +280,7 @@ impl Document {
             self.remember_before();
             let image = &brush.image;
             Box::new(Painting {
-                pixels: fit(&image.colors, image.indexed.as_ref(), self.sprite()),
+                pixels: fit(&image.colors, image.indexed.as_ref(), self.sprite(), Some(self.active_layer())),
                 brush,
                 start: None,
                 last: None,

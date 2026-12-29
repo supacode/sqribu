@@ -136,6 +136,13 @@ impl Sprite {
         (self.palette, self.former_colors) = (palette, None);
     }
 
+    /// Adds a color to the palette with a number.
+    pub(crate) fn extend_palette(&mut self, number: usize, color: Color) {
+        let current = number == self.palettes.current;
+        let palette = if current { &mut self.palette } else { &mut self.palettes.all[number].palette };
+        *palette = palette.iter().copied().chain([color]).collect();
+    }
+
     /// Exchanges the palette with a number, without its former colors.
     pub(crate) fn put_palette(&mut self, number: usize, palette: Arc<[Color]>) {
         if number == self.palettes.current {

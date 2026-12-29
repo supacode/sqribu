@@ -461,9 +461,6 @@ impl Loader {
         if raw.is_empty() {
             return Ok(());
         }
-        if background && self.depth == Depth::Indexed && raw.contains(&self.transparent_index) {
-            self.note("the transparent color on a background layer");
-        }
         let pixels = raw.chunks_exact(size).map(|bytes| {
             let pixel = self.pixel(bytes, background);
             if pixel[3] == 0 { TRANSPARENT } else { pixel }
@@ -762,36 +759,15 @@ impl Loader {
         }
     }
 
-    fn pixel(&mut self, bytes: &[u8], background: bool) -> Pixel {
+    fn pixel(&self, bytes: &[u8], background: bool) -> Pixel {
         match *bytes {
             [_, _, _, 0] | [_, 0] => TRANSPARENT,
             [r, g, b, a] => [r, g, b, a],
             [grey, alpha] => [grey, grey, grey, alpha],
             [index] if index != self.transparent_index => index_pixel(index),
-            [_] if background => index_pixel(self.solid_transparent_index()),
+            // The background has no holes, so there it is a color.
+            [index] if background => index_pixel(index),
             _ => TRANSPARENT,
-        }
-    }
-
-    /// In a background layer the transparent index shows its colour. Finds
-    /// another palette entry with that colour, adding one if possible.
-    fn solid_transparent_index(&mut self) -> u8 {
-        let hidden = usize::from(self.transparent_index);
-        let color = self.palette.get(hidden).copied().unwrap_or([0, 0, 0, 255]);
-        let others = || (0..self.palette.len().min(MAX_INDEXED)).filter(|i| *i != hidden);
-        let distance = |i: &usize| -> u32 {
-            let channels = self.palette[*i].iter().zip(color);
-            channels.map(|(a, b)| u32::from(a.abs_diff(b)).pow(2)).sum()
-        };
-        let closest = others().min_by_key(distance);
-        match closest {
-            Some(index) if distance(&index) == 0 => index as u8,
-            _ if (hidden + 1..MAX_INDEXED).contains(&self.palette.len()) => {
-                self.palette.push(color);
-                (self.palette.len() - 1) as u8
-            }
-            Some(index) => index as u8,
-            None => self.transparent_index.wrapping_add(1),
         }
     }
 
@@ -867,6 +843,7 @@ impl Loader {
             // It would change if it had to follow our rules.
             self.unsupported.insert("an unusual background layer");
             self.sprite.layers.iter_mut().for_each(|layer| layer.background = false);
+            self.sprite.settle_solid_index(&[]);
         }
 
         if self.sprite.layers.is_empty() {

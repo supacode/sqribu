@@ -49,7 +49,7 @@ impl Sprite {
     fn tiles_of(&self, tileset: usize, clip: &Clip, copied: Option<&CopiedTiles>) -> Vec<(Arc<Image>, UserData)> {
         let set = &self.tilesets[tileset];
         let (width, height) = (set.tile_width, set.tile_height);
-        let pixels = clip.pixels_for(self);
+        let pixels = clip.pixels_for(self, None);
         let grid = set.grid_size(pixels.width(), pixels.height());
         let cells = (0..grid.1).flat_map(|row| (0..grid.0).map(move |column| (column, row)));
         let tiles = cells.map(|(column, row)| {

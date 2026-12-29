@@ -986,7 +986,7 @@ impl App {
             };
         }
         let ink = if secondary { self.secondary } else { self.primary };
-        self.project.doc.sprite().pixel_for(ink.color, ink.index)
+        self.project.doc.pixel_for(ink.color, ink.index)
     }
 
     /// Where the sprite is on screen, in points.
