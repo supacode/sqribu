@@ -131,10 +131,14 @@ impl App {
         ] {
             self.item(menu, command);
         }
-        menu.separator();
+        let mut modify = Menu::default();
         for reshape in Reshape::ALL {
-            self.item(menu, Command::ReshapeSelection(reshape));
+            self.item(&mut modify, Command::ReshapeSelection(reshape));
         }
+        modify.separator();
+        self.item(&mut modify, Command::LoadSelection);
+        self.item(&mut modify, Command::SaveSelection);
+        menu.submenu(icon::SELECTION, "Modify Selection", modify);
         menu.separator();
         self.item(menu, Command::NewBrush);
         menu.separator();

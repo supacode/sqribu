@@ -68,6 +68,8 @@ pub(super) enum Command {
     Reselect,
     InvertSelection,
     ReshapeSelection(Reshape),
+    LoadSelection,
+    SaveSelection,
     SelectColorRange,
     /// All that is not transparent on the selected layers.
     SelectArtwork,
@@ -723,6 +725,8 @@ impl Command {
             Self::SavePreset => "Save as Preset…",
             Self::SaveDefaultPalette => "Save as Default Palette",
             Self::LoadDefaultPalette => "Load Default Palette",
+            Self::LoadSelection => "Load Selection…",
+            Self::SaveSelection => "Save Selection…",
             Self::LoadPalette => "Load Palette…",
             Self::SavePalette => "Save Palette…",
             Self::PaletteFromSprite => "Palette from Sprite…",
@@ -947,8 +951,8 @@ impl Command {
             Self::SavePreset => icon::BOOKMARK_SIMPLE,
             Self::SaveDefaultPalette => icon::PUSH_PIN,
             Self::LoadDefaultPalette => icon::ARROW_COUNTER_CLOCKWISE,
-            Self::LoadPalette => icon::FOLDER_OPEN,
-            Self::SavePalette => icon::FLOPPY_DISK,
+            Self::LoadPalette | Self::LoadSelection => icon::FOLDER_OPEN,
+            Self::SavePalette | Self::SaveSelection => icon::FLOPPY_DISK,
             Self::PaletteFromSprite => icon::IMAGE_SQUARE,
             Self::PaletteSize => icon::HASH_STRAIGHT,
             Self::CutColors => icon::SCISSORS,
@@ -1266,7 +1270,7 @@ impl App {
             Command::SpriteFromSelection => doc.can_make_sprite(),
             // Otherwise it would be no different.
             Command::DuplicateSprite { merged: true } => doc.can_flatten(false),
-            Command::Deselect | Command::ReshapeSelection(_) | Command::SelectionAsGrid => doc.selection().is_some(),
+            Command::Deselect | Command::ReshapeSelection(_) | Command::SaveSelection | Command::SelectionAsGrid => doc.selection().is_some(),
             Command::Reselect => doc.can_reselect(),
             Command::Nudge { .. } if self.tool == Tool::Move => doc.can_shift(&self.selected_cels()),
             Command::Nudge { .. } => {
