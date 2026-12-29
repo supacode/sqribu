@@ -82,6 +82,7 @@ impl App {
         self.item(menu, Command::OpenFolder);
         menu.submenu(icon::CLOCK_COUNTER_CLOCKWISE, "Open Recent", self.recent_menu());
         self.item(menu, Command::ReopenTab);
+        self.item(menu, Command::ImportSheet);
         menu.separator();
         self.item(menu, Command::Save);
         self.item(menu, Command::SaveAs);

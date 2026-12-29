@@ -586,7 +586,7 @@ impl App {
     }
 
     /// A drop-down list with a label above. Returns what was chosen just now.
-    fn list_field(
+    pub(super) fn list_field(
         &mut self,
         ui: &mut Ui,
         width: f32,
@@ -608,7 +608,7 @@ impl App {
     }
 }
 
-fn number_field(ui: &mut Ui, width: f32, label: &str, field: egui::DragValue<'_>) -> egui::Response {
+pub(super) fn number_field(ui: &mut Ui, width: f32, label: &str, field: egui::DragValue<'_>) -> egui::Response {
     ui.vertical(|ui| {
         ui.set_width(width);
         ui.spacing_mut().item_spacing.y = 4.0;
@@ -640,7 +640,7 @@ fn cell(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui)) {
 }
 
 /// Room for a picture with a text below. Returns where the picture goes.
-fn picture_box(ui: &mut Ui, height: f32, caption: &str) -> Rect {
+pub(super) fn picture_box(ui: &mut Ui, height: f32, caption: &str) -> Rect {
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     ui.painter().rect_filled(rect, 10.0, theme::colors().canvas);
@@ -665,7 +665,8 @@ fn explain(ui: &Ui, room: Rect, text: &str) {
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
 }
 
-fn paint_picture(ui: &Ui, room: Rect, texture: &TextureHandle) {
+/// As large as there is room for. Returns where it is.
+pub(super) fn paint_picture(ui: &Ui, room: Rect, texture: &TextureHandle) -> Rect {
     let size = texture.resolution_vec2();
     let scale = (room.width() / size.x).min(room.height() / size.y);
     // Only whole steps keep all pixels equally large.
@@ -675,6 +676,7 @@ fn paint_picture(ui: &Ui, room: Rect, texture: &TextureHandle) {
     checker(ui.painter(), target, 6.0);
     let unit = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
     ui.painter().image(texture.id(), target, unit, Color32::WHITE);
+    target
 }
 
 fn caption(sheet: &Sheet) -> String {
@@ -693,7 +695,7 @@ fn caption(sheet: &Sheet) -> String {
 }
 
 /// Leaves out pixels of large images, which would not be seen anyway.
-fn reduced(image: &Image) -> ColorImage {
+pub(super) fn reduced(image: &Image) -> ColorImage {
     let longest = image.width().max(image.height());
     if longest <= MAX_PREVIEW {
         return to_texture(image);

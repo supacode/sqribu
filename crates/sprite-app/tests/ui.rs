@@ -5576,6 +5576,75 @@ fn exporting_a_sprite_sheet() {
     assert_eq!(std::fs::read_to_string(&data).unwrap(), "{ \"frames\": 3 }");
 }
 
+#[test]
+fn importing_a_sprite_sheet() {
+    let folder = Folder::new("import-sheet");
+    let mut harness = harness();
+    let frames = |harness: &Harness<'_, Option<App>>| {
+        let sprite = app(harness).document().sprite();
+        (sprite.width(), sprite.height(), sprite.frames().len())
+    };
+    let color = app(&harness).primary();
+    stroke(&mut harness, (20, 3), (20, 3));
+    stroke(&mut harness, (3, 30), (3, 30));
+    let before = app(&harness).document().sprite().clone();
+
+    // The cells are those of the grid at first.
+    menu(&mut harness, "File", "Import Sprite Sheet");
+    harness.get_by_label("Preview, 32 × 32 px, 4 frames");
+    type_into(&mut harness, Role::SpinButton, "Columns", "3");
+    harness.get_by_label("Preview, 32 × 32 px, 6 frames");
+    let value = |harness: &Harness<'_, Option<App>>, label: &str| {
+        harness.get_by_role_and_label(Role::SpinButton, label).accesskit_node().numeric_value().unwrap()
+    };
+    assert_eq!((value(&harness, "Tile width"), value(&harness, "Rows")), (10.0, 2.0));
+    type_into(&mut harness, Role::SpinButton, "Tile width", "12");
+    type_into(&mut harness, Role::SpinButton, "Offset X", "8");
+    harness.get_by_label("Preview, 32 × 32 px, 4 frames");
+    type_into(&mut harness, Role::SpinButton, "Padding X", "4");
+    harness.get_by_label("Preview, 32 × 32 px, 2 frames");
+    click(&mut harness, "Include partial tiles");
+    harness.get_by_label("Preview, 32 × 32 px, 4 frames");
+    type_into(&mut harness, Role::SpinButton, "Offset X", "31");
+    click(&mut harness, "Include partial tiles");
+    harness.get_by_label("Preview, There is no room for a cell on the sheet.");
+    // It stays, as there is nothing to import.
+    click(&mut harness, "Import");
+    type_into(&mut harness, Role::SpinButton, "Offset X", "0");
+    type_into(&mut harness, Role::SpinButton, "Padding X", "0");
+    type_into(&mut harness, Role::SpinButton, "Tile width", "16");
+    click(&mut harness, "Import");
+    assert_eq!(frames(&harness), (16, 16, 4));
+    let sprite = app(&harness).document().sprite();
+    assert_eq!(sprite.flatten(1).get(4, 3), Some(color));
+    assert_eq!(sprite.flatten(2).get(3, 14), Some(color));
+    assert!(section(&harness, "Timeline").is_some());
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(app(&harness).document().sprite(), &before);
+
+    // From a file, it becomes a new sprite.
+    let path = folder.0.join("walk.png");
+    let sheet = sprite_core::Image::from_pixels(48, 16, vec![color; 48 * 16]);
+    std::fs::write(&path, sprite_core::encode_png(&sheet).unwrap()).unwrap();
+    harness.state_mut().as_mut().unwrap().import_sheet_file(path.clone());
+    harness.run();
+    harness.get_by_label("Preview, 48 × 16 px, 3 frames");
+    choose(&mut harness, "Arranged as");
+    entry(&mut harness, "Vertical strip");
+    harness.get_by_label("Preview, 48 × 16 px, 1 frame");
+    choose(&mut harness, "Arranged as");
+    entry(&mut harness, "Horizontal strip");
+    click(&mut harness, "Import");
+    assert_eq!(tabs(&harness), ["Untitled.aseprite", "walk.aseprite"]);
+    assert_eq!(frames(&harness), (16, 16, 3));
+    assert!(app(&harness).document().is_modified());
+
+    std::fs::write(&path, "half").unwrap();
+    harness.state_mut().as_mut().unwrap().import_sheet_file(path);
+    harness.run();
+    harness.get_by_label_contains("not a readable PNG file");
+}
+
 /// Saves pictures of the interface into a folder, for looking at by eye:
 /// `SPRITE_SCREENSHOTS=shots cargo test --test ui screenshots`
 #[test]
