@@ -2,7 +2,7 @@
 
 use eframe::egui::Ui;
 use serde::{Deserialize, Serialize};
-use sprite_core::{Conversion, DITHER_SIZES, Dithering};
+use sprite_core::{Conversion, DITHER_SIZES, Dithering, Matching};
 
 use super::{App, Dialog, dialog_buttons, effects::amount, enter_pressed, theme};
 use crate::widgets::{check_box, choices};
@@ -15,6 +15,15 @@ enum Mixing {
     Diffusion,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+enum Closest {
+    #[default]
+    Weighted,
+    Rgb,
+    Linear,
+    Lab,
+}
+
 /// What stays the same until the next time.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -24,6 +33,7 @@ pub(super) struct ConversionSettings {
     size: u32,
     /// How much of the difference goes on to other pixels, in percent.
     amount: u8,
+    closest: Closest,
     add_colors: bool,
     /// Whether the canvas shows it.
     preview: bool,
@@ -31,7 +41,14 @@ pub(super) struct ConversionSettings {
 
 impl Default for ConversionSettings {
     fn default() -> Self {
-        Self { mixing: Mixing::None, size: 4, amount: 100, add_colors: true, preview: true }
+        Self {
+            mixing: Mixing::None,
+            size: 4,
+            amount: 100,
+            closest: Closest::Weighted,
+            add_colors: true,
+            preview: true,
+        }
     }
 }
 
@@ -42,7 +59,13 @@ impl ConversionSettings {
             Mixing::Pattern => Dithering::Ordered(self.size),
             Mixing::Diffusion => Dithering::Diffusion(self.amount),
         };
-        Conversion { dithering, add_colors: self.add_colors }
+        let matching = match self.closest {
+            Closest::Weighted => Matching::Weighted,
+            Closest::Rgb => Matching::Rgb,
+            Closest::Linear => Matching::Linear,
+            Closest::Lab => Matching::Lab,
+        };
+        Conversion { dithering, matching, add_colors: self.add_colors }
     }
 }
 
@@ -103,6 +126,20 @@ impl App {
         ui.add_space(8.0);
 
         ui.add_enabled_ui(!complete, |ui| {
+            ui.colored_label(muted, "Compare colors by");
+            let kinds = [Closest::Weighted, Closest::Rgb, Closest::Linear, Closest::Lab];
+            let selected = kinds.iter().position(|kind| *kind == settings.closest);
+            if let Some(choice) = choices(ui, &["Weighted", "RGB", "Light", "CIELAB"], selected, 6.0) {
+                settings.closest = kinds[choice];
+            }
+            let note = match settings.closest {
+                Closest::Weighted => "RGB, with green counting most and red least.",
+                Closest::Rgb => "Red, green and blue count the same.",
+                Closest::Linear => "RGB as amounts of light. Dark colors are closer together.",
+                Closest::Lab => "The way people see differences.",
+            };
+            ui.colored_label(muted, note);
+            ui.add_space(8.0);
             ui.colored_label(muted, "Dithering");
             let kinds = [Mixing::None, Mixing::Pattern, Mixing::Diffusion];
             let selected = kinds.iter().position(|kind| *kind == settings.mixing);

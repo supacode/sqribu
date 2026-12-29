@@ -1786,6 +1786,7 @@ fn converting_shows_the_result_and_mixes_colors() {
     let mut harness = harness();
     let shown = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().flatten(0);
     let add = "Add missing colors to the palette";
+    set_hex(&mut harness, "A0A020");
     harness.get_by_label_contains("Fill").click();
     harness.run();
     stroke(&mut harness, (0, 0), (0, 0));
@@ -1799,10 +1800,15 @@ fn converting_shows_the_result_and_mixes_colors() {
     click(&mut harness, add);
     let plain = shown(&harness);
     assert_ne!(plain, before);
+    click(&mut harness, "CIELAB");
+    assert_ne!(shown(&harness), plain);
+    click(&mut harness, "Weighted");
+    assert_eq!(shown(&harness), plain);
     click(&mut harness, "Pattern");
     click(&mut harness, "2 × 2");
     let mixed = shown(&harness);
-    assert!(mixed.get(0, 0) != mixed.get(1, 0) || mixed.get(0, 0) != mixed.get(0, 1));
+    let corner = [(1, 0), (0, 1), (1, 1)];
+    assert!(corner.iter().any(|(x, y)| mixed.get(*x, *y) != mixed.get(0, 0)));
     assert!(!app(&harness).document().sprite().is_indexed());
     click(&mut harness, "Show on canvas");
     assert_eq!(shown(&harness), before);
