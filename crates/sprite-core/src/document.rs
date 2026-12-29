@@ -2431,6 +2431,7 @@ mod tests {
                         let which = [random(5), random(9)];
                         match random(3) {
                             0 => _ = doc.remove_tiles(tileset, &which),
+                            1 => _ = doc.move_tiles(tileset, &which, random(9)),
                             _ => {
                                 if let Some((clip, copied)) = doc.copy_tiles(tileset, &which) {
                                     doc.paste_tiles(tileset, &clip, Some(&copied), random(9));

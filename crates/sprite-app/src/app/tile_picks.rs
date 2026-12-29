@@ -80,6 +80,34 @@ impl App {
         self.delete_tiles();
     }
 
+    /// Puts what is selected before the tile at an index.
+    pub(super) fn place_tiles(&mut self, before: usize, copy: bool) {
+        let which = self.selected_tiles();
+        let doc = &mut self.project.doc;
+        let Some(tileset) = doc.active_tileset() else {
+            return;
+        };
+        if copy {
+            if let Some((clip, copied)) = doc.copy_tiles(tileset, &which) {
+                let (moved, wanted) = doc.paste_tiles(tileset, &clip, Some(&copied), before);
+                self.select_added_tiles(moved, wanted);
+            }
+            return;
+        }
+        let moved = doc.move_tiles(tileset, &which, before);
+        self.follow_tiles(&moved);
+        self.select_tiles(which.iter().filter_map(|index| moved.places[*index]));
+    }
+
+    fn select_added_tiles(&mut self, moved: Rearranged, wanted: usize) {
+        self.follow_tiles(&moved);
+        let added = moved.added.len();
+        self.select_tiles(moved.added);
+        if added < wanted {
+            self.message(format!("There was only room for {added} of the {wanted} tiles."));
+        }
+    }
+
     /// Adds what is on the clipboard, after what is selected.
     pub(super) fn paste_tiles(&mut self) {
         let (Some((tileset, tiles)), Some(clip)) = (self.active_tiles(), &self.clip) else {
@@ -89,13 +117,9 @@ impl App {
         let before = last.map_or(tiles.len(), |index| index + 1);
         let copied = self.tile_picks.copied.as_ref();
         let (moved, wanted) = self.project.doc.paste_tiles(tileset, clip, copied, before);
-        self.follow_tiles(&moved);
-        let added = moved.added.len();
-        self.select_tiles(moved.added);
+        self.select_added_tiles(moved, wanted);
         if wanted == 0 {
             self.message("There is nothing to make tiles of on the clipboard.".into());
-        } else if added < wanted {
-            self.message(format!("There was only room for {added} of the {wanted} tiles."));
         }
         self.ctx.request_repaint();
     }

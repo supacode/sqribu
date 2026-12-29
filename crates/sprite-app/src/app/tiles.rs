@@ -203,6 +203,10 @@ impl App {
                 if let Some(place) = self.tile_picks.picks.follow_sweep(ui, &grid) {
                     self.click_tile(place, None, egui::Modifiers::NONE);
                 }
+                let room = self.has_room_for_tiles();
+                if let Some((place, copy)) = self.tile_picks.picks.follow_carried(ui, &grid, "tile", room) {
+                    self.place_tiles(place + 1, copy);
+                }
             });
     }
 
