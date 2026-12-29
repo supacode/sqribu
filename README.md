@@ -717,6 +717,9 @@ often run as they are.
   be loaded.
 - **Folders**: `app.fs` takes names of files apart and puts them together, lists what is in a
   folder, and makes and removes folders. `app.os` tells what the app runs on.
+- **Clipboard**: `app.clipboard.text` and `app.clipboard.image` read and change what is on the
+  clipboard, `app.clipboard.content` has all of it, with palette and selection, and
+  `app.clipboard.clear()` empties it. Without a window scripts have a clipboard of their own.
 - **JSON**: `json.decode` turns a text into something to look through and change, and
   `json.encode` turns that or a table into a text.
 - Every change can be undone. All pixels that a script draws in a row are one step, and so is
@@ -732,14 +735,14 @@ often run as they are.
   ```
 
 **Scripts ask before they reach outside of the app.** Before one reads or writes a file,
-runs a program or uses code from another file, you see which script it is and the full path or
-command, with links followed. Allow it once, always let this script do
-that, or trust it with everything; or stop it, which it can't get around. The answers are kept for
-the script's file with just what is in it: when it changes, or code that it
-uses, it asks again. File → Settings… can take
-all of them back. Scripts without a file ask every time. While there is a window, each script
-file has its own global variables, so that no script can change what another one uses. Without a
-window nobody is asked: whoever starts a script there can do all of it anyway.
+runs a program, uses code from another file, or reads or changes the clipboard, you see which
+script it is and the full path or command, with links followed. Allow it once, always let this
+script do that, or trust it with everything; or stop it, which it can't get around. The answers
+are kept for the script's file with just what is in it: when it changes, or code that it uses,
+it asks again. File → Settings… can take all of them back. Scripts without a file ask every
+time. While there is a window, each script file has its own global variables, so that no script
+can change what another one uses. Without a window nobody is asked: whoever starts a script
+there can do all of it anyway.
 
 Scripts can put together dialogs of their own: `Dialog("Title")` with labels, fields for text
 and numbers, sliders, lists, colors, shades, files, boxes to check, buttons, separators and tabs.

@@ -474,6 +474,7 @@ impl App {
         self.tile_picks.copied = None;
         self.files.forget_copied();
         self.timeline_clipboard.forget_copied();
+        self.scripts.forget_copied();
         self.pasting = None;
     }
 
@@ -560,7 +561,7 @@ impl App {
 
 /// Whether an image from the clipboard is the one we put there. Systems may
 /// round its colors.
-fn is_same(ours: &Image, theirs: &ColorImage) -> bool {
+pub(super) fn is_same(ours: &Image, theirs: &ColorImage) -> bool {
     let size = [ours.width() as usize, ours.height() as usize];
     let close = |ours: &Color, theirs: &Color32| {
         let (ours, theirs) = (color32(*ours).to_array(), theirs.to_array());

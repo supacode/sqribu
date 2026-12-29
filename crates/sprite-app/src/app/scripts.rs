@@ -11,6 +11,7 @@ mod app_object;
 mod app_parts;
 mod brushes;
 mod cels;
+mod clipboard;
 mod code;
 mod color;
 mod color_space;
@@ -87,6 +88,8 @@ pub(super) enum Request {
     Dialog,
     /// Whether it may do something outside of the app.
     Access(Box<access::Ask>),
+    /// What is on the clipboard, which the system is asked for.
+    Clipboard,
 }
 
 impl UserData for Request {}
@@ -135,6 +138,10 @@ impl Run {
     fn new(title: &str, thread: Thread, given: impl IntoLuaMulti, lua: &Lua) -> mlua::Result<Self> {
         Ok(Self { title: title.to_owned(), thread, given: given.into_lua_multi(lua)?, waits: None, is_script: false, chain: Vec::new() })
     }
+
+    fn lua(&self) -> Lua {
+        self.thread.weak_lua().upgrade()
+    }
 }
 
 #[derive(Default)]
@@ -146,6 +153,7 @@ pub(super) struct Scripts {
     /// The one of the script that is running, or was last.
     running_lua: Option<Lua>,
     pub(super) access: access::Access,
+    clipboard: clipboard::Clipboard,
     /// The one that is in the middle of something. No other one goes on before it
     /// has ended or asks for something.
     busy: Option<Run>,
@@ -385,6 +393,7 @@ fn new_lua(signals: &Rc<Signals>, owner: access::Owner, has_window: bool) -> mlu
     saving::install(&lua, &host)?;
     system::install(&lua, &host, has_window)?;
     file_system::install(&lua, &host)?;
+    clipboard::install(&lua, &host)?;
     host.set("alert", lua.create_function(|_, options: Value| alert(&options))?)?;
     brushes::install(&lua)?;
     commands::install(&lua, &host)?;
@@ -536,7 +545,7 @@ impl App {
         signals.on_break.set(false);
         signals.until.set(slice.map(|slice| Instant::now() + slice));
         let given = std::mem::take(&mut run.given);
-        self.scripts.running_lua = Some(run.thread.weak_lua().upgrade());
+        self.scripts.running_lua = Some(run.lua());
         self.check_script_range();
         self.scripts.heard.chain.clone_from(&run.chain);
         let result = host::lend(self, || run.thread.resume::<MultiValue>(given));
@@ -567,6 +576,7 @@ impl App {
         }
         let request = values.front().and_then(Value::as_userdata).and_then(|data| data.take::<Request>().ok());
         match request {
+            Some(Request::Clipboard) => self.scripts.clipboard.wait(run),
             Some(request) => {
                 run.waits = Some(request);
                 self.scripts.asking.push(run);
@@ -589,6 +599,7 @@ impl App {
     /// Goes on with the scripts, once in every frame.
     pub(super) fn follow_scripts(&mut self, ctx: &Context) {
         self.follow_timers(ctx);
+        self.follow_script_clipboard(ctx);
         self.end_own_dialog();
         let is_free = matches!(self.dialog, None | Some(Dialog::Script)) && self.drag.is_none();
         if is_free {
@@ -674,7 +685,7 @@ impl App {
         match self.scripts.asking.last().and_then(|run| run.waits.as_ref()) {
             None | Some(Request::Dialog) => return true,
             // It is not in here.
-            Some(Request::Window(_) | Request::Access(_)) => return false,
+            Some(Request::Window(_) | Request::Access(_) | Request::Clipboard) => return false,
             Some(Request::Alert(alert)) => {
                 if !alert.title.is_empty() {
                     ui.heading(alert.title.as_str());

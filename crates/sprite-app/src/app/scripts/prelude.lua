@@ -202,6 +202,20 @@ methods("AppFS").makeDirectory = guarded(host.make_folder)
 methods("AppFS").makeAllDirectories = guarded(host.make_folders)
 methods("AppFS").removeDirectory = guarded(host.remove_folder)
 
+-- What it has is only asked for when a script wants it.
+local see, change = guarded(host.see_clipboard), guarded(host.change_clipboard)
+local function clear() change("clear") end
+
+app.clipboard = setmetatable({}, {
+  __name = "Clipboard",
+  __metatable = false,
+  __index = function(_, name)
+    if name == "clear" then return clear end
+    return see(name)
+  end,
+  __newindex = function(_, name, value) change(name, value) end,
+})
+
 app.open = guarded(host.open_sprite)
 methods("Sprite").saveAs = guarded(host.save_sprite)
 methods("Sprite").saveCopyAs = guarded(host.save_copy)

@@ -59,7 +59,7 @@ impl Need {
         }
     }
 
-    pub(super) fn in_words(&self) -> String {
+    pub(in crate::app::scripts) fn in_words(&self) -> String {
         format!("{} {}", self.wish(), self.lines().join(", ")).trim_end_matches([' ', '.']).to_owned()
     }
 
