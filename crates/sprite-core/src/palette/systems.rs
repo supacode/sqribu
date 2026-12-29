@@ -1,0 +1,227 @@
+//! Colors of old hardware and systems. Those of hardware are measured or
+//! documented values, with equal ones left out.
+
+use super::rgb;
+use crate::Color;
+
+/// What televisions in America show.
+#[rustfmt::skip]
+pub(super) const ATARI_2600: &[Color] = &[
+    rgb(0x000000), rgb(0x444400), rgb(0x702800), rgb(0x841800), rgb(0x880000), rgb(0x78005c),
+    rgb(0x480078), rgb(0x140084), rgb(0x000088), rgb(0x00187c), rgb(0x002c5c), rgb(0x00402c),
+    rgb(0x003c00), rgb(0x143800), rgb(0x2c3000), rgb(0x442800), rgb(0x404040), rgb(0x646410),
+    rgb(0x844414), rgb(0x983418), rgb(0x9c2020), rgb(0x8c2074), rgb(0x602090), rgb(0x302098),
+    rgb(0x1c209c), rgb(0x1c3890), rgb(0x1c4c78), rgb(0x1c5c48), rgb(0x205c20), rgb(0x345c1c),
+    rgb(0x4c501c), rgb(0x644818), rgb(0x6c6c6c), rgb(0x848424), rgb(0x985c28), rgb(0xac5030),
+    rgb(0xb03c3c), rgb(0xa03c88), rgb(0x783ca4), rgb(0x4c3cac), rgb(0x3840b0), rgb(0x3854a8),
+    rgb(0x386890), rgb(0x387c64), rgb(0x407c40), rgb(0x507c38), rgb(0x687034), rgb(0x846830),
+    rgb(0x909090), rgb(0xa0a034), rgb(0xac783c), rgb(0xc06848), rgb(0xc05858), rgb(0xb0589c),
+    rgb(0x8c58b8), rgb(0x6858c0), rgb(0x505cc0), rgb(0x5070bc), rgb(0x5084ac), rgb(0x509c80),
+    rgb(0x5c9c5c), rgb(0x6c9850), rgb(0x848c4c), rgb(0xa08444), rgb(0xb0b0b0), rgb(0xb8b840),
+    rgb(0xbc8c4c), rgb(0xd0805c), rgb(0xd07070), rgb(0xc070b0), rgb(0xa070cc), rgb(0x7c70d0),
+    rgb(0x6874d0), rgb(0x6888cc), rgb(0x689cc0), rgb(0x68b494), rgb(0x74b474), rgb(0x84b468),
+    rgb(0x9ca864), rgb(0xb89c58), rgb(0xc8c8c8), rgb(0xd0d050), rgb(0xcca05c), rgb(0xe09470),
+    rgb(0xe08888), rgb(0xd084c0), rgb(0xb484dc), rgb(0x9488e0), rgb(0x7c8ce0), rgb(0x7c9cdc),
+    rgb(0x7cb4d4), rgb(0x7cd0ac), rgb(0x8cd08c), rgb(0x9ccc7c), rgb(0xb4c078), rgb(0xd0b46c),
+    rgb(0xdcdcdc), rgb(0xe8e85c), rgb(0xdcb468), rgb(0xeca880), rgb(0xeca0a0), rgb(0xdc9cd0),
+    rgb(0xc49cec), rgb(0xa8a0ec), rgb(0x90a4ec), rgb(0x90b4ec), rgb(0x90cce8), rgb(0x90e4c0),
+    rgb(0xa4e4a4), rgb(0xb4e490), rgb(0xccd488), rgb(0xe8cc7c), rgb(0xececec), rgb(0xfcfc68),
+    rgb(0xecc878), rgb(0xfcbc94), rgb(0xfcb4b4), rgb(0xecb0e0), rgb(0xd4b0fc), rgb(0xbcb4fc),
+    rgb(0xa4b8fc), rgb(0xa4c8fc), rgb(0xa4e0fc), rgb(0xa4fcd4), rgb(0xb8fcb8), rgb(0xc8fca4),
+    rgb(0xe0ec9c), rgb(0xfce08c), rgb(0xffffff),
+];
+
+/// What televisions in most of Europe show.
+#[rustfmt::skip]
+pub(super) const ATARI_2600_PAL: &[Color] = &[
+    rgb(0x000000), rgb(0x805800), rgb(0x445c00), rgb(0x703400), rgb(0x006414), rgb(0x700014),
+    rgb(0x005c5c), rgb(0x70005c), rgb(0x003c70), rgb(0x580070), rgb(0x002070), rgb(0x3c0080),
+    rgb(0x000088), rgb(0x404040), rgb(0x947020), rgb(0x5c7820), rgb(0x885020), rgb(0x208034),
+    rgb(0x882034), rgb(0x207474), rgb(0x842074), rgb(0x1c5888), rgb(0x6c2088), rgb(0x1c3c88),
+    rgb(0x542094), rgb(0x20209c), rgb(0x6c6c6c), rgb(0xa8843c), rgb(0x74903c), rgb(0xa0683c),
+    rgb(0x3c9850), rgb(0xa03c50), rgb(0x3c8c8c), rgb(0x943c88), rgb(0x3874a0), rgb(0x803ca0),
+    rgb(0x3858a0), rgb(0x6c3ca8), rgb(0x3c3cb0), rgb(0x909090), rgb(0xbc9c58), rgb(0x8cac58),
+    rgb(0xb48458), rgb(0x58b06c), rgb(0xb4586c), rgb(0x58a4a4), rgb(0xa8589c), rgb(0x508cb4),
+    rgb(0x9458b4), rgb(0x5074b4), rgb(0x8058bc), rgb(0x5858c0), rgb(0xb0b0b0), rgb(0xccac70),
+    rgb(0xa0c070), rgb(0xc89870), rgb(0x70c484), rgb(0xc87084), rgb(0x70b8b8), rgb(0xb470b0),
+    rgb(0x68a4c8), rgb(0xa470c8), rgb(0x6888c8), rgb(0x9470cc), rgb(0x7070d0), rgb(0xc8c8c8),
+    rgb(0xdcc084), rgb(0xb0d484), rgb(0xdcac84), rgb(0x84d89c), rgb(0xdc849c), rgb(0x84c8c8),
+    rgb(0xc484c0), rgb(0x7cb8dc), rgb(0xb484dc), rgb(0x7ca0dc), rgb(0xa884dc), rgb(0x8484e0),
+    rgb(0xdcdcdc), rgb(0xecd09c), rgb(0xc0e89c), rgb(0xecc09c), rgb(0x9ce8b4), rgb(0xec9cb4),
+    rgb(0x9cdcdc), rgb(0xd09cd0), rgb(0x90ccec), rgb(0xc49cec), rgb(0x90b4ec), rgb(0xb89cec),
+    rgb(0x9c9cec), rgb(0xececec), rgb(0xfce0b0), rgb(0xd4fcb0), rgb(0xfcd4b0), rgb(0xb0fcc8),
+    rgb(0xfcb0c8), rgb(0xb0ecec), rgb(0xe0b0e0), rgb(0xa4e0fc), rgb(0xd4b0fc), rgb(0xa4c8fc),
+    rgb(0xc8b0fc), rgb(0xb0b0fc),
+];
+
+#[rustfmt::skip]
+pub(super) const PLUS_4: &[Color] = &[
+    rgb(0x000000), rgb(0x202020), rgb(0x5d0800), rgb(0x003746), rgb(0x5d006d), rgb(0x004e00),
+    rgb(0x20116d), rgb(0x202f00), rgb(0x5d1000), rgb(0x3e1f00), rgb(0x013e00), rgb(0x5d0120),
+    rgb(0x003f20), rgb(0x00306d), rgb(0x3e016d), rgb(0x004600), rgb(0x404040), rgb(0x7d2819),
+    rgb(0x035766), rgb(0x7d128d), rgb(0x036e00), rgb(0x40318d), rgb(0x404f00), rgb(0x7d3000),
+    rgb(0x5e3f00), rgb(0x215e00), rgb(0x7d2140), rgb(0x035f40), rgb(0x03508d), rgb(0x5e218d),
+    rgb(0x036619), rgb(0x606060), rgb(0x9c4839), rgb(0x237786), rgb(0x9c32ac), rgb(0x238e13),
+    rgb(0x6051ac), rgb(0x606f13), rgb(0x9c5013), rgb(0x7e5f13), rgb(0x417e13), rgb(0x9c4160),
+    rgb(0x237f60), rgb(0x2370ac), rgb(0x7e41ac), rgb(0x238639), rgb(0x808080), rgb(0xbc6859),
+    rgb(0x4397a6), rgb(0xbc52cc), rgb(0x43ad33), rgb(0x8071cc), rgb(0x808e33), rgb(0xbc6f33),
+    rgb(0x9e7f33), rgb(0x619e33), rgb(0xbc6180), rgb(0x439e80), rgb(0x4390cc), rgb(0x9e61cc),
+    rgb(0x43a659), rgb(0x9f9f9f), rgb(0xdc8879), rgb(0x63b7c6), rgb(0xdc71ec), rgb(0x63cd53),
+    rgb(0x9f90ec), rgb(0x9fae53), rgb(0xdc8f53), rgb(0xbe9f53), rgb(0x81be53), rgb(0xdc809f),
+    rgb(0x63be9f), rgb(0x63afec), rgb(0xbe81ec), rgb(0x63c679), rgb(0xbfbfbf), rgb(0xfca899),
+    rgb(0x82d7e6), rgb(0xfc91ff), rgb(0x82ed72), rgb(0xbfb0ff), rgb(0xbfce72), rgb(0xfcaf72),
+    rgb(0xdebf72), rgb(0xa1de72), rgb(0xfca0bf), rgb(0x82debf), rgb(0x82cfff), rgb(0xdea1ff),
+    rgb(0x82e699), rgb(0xdfdfdf), rgb(0xffc8b9), rgb(0xa2f7ff), rgb(0xffb1ff), rgb(0xa2ff92),
+    rgb(0xdfd0ff), rgb(0xdfee92), rgb(0xffcf92), rgb(0xfedf92), rgb(0xc1fe92), rgb(0xffc0df),
+    rgb(0xa2fedf), rgb(0xa2efff), rgb(0xfec1ff), rgb(0xa2ffb9), rgb(0xffffff), rgb(0xffe8d9),
+    rgb(0xc2ffff), rgb(0xffd1ff), rgb(0xc2ffb2), rgb(0xfff0ff), rgb(0xffffb2), rgb(0xffefb2),
+    rgb(0xfffeb2), rgb(0xe1ffb2), rgb(0xffe0ff), rgb(0xffe1ff), rgb(0xc2ffd9),
+];
+
+#[rustfmt::skip]
+pub(super) const VIC_20: &[Color] = &[
+    rgb(0x000000), rgb(0xffffff), rgb(0x782922), rgb(0x87d6dd), rgb(0xaa5fb6), rgb(0x1a8226),
+    rgb(0x40318d), rgb(0xbfce72), rgb(0xaa7449), rgb(0xeab489), rgb(0xb86962), rgb(0xc7ffff),
+    rgb(0xea9ff6), rgb(0x94e089), rgb(0x8071cc), rgb(0xffffb2),
+];
+
+/// What it gives to games that have no colors of their own.
+#[rustfmt::skip]
+pub(super) const GAME_BOY_COLOR: &[Color] = &[
+    rgb(0x000000), rgb(0xffad63), rgb(0x833100), rgb(0xffffff), rgb(0xf7c4a5), rgb(0x7bff30),
+    rgb(0x008300), rgb(0x65a49b), rgb(0x0000fe), rgb(0xff8584), rgb(0x943a3a), rgb(0xe60000),
+    rgb(0xffe7c5), rgb(0xce9c85), rgb(0x846b29), rgb(0x5b315b), rgb(0xa56b31), rgb(0x64a5ff),
+    rgb(0x8b8cde), rgb(0x53528c), rgb(0xa5a5a5), rgb(0x525252), rgb(0x949494), rgb(0xfe9494),
+    rgb(0x9394fe), rgb(0xffffa5), rgb(0xff00fe), rgb(0xffff00), rgb(0xfe0000), rgb(0x7d4900),
+    rgb(0xffff3a), rgb(0x3a2802), rgb(0x51ff00), rgb(0xff4200), rgb(0x0163c6), rgb(0x008486),
+    rgb(0xffde00),
+];
+
+#[rustfmt::skip]
+pub(super) const MSX: &[Color] = &[
+    rgb(0x000000), rgb(0x3eb849), rgb(0x74d07d), rgb(0x5955e0), rgb(0x8076f1), rgb(0xb95e51),
+    rgb(0x65dbef), rgb(0xdb6559), rgb(0xff897d), rgb(0xccc35e), rgb(0xded087), rgb(0x3aa241),
+    rgb(0xb766b5), rgb(0xcccccc), rgb(0xffffff),
+];
+
+/// The ones it starts with.
+#[rustfmt::skip]
+pub(super) const MSX_2: &[Color] = &[
+    rgb(0x000000), rgb(0x24db24), rgb(0x6dff6d), rgb(0x2424ff), rgb(0x496dff), rgb(0xb62424),
+    rgb(0x49dbff), rgb(0xff2424), rgb(0xff6d6d), rgb(0xdbdb24), rgb(0xdbdb92), rgb(0x249224),
+    rgb(0xdb49b6), rgb(0xb6b6b6), rgb(0xffffff),
+];
+
+/// The ones that mode 13h starts with.
+#[rustfmt::skip]
+pub(super) const VGA: &[Color] = &[
+    rgb(0x000000), rgb(0x0000aa), rgb(0x00aa00), rgb(0x00aaaa), rgb(0xaa0000), rgb(0xaa00aa),
+    rgb(0xaa5500), rgb(0xaaaaaa), rgb(0x555555), rgb(0x5555ff), rgb(0x55ff55), rgb(0x55ffff),
+    rgb(0xff5555), rgb(0xff55ff), rgb(0xffff55), rgb(0xffffff), rgb(0x101010), rgb(0x202020),
+    rgb(0x353535), rgb(0x454545), rgb(0x656565), rgb(0x757575), rgb(0x8a8a8a), rgb(0x9a9a9a),
+    rgb(0xbababa), rgb(0xcacaca), rgb(0xdfdfdf), rgb(0xefefef), rgb(0x0000ff), rgb(0x4100ff),
+    rgb(0x8200ff), rgb(0xbe00ff), rgb(0xff00ff), rgb(0xff00be), rgb(0xff0082), rgb(0xff0041),
+    rgb(0xff0000), rgb(0xff4100), rgb(0xff8200), rgb(0xffbe00), rgb(0xffff00), rgb(0xbeff00),
+    rgb(0x82ff00), rgb(0x41ff00), rgb(0x00ff00), rgb(0x00ff41), rgb(0x00ff82), rgb(0x00ffbe),
+    rgb(0x00ffff), rgb(0x00beff), rgb(0x0082ff), rgb(0x0041ff), rgb(0x8282ff), rgb(0x9e82ff),
+    rgb(0xbe82ff), rgb(0xdf82ff), rgb(0xff82ff), rgb(0xff82df), rgb(0xff82be), rgb(0xff829e),
+    rgb(0xff8282), rgb(0xff9e82), rgb(0xffbe82), rgb(0xffdf82), rgb(0xffff82), rgb(0xdfff82),
+    rgb(0xbeff82), rgb(0x9eff82), rgb(0x82ff82), rgb(0x82ff9e), rgb(0x82ffbe), rgb(0x82ffdf),
+    rgb(0x82ffff), rgb(0x82dfff), rgb(0x82beff), rgb(0x829eff), rgb(0xbabaff), rgb(0xcabaff),
+    rgb(0xdfbaff), rgb(0xefbaff), rgb(0xffbaff), rgb(0xffbaef), rgb(0xffbadf), rgb(0xffbaca),
+    rgb(0xffbaba), rgb(0xffcaba), rgb(0xffdfba), rgb(0xffefba), rgb(0xffffba), rgb(0xefffba),
+    rgb(0xdfffba), rgb(0xcaffba), rgb(0xbaffba), rgb(0xbaffca), rgb(0xbaffdf), rgb(0xbaffef),
+    rgb(0xbaffff), rgb(0xbaefff), rgb(0xbadfff), rgb(0xbacaff), rgb(0x000071), rgb(0x1c0071),
+    rgb(0x390071), rgb(0x550071), rgb(0x710071), rgb(0x710055), rgb(0x710039), rgb(0x71001c),
+    rgb(0x710000), rgb(0x711c00), rgb(0x713900), rgb(0x715500), rgb(0x717100), rgb(0x557100),
+    rgb(0x397100), rgb(0x1c7100), rgb(0x007100), rgb(0x00711c), rgb(0x007139), rgb(0x007155),
+    rgb(0x007171), rgb(0x005571), rgb(0x003971), rgb(0x001c71), rgb(0x393971), rgb(0x453971),
+    rgb(0x553971), rgb(0x613971), rgb(0x713971), rgb(0x713961), rgb(0x713955), rgb(0x713945),
+    rgb(0x713939), rgb(0x714539), rgb(0x715539), rgb(0x716139), rgb(0x717139), rgb(0x617139),
+    rgb(0x557139), rgb(0x457139), rgb(0x397139), rgb(0x397145), rgb(0x397155), rgb(0x397161),
+    rgb(0x397171), rgb(0x396171), rgb(0x395571), rgb(0x394571), rgb(0x515171), rgb(0x595171),
+    rgb(0x615171), rgb(0x695171), rgb(0x715171), rgb(0x715169), rgb(0x715161), rgb(0x715159),
+    rgb(0x715151), rgb(0x715951), rgb(0x716151), rgb(0x716951), rgb(0x717151), rgb(0x697151),
+    rgb(0x617151), rgb(0x597151), rgb(0x517151), rgb(0x517159), rgb(0x517161), rgb(0x517169),
+    rgb(0x517171), rgb(0x516971), rgb(0x516171), rgb(0x515971), rgb(0x000041), rgb(0x100041),
+    rgb(0x200041), rgb(0x310041), rgb(0x410041), rgb(0x410031), rgb(0x410020), rgb(0x410010),
+    rgb(0x410000), rgb(0x411000), rgb(0x412000), rgb(0x413100), rgb(0x414100), rgb(0x314100),
+    rgb(0x204100), rgb(0x104100), rgb(0x004100), rgb(0x004110), rgb(0x004120), rgb(0x004131),
+    rgb(0x004141), rgb(0x003141), rgb(0x002041), rgb(0x001041), rgb(0x202041), rgb(0x282041),
+    rgb(0x312041), rgb(0x392041), rgb(0x412041), rgb(0x412039), rgb(0x412031), rgb(0x412028),
+    rgb(0x412020), rgb(0x412820), rgb(0x413120), rgb(0x413920), rgb(0x414120), rgb(0x394120),
+    rgb(0x314120), rgb(0x284120), rgb(0x204120), rgb(0x204128), rgb(0x204131), rgb(0x204139),
+    rgb(0x204141), rgb(0x203941), rgb(0x203141), rgb(0x202841), rgb(0x2d2d41), rgb(0x312d41),
+    rgb(0x352d41), rgb(0x3d2d41), rgb(0x412d41), rgb(0x412d3d), rgb(0x412d35), rgb(0x412d31),
+    rgb(0x412d2d), rgb(0x41312d), rgb(0x41352d), rgb(0x413d2d), rgb(0x41412d), rgb(0x3d412d),
+    rgb(0x35412d), rgb(0x31412d), rgb(0x2d412d), rgb(0x2d4131), rgb(0x2d4135), rgb(0x2d413d),
+    rgb(0x2d4141), rgb(0x2d3d41), rgb(0x2d3541), rgb(0x2d3141),
+];
+
+/// The colors that the X Window System has names for (X.Org:
+/// Copyright 1985, 1989, 1998 The Open Group, MIT license).
+#[rustfmt::skip]
+pub(super) const X11: &[Color] = &[
+    rgb(0xfffafa), rgb(0xf8f8ff), rgb(0xf5f5f5), rgb(0xdcdcdc), rgb(0xfffaf0), rgb(0xfdf5e6),
+    rgb(0xfaf0e6), rgb(0xfaebd7), rgb(0xffefd5), rgb(0xffebcd), rgb(0xffe4c4), rgb(0xffdab9),
+    rgb(0xffdead), rgb(0xffe4b5), rgb(0xfff8dc), rgb(0xfffff0), rgb(0xfffacd), rgb(0xfff5ee),
+    rgb(0xf0fff0), rgb(0xf5fffa), rgb(0xf0ffff), rgb(0xf0f8ff), rgb(0xe6e6fa), rgb(0xfff0f5),
+    rgb(0xffe4e1), rgb(0xffffff), rgb(0x000000), rgb(0x2f4f4f), rgb(0x696969), rgb(0x708090),
+    rgb(0x778899), rgb(0xbebebe), rgb(0xd3d3d3), rgb(0x191970), rgb(0x000080), rgb(0x6495ed),
+    rgb(0x483d8b), rgb(0x6a5acd), rgb(0x7b68ee), rgb(0x8470ff), rgb(0x0000cd), rgb(0x4169e1),
+    rgb(0x0000ff), rgb(0x1e90ff), rgb(0x00bfff), rgb(0x87ceeb), rgb(0x87cefa), rgb(0x4682b4),
+    rgb(0xb0c4de), rgb(0xadd8e6), rgb(0xb0e0e6), rgb(0xafeeee), rgb(0x00ced1), rgb(0x48d1cc),
+    rgb(0x40e0d0), rgb(0x00ffff), rgb(0xe0ffff), rgb(0x5f9ea0), rgb(0x66cdaa), rgb(0x7fffd4),
+    rgb(0x006400), rgb(0x556b2f), rgb(0x8fbc8f), rgb(0x2e8b57), rgb(0x3cb371), rgb(0x20b2aa),
+    rgb(0x98fb98), rgb(0x00ff7f), rgb(0x7cfc00), rgb(0x00ff00), rgb(0x7fff00), rgb(0x00fa9a),
+    rgb(0xadff2f), rgb(0x32cd32), rgb(0x9acd32), rgb(0x228b22), rgb(0x6b8e23), rgb(0xbdb76b),
+    rgb(0xf0e68c), rgb(0xeee8aa), rgb(0xfafad2), rgb(0xffffe0), rgb(0xffff00), rgb(0xffd700),
+    rgb(0xeedd82), rgb(0xdaa520), rgb(0xb8860b), rgb(0xbc8f8f), rgb(0xcd5c5c), rgb(0x8b4513),
+    rgb(0xa0522d), rgb(0xcd853f), rgb(0xdeb887), rgb(0xf5f5dc), rgb(0xf5deb3), rgb(0xf4a460),
+    rgb(0xd2b48c), rgb(0xd2691e), rgb(0xb22222), rgb(0xa52a2a), rgb(0xe9967a), rgb(0xfa8072),
+    rgb(0xffa07a), rgb(0xffa500), rgb(0xff8c00), rgb(0xff7f50), rgb(0xf08080), rgb(0xff6347),
+    rgb(0xff4500), rgb(0xff0000), rgb(0xff69b4), rgb(0xff1493), rgb(0xffc0cb), rgb(0xffb6c1),
+    rgb(0xdb7093), rgb(0xb03060), rgb(0xc71585), rgb(0xd02090), rgb(0xff00ff), rgb(0xee82ee),
+    rgb(0xdda0dd), rgb(0xda70d6), rgb(0xba55d3), rgb(0x9932cc), rgb(0x9400d3), rgb(0x8a2be2),
+    rgb(0xa020f0), rgb(0x9370db), rgb(0xd8bfd8), rgb(0xa9a9a9), rgb(0x00008b), rgb(0x008b8b),
+    rgb(0x8b008b), rgb(0x8b0000), rgb(0x90ee90),
+];
+
+#[rustfmt::skip]
+pub(super) const X11_NAMES: &[&str] = &[
+    "Snow", "Ghost White", "White Smoke", "Gainsboro", "Floral White", "Old Lace", "Linen",
+    "Antique White", "Papaya Whip", "Blanched Almond", "Bisque", "Peach Puff", "Navajo White",
+    "Moccasin", "Cornsilk", "Ivory", "Lemon Chiffon", "Seashell", "Honeydew", "Mint Cream", "Azure",
+    "Alice Blue", "Lavender", "Lavender Blush", "Misty Rose", "White", "Black", "Dark Slate Gray",
+    "Dim Gray", "Slate Gray", "Light Slate Gray", "Gray", "Light Gray", "Midnight Blue", "Navy",
+    "Cornflower Blue", "Dark Slate Blue", "Slate Blue", "Medium Slate Blue", "Light Slate Blue",
+    "Medium Blue", "Royal Blue", "Blue", "Dodger Blue", "Deep Sky Blue", "Sky Blue",
+    "Light Sky Blue", "Steel Blue", "Light Steel Blue", "Light Blue", "Powder Blue",
+    "Pale Turquoise", "Dark Turquoise", "Medium Turquoise", "Turquoise", "Cyan", "Light Cyan",
+    "Cadet Blue", "Medium Aquamarine", "Aquamarine", "Dark Green", "Dark Olive Green",
+    "Dark Sea Green", "Sea Green", "Medium Sea Green", "Light Sea Green", "Pale Green",
+    "Spring Green", "Lawn Green", "Green", "Chartreuse", "Medium Spring Green", "Green Yellow",
+    "Lime Green", "Yellow Green", "Forest Green", "Olive Drab", "Dark Khaki", "Khaki",
+    "Pale Goldenrod", "Light Goldenrod Yellow", "Light Yellow", "Yellow", "Gold", "Light Goldenrod",
+    "Goldenrod", "Dark Goldenrod", "Rosy Brown", "Indian Red", "Saddle Brown", "Sienna", "Peru",
+    "Burlywood", "Beige", "Wheat", "Sandy Brown", "Tan", "Chocolate", "Firebrick", "Brown",
+    "Dark Salmon", "Salmon", "Light Salmon", "Orange", "Dark Orange", "Coral", "Light Coral",
+    "Tomato", "Orange Red", "Red", "Hot Pink", "Deep Pink", "Pink", "Light Pink", "Pale Violet Red",
+    "Maroon", "Medium Violet Red", "Violet Red", "Magenta", "Violet", "Plum", "Orchid",
+    "Medium Orchid", "Dark Orchid", "Dark Violet", "Blue Violet", "Purple", "Medium Purple",
+    "Thistle", "Dark Gray", "Dark Blue", "Dark Cyan", "Dark Magenta", "Dark Red", "Light Green",
+];
+
+/// Copyright (c) 2011 Ethan Schoonover, MIT license.
+#[rustfmt::skip]
+pub(super) const SOLARIZED: &[Color] = &[
+    rgb(0x002b36), rgb(0x073642), rgb(0x586e75), rgb(0x657b83), rgb(0x839496), rgb(0x93a1a1),
+    rgb(0xeee8d5), rgb(0xfdf6e3), rgb(0xb58900), rgb(0xcb4b16), rgb(0xdc322f), rgb(0xd33682),
+    rgb(0x6c71c4), rgb(0x268bd2), rgb(0x2aa198), rgb(0x859900),
+];
+
+#[rustfmt::skip]
+pub(super) const SOLARIZED_NAMES: &[&str] = &[
+    "Base03", "Base02", "Base01", "Base00", "Base0", "Base1", "Base2", "Base3",
+    "Yellow", "Orange", "Red", "Magenta", "Violet", "Blue", "Cyan", "Green",
+];

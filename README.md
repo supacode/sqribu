@@ -433,14 +433,16 @@ often they are made, and turns them off.
   artwork as repeating, for seamless patterns. In tilemaps, each tile is treated on its
   own.
 - **Palettes**: the Palette menu, also behind a button above the colors, has
-  presets to choose from, and keeps your own ones. It loads and saves GPL, HEX,
+  presets to choose from, by artists and of old hardware and systems, and keeps your own
+  ones. It loads and saves GPL, HEX,
   PAL, ACT and COL files, and takes the colors out of images and other sprites. A name
   that ends in .png, .bmp, .tga or .qoi saves an image with a pixel for each color.
   Sorting never changes the artwork. In an indexed sprite, another palette can
   give the artwork the closest colors, or those at the same positions. HEX, ACT and
   COL have no transparency, so transparent colors are left out there.
 - **Names of colors**: "Name Color…" in the right-click menu of a color in the palette gives it
-  a name, which shows when you point at it. Sprites, your own presets and GPL files keep names.
+  a name, which shows when you point at it. Sprites, your own presets and GPL files keep
+  names, and the X11 and Solarized presets come with them.
 - **Several colors**: Cmd-click, Shift-click or drag over the colors of the palette to
   select them. A click alone still chooses the color to draw with. Delete, Cmd A and Cmd D
   are for the colors then, until you click elsewhere. The Palette menu selects the colors
@@ -774,6 +776,7 @@ Shift V flip the tile to place while placing tiles with another tool.
 Third-party assets: the [Inter](https://rsms.me/inter/) font (OFL, license next to
 the file) and [Phosphor](https://phosphoricons.com) icons (MIT). Palette presets
 by Joseph White (PICO-8), Richard "DawnBringer" Fhager, ENDESGA Studios, Adigun
-Polack, Arne Niklas Jansson and Zughy.
+Polack, Arne Niklas Jansson, Zughy and Ethan Schoonover (Solarized, MIT). The X11 colors
+and their names are from X.Org (MIT).
 
 The app name lives in `crates/sprite-core/src/brand.rs`.
