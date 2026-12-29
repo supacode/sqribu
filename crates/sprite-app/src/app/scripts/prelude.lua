@@ -79,3 +79,10 @@ function app.alert(options)
   local request = host.alert(options)
   if request then return host.ask(request) end
 end
+
+-- Runs a line from the console.
+function host.run_line(line, quiet)
+  local results = pack(line())
+  if results.n == 0 or quiet and results.n == 1 and (results[1] == nil or results[1] == true) then return end
+  print(unpack(results, 1, results.n))
+end

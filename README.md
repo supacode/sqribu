@@ -646,6 +646,12 @@ Scripts in Lua work on the sprite and on Sprite itself.
 - **Shortcuts** for scripts are in Help → Keyboard Shortcuts under "All commands", and Run
   Command finds scripts by name. A shortcut goes by the name of the file, so it stays when other
   scripts come and go.
+- **Console**: what scripts print and what goes wrong is in a window of its own, which opens by
+  itself then, or with File → Scripts → Console. Errors say in which line they are. The field
+  below runs a line of Lua and shows what it comes to, and the arrow keys bring back earlier
+  ones. It can be copied, cleared, moved and resized.
+- **One line of Lua**: type it after a `@` in Run Command (Ctrl Space), such as
+  `@app.sprite.width`.
 
 The names and constants are the ones that many scripts for pixel art use already, so those
 often run as they are.

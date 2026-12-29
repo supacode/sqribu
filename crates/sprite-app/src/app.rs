@@ -9,6 +9,7 @@ mod color_profiles;
 mod color_settings;
 mod color_range;
 mod commands;
+mod console;
 mod converting;
 mod copies;
 mod corners;
@@ -1151,6 +1152,7 @@ impl App {
         }
         self.ask_about_numbered();
         self.ask_about_profiles();
+        self.console(&ctx);
         self.show_script_windows(&ctx);
         self.show_dialog(&ctx);
         self.show_script_tip(&ctx);
@@ -2276,6 +2278,7 @@ impl App {
             | Command::RunLastScript
             | Command::OpenScriptsFolder
             | Command::RescanScripts => self.run_for_scripts(command),
+            Command::ToggleConsole => self.scripts.console.open ^= true,
             Command::CloseTab => self.close_view(self.position, self.project.views.selected()),
             Command::CloseAllTabs => self.close_tabs(0..self.project_count()),
             Command::NextTab => self.step_project(true),

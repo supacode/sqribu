@@ -52,7 +52,7 @@ use eframe::egui::{Context, Id, Ui};
 use mlua::{AnyUserData, Function, HookTriggers, IntoLuaMulti, Lua, LuaOptions, MetaMethod, MultiValue, StdLib, Table, Thread, UserData, UserDataMethods, Value, VmState};
 use sprite_core::{StepGroup, step_name};
 
-use super::{App, Dialog};
+use super::{App, Dialog, console::Console};
 use crate::widgets::primary_button;
 
 /// How long scripts run before the window gets its turn.
@@ -61,8 +61,9 @@ const SLICE: Duration = Duration::from_millis(80);
 const QUIET: Duration = Duration::from_millis(500);
 /// How many steps Lua makes until the time is looked at.
 const STEPS: u32 = 5_000;
-/// How many lines the console keeps.
-const MOST_LINES: usize = 2_000;
+/// How many lines the console keeps, and how many bytes.
+const MOST_LINES: usize = 5_000;
+const MOST_TEXT: usize = 4 << 20;
 
 /// What a script asks the user. It goes on with the answer.
 pub(super) enum Request {
@@ -132,6 +133,10 @@ pub(super) struct Scripts {
     turned_from: Option<u64>,
     /// The colors of both buttons that a script has set, and what they look like.
     inks: [Option<(color::Color, sprite_core::Color)>; 2],
+    /// How long all lines are together, and how often they have changed.
+    length: usize,
+    pub(super) printed: u64,
+    pub(super) console: Console,
     /// What the last script returned, if that is a whole number, and whether one
     /// has failed.
     pub(super) result: i64,
@@ -156,10 +161,23 @@ impl Scripts {
     }
 
     pub(super) fn print(&mut self, text: String, is_error: bool) {
+        self.length += text.len();
+        self.printed += 1;
         self.lines.push_back(Line { text, is_error });
-        while self.lines.len() > MOST_LINES {
-            self.lines.pop_front();
+        // Without a window they go elsewhere, and none may be missing.
+        if self.headless {
+            return;
         }
+        self.console.open = true;
+        while self.lines.len() > MOST_LINES || (self.length > MOST_TEXT && self.lines.len() > 1) {
+            self.length -= self.lines.pop_front().map_or(0, |line| line.text.len());
+        }
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.lines.clear();
+        self.length = 0;
+        self.printed += 1;
     }
 
     /// Whether changes to a project are a part of a transaction.
@@ -181,6 +199,9 @@ impl Scripts {
         }
     }
 }
+
+/// Where Lua keeps the functions that the prelude shares with us.
+const HOST: &str = "sprite host";
 
 /// Lua with everything that scripts can use.
 fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
@@ -265,6 +286,7 @@ fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
     host.set("alert", lua.create_function(|_, options: Value| alert(&options))?)?;
     lua.load(include_str!("scripts/prelude.lua")).set_name("=prelude").call::<()>(&host)?;
     dialogs::install(&lua, &host)?;
+    lua.set_named_registry_value(HOST, host)?;
     Ok(lua)
 }
 
@@ -346,7 +368,7 @@ impl App {
         let start = { start }();
         match start {
             Ok(run) => self.scripts.ready.push_back(run),
-            Err(error) => self.script_failed(title, &error),
+            Err(error) => self.script_failed(&error),
         }
     }
 
@@ -363,18 +385,32 @@ impl App {
         });
         match start {
             Ok(run) => self.scripts.ready.push_back(run),
-            Err(error) => self.script_failed(title, &error),
+            Err(error) => self.script_failed(&error),
         }
     }
 
-    fn script_failed(&mut self, title: &str, error: &mlua::Error) {
+    /// Runs a line that was typed, and prints what it comes to. A `quiet` one says
+    /// nothing if it only worked.
+    pub(super) fn run_line(&mut self, line: &str, quiet: bool) {
+        const NAME: &str = "Lua";
+        let start = || -> mlua::Result<Function> {
+            let lua = self.scripts.lua()?;
+            let load = |text: &str| lua.load(text).set_name("=Lua").set_mode(mlua::chunk::ChunkMode::Text).into_function();
+            let line = load(&format!("return {line}")).or_else(|_| load(line))?;
+            lua.named_registry_value::<Table>(HOST)?.get::<Function>("run_line")?.bind((line, quiet))
+        };
+        let start = { start }();
+        match start {
+            Ok(function) => self.run_function(NAME, function, ()),
+            Err(error) => self.script_failed(&error),
+        }
+    }
+
+    fn script_failed(&mut self, error: &mlua::Error) {
         let stopped = self.scripts.signals.stop.take();
         let text = if stopped { "Stopped".to_owned() } else { error_text(error) };
         self.scripts.failed = true;
-        self.scripts.print(text.clone(), true);
-        if !self.scripts.headless && !stopped {
-            self.message(format!("{title} did not work.\n\n{text}"));
-        }
+        self.scripts.print(text, true);
     }
 
     /// Goes on with one script until it is done, asks something or has to take a
@@ -391,7 +427,7 @@ impl App {
             Ok(values) => values,
             Err(error) => {
                 self.settle_scripted(true);
-                return self.script_failed(&run.title, &error);
+                return self.script_failed(&error);
             }
         };
         let is_done = !run.thread.is_resumable();

@@ -7692,6 +7692,78 @@ fn showing_only_the_preview() {
 }
 
 #[test]
+fn scripts_print_to_the_console() {
+    let mut harness = harness();
+    let save = |harness: &mut Harness<'_, Option<App>>, name: &str| {
+        if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+            harness.render().unwrap().save(std::path::Path::new(&folder).join(name)).unwrap();
+        }
+    };
+    let run = |harness: &mut Harness<'_, Option<App>>, source: &str| {
+        harness.state_mut().as_mut().unwrap().run_lua(source);
+        harness.run();
+    };
+    run(&mut harness, "x = 1");
+    assert!(harness.query_by_label("Clear Console").is_none());
+    run(&mut harness, "for i = 1, 100000 do print('line ' .. i) end");
+    for _ in 0..200 {
+        harness.step();
+    }
+    // It shows the end, and nothing is in the way of anything else.
+    harness.get_by_label("line 100000");
+    assert!(harness.query_by_label("line 99000").is_none());
+    stroke(&mut harness, (3, 30), (3, 30));
+    assert_ne!(app(&harness).document().active_cel().get(3, 30), Some(TRANSPARENT));
+    click(&mut harness, "Clear Console");
+    assert!(harness.query_by_label("line 100000").is_none());
+
+    // Errors go there too.
+    click(&mut harness, "Close Console");
+    assert!(harness.query_by_label("Clear Console").is_none());
+    run(&mut harness, "print('before')\nlocal a\nprint(a.b)");
+    harness.get_by_label("before");
+    harness.get_by_label("script:3: attempt to index a nil value (local 'a')");
+
+    // A line of Lua, and the one before again.
+    harness.get_by_role_and_label(Role::TextInput, "Run a line of Lua").click();
+    harness.run();
+    for (key, text) in [(None, "app.sprite.width * 2"), (Some(Key::ArrowUp), " + 1")] {
+        if let Some(key) = key {
+            press(&mut harness, Modifiers::NONE, key);
+            press(&mut harness, Modifiers::NONE, Key::End);
+        }
+        harness.event(Event::Text(text.into()));
+        harness.run();
+        press(&mut harness, Modifiers::NONE, Key::Enter);
+    }
+    harness.get_by_label("> app.sprite.width * 2");
+    harness.get_by_label("64");
+    harness.get_by_label("65");
+    save(&mut harness, "console.png");
+    click(&mut harness, "Copy Console");
+    click(&mut harness, "Close Console");
+    menu(&mut harness, "File", "Scripts");
+    save(&mut harness, "scripts-menu.png");
+    entry(&mut harness, "Console");
+    harness.get_by_label("Clear Console");
+    click(&mut harness, "Close Console");
+
+    // The command search takes Lua as well.
+    menu(&mut harness, "Help", "Run Command");
+    harness.event(Event::Text("@app.activeLayer.name".into()));
+    harness.run();
+    harness.get_by_label("app.activeLayer.name");
+    save(&mut harness, "search-lua.png");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert!(harness.query_by_label("Find a command").is_none());
+    harness.get_by_label("Clear Console");
+    if std::env::var_os("SPRITE_SCREENSHOTS").is_some() {
+        menu(&mut harness, "View", "Light Mode");
+        save(&mut harness, "console-light.png");
+    }
+}
+
+#[test]
 fn full_screen_from_the_menu() {
     let mut harness = harness();
     harness.get_by_label("View").click();

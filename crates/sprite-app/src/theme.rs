@@ -26,6 +26,8 @@ pub struct Colors {
     /// Behind selected text and entries, which are drawn in `on_selection`.
     pub selection: Color32,
     pub on_selection: Color32,
+    /// What went wrong, as text.
+    pub error: Color32,
     pub shadow: Color32,
     /// The checkerboard behind the sprite.
     pub canvas_checker: [Color32; 2],
@@ -47,6 +49,7 @@ static DARK: Colors = Colors {
     muted: Color32::from_rgb(142, 146, 160),
     selection: ACCENT,
     on_selection: Color32::WHITE,
+    error: Color32::from_rgb(255, 133, 128),
     shadow: Color32::from_black_alpha(80),
     canvas_checker: [Color32::from_gray(52), Color32::from_gray(64)],
     checker: [Color32::from_gray(52), Color32::from_gray(68)],
@@ -66,6 +69,7 @@ static LIGHT: Colors = Colors {
     muted: Color32::from_rgb(92, 96, 110),
     selection: Color32::from_rgb(158, 197, 255),
     on_selection: Color32::from_rgb(28, 30, 36),
+    error: Color32::from_rgb(190, 32, 40),
     shadow: Color32::from_black_alpha(40),
     canvas_checker: [Color32::from_gray(255), Color32::from_gray(228)],
     checker: [Color32::from_gray(255), Color32::from_gray(220)],
