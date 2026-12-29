@@ -322,7 +322,7 @@ impl App {
         let range = self.selected_cels();
         let selected = range.contains(index, frame);
         let layer = &self.project.doc.sprite().layers()[index];
-        let label = format!("{}, frame {}", layer.name, frame + 1);
+        let label = format!("{}, frame {}", layer.name, self.frame_number(frame));
         response.widget_info(|| WidgetInfo::selected(Role::Cell, true, selected, &label));
 
         let place = rect.shrink2(vec2(1.0, 1.0));

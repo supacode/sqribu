@@ -69,8 +69,8 @@ impl App {
             let mut hint = format!(
                 "{}, frames {}–{}, {}",
                 tag.name,
-                tag.from + 1,
-                tag.to + 1,
+                self.frame_number(tag.from),
+                self.frame_number(tag.to),
                 tag.direction.name().to_lowercase()
             );
             if !tag.text.is_empty() {
@@ -136,22 +136,23 @@ impl App {
         let count = self.project.doc.sprite().frames().len();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
-            // Shown counting from one, like the frames.
-            let (mut from, mut to) = (tag.from + 1, tag.to + 1);
+            // With the numbers that the frames have.
+            let numbers = self.timeline_settings;
+            let (mut from, mut to) = (numbers.number(tag.from), numbers.number(tag.to));
             for (label, value) in [("From frame", &mut from), ("To frame", &mut to)] {
                 ui.vertical(|ui| {
                     ui.set_width(column);
                     let label = muted(ui, label);
-                    let field = egui::DragValue::new(value).range(1..=count).speed(0.1);
+                    let field = egui::DragValue::new(value).range(numbers.number(0)..=numbers.number(count - 1)).speed(0.1);
                     let size = vec2(column, 32.0);
                     ui.add_sized(size, field).labelled_by(label);
                 });
             }
             // The end that was changed pushes the other along.
-            if from - 1 != tag.from {
+            if numbers.frame(from) != tag.from {
                 to = to.max(from);
             }
-            (tag.from, tag.to) = (from.min(to) - 1, to - 1);
+            (tag.from, tag.to) = (numbers.frame(from.min(to)), numbers.frame(to));
         });
         ui.add_space(4.0);
 

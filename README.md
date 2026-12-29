@@ -181,6 +181,8 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Checkerboard**: View → Show on Canvas → Checkerboard sets the size and the two colors of
   what shows behind holes, for the canvas and for the preview. Dark and light mode have
   their own colors. The size stays the same, or zooms with the sprite.
+- **Numbers of frames** start at 1, or at 0 or any other number if you set that in the
+  timeline: the gear button has its settings.
 - **Cels**: below the frames, the timeline shows what each layer has on them. A
   dot is artwork, a small ring is empty. Click one to go there; drag or Shift-click
   to select several, and right-click for what can be done with them.

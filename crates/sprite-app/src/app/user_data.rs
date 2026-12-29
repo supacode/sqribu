@@ -213,7 +213,7 @@ impl App {
         };
         let (layer, frame) = (&layers[*layer], self.project.doc.active_frame());
         let title = match selected.len() * range.frames().count() {
-            1 => format!("Properties of {}, frame {}", layer.name, frame + 1),
+            1 => format!("Properties of {}, frame {}", layer.name, self.frame_number(frame)),
             count => format!("Properties of {count} cels"),
         };
         let notes = Notes::new(layer.cel_user_data(frame).clone());
