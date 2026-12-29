@@ -263,8 +263,9 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Moving only the selection**: drag the dashes around it, and the artwork stays where it
   is. The settings of these tools turn that off, or have the arrow keys and dragging
   inside of the selection do the same.
-- **Changing a selection**: the Edit menu expands or contracts it, or selects only
-  its border, with round or square corners. It also selects again what was selected
+- **Changing a selection**: Edit → Modify Selection expands or contracts it, or selects only
+  its border, with round or square corners. It also saves it to a `.msk` file and loads
+  one, for example into another sprite. The Edit menu also selects again what was selected
   last.
 - **Selecting by color or layer**: Edit → Select Color Range selects all pixels close to a
   color, on the active layer or in everything visible. Click the canvas to pick the color,

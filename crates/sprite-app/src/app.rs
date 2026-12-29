@@ -25,6 +25,7 @@ mod inks;
 mod layer_selection;
 mod layers;
 mod layout;
+mod masks;
 mod menu;
 mod menus;
 mod mixing;
@@ -2103,6 +2104,8 @@ impl App {
             Command::SavePreset => self.save_preset(),
             Command::SaveDefaultPalette => self.save_default_palette(),
             Command::LoadDefaultPalette => self.offer_palette("Default palette".into(), self.default_palette.clone()),
+            Command::LoadSelection => self.ask_for_selection(),
+            Command::SaveSelection => self.ask_where_to_save_selection(),
             Command::LoadPalette => self.ask_for_palette(),
             Command::SavePalette => self.ask_where_to_save_palette(),
             Command::PaletteFromSprite => {

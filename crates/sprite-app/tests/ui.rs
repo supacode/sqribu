@@ -3648,7 +3648,8 @@ fn expanding_and_selecting_again() {
     let mut harness = harness();
     press(&mut harness, Modifiers::NONE, Key::M);
     stroke(&mut harness, (10, 10), (14, 14));
-    menu(&mut harness, "Edit", "Expand Selection");
+    menu(&mut harness, "Edit", "Modify Selection");
+    entry(&mut harness, "Expand Selection");
     type_into(&mut harness, Role::SpinButton, "Expand by", "2");
     press(&mut harness, Modifiers::NONE, Key::Enter);
     if harness.query_by_label("Cancel").is_some() {
@@ -3658,13 +3659,15 @@ fn expanding_and_selecting_again() {
     assert_eq!((round.0, round.1), ((9, 8), (15, 16)));
 
     // The settings are still there.
-    menu(&mut harness, "Edit", "Contract Selection");
+    menu(&mut harness, "Edit", "Modify Selection");
+    entry(&mut harness, "Contract Selection");
     click(&mut harness, "Square");
     click(&mut harness, "Contract");
     assert!(selected(&harness).unwrap().2 < 25 + 1);
     press(&mut harness, Modifiers::COMMAND, Key::Z);
     assert_eq!(selected(&harness), Some(round));
-    menu(&mut harness, "Edit", "Border of Selection");
+    menu(&mut harness, "Edit", "Modify Selection");
+    entry(&mut harness, "Border of Selection");
     click(&mut harness, "Select");
     assert!(!app(&harness).document().selection().unwrap().contains(12, 12));
 
@@ -3673,6 +3676,52 @@ fn expanding_and_selecting_again() {
     assert_eq!(selected(&harness), None);
     press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::D);
     assert_eq!(selected(&harness), last);
+}
+
+#[test]
+fn selections_can_be_saved_and_loaded() {
+    let folder = std::env::temp_dir().join(format!("sprite-masks-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut harness = harness();
+    menu(&mut harness, "Edit", "Modify Selection");
+    let enabled = |harness: &Harness<'_, Option<App>>, label| !harness.get_by_label(label).accesskit_node().is_disabled();
+    assert_eq!(["Load Selection…", "Save Selection…"].map(|label| enabled(&harness, label)), [true, false]);
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+
+    press(&mut harness, Modifiers::SHIFT, Key::M);
+    stroke(&mut harness, (10, 10), (17, 14));
+    let round = selected(&harness);
+    let path = folder.join("round.msk");
+    harness.state_mut().as_mut().unwrap().save_selection(path.clone());
+    press(&mut harness, Modifiers::COMMAND, Key::D);
+    harness.state_mut().as_mut().unwrap().load_selection(&path);
+    harness.run();
+    assert_eq!(selected(&harness), round);
+    // It replaces another one, as one step.
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    harness.state_mut().as_mut().unwrap().load_selection(&path);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(selected(&harness).unwrap().2, 1024);
+
+    // In a smaller sprite, only what fits counts.
+    new_sprite(&mut harness, "16");
+    harness.state_mut().as_mut().unwrap().load_selection(&path);
+    harness.run();
+    let inside = selected(&harness);
+    assert_eq!(inside.unwrap().1, (15, 14));
+    let far = app(&harness).document().selection().unwrap().at((16, 0));
+    std::fs::write(&path, sprite_core::encode_mask(&far)).unwrap();
+    harness.state_mut().as_mut().unwrap().load_selection(&path);
+    harness.run();
+    harness.get_by_label_contains("outside of this sprite");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    assert_eq!(selected(&harness), inside);
+    std::fs::write(&path, "something else").unwrap();
+    harness.state_mut().as_mut().unwrap().load_selection(&path);
+    harness.run();
+    harness.get_by_label_contains("not a file with a selection");
+    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 #[test]
@@ -6924,7 +6973,8 @@ fn screenshots() {
         stroke(&mut harness, (x, y), (x, y));
     }
     press(&mut harness, Modifiers::NONE, Key::Enter);
-    menu(&mut harness, "Edit", "Expand Selection");
+    menu(&mut harness, "Edit", "Modify Selection");
+    entry(&mut harness, "Expand Selection");
     save(&mut harness, "expand.png");
     click(&mut harness, "Expand");
     harness.get_by_role_and_label(Role::Button, "Edit").click();
