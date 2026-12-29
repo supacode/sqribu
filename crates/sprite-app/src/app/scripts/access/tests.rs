@@ -406,3 +406,22 @@ fn nobody_is_asked_without_a_window() {
     assert_eq!(place.run("Palette(3):saveAs('HERE/a.gpl') print(#Palette{ fromFile='HERE/a.gpl' })"), None);
     assert_eq!(place.text(), "3");
 }
+
+#[test]
+fn always_writing_does_not_mean_the_settings() {
+    let mut place = Place::new("settings");
+    let folder = place.path("Data");
+    std::fs::create_dir_all(folder.join("scripts")).unwrap();
+    place.app.scripts.access.settings = Some(folder);
+    let source = "io.open('HERE/a.txt', 'w'):close() io.open('HERE/Data/scripts/b.txt', 'w'):close() io.open('HERE/Data/scripts/../app.ron', 'w'):close()
+        os.rename('HERE/Data', 'HERE/Other') print('done')";
+    assert_eq!(place.run_file("s.lua", source).unwrap(), "write to this file: HERE/a.txt");
+    place.ask().unwrap().always = true;
+    assert_eq!(place.allow().unwrap(), "write to this file: HERE/Data/app.ron");
+    place.ask().unwrap().always = true;
+    assert_eq!(place.allow().unwrap(), "move or rename this file: HERE/Data, to HERE/Other");
+    place.ask().unwrap().everything = true;
+    assert_eq!((place.allow(), place.text().as_str()), (None, "done"));
+    std::fs::rename(place.path("Other"), place.path("Data")).unwrap();
+    assert_eq!((place.run_file("s.lua", source), place.text().as_str()), (None, "done"));
+}
