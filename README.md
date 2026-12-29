@@ -401,7 +401,11 @@ Reloading is an undo step, so nothing that was drawn is lost.
   something else plays on the canvas. The arrow next to its play button has the same
   settings as playback, and stopping at the end. It goes along with the tag that you work
   on. Zoom it with the wheel and drag it to look at something closely, or have it fit.
-- **Reversing frames**: select cels on several frames, and "Reverse Frames" in the Frame
+- **Several frames**: Shift-click or Cmd-click them in the timeline, or drag over their
+  numbers. Delete, duplicate, reverse and tag them together, or drag them to another place;
+  hold Alt to copy them there. Selected cels on several frames work for most of this, too.
+  A tag comes along if all of its frames move.
+- **Reversing frames**: select several frames or cels, and "Reverse Frames" in the Frame
   menu turns all layers around with their durations. "Reverse Cels" does it for only
   the selected layers. Tags stay where they are.
 - **Slices** are drawn, moved and resized with the slice tool. They can have a
@@ -498,7 +502,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Reopen the closed tab             | Cmd Shift T                               |
 | Next / previous tab               | Ctrl Tab / Ctrl Shift Tab                 |
 | Undo / Redo                       | Cmd Z / Cmd Shift Z                       |
-| Clear the selection, or the cels  | Delete                                    |
+| Clear the selection, cels, frames | Delete                                    |
 | New layer / tilemap layer         | Shift N / Shift T                         |
 | Rename / duplicate layer          | F2 or double-click / Cmd J                |
 | Layer color, text and properties  | Shift F2                                  |
@@ -514,6 +518,8 @@ On Windows and Linux, use Ctrl for Cmd.
 | New frame, new empty frame        | Alt N, Alt B                              |
 | Delete frame                      | Alt C                                     |
 | Duplicate cel, as a linked one    | Alt D, Alt M                              |
+| Select several frames             | Shift-click, Cmd-click, or drag over their numbers |
+| Move / copy selected frames       | Drag them / with Alt                      |
 | Select several cels               | Drag or Shift-click in the timeline       |
 | Move / copy selected cels         | Drag them / with Alt                      |
 | Bring cel forward / send backward | Alt Up / Alt Down                         |

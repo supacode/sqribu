@@ -21,6 +21,7 @@ mod effect;
 mod figure;
 mod filling;
 mod floating;
+mod frames;
 mod freeform;
 mod gif;
 mod gradient;

@@ -15,6 +15,7 @@ mod effects;
 mod export;
 mod eyedropper;
 mod files;
+mod frame_selection;
 mod freehand;
 mod gradient;
 mod grid;
@@ -316,8 +317,17 @@ enum Reorder {
         start_x: f32,
         level: u16,
     },
+    /// The active one.
     Frame,
-    /// Selecting several, rather.
+    /// Selecting several, rather, from the one where it started.
+    Frames { from: usize },
+    /// All that are selected.
+    MoveFrames {
+        grabbed: usize,
+        /// Whether the pointer has been on another one since.
+        moved: bool,
+    },
+    /// Selecting several, too.
     Cels,
     /// Those selected, by the one that was grabbed: its layer and frame.
     MoveCels {
@@ -908,6 +918,7 @@ impl App {
         self.show_dialog(&ctx);
         self.paint_drop_hint(&ctx);
         self.tidy_layer_selection();
+        self.tidy_frame_selection();
         self.follow_tool();
         if !ctx.input(|i| i.pointer.any_down()) {
             self.reorder = None;
@@ -2152,7 +2163,7 @@ impl App {
             Command::ConvertToRgb => self.project.doc.convert_to_rgb(),
             Command::NewFrame => self.add_frame(true),
             Command::NewEmptyFrame => self.add_frame(false),
-            Command::DeleteFrame => self.project.doc.remove_frame(),
+            Command::DeleteFrame => self.delete_frames(),
             Command::DuplicateCels { linked } => self.duplicate_cels(linked),
             Command::LinkCels => {
                 let cels = self.selected_cels();
@@ -2180,7 +2191,7 @@ impl App {
                 let cels = self.selected_cels();
                 self.project.playback = None;
                 if command == Command::ReverseFrames {
-                    self.project.doc.reverse_frames(&cels);
+                    self.project.doc.reverse_order(&self.selected_frames());
                 } else {
                     self.project.doc.reverse_cels(&cels);
                 }

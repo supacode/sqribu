@@ -2315,6 +2315,138 @@ fn reversing_the_selected_frames() {
     assert_eq!(drawn(&harness), before);
 }
 
+/// The picture of a frame in the timeline, and the number below it.
+fn frame_tile(harness: &Harness<'_, Option<App>>, frame: usize) -> (Pos2, Pos2) {
+    let rect = harness.get_by_role_and_label(Role::ListItem, &format!("Frame {frame}")).rect();
+    (rect.lerp_inside(Vec2::new(0.5, 0.3)), rect.lerp_inside(Vec2::new(0.5, 0.9)))
+}
+
+fn with_modifiers(
+    harness: &mut Harness<'_, Option<App>>,
+    modifiers: Modifiers,
+    run: impl FnOnce(&mut Harness<'_, Option<App>>),
+) {
+    harness.event(Event::ModifiersChanged(modifiers));
+    run(harness);
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    harness.run();
+}
+
+fn click_frame(harness: &mut Harness<'_, Option<App>>, frame: usize, modifiers: Modifiers) {
+    let (pos, _) = frame_tile(harness, frame);
+    with_modifiers(harness, modifiers, |harness| {
+        button(harness, pos, true);
+        button(harness, pos, false);
+    });
+}
+
+/// Frames that last 1 ms, 2 ms and so on, to tell them apart.
+fn numbered_frames(harness: &mut Harness<'_, Option<App>>, count: usize) {
+    for _ in 1..count {
+        press(harness, Modifiers::ALT, Key::B);
+    }
+    for number in 1..=count {
+        click_frame(harness, number, Modifiers::NONE);
+        type_into(harness, Role::SpinButton, "Frame duration", &number.to_string());
+        press(harness, Modifiers::NONE, Key::Enter);
+    }
+}
+
+fn durations(harness: &Harness<'_, Option<App>>) -> Vec<u16> {
+    app(harness).document().sprite().frames().iter().map(|frame| frame.duration_ms).collect()
+}
+
+#[test]
+fn several_frames_at_once() {
+    let mut harness = harness();
+    numbered_frames(&mut harness, 6);
+    let selected = |harness: &Harness<'_, Option<App>>| app(harness).selected_frames();
+    let active = |harness: &Harness<'_, Option<App>>| app(harness).document().active_frame();
+
+    click_frame(&mut harness, 2, Modifiers::NONE);
+    click_frame(&mut harness, 4, Modifiers::SHIFT);
+    assert_eq!((selected(&harness), active(&harness)), (vec![1, 2, 3], 3));
+    // From the same one again, and all layers count.
+    click_frame(&mut harness, 1, Modifiers::SHIFT);
+    assert_eq!(selected(&harness), [0, 1]);
+    assert_eq!(app(&harness).selected_cels().frames(), 0..=1);
+    assert_eq!(app(&harness).selected_layers(), [0]);
+    click_frame(&mut harness, 5, Modifiers::COMMAND);
+    click_frame(&mut harness, 2, Modifiers::COMMAND);
+    assert_eq!((selected(&harness), active(&harness)), (vec![0, 4], 4));
+    shot(&mut harness, "frames-selected.png");
+
+    // Several are deleted, and come back in one step.
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert_eq!(durations(&harness), [2, 3, 4, 6]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(durations(&harness), [1, 2, 3, 4, 5, 6]);
+
+    // Dragging over the numbers selects.
+    let ((_, from), (_, to)) = (frame_tile(&harness, 5), frame_tile(&harness, 3));
+    drag_to(&mut harness, from, to);
+    assert_eq!((selected(&harness), active(&harness)), (vec![2, 3, 4], 2));
+    assert_eq!(durations(&harness), [1, 2, 3, 4, 5, 6]);
+    // The menu is for all of them.
+    let (pos, _) = frame_tile(&harness, 4);
+    right_click(&mut harness, pos);
+    entry(&mut harness, "Reverse Frames");
+    assert_eq!(durations(&harness), [1, 2, 5, 4, 3, 6]);
+    assert_eq!(selected(&harness), [2, 3, 4]);
+    click(&mut harness, "New tag");
+    click(&mut harness, "Create");
+    let tag = |harness: &Harness<'_, Option<App>>| {
+        let tag = &app(harness).document().sprite().tags()[0];
+        (tag.from, tag.to)
+    };
+    assert_eq!(tag(&harness), (2, 4));
+    press(&mut harness, Modifiers::ALT, Key::N);
+    assert_eq!(durations(&harness), [1, 2, 5, 4, 3, 5, 4, 3, 6]);
+    assert_eq!(selected(&harness), [5, 6, 7]);
+    press(&mut harness, Modifiers::ALT, Key::C);
+    assert_eq!(durations(&harness), [1, 2, 5, 4, 3, 6]);
+}
+
+#[test]
+fn dragging_several_frames() {
+    let mut harness = harness();
+    numbered_frames(&mut harness, 5);
+    let selected = |harness: &Harness<'_, Option<App>>| app(harness).selected_frames();
+    click_frame(&mut harness, 1, Modifiers::NONE);
+    click_frame(&mut harness, 3, Modifiers::COMMAND);
+    // To before the last one.
+    let ((from, _), (to, _)) = (frame_tile(&harness, 3), frame_tile(&harness, 5));
+    let to = to - Vec2::new(12.0, 0.0);
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(to));
+    harness.run();
+    shot(&mut harness, "frames-moving.png");
+    button(&mut harness, to, false);
+    assert_eq!(durations(&harness), [2, 4, 1, 3, 5]);
+    assert_eq!(selected(&harness), [2, 3]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(durations(&harness), [1, 2, 3, 4, 5]);
+
+    // With Alt they are copied, and Escape gives up.
+    click_frame(&mut harness, 4, Modifiers::NONE);
+    click_frame(&mut harness, 5, Modifiers::SHIFT);
+    let ((from, _), (to, _)) = (frame_tile(&harness, 5), frame_tile(&harness, 1));
+    let to = to - Vec2::new(16.0, 0.0);
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(to));
+    harness.run();
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    button(&mut harness, to, false);
+    assert_eq!((durations(&harness), selected(&harness)), (vec![1, 2, 3, 4, 5], vec![3, 4]));
+    with_modifiers(&mut harness, Modifiers::ALT, |harness| drag_to(harness, from, to));
+    assert_eq!(durations(&harness), [4, 5, 1, 2, 3, 4, 5]);
+    assert_eq!(selected(&harness), [0, 1]);
+
+    // A click selects one of them.
+    click_frame(&mut harness, 2, Modifiers::NONE);
+    assert_eq!(selected(&harness), [1]);
+}
+
 /// Converts with the settings that the dialog has.
 fn convert_to_indexed(harness: &mut Harness<'_, Option<App>>) {
     menu(harness, "Sprite", "Convert to Indexed Color…");

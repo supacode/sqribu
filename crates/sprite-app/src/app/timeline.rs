@@ -7,7 +7,9 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 use sprite_core::Sprite;
 
-use super::{App, Command, Reorder, cels::{self, Grid}, theme};
+use super::{
+    App, Command, Reorder, cels::{self, Grid}, frame_selection::{Strip, paint_selected_number}, theme,
+};
 use crate::{canvas::pixel_size, widgets::{checker, icon_button}};
 
 const TILE: f32 = 48.0;
@@ -82,8 +84,19 @@ impl App {
 
     pub(super) fn add_frame(&mut self, copy: bool) {
         self.project.playback = None;
-        self.project.doc.add_frame(copy);
+        if copy && self.has_several_frames() {
+            let copies = self.project.doc.duplicate_frames(&self.selected_frames());
+            self.keep_frames(copies);
+        } else {
+            self.project.doc.add_frame(copy);
+        }
         self.show_timeline(true);
+        self.project.scroll_to_frame = true;
+    }
+
+    pub(super) fn delete_frames(&mut self) {
+        self.project.playback = None;
+        self.project.doc.remove_frames(&self.selected_frames());
         self.project.scroll_to_frame = true;
     }
 
@@ -179,7 +192,7 @@ impl App {
             for frame in 0..self.project.doc.sprite().frames().len() {
                 self.frame_tile(ui, frame, shown, names);
             }
-            self.drag_frame(ui, left);
+            self.drag_frames(ui, &Strip { left, pitch, gap: TILE_GAP, shown: strip });
         });
 
         let grid = Grid {
@@ -195,10 +208,12 @@ impl App {
 
     /// Added right to left.
     fn frame_buttons(&mut self, ui: &mut Ui) {
-        let several = self.project.doc.sprite().frames().len() > 1;
         ui.spacing_mut().item_spacing.x = 2.0;
-        let hint = format!("copies this one, {}", self.hint(ui.ctx(), Command::NewFrame));
-        let copy = icon_button(ui, icon::COPY, "New frame", &hint, true);
+        let whole = self.has_several_frames();
+        let which = if whole { "copies those selected" } else { "copies this one" };
+        let hint = format!("{which}, {}", self.hint(ui.ctx(), Command::NewFrame));
+        let label = if whole { "Duplicate frames" } else { "New frame" };
+        let copy = icon_button(ui, icon::COPY, label, &hint, self.can_run(Command::NewFrame));
         if copy.clicked() {
             self.add_frame(true);
         }
@@ -207,8 +222,9 @@ impl App {
             self.add_frame(false);
         }
         let hint = self.hint(ui.ctx(), Command::DeleteFrame);
-        if icon_button(ui, icon::TRASH, "Delete frame", &hint, several).clicked() {
-            self.project.doc.remove_frame();
+        let label = if self.selected_frames().len() > 1 { "Delete frames" } else { "Delete frame" };
+        if icon_button(ui, icon::TRASH, label, &hint, self.can_run(Command::DeleteFrame)).clicked() {
+            self.delete_frames();
         }
         if icon_button(ui, icon::TAG, "New tag", "names a run of frames", true).clicked() {
             self.new_tag();
@@ -234,23 +250,19 @@ impl App {
     fn frame_tile(&mut self, ui: &mut Ui, frame: usize, shown: Rect, covered: f32) {
         let (rect, response) =
             ui.allocate_exact_size(vec2(TILE, TILE + 16.0), Sense::click_and_drag());
-        let selected = frame == self.project.doc.active_frame();
+        let active = frame == self.project.doc.active_frame();
+        let selected = self.is_frame_selected(frame);
         let label = format!("Frame {}", frame + 1);
         response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, selected, &label));
-        if response.is_pointer_button_down_on() && !selected && self.reorder.is_none() {
-            self.project.playback = None;
-            self.project.doc.select_frame(frame);
-        }
-        if response.drag_started_by(PointerButton::Primary) {
+        let number = rect.with_min_y(rect.top() + TILE);
+        self.click_frame(ui, &response, frame, number);
+        let extends = ui.input(|i| i.modifiers.command);
+        if response.drag_started_by(PointerButton::Primary) && self.reorder.is_none() && !extends {
             self.project.playback = None;
             self.reorder = Some(Reorder::Frame);
         }
-        if response.secondary_clicked() {
-            self.project.playback = None;
-            self.project.doc.select_frame(frame);
-        }
         self.context_menu(&response, Self::frame_menu);
-        if selected && std::mem::take(&mut self.project.scroll_to_frame) {
+        if active && std::mem::take(&mut self.project.scroll_to_frame) {
             // The names of the layers cover this much on the left. Up and down
             // it stays where it is, also if the frames made way for layers.
             let x = egui::Rangef::new(rect.left() - covered, rect.right());
@@ -273,8 +285,13 @@ impl App {
             let unit = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             painter.image(texture.id(), target, unit, Color32::WHITE);
         }
-        let (color, width) = if selected {
+        if selected && self.has_several_frames() {
+            paint_selected_number(ui, number);
+        }
+        let (color, width) = if active {
             (theme::ACCENT, 2.0)
+        } else if selected {
+            (theme::ACCENT, 1.0)
         } else if response.hovered() {
             (theme::colors().muted, 1.0)
         } else {
@@ -288,16 +305,5 @@ impl App {
             FontId::proportional(11.0),
             if selected { theme::colors().text } else { theme::colors().muted },
         );
-    }
-
-    /// While a tile is being dragged, keeps its frame under the pointer.
-    fn drag_frame(&mut self, ui: &Ui, left: f32) {
-        if self.reorder != Some(Reorder::Frame) {
-            return;
-        }
-        if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
-            let to = ((pos.x - left) / (TILE + TILE_GAP)).max(0.0) as usize;
-            self.project.doc.move_frame(to);
-        }
     }
 }

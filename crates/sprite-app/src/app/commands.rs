@@ -564,8 +564,9 @@ const MOUSE: &[(&str, &str)] = &[
     ("Close a tab", "Middle-click"),
     ("Rename a layer", "Double-click"),
     ("Keep a file from the list open", "Double-click it or its tab"),
-    ("Select several layers, files or colors", SEVERAL),
-    ("Copy selected cels or colors", "Alt while dragging"),
+    ("Select several layers, frames, files or colors", SEVERAL),
+    ("Select frames in a row", "Drag over their numbers"),
+    ("Copy selected frames, cels or colors", "Alt while dragging"),
     ("Show only one layer", "Alt click its eye"),
     ("Select the artwork of a layer", ARTWORK),
 ];
@@ -1226,7 +1227,10 @@ impl App {
         }
         if self.tool != Tool::Slice {
             let several = !self.selected_cels().is_single();
-            if several && command == Command::Clear && self.project.doc.selection().is_none() {
+            if command == Command::Clear && !any_selected && self.has_several_frames() {
+                return Command::DeleteFrame;
+            }
+            if several && command == Command::Clear && !any_selected {
                 return Command::ClearCels;
             }
             return command;
@@ -1318,12 +1322,14 @@ impl App {
             Command::CelForward | Command::CelBackward => doc.can_arrange_cels(&self.selected_cels()),
             Command::ResetCelOrder => doc.can_reset_cel_order(&self.selected_cels()),
             Command::CelProperties => self.selected_cels().layers().any(|layer| !sprite.layers()[layer].is_group()),
-            Command::ReverseFrames => self.selected_cels().has_several_frames(),
+            Command::ReverseFrames => self.selected_frames().len() > 1,
+            Command::NewFrame => !self.has_several_frames() || doc.can_duplicate_frames(&self.selected_frames()),
+            Command::DeleteFrame => doc.can_remove_frames(&self.selected_frames()),
             Command::ReverseCels => doc.can_reverse_cels(&self.selected_cels()),
             // Without them there is nothing inside.
             Command::TogglePlayInnerTags => !self.playback.all_frames,
             Command::SetUpPreview(setting) => self.can_set_up_preview(setting),
-            Command::Play | Command::PlayOnce | Command::PlayPreview | Command::AskForFrame | Command::DeleteFrame | Command::UseDurationForAll => {
+            Command::Play | Command::PlayOnce | Command::PlayPreview | Command::AskForFrame | Command::UseDurationForAll => {
                 sprite.frames().len() > 1
             }
             Command::EditTag(index) | Command::DeleteTag(index) => index < sprite.tags().len(),

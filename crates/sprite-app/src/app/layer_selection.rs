@@ -30,6 +30,8 @@ impl App {
     pub fn selected_layers(&self) -> Vec<usize> {
         match self.layer_selection() {
             Some(selection) => selection.layers.clone(),
+            // Frames are of all layers.
+            None if self.has_several_frames() => vec![self.project.doc.active_layer()],
             None => self.selected_cels().layers().collect(),
         }
     }
@@ -57,6 +59,7 @@ impl App {
     pub(super) fn select_layers(&mut self, mut layers: Vec<usize>, from: usize, active: usize) {
         self.project.doc.select_layer(active);
         self.project.cels = None;
+        self.project.frames = None;
         layers.sort_unstable();
         let count = self.project.doc.sprite().layers().len();
         self.project.layers =

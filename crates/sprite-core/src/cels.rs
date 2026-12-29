@@ -188,6 +188,29 @@ impl Cels {
         self.frames.insert(to, place);
     }
 
+    /// Puts the frames in another order, given by where each was before.
+    pub(crate) fn arrange(&mut self, order: &[usize]) {
+        self.frames = order.iter().map(|frame| self.frames[*frame]).collect();
+    }
+
+    /// Inserts copies of some frames before the frame `to`. They are linked to
+    /// each other as those are, and also to those if they are to be `shared`.
+    pub(crate) fn insert_copies(&mut self, frames: &[usize], to: usize, shared: bool) {
+        let mut copies = vec![None; self.cels.len()];
+        let mut places = Vec::new();
+        for frame in frames {
+            let Place { mut cel, z_index } = self.frames[*frame];
+            if !shared {
+                cel = *copies[cel].get_or_insert_with(|| {
+                    self.cels.push(self.cels[cel].clone());
+                    self.cels.len() - 1
+                });
+            }
+            places.push(Place { cel, z_index });
+        }
+        self.frames.splice(to..to, places);
+    }
+
     /// Turns the order of some frames around. Each keeps its cel, so those that
     /// were linked still are.
     fn reverse(&mut self, frames: RangeInclusive<usize>) {
@@ -409,15 +432,7 @@ impl Document {
     /// their durations. Like when moving one, tags and slice keys stay with the
     /// positions they are at.
     pub fn reverse_frames(&mut self, range: &CelRange) {
-        if !range.has_several_frames() {
-            return;
-        }
-        self.edit(None, |state| {
-            state.sprite.frames[range.frames()].reverse();
-            for layer in &mut state.sprite.layers {
-                layer.cels.reverse(range.frames());
-            }
-        });
+        self.reverse_order(&range.frames().collect::<Vec<_>>());
     }
 
     pub fn can_reverse_cels(&self, range: &CelRange) -> bool {
