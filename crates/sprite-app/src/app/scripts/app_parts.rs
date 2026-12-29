@@ -10,7 +10,7 @@ use super::{
     ids::{API_VERSION, VERSION, Version},
     palettes::Palette,
     parts::{SpriteRef, or_nil},
-    tags,
+    ranges, tags,
 };
 
 const FLIP_X: u32 = 1 << 31;
@@ -48,6 +48,7 @@ pub(super) fn fields<F: UserDataFields<AppObject>>(fields: &mut F) {
             or_nil(lua, tag)
         });
     }
+    fields.add_field_method_get("range", |lua, _| ranges::now(lua));
     fields.add_field_method_get("defaultPalette", |_, _| {
         host::with(|app| Ok(Palette::Own(app.default_palette.clone(), Default::default())))
     });

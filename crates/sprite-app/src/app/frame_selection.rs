@@ -80,6 +80,15 @@ impl App {
         (last - first + 1 == frames.len()).then(|| CelRange::between((0, first), (layers - 1, last)))
     }
 
+    /// Selects frames without going to another one. Without any, that is only the
+    /// active one.
+    pub(super) fn show_frame_selection(&mut self, frames: Vec<usize>) {
+        let active = self.project.doc.active_frame();
+        let count = self.project.doc.sprite().frames().len();
+        let is_plain = frames.is_empty() || frames == [active];
+        self.project.frames = (!is_plain).then_some(FrameSelection { frames, from: active, active, count });
+    }
+
     /// Selects frames, one of which becomes active.
     pub(super) fn select_frames(&mut self, mut frames: Vec<usize>, from: usize, active: usize) {
         self.project.playback = None;

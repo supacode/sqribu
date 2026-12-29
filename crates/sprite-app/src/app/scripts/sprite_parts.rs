@@ -1,5 +1,5 @@
-//! What a sprite has besides its artwork: palettes, tags, slices, tilesets and the
-//! grid.
+//! What a sprite has besides its artwork: palettes, tags, slices, tilesets, the
+//! selection and the grid.
 
 use mlua::{UserDataFields, UserDataMethods, Value};
 use sprite_core::{Document, Grid};
@@ -8,7 +8,7 @@ use super::{
     geometry::{Rectangle, text},
     palettes,
     parts::SpriteRef,
-    slices, tags, tilesets,
+    selections, slices, tags, tilesets,
 };
 
 impl SpriteRef {
@@ -28,6 +28,7 @@ pub(super) fn fields<F: UserDataFields<SpriteRef>>(fields: &mut F) {
     tags::sprite_fields(fields);
     slices::sprite_fields(fields);
     tilesets::sprite_fields(fields);
+    selections::sprite_fields(fields);
     fields.add_field_method_get("gridBounds", |_, this| {
         let Grid { x, y, width, height } = this.doc(|doc| Ok(doc.sprite().grid()))?;
         Ok(Rectangle(sprite_core::Bounds { x, y, width, height }))

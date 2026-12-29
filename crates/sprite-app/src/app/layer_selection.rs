@@ -64,6 +64,15 @@ impl App {
         }
     }
 
+    /// Selects layers without making another one active. Without any, that is only
+    /// the active one.
+    pub(super) fn show_layer_selection(&mut self, layers: Vec<usize>) {
+        let active = self.project.doc.active_layer();
+        let count = self.project.doc.sprite().layers().len();
+        let is_plain = layers.is_empty() || layers == [active];
+        self.project.layers = (!is_plain).then_some(LayerSelection { layers, from: active, active, count });
+    }
+
     /// Selects layers, one of which becomes active.
     pub(super) fn select_layers(&mut self, mut layers: Vec<usize>, from: usize, active: usize) {
         self.go_to_layer(active);

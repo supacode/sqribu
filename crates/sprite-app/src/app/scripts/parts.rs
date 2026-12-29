@@ -25,6 +25,14 @@ pub(super) struct LayerRef {
     pub(super) key: u64,
 }
 
+/// A cel, by its key. Linked ones have the same, so there is the frame, too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct CelRef {
+    pub(super) sprite: SpriteRef,
+    pub(super) key: u64,
+    pub(super) frame: usize,
+}
+
 impl SpriteRef {
     /// The one that is showing. The empty one that is there while nothing is open
     /// does not count.
@@ -56,6 +64,32 @@ impl LayerRef {
         self.sprite.doc(|doc| {
             let layer = self.find(doc)?;
             use_it(doc, layer)
+        })
+    }
+}
+
+impl CelRef {
+    pub(super) fn new(sprite: SpriteRef, doc: &Document, layer: usize, frame: usize) -> Self {
+        Self { sprite, key: doc.sprite().layers()[layer].cel_key(frame).number(), frame }
+    }
+
+    /// The layer and the frame where the cel is now. Of linked ones, that is the
+    /// one on the same frame, or else the first.
+    pub(super) fn find(self, doc: &Document) -> mlua::Result<(usize, usize)> {
+        let frames = doc.sprite().frames().len();
+        let mut layers = doc.sprite().layers().iter().enumerate();
+        let found = layers.find_map(|(index, layer)| {
+            let is_here = |frame: &usize| layer.cel_key(*frame).number() == self.key;
+            let same = Some(self.frame).filter(|frame| *frame < frames).filter(is_here);
+            Some((index, same.or_else(|| (0..frames).find(is_here))?))
+        });
+        found.ok_or_else(|| gone("cel"))
+    }
+
+    pub(super) fn doc<R>(self, use_it: impl FnOnce(&mut Document, usize, usize) -> mlua::Result<R>) -> mlua::Result<R> {
+        self.sprite.doc(|doc| {
+            let (layer, frame) = self.find(doc)?;
+            use_it(doc, layer, frame)
         })
     }
 }
