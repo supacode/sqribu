@@ -53,6 +53,7 @@ mod tiled;
 mod tiles;
 mod timeline;
 mod user_data;
+mod viewer;
 
 use std::path::{Path, PathBuf};
 
@@ -67,7 +68,6 @@ use sprite_core::{
 };
 
 use crate::{
-    canvas::pixel_size,
     color_picker::ColorPicker,
     theme,
     widgets::{
@@ -100,6 +100,7 @@ use resize::{CanvasSize, SpriteSize};
 use corners::CORNERS_HINT;
 use dimming::Dimming;
 use display::Display;
+use viewer::ViewerSettings;
 use dock::Dock;
 use dynamics::Dynamics;
 use inks::InkSettings;
@@ -134,6 +135,7 @@ const LIGHT_KEY: &str = "light mode";
 const RIGHT_CLICK_KEY: &str = "right-click menus";
 const ONION_KEY: &str = "onion skin";
 const PLAYBACK_KEY: &str = "playback";
+const VIEWER_KEY: &str = "preview";
 const DIMMING_KEY: &str = "dim other layers";
 const GRID_KEY: &str = "grid";
 const DISPLAY_KEY: &str = "display";
@@ -498,6 +500,8 @@ pub struct App {
     auto_select: bool,
     onion: Onion,
     playback: PlaybackSettings,
+    /// The same for the preview.
+    viewer: ViewerSettings,
     dimming: Dimming,
     display: Display,
     grid_view: GridView,
@@ -600,6 +604,7 @@ impl App {
             auto_select: false,
             onion: Onion::default(),
             playback: PlaybackSettings::default(),
+            viewer: ViewerSettings::default(),
             dimming: Dimming::default(),
             display: Display::default(),
             grid_view: GridView::default(),
@@ -656,6 +661,9 @@ impl App {
         }
         if let Some(playback) = eframe::get_value(storage, PLAYBACK_KEY) {
             self.playback = playback;
+        }
+        if let Some(viewer) = eframe::get_value(storage, VIEWER_KEY) {
+            self.viewer = viewer;
         }
         if let Some(dimming) = eframe::get_value(storage, DIMMING_KEY) {
             self.dimming = dimming;
@@ -853,9 +861,11 @@ impl App {
         }
         if changes.all_frames {
             self.project.thumbnails.update_all(ctx, sprite);
+            self.project.viewer.film.forget();
         } else if changes.region.is_some() {
             for frame in sprite.layers()[self.project.doc.active_layer()].links(frame) {
                 self.project.thumbnails.update(ctx, sprite, frame);
+                self.project.viewer.film.has_changed(frame);
             }
         }
         let linked = sprite.layers()[self.project.doc.active_layer()].is_linked(frame);
@@ -1397,23 +1407,6 @@ impl App {
                 }
             });
         }
-    }
-
-    fn preview_section(&mut self, ui: &mut egui::Ui) {
-        let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::CLICK);
-        self.context_menu(&response, Self::preview_menu);
-        let painter = ui.painter().with_clip_rect(rect);
-        let target = self.project.canvas.preview_rect(rect.shrink(4.0));
-        let (sprite, frame) = (self.project.doc.sprite(), self.project.doc.active_frame());
-        let scale = target.width() / (sprite.width() as f32 * pixel_size(sprite).x) * painter.pixels_per_point();
-        self.project.canvas.prepare(ui.ctx(), sprite, frame, scale);
-        let board = self.preview_board(pixel_size(sprite) * scale / painter.pixels_per_point());
-        let corner = if board.zooms { target.min } else { rect.min };
-        self.project.canvas.paint_board(&painter, rect, corner, board);
-        self.project.canvas.paint_sprite(&painter, target);
-        let border = egui::Stroke::new(3.0, theme::colors().panel);
-        ui.painter()
-            .rect_stroke(rect, theme::RADIUS, border, egui::StrokeKind::Outside);
     }
 
     /// The canvas below the tabs of the open sprites.
@@ -2212,6 +2205,10 @@ impl App {
             | Command::TogglePlayAllFrames
             | Command::TogglePlayInnerTags
             | Command::ToggleReturnOnStop => self.set_up_playback(command),
+            Command::PlayPreview => self.toggle_preview_playback(ctx),
+            Command::SetUpPreview(setting) => self.set_up_preview(setting, ctx),
+            Command::ZoomPreview { closer } => self.zoom_preview(closer),
+            Command::FitPreview => self.fit_preview(),
             Command::ToggleTimeline => {
                 self.show_timeline(!self.layout.is_open(Section::Timeline));
             }
@@ -2564,6 +2561,7 @@ impl eframe::App for App {
         eframe::set_value(storage, RIGHT_CLICK_KEY, &self.right_click_menus);
         eframe::set_value(storage, ONION_KEY, &self.onion);
         eframe::set_value(storage, PLAYBACK_KEY, &self.playback);
+        eframe::set_value(storage, VIEWER_KEY, &self.viewer);
         eframe::set_value(storage, DIMMING_KEY, &self.dimming);
         eframe::set_value(storage, GRID_KEY, &self.grid_view);
         eframe::set_value(storage, DISPLAY_KEY, &self.display);

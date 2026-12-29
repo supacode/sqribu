@@ -27,6 +27,7 @@ use super::{
     tiles::Atlas,
     playback::Playback,
     timeline::Thumbnails,
+    viewer::Viewer,
 };
 use crate::{
     canvas::Canvas,
@@ -89,6 +90,7 @@ pub(super) struct Project {
     /// Whether to start typing the name.
     pub(super) focus_slice_name: bool,
     pub(super) playback: Option<Playback>,
+    pub(super) viewer: Viewer,
     pub(super) gif: GifSettings,
     pub(super) sheet: SheetSettings,
     pub(super) scroll_to_frame: bool,
@@ -125,6 +127,7 @@ impl Project {
             slice_name: None,
             focus_slice_name: false,
             playback: None,
+            viewer: Viewer::default(),
             gif: GifSettings::default(),
             sheet: SheetSettings::default(),
             scroll_to_frame: false,

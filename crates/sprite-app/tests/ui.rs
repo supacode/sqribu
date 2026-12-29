@@ -1889,6 +1889,230 @@ fn playing_once_and_at_other_speeds() {
 }
 
 #[test]
+fn the_preview_plays_on_its_own() {
+    let mut harness = harness();
+    let shown = |harness: &Harness<'_, Option<App>>| {
+        (app(harness).document().active_frame(), app(harness).preview_frame())
+    };
+    press(&mut harness, Modifiers::NONE, Key::F7);
+    assert!(!app(&harness).preview_is_playing());
+    for x in [2, 4, 6] {
+        press(&mut harness, Modifiers::ALT, Key::B);
+        stroke(&mut harness, (x, 2), (x, 20));
+    }
+    let watch = |harness: &mut Harness<'_, Option<App>>, steps: usize| {
+        let mut seen = vec![shown(harness).1];
+        for _ in 0..steps {
+            harness.step();
+            let (active, frame) = shown(harness);
+            assert_eq!(active, 3);
+            if seen.last() != Some(&frame) {
+                seen.push(frame);
+            }
+        }
+        seen
+    };
+    harness.key_press(Key::F7);
+    assert_eq!(watch(&mut harness, 40)[..5], [3, 0, 1, 2, 3]);
+    assert!(!app(&harness).is_playing());
+    // It shows that frame, and not the one on the canvas.
+    while shown(&harness).1 != 1 {
+        harness.step();
+    }
+    let preview = app(&harness).preview_rect().unwrap();
+    let zoom = preview.width() / 32.0;
+    let place = |x: f32| preview.min + Vec2::new(x + 0.5, 10.5) * zoom;
+    let [on_its_own, on_the_canvas] = colors_at(&mut harness, &[place(2.0), place(6.0)])[..] else { unreachable!() };
+    let red = app(&harness).primary();
+    assert_eq!(on_its_own, red[..3]);
+    assert_ne!(on_the_canvas, red[..3]);
+
+    // The canvas can play at the same time. Stopping goes back to its frame.
+    harness.get_by_label("Pause preview").click();
+    harness.run();
+    assert_eq!(shown(&harness), (3, 3));
+    let set_up = |harness: &mut Harness<'_, Option<App>>, label: &str| {
+        click(harness, "Settings for playing the preview");
+        harness.get_by_role_and_label(Role::CheckBox, label).click();
+        harness.run();
+    };
+    set_up(&mut harness, "3× Speed");
+    set_up(&mut harness, "Stop at the End");
+    harness.key_press(Key::F7);
+    harness.step();
+    assert_eq!(watch(&mut harness, 40), [0, 1, 2, 3]);
+    assert!(!app(&harness).preview_is_playing());
+
+    // A hidden preview comes up for it.
+    menu_check(&mut harness, "Preview");
+    assert_eq!(section(&harness, "Preview"), None);
+    harness.key_press(Key::F7);
+    harness.step();
+    harness.step();
+    assert!(section(&harness, "Preview").is_some() && app(&harness).preview_is_playing());
+
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut second = self::harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    second.run();
+    click(&mut second, "Settings for playing the preview");
+    let on = |label| second.get_by_role_and_label(Role::CheckBox, label).accesskit_node().toggled();
+    assert_eq!(on("3× Speed"), Some(Toggled::True));
+    assert_eq!(on("Stop at the End"), Some(Toggled::True));
+}
+
+#[test]
+fn the_preview_goes_along_with_the_tag_and_with_changes() {
+    let mut harness = harness();
+    for _ in 0..3 {
+        press(&mut harness, Modifiers::ALT, Key::B);
+    }
+    // It never comes to rest.
+    let press_playing = |harness: &mut Harness<'_, Option<App>>, key| {
+        harness.key_press(key);
+        harness.step();
+        harness.step();
+    };
+    let seen = |harness: &mut Harness<'_, Option<App>>| {
+        let mut seen = Vec::new();
+        for _ in 0..60 {
+            harness.step();
+            seen.push(app(harness).preview_frame());
+        }
+        seen.sort();
+        seen.dedup();
+        seen
+    };
+    harness.key_press(Key::F7);
+    assert_eq!(seen(&mut harness), [0, 1, 2, 3]);
+
+    press_playing(&mut harness, Key::Home);
+    harness.get_by_label("New tag").click();
+    harness.step();
+    harness.step();
+    type_into(&mut harness, Role::SpinButton, "To frame", "2");
+    harness.get_by_label("Create").click();
+    harness.step();
+    harness.step();
+    assert_eq!(seen(&mut harness), [0, 1]);
+    press_playing(&mut harness, Key::End);
+    assert_eq!(seen(&mut harness), [0, 1, 2, 3]);
+    press_playing(&mut harness, Key::Home);
+    assert_eq!(seen(&mut harness), [0, 1]);
+    press_playing(&mut harness, Key::End);
+
+    // Deleting the frame that shows is no problem.
+    while app(&harness).preview_frame() != 3 {
+        harness.step();
+    }
+    harness.key_press_modifiers(Modifiers::ALT, Key::C);
+    harness.step();
+    assert_eq!(seen(&mut harness), [0, 1, 2]);
+    // One frame is nothing to play.
+    for _ in 0..2 {
+        harness.key_press_modifiers(Modifiers::ALT, Key::C);
+        harness.step();
+    }
+    harness.run();
+    assert!(!app(&harness).preview_is_playing());
+}
+
+#[test]
+fn zooming_and_panning_the_preview() {
+    let mut harness = harness();
+    let rect = |harness: &Harness<'_, Option<App>>| app(harness).preview_rect().unwrap();
+    let (fitted, canvas) = (rect(&harness), app(&harness).sprite_rect());
+    let place = fitted.min + Vec2::splat(8.0);
+    let wheel = |harness: &mut Harness<'_, Option<App>>, unit, delta| {
+        harness.event(Event::PointerMoved(place));
+        harness.event(Event::MouseWheel { unit, delta, source: MouseWheelSource::Unknown, phase: TouchPhase::Move, modifiers: Modifiers::NONE });
+        harness.run();
+    };
+    wheel(&mut harness, MouseWheelUnit::Line, Vec2::new(0.0, 1.0));
+    let closer = rect(&harness);
+    assert!(closer.width() > fitted.width());
+    // What is below the pointer stays there.
+    let before = (place - fitted.min) / fitted.width();
+    let after = (place - closer.min) / closer.width();
+    assert!((before - after).length() < 0.02, "{before:?} {after:?}");
+    wheel(&mut harness, MouseWheelUnit::Point, Vec2::new(5.0, -3.0));
+    assert_eq!(rect(&harness).min, closer.min + Vec2::new(5.0, -3.0));
+    button(&mut harness, place, true);
+    harness.event(Event::PointerMoved(place + Vec2::new(-20.0, 0.0)));
+    harness.run();
+    button(&mut harness, place + Vec2::new(-20.0, 0.0), false);
+    assert_eq!(rect(&harness).min, closer.min + Vec2::new(-15.0, -3.0));
+    // Some of it always stays in sight.
+    wheel(&mut harness, MouseWheelUnit::Point, Vec2::new(9000.0, 0.0));
+    let section = harness.get_by_label("Preview of the sprite").rect();
+    assert_eq!(rect(&harness).left(), section.right() - 16.0);
+    assert_eq!(app(&harness).sprite_rect(), canvas);
+
+    click(&mut harness, "Fit preview");
+    assert_eq!(rect(&harness), fitted);
+    click(&mut harness, "Zoom in on preview");
+    assert!(rect(&harness).width() > fitted.width());
+    assert_eq!(rect(&harness).center(), fitted.center());
+    click(&mut harness, "Zoom out of preview");
+    click(&mut harness, "Zoom out of preview");
+    assert!(rect(&harness).width() < fitted.width());
+}
+
+#[test]
+fn the_preview_goes_by_the_shape_of_pixels() {
+    let mut harness = harness();
+    use_wide_pixels(&mut harness);
+    press(&mut harness, Modifiers::ALT, Key::B);
+    stroke(&mut harness, (20, 5), (20, 25));
+    press(&mut harness, Modifiers::NONE, Key::ArrowLeft);
+    let red = app(&harness).primary();
+    // Where that line is, and what is next to it.
+    let line = |harness: &mut Harness<'_, Option<App>>| {
+        let rect = app(harness).preview_rect().unwrap();
+        assert_eq!(rect.width(), 2.0 * rect.height());
+        let place = |x: f32| rect.min + Vec2::new(x, 14.5) * rect.size() / 32.0;
+        let colors = colors_at(harness, &[place(20.1), place(20.9), place(19.9), place(21.1)]);
+        colors.iter().map(|color| *color == red[..3]).collect::<Vec<_>>()
+    };
+    let there = [true, true, false, false];
+    assert_eq!(line(&mut harness), [false; 4]);
+    // On the frame of the canvas, and on one that only plays.
+    press(&mut harness, Modifiers::NONE, Key::ArrowRight);
+    assert_eq!(line(&mut harness), there);
+    press(&mut harness, Modifiers::NONE, Key::ArrowLeft);
+    harness.key_press(Key::F7);
+    while app(&harness).preview_frame() != 1 {
+        harness.step();
+    }
+    assert_eq!(line(&mut harness), there);
+    press(&mut harness, Modifiers::NONE, Key::F7);
+    press(&mut harness, Modifiers::NONE, Key::ArrowRight);
+
+    // What is under the pointer stays there, and the zoom is that of the canvas.
+    let before = app(&harness).preview_rect().unwrap();
+    let pointer = before.min + before.size() * Vec2::new(0.6, 0.4);
+    harness.event(Event::PointerMoved(pointer));
+    harness.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Line,
+        delta: Vec2::new(0.0, 1.0),
+        source: MouseWheelSource::Unknown,
+        phase: TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run();
+    let after = app(&harness).preview_rect().unwrap();
+    assert!(after.height() > before.height());
+    let moved = (pointer - after.min) / after.size() - Vec2::new(0.6, 0.4);
+    assert!(moved.length() < 0.02, "{moved:?}");
+    harness.get_by_label(&format!("{}%", after.height() / 32.0 * 100.0));
+    let away = after.min;
+    harness.event(Event::PointerMoved(away));
+    harness.run();
+    assert_eq!(line(&mut harness), there);
+}
+
+#[test]
 fn frames_that_show_for_long_end_too() {
     let mut harness = harness();
     press(&mut harness, Modifiers::ALT, Key::N);

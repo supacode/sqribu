@@ -328,6 +328,10 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Playback**: the arrow next to the play button has the speed, from a quarter to
   three times, and can ignore the tags or go back to the starting frame on stop. Shift
   Enter plays once and stops at the end.
+- **Preview**: the small picture of the sprite can play on its own, while you draw or while
+  something else plays on the canvas. The arrow next to its play button has the same
+  settings as playback, and stopping at the end. It goes along with the tag that you work
+  on. Zoom it with the wheel and drag it to look at something closely, or have it fit.
 - **Reversing frames**: select cels on several frames, and "Reverse Frames" in the Frame
   menu turns all layers around with their durations. "Reverse Cels" does it for only
   the selected layers. Tags stay where they are.
@@ -444,6 +448,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | First / last frame                | Home / End                                |
 | Go to a frame by number or tag    | Alt G                                     |
 | Play / pause, play once           | Enter, Shift Enter                        |
+| Play / pause the preview          | F7                                        |
 | Flip the tile to place            | Shift H / Shift V                         |
 | Show / hide timeline              | Cmd T                                     |
 | Onion skin                        | F3                                        |

@@ -14,6 +14,8 @@ use crate::picture::{Picture, Quality};
 const LEVELS: [f32; 15] = [
     0.125, 0.25, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0,
 ];
+pub const MIN_ZOOM: f32 = LEVELS[0];
+pub const MAX_ZOOM: f32 = LEVELS[LEVELS.len() - 1];
 /// Lines between pixels would cover too much of them below that.
 const GRID_FROM_ZOOM: f32 = 12.0;
 /// Smallest cell, in points, that still gets lines.
@@ -321,18 +323,13 @@ impl Canvas {
 
     /// Moves to the next zoom level in or out, keeping `anchor` still.
     pub fn zoom_step(&mut self, zoom_in: bool, viewport: Rect, anchor: Pos2) {
-        let next = if zoom_in {
-            LEVELS.iter().find(|level| **level > self.zoom)
-        } else {
-            LEVELS.iter().rev().find(|level| **level < self.zoom)
-        };
-        if let Some(next) = next {
+        if let Some(next) = next_zoom(self.zoom, zoom_in) {
             self.zoom_by(next / self.zoom, viewport, anchor);
         }
     }
 
     pub fn zoom_by(&mut self, factor: f32, viewport: Rect, anchor: Pos2) {
-        let zoom = (self.zoom * factor).clamp(LEVELS[0], LEVELS[LEVELS.len() - 1]);
+        let zoom = (self.zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM);
         let from_center = anchor - viewport.center();
         self.pan = from_center - (from_center - self.pan) * (zoom / self.zoom);
         self.zoom = zoom;
@@ -486,6 +483,12 @@ impl Canvas {
             }
         }
     }
+}
+
+/// The next zoom level in or out.
+pub fn next_zoom(zoom: f32, zoom_in: bool) -> Option<f32> {
+    let mut levels = LEVELS.iter().copied();
+    if zoom_in { levels.find(|level| *level > zoom) } else { levels.rfind(|level| *level < zoom) }
 }
 
 /// Lines every `step` points from `corner`, within `area` where it is visible.

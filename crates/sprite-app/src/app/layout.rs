@@ -129,7 +129,7 @@ impl Section {
             Self::Color => 308.0,
             Self::Palette => 204.0,
             Self::Timeline => 232.0,
-            Self::Preview => 184.0,
+            Self::Preview => 214.0,
         }
     }
 }
@@ -268,6 +268,11 @@ impl Layout {
     pub(super) fn is_open(&self, section: Section) -> bool {
         let tile = self.tree.tiles.find_pane(&section);
         tile.is_some_and(|tile| self.tree.is_visible(tile))
+    }
+
+    /// Whether it is open and not behind another one.
+    pub(super) fn shows(&self, section: Section) -> bool {
+        self.is_open(section) && self.showing_at(section) == Some(section)
     }
 
     /// Hidden sections keep their place.
@@ -1115,13 +1120,14 @@ impl App {
             Section::Tileset => self.tileset_buttons(ui),
             Section::Slices => self.slices_buttons(ui),
             Section::Files => self.files_buttons(ui),
+            Section::Preview => self.preview_buttons(ui),
             _ => {}
         }
     }
 
     fn has_toolbar(&self, section: Section) -> bool {
         match section {
-            Section::Layers | Section::Palette => true,
+            Section::Layers | Section::Palette | Section::Preview => true,
             Section::Tileset => self.project.doc.active_tileset().is_some(),
             Section::Files => self.files.folder().is_some(),
             Section::Slices => !self.project.doc.sprite().slices().is_empty(),

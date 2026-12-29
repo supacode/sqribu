@@ -12,18 +12,18 @@ use sprite_core::{Direction, Playing, Sprite};
 use super::{App, Command, Dialog, dialog_buttons, enter_pressed, menu::Menu, theme};
 
 /// How fast it can play, in percent.
-const SPEEDS: [u16; 6] = [25, 50, 100, 150, 200, 300];
+pub(super) const SPEEDS: [u16; 6] = [25, 50, 100, 150, 200, 300];
 
 /// How to play, in a form that is kept between runs.
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub(super) struct PlaybackSettings {
     /// In percent.
-    speed: u16,
+    pub(super) speed: u16,
     /// Whether to go through all frames, as if there were no tags.
     pub(super) all_frames: bool,
     /// Whether tags inside play in their own direction, and as often as they
     /// say.
-    inner_tags: bool,
+    pub(super) inner_tags: bool,
     /// Whether stopping goes back to where it was started.
     returns: bool,
 }
@@ -34,6 +34,7 @@ impl Default for PlaybackSettings {
     }
 }
 
+/// Something that plays, on the canvas or in the preview.
 pub(super) struct Playback {
     /// When the current frame came up.
     since: f64,
@@ -42,6 +43,41 @@ pub(super) struct Playback {
     once: bool,
     /// The frame it was started from.
     started: usize,
+}
+
+impl Playback {
+    /// Plays from the beginning if only `once`, or else from a frame. Returns the
+    /// first one to show, too.
+    pub(super) fn new(mut playing: Playing, once: bool, frame: usize, ctx: &Context) -> (Self, usize) {
+        let first = if once {
+            playing.start()
+        } else {
+            playing.start_at(frame);
+            frame
+        };
+        (Self { since: ctx.input(|i| i.time), playing, once, started: frame }, first)
+    }
+
+    /// Goes on from the frame that shows to the one that should be showing by now.
+    /// Also returns the seconds until the next one, unless this is the end.
+    pub(super) fn advance(&mut self, sprite: &Sprite, mut frame: usize, speed: u16, ctx: &Context) -> (usize, Option<f64>) {
+        let now = ctx.input(|i| i.time);
+        let speed = f64::from(speed.max(1)) / 100.0;
+        let seconds = |frame: usize| f64::from(sprite.frames()[frame].duration_ms.max(1)) / 1000.0 / speed;
+        // After a long stall, carry on instead of racing to catch up. Frames may
+        // be that long themselves.
+        if now - self.since > seconds(frame) + 2.0 {
+            self.since = now - seconds(frame);
+        }
+        while now - self.since >= seconds(frame) {
+            let Some(next) = self.playing.next_frame(sprite, frame) else {
+                return (frame, None);
+            };
+            self.since += seconds(frame);
+            frame = next;
+        }
+        (frame, Some((self.since + seconds(frame) - now).max(0.0)))
+    }
 }
 
 /// The frame to go to.
@@ -75,20 +111,13 @@ impl App {
             return;
         }
         let started = self.project.doc.active_frame();
-        let mut playing = self.playing(once);
-        if once {
-            let first = playing.start();
-            self.show_played(first);
-        } else {
-            playing.start_at(started);
-        }
-        let since = ctx.input(|i| i.time);
-        self.project.playback = Some(Playback { since, playing, once, started });
+        let (playback, first) = Playback::new(self.playing(&self.playback, once), once, started, ctx);
+        self.show_played(first);
+        self.project.playback = Some(playback);
     }
 
     /// What there is to play from the active frame, with the settings.
-    fn playing(&self, once: bool) -> Playing {
-        let settings = &self.playback;
+    pub(super) fn playing(&self, settings: &PlaybackSettings, once: bool) -> Playing {
         let inner_tags = settings.inner_tags && !settings.all_frames;
         let sprite = self.project.doc.sprite();
         let tag = sprite.looped_tag(self.project.doc.active_frame(), inner_tags);
@@ -122,30 +151,12 @@ impl App {
             self.project.playback = None;
             return;
         }
-        let now = ctx.input(|i| i.time);
-        let speed = f64::from(self.playback.speed.max(1)) / 100.0;
-        let seconds = |frame: usize| f64::from(sprite.frames()[frame].duration_ms.max(1)) / 1000.0 / speed;
-        let mut frame = self.project.doc.active_frame();
-        // After a long stall, carry on instead of racing to catch up. Frames may
-        // be that long themselves.
-        if now - playback.since > seconds(frame) + 2.0 {
-            playback.since = now - seconds(frame);
-        }
-        let mut ended = false;
-        while now - playback.since >= seconds(frame) {
-            let Some(next) = playback.playing.next_frame(sprite, frame) else {
-                ended = true;
-                break;
-            };
-            playback.since += seconds(frame);
-            frame = next;
-        }
-        let wait = (playback.since + seconds(frame) - now).max(0.0);
+        let speed = self.playback.speed;
+        let (frame, wait) = playback.advance(sprite, self.project.doc.active_frame(), speed, ctx);
         self.show_played(frame);
-        if ended {
-            self.stop_playback();
-        } else {
-            ctx.request_repaint_after(Duration::from_secs_f64(wait));
+        match wait {
+            Some(wait) => ctx.request_repaint_after(Duration::from_secs_f64(wait)),
+            None => self.stop_playback(),
         }
     }
 
@@ -162,7 +173,7 @@ impl App {
         if matches!(command, Command::TogglePlayAllFrames | Command::TogglePlayInnerTags)
             && let Some(once) = self.project.playback.as_ref().map(|playback| playback.once)
         {
-            let mut playing = self.playing(once);
+            let mut playing = self.playing(&self.playback, once);
             playing.start_at(self.project.doc.active_frame());
             if let Some(playback) = &mut self.project.playback {
                 playback.playing = playing;
