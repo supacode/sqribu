@@ -5,7 +5,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 
-use super::{App, Command, Drag, Section, menu::{Entry, Menu}, theme};
+use super::{App, Command, Drag, Section, branches::Lines, menu::{Entry, Menu}, theme};
 use crate::widgets::paint_icon;
 
 const ROW: f32 = 26.0;
@@ -46,7 +46,7 @@ impl App {
     }
 
     /// A row for the start and one for each step. The ones below the current
-    /// one can be redone.
+    /// one can be redone, or are on other branches. Lines show that if there are any.
     pub(super) fn history_section(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.y = 0.0;
         let doc = &self.project.doc;
@@ -69,26 +69,33 @@ impl App {
         let first = ((clip.top() - area.top()) / ROW).floor().max(0.0) as usize;
         let end = ((clip.bottom() - area.top()) / ROW).ceil().max(0.0) as usize;
         let shown = end.min(count).saturating_sub(first);
+        let branches = doc.branches();
+        let lines = branches.as_ref().map(Lines::new);
+        let indent = lines.as_ref().map_or(8.0, |lines| lines.width() + 10.0);
         let mut clicked = None;
         let names = std::iter::once("Start").chain(doc.steps());
         for (step, name) in names.enumerate().skip(first).take(shown) {
             let rect = row_at(step);
             let response = ui.interact(rect.shrink2(vec2(0.0, 1.0)), ui.scope_id().with(("step", step)), Sense::click());
             let on = step == current;
-            let label = if saved == Some(step) { format!("{name}, saved") } else { name.to_owned() };
+            let aside = branches.as_ref().is_some_and(|branches| !branches.way[step]);
+            let mut label = if saved == Some(step) { format!("{name}, saved") } else { name.to_owned() };
+            if aside {
+                label += ", on another branch";
+            }
             response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &label));
             if on || response.hovered() || response.has_focus() {
                 let fill = if on { theme::colors().hover } else { theme::colors().raised };
                 ui.painter().rect_filled(response.rect, theme::RADIUS, fill);
             }
-            let color = if step > current { theme::colors().muted } else { theme::colors().text };
+            let color = if step > current || aside { theme::colors().muted } else { theme::colors().text };
             let mut right = rect.right() - 8.0;
             if saved == Some(step) {
                 let mark = Rect::from_center_size(pos2(right - 8.0, rect.center().y), vec2(16.0, 16.0));
                 paint_icon(ui.painter(), mark, icon::FLOPPY_DISK, 14.0, theme::colors().muted);
                 right = mark.left() - 4.0;
             }
-            let left = rect.left_center() + vec2(8.0, 0.0);
+            let left = rect.left_center() + vec2(indent, 0.0);
             let room = Rect::from_x_y_ranges(left.x..=right, rect.y_range());
             let text = ui.painter().with_clip_rect(room.intersect(clip));
             text.text(left, Align2::LEFT_CENTER, name, egui::TextStyle::Body.resolve(ui.style()), color);
@@ -98,6 +105,9 @@ impl App {
             if saved == Some(step) {
                 response.on_hover_text("This is what the file has");
             }
+        }
+        if let Some(lines) = lines {
+            lines.paint(ui, area.min + vec2(4.0, 0.0), ROW, first.min(end.min(count))..end.min(count), current);
         }
         if let Some(step) = clicked.filter(|step| *step != current) {
             self.command = Some(Command::GoToStep(step));

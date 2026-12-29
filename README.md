@@ -217,7 +217,9 @@ often they are made, and turns them off.
   unless File → Settings limits the memory they take; then the oldest ones go first.
 - **Undo history with branches**: with File → Settings → Keep steps that were undone, they
   also stay when something new is done, so every state that there was can be reached again.
-  Click a step in the undo history to go there; what differs is undone and redone on the way.
+  The undo history lists them in the order they were made. The line at the left has the steps
+  that led to what there is now, and those that Redo leads to in gray. Other branches leave it
+  where they were made. Click any step to go there; what differs is undone and redone on the way.
   Redo takes the way that was used last. If there is a limit for the memory, steps on other
   branches go first, from the end of the branch that was not used for longest. Turning the
   setting off removes nothing until the next change.

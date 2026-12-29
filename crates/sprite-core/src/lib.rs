@@ -119,6 +119,7 @@ pub use gradient::{DITHER_SIZES, Gradient, GradientArea, GradientKind};
 pub use gray::{ToGray, gray_palette};
 pub use grid::Grid;
 pub use guides::{Alignment, Distance, alignments, distances};
+pub use history::Branches;
 pub use hue::{Harmony, HueModel, HueWheel};
 pub use image::{Color, Image, MAX_SIZE, Pixel, Region, TRANSPARENT};
 pub use image_file::{AnimationOptions, ImageError, ImageFormat, WriteOptions, css_page, decode_image, decode_still};

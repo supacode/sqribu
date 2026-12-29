@@ -4273,7 +4273,10 @@ fn steps_that_were_undone_can_stay() {
     menu(&mut harness, "File", "Undo History");
     let layers = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().layers().len();
     assert_eq!((app(&harness).document().step_count(), layers(&harness)), (3, 1));
-    go_to_step(&mut harness, "New Layer");
+    let names = |harness: &Harness<'_, Option<App>>| steps(harness).into_iter().map(|step| step.0).collect::<Vec<_>>();
+    assert_eq!(names(&harness), ["Start", "Pencil", "New Layer, on another branch", "Rectangle"]);
+    go_to_step(&mut harness, "New Layer, on another branch");
+    assert_eq!(names(&harness), ["Start", "Pencil", "New Layer", "Rectangle, on another branch"]);
     assert_eq!((app(&harness).document().current_step(), layers(&harness)), (2, 2));
     // Redo goes where it was last.
     press(&mut harness, Modifiers::COMMAND, Key::Z);
@@ -4284,7 +4287,7 @@ fn steps_that_were_undone_can_stay() {
     menu(&mut harness, "File", "Settings…");
     click(&mut harness, "Keep steps that were undone");
     click(&mut harness, "Done");
-    go_to_step(&mut harness, "Rectangle");
+    go_to_step(&mut harness, "Rectangle, on another branch");
     assert_eq!((app(&harness).document().step_count(), layers(&harness)), (3, 1));
     stroke(&mut harness, (12, 12), (18, 18));
     assert_eq!(app(&harness).document().step_count(), 3);
