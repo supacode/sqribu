@@ -100,6 +100,10 @@ impl Need {
         Self { kind: RUN, what: What::Text(command.to_owned()) }
     }
 
+    pub(super) fn address(address: &str) -> Self {
+        Self { kind: CONNECT, what: What::Text(address.to_owned()) }
+    }
+
     pub(super) fn clipboard(kind: u8) -> Self {
         Self { kind, what: What::Clipboard }
     }

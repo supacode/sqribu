@@ -53,6 +53,7 @@ mod timers;
 mod tips;
 mod tools;
 mod values;
+mod web_socket;
 
 use std::{
     cell::Cell,
@@ -167,6 +168,9 @@ pub(super) struct Scripts {
     /// The canvas that wants the keys, as a widget and by its place in the dialog.
     key_canvas: Option<(Id, usize)>,
     timers: Vec<AnyUserData>,
+    /// The connections, and how many there have been.
+    sockets: Vec<web_socket::Connected>,
+    socket_count: u64,
     tip: Option<tips::Tip>,
     /// Whether there is no window, and so nobody to ask.
     pub(super) headless: bool,
@@ -394,6 +398,7 @@ fn new_lua(signals: &Rc<Signals>, owner: access::Owner, has_window: bool) -> mlu
     system::install(&lua, &host, has_window)?;
     file_system::install(&lua, &host)?;
     clipboard::install(&lua, &host)?;
+    web_socket::install(&lua, &host)?;
     host.set("alert", lua.create_function(|_, options: Value| alert(&options))?)?;
     brushes::install(&lua)?;
     commands::install(&lua, &host)?;
@@ -600,6 +605,7 @@ impl App {
     pub(super) fn follow_scripts(&mut self, ctx: &Context) {
         self.follow_timers(ctx);
         self.follow_script_clipboard(ctx);
+        self.follow_sockets(ctx);
         self.end_own_dialog();
         let is_free = matches!(self.dialog, None | Some(Dialog::Script)) && self.drag.is_none();
         if is_free {

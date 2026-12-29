@@ -226,3 +226,15 @@ methods("Palette").saveAs = guarded(host.save_palette)
 -- They can be made from files.
 Sprite, Image = guarded(Sprite), guarded(Image)
 Palette, ColorSpace = guarded(Palette), guarded(ColorSpace)
+
+WebSocket = guarded(host.new_socket)
+
+-- What the app starts for something that has arrived. If that fails, the connection
+-- ends, or the same would be said again and again.
+function host.receive(socket, f, ...)
+  if not host.socket_listens(socket) then return end
+  local ok, problem = host.catch(f, ...)
+  if ok then return end
+  host.stop_socket(socket)
+  error(problem, 0)
+end

@@ -28,6 +28,8 @@ serde = { version = "1", features = ["derive"] }
 sha2 = "0.11"
 skrifa = "0.49"
 sprite-core = { path = "../sprite-core" }
+# For the connections that scripts open.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # For the menu bar, context menus, the trash and the apps that can open a file.
