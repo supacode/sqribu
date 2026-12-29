@@ -69,6 +69,7 @@ mod sketch;
 mod slice;
 mod slice_moving;
 mod slices;
+mod solid_index;
 mod sprite;
 mod sprite_properties;
 mod steady;

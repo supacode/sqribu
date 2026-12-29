@@ -12,7 +12,8 @@ use crate::{
 
 /// Colours as pixels for a sprite. If they had entries in a palette, those are
 /// `indexed`.
-pub(crate) fn fit(colors: &Image, indexed: Option<&Image>, sprite: &Sprite) -> Image {
+/// `layer` is where they will be, if that is settled.
+pub(crate) fn fit(colors: &Image, indexed: Option<&Image>, sprite: &Sprite, layer: Option<usize>) -> Image {
     if !sprite.is_indexed() {
         return if sprite.is_gray() { colors.map(|color| sprite.as_shown(color)) } else { colors.clone() };
     }
@@ -23,7 +24,10 @@ pub(crate) fn fit(colors: &Image, indexed: Option<&Image>, sprite: &Sprite) -> I
         let index = index.filter(|p| p[3] != 0).map(|p| usize::from(p[0]));
         *known
             .entry((*color, index))
-            .or_insert_with(|| sprite.pixel_for(*color, index))
+            .or_insert_with(|| match layer {
+                Some(layer) => sprite.pixel_on(layer, *color, index),
+                None => sprite.pixel_for(*color, index),
+            })
     });
     Image::from_pixels(colors.width(), colors.height(), pixels.collect())
 }
@@ -82,9 +86,10 @@ impl Clip {
         &self.colors
     }
 
-    /// The colours as pixels for a sprite, which may have another palette.
-    pub(crate) fn pixels_for(&self, sprite: &Sprite) -> Image {
-        fit(&self.colors, self.indexed.as_ref(), sprite)
+    /// The colours as pixels for a sprite, which may have another palette, and
+    /// maybe for one of its layers.
+    pub(crate) fn pixels_for(&self, sprite: &Sprite, layer: Option<usize>) -> Image {
+        fit(&self.colors, self.indexed.as_ref(), sprite, layer)
     }
 
     /// Where to paste it, so that it can be seen.
@@ -554,7 +559,7 @@ impl Document {
                 let at = (at.0.div_euclid(size.0), at.1.div_euclid(size.1));
                 (tiles.content.clone(), tiles.cells.at(at))
             }
-            None => (clip.pixels_for(self.sprite()), clip.selection.at(at)),
+            None => (clip.pixels_for(self.sprite(), Some(self.active_layer())), clip.selection.at(at)),
         }
     }
 }

@@ -102,7 +102,7 @@ impl Sprite {
         let new: Vec<Pixel> = (0..=u8::MAX)
             .map(|index| {
                 let position = usize::from(index);
-                if keep_positions && position < count && position != transparent {
+                if keep_positions && position < count && (position != transparent || old.is_transparent_index(position)) {
                     index_pixel(index)
                 } else {
                     self.pixel_for(old.resolve(index_pixel(index)), Some(position))

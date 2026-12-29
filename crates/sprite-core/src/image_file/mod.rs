@@ -463,8 +463,10 @@ impl Numbers {
             palette.resize(usize::from(highest) + 1, [0, 0, 0, 255]);
         }
         let index = usize::from(transparent);
+        // On a background it is a color.
+        let solid = pixels.contains(&index_pixel(transparent));
         if let Some(color) = palette.get_mut(index) {
-            color[3] = 0;
+            color[3] = if solid { 255 } else { 0 };
         }
         // One that was only added when opening a file is not needed there, and it
         // comes back by itself.

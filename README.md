@@ -144,6 +144,7 @@ often they are made, and turns them off.
 - **Background**: "Convert to Background" in the Layer menu turns a layer into one
   without holes, below all others. Whatever is erased, moved away or added to the canvas
   gets the right color there. It cannot be moved or blended, until it is converted back.
+  In indexed files, it can have the entry that means transparent on other layers as a color.
 - **References**: "New Reference Layer…" adds a picture (any file that opens) to go by while
   drawing, on all frames. It keeps its own resolution and is not part of the artwork, so
   it is not exported. With the move tool, drag it to move it and its corners to scale it.

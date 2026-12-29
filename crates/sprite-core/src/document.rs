@@ -212,6 +212,7 @@ impl Document {
         let layer = first_layer(&sprite);
         let mut sprite = sprite;
         sprite.use_palette_of(0);
+        sprite.settle_solid_index(&[]);
         Self {
             state: State {
                 sprite,
@@ -1224,9 +1225,11 @@ impl Document {
             change(&mut self.state);
         } else {
             let known = self.state.sprite.background_images();
+            let holes = self.state.sprite.images_with_holes();
             change(&mut self.state);
             self.state.sprite.settle_palettes(self.state.frame);
             self.state.sprite.settle_background(self.background, &known);
+            self.state.sprite.settle_solid_index(&holes);
             self.state.sprite.settle_layer_ids();
         }
         if merge.is_none() {
@@ -1403,6 +1406,7 @@ impl Document {
             sprite,
         };
         state.sprite.use_palette_of(state.frame);
+        state.sprite.settle_solid_index(&[]);
         let old = std::mem::replace(&mut self.state, state);
         self.push(Edit::Structure(Box::new(old)), "Load Again");
         self.revision += 1;
@@ -2300,6 +2304,11 @@ mod tests {
             let mut pixels = sprite.pictures().chain(sprite.references()).flat_map(|image| image.sheets().flatten());
             assert!(pixels.all(|pixel| pixel[0] == pixel[1] && pixel[1] == pixel[2]));
         }
+        if let Some(index) = sprite.properties().transparent {
+            let hidden = crate::color_mode::index_pixel(index);
+            let images = sprite.images_with_holes();
+            assert!(images.iter().all(|image| image.sheets().flatten().all(|pixel| *pixel != hidden)));
+        }
         for tag in &sprite.tags {
             assert!(tag.from <= tag.to && tag.to < sprite.frames.len());
         }
@@ -2360,7 +2369,23 @@ mod tests {
                     continue;
                 }
             }
-            match random(70) {
+            match random(72) {
+                71 if random(4) == 0 => doc.free_background(),
+                71 => doc.make_background(layer),
+                70 => {
+                    // The entry that means transparent, as a color.
+                    let (active, transparent) = (doc.active_layer(), doc.sprite().properties().transparent);
+                    if let Some(index) = transparent.filter(|_| doc.sprite().has_background()) {
+                        doc.select_layer(0);
+                        doc.set_tile_mode(false);
+                        let color = doc.sprite().resolve(crate::color_mode::index_pixel(index));
+                        let pixel = doc.pixel_for(color, Some(index.into()));
+                        assert_eq!(pixel, [index, 0, 0, 255]);
+                        doc.line((random(6) as i32, 0), (random(6) as i32, 4), 2, pixel);
+                        doc.commit();
+                        doc.select_layer(active);
+                    }
+                }
                 69 => doc.convert_to_gray(crate::ToGray::ALL[random(3)]),
                 67 | 68 => {
                     let count = doc.sprite().frames.len();

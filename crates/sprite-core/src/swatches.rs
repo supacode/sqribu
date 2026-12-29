@@ -259,6 +259,8 @@ impl Document {
         let mut sprite = self.sprite().clone();
         let pixels: Vec<Pixel> = (0..=u8::MAX)
             .map(|index| match usize::from(index) {
+                // On the background it is what it was.
+                i if sprite.is_transparent_index(i) => index_pixel(index),
                 i if i < sprite.palette.len() => sprite.pixel_for(sprite.former_color(i), Some(i)),
                 _ => index_pixel(index),
             })
