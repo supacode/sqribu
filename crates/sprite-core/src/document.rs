@@ -2548,7 +2548,11 @@ mod tests {
                         let handle = (random(3) as i8 - 1, random(3) as i8 - 1);
                         let by = (random(7) as f64 - 3.0, random(5) as f64 - 2.0);
                         let to = now.pulled(handle, by, (0.0, 0.5), random(2) == 0);
-                        let to = to.turned(now.center, random(9) as f64 * 0.4);
+                        let mut to = to.turned(now.center, random(9) as f64 * 0.4);
+                        if random(3) == 0 {
+                            let sides = [(0, 1), (0, -1), (1, 0), (-1, 0)];
+                            to = to.skewed(sides[random(4)], by, (0.2, -0.5));
+                        }
                         doc.set_placement(to, [Scaling::Nearest, Scaling::RotSprite][random(2)]);
                     }
                 }

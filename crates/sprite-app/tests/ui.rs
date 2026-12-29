@@ -4349,6 +4349,46 @@ fn scaling_and_turning_what_is_selected() {
 }
 
 #[test]
+fn skewing_what_is_selected() {
+    let mut harness = harness();
+    for y in 8..16 {
+        stroke(&mut harness, (8, y), (15, y));
+    }
+    press(&mut harness, Modifiers::NONE, Key::M);
+    stroke(&mut harness, (8, 8), (15, 15));
+    let painted = |harness: &Harness<'_, Option<App>>| {
+        let cel = app(harness).document().active_cel();
+        let row = |y| (0..32).filter(|x| cel.get(*x, y).unwrap()[3] != 0).collect::<Vec<_>>();
+        (row(8), row(15))
+    };
+    let edge = |harness: &Harness<'_, Option<App>>, x, y| at(harness, x, y).lerp(at(harness, x - 1, y - 1), 0.5);
+    let across = at(&harness, 4, 0) - at(&harness, 0, 0);
+    let before = app(&harness).document().sprite().clone();
+
+    // Further out than the handle that scales. The middle stays.
+    let grip = edge(&harness, 12, 8) - Vec2::new(0.0, 21.0);
+    drag_to(&mut harness, grip, grip + across);
+    assert_eq!(painted(&harness), ((11..19).collect(), (4..12).collect()));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(app(&harness).document().sprite(), &before);
+    // The other way with RotSprite, and Escape puts it back.
+    click(&mut harness, "RotSprite");
+    button(&mut harness, grip, true);
+    harness.event(Event::PointerMoved(grip - across));
+    harness.run();
+    assert_eq!(painted(&harness), ((4..12).collect(), (11..19).collect()));
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    button(&mut harness, grip - across, false);
+    assert_eq!(app(&harness).document().sprite(), &before);
+
+    // Sides go up and down.
+    let grip = edge(&harness, 16, 12) + Vec2::new(21.0, 0.0);
+    drag_to(&mut harness, grip, grip + Vec2::new(0.0, across.x));
+    let bounds = app(&harness).document().selection().unwrap().bounds();
+    assert_eq!((bounds.x, bounds.y, bounds.width, bounds.height), (8, 4, 8, 15));
+}
+
+#[test]
 fn moving_what_is_selected_in_several_cels() {
     let mut harness = harness();
     stroke(&mut harness, (4, 4), (4, 4));

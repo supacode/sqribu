@@ -1,4 +1,4 @@
-//! Scaling and turning what is selected by any amount.
+//! Scaling, turning and skewing what is selected by any amount.
 //!
 //! The pixels always come from what was selected at first, however often it is
 //! changed. So nothing gets worse on the way, and going back gives back the same
@@ -7,13 +7,17 @@
 use std::{collections::HashMap, f64::consts::PI, sync::Arc};
 
 use crate::{
-    Document, Image, MAX_SIZE, Pixel, Scaling, Selection, TRANSPARENT,
+    Bounds, Document, Image, MAX_SIZE, Pixel, Scaling, Selection, TRANSPARENT,
     document::Merge,
+    image::reachable,
     scaling::{self, MAX_STEP},
 };
 
 /// Angles that give even steps, in degrees: 1:2 and 1:1 lines, and straight ones.
 const EVEN_ANGLES: [f64; 5] = [0.0, 26.565, 45.0, 63.435, 90.0];
+
+/// How far something can be skewed. Beyond that there is hardly anything left to see.
+pub const MAX_SKEW: f64 = 85.0 / 180.0 * PI;
 
 /// Where a box around some pixels ends up, in pixels of the sprite. Positions
 /// within the box are fractions of its size, from the middle: its corners are at
@@ -26,6 +30,9 @@ pub struct Placement {
     pub height: f64,
     /// Clockwise, in radians.
     pub angle: f64,
+    /// How far the sides lean to the right going down, before turning it. An angle
+    /// in radians. The height stays the distance between the other two sides.
+    pub skew: f64,
 }
 
 impl Placement {
@@ -37,6 +44,7 @@ impl Placement {
             width,
             height,
             angle: 0.0,
+            skew: 0.0,
         }
     }
 
@@ -49,14 +57,15 @@ impl Placement {
 
     /// Where a position within the box is in the sprite.
     pub fn point(&self, (across, down): (f64, f64)) -> (f64, f64) {
-        let (x, y) = rotate((across * self.width, down * self.height), self.angle);
+        let y = down * self.height;
+        let (x, y) = rotate((across * self.width + y * self.skew.tan(), y), self.angle);
         (self.center.0 + x, self.center.1 + y)
     }
 
     /// The other way around.
     pub fn within(&self, (x, y): (f64, f64)) -> (f64, f64) {
         let (x, y) = rotate((x - self.center.0, y - self.center.1), -self.angle);
-        (x / self.width, y / self.height)
+        ((x - y * self.skew.tan()) / self.width, y / self.height)
     }
 
     /// Turned by an angle around a position in the sprite.
@@ -74,7 +83,7 @@ impl Placement {
 
     /// Whether another one is the same, except for rounding errors.
     fn is_close(&self, other: &Self) -> bool {
-        let numbers = |p: &Self| [p.center.0, p.center.1, p.width, p.height, p.angle];
+        let numbers = |p: &Self| [p.center.0, p.center.1, p.width, p.height, p.angle, p.skew];
         std::iter::zip(numbers(self), numbers(other)).all(|(a, b)| (a - b).abs() < 1e-9)
     }
 
@@ -100,8 +109,7 @@ impl Placement {
             height: limit(height, self.height),
             ..*self
         };
-        let (before, after) = (self.point(fixed), new.point(fixed));
-        new.moved(before.0 - after.0, before.1 - after.1)
+        self.with_fixed(new, fixed)
     }
 
     /// After dragging one of the handles around the box by some way in the
@@ -115,7 +123,8 @@ impl Placement {
         keep_proportions: bool,
     ) -> Self {
         let by = rotate(by, -self.angle);
-        let by = (by.0.round(), by.1.round());
+        // Along the sides, which may lean.
+        let by = ((by.0 - by.1 * self.skew.tan()).round(), by.1.round());
         // How far each side is from what stays, and so how much moving it by a
         // pixel matters.
         let reach = (
@@ -140,6 +149,72 @@ impl Placement {
         };
         self.resized(((self.width * scale).round(), (self.height * scale).round()), fixed)
     }
+
+    /// With another skew, and a position within the box staying where it is.
+    pub fn leaning(&self, skew: f64, fixed: (f64, f64)) -> Self {
+        let skew = skew.clamp(-MAX_SKEW, MAX_SKEW);
+        // Straight again where that is all but the case.
+        let skew = if skew.abs() < 1e-9 { 0.0 } else { skew };
+        self.with_fixed(Self { skew, ..*self }, fixed)
+    }
+
+    /// Another box, moved so that a position within stays where it is in this one.
+    fn with_fixed(&self, new: Self, fixed: (f64, f64)) -> Self {
+        let (before, after) = (self.point(fixed), new.point(fixed));
+        new.moved(before.0 - after.0, before.1 - after.1)
+    }
+
+    /// After dragging the side with a handle along itself, by some way in the
+    /// sprite. What is at `fixed` stays, or the opposite side if that is on the one
+    /// that is dragged.
+    pub fn skewed(&self, handle: (i8, i8), by: (f64, f64), fixed: (f64, f64)) -> Self {
+        let by = rotate(by, -self.angle);
+        let (side, at) = (f64::from(handle.0) / 2.0, f64::from(handle.1) / 2.0);
+        if handle.0 == 0 {
+            let fixed = if ((at - fixed.1) * self.height).abs() < 0.25 { (fixed.0, -at) } else { fixed };
+            let reach = (at - fixed.1) * self.height;
+            return self.leaning((self.skew.tan() + by.0.round() / reach).atan(), fixed);
+        }
+        let fixed = if ((side - fixed.0) * self.width).abs() < 0.25 { (-side, fixed.1) } else { fixed };
+        // The other two sides turn, by how far this one goes in its direction.
+        let along = (self.skew.sin() * by.0 + self.skew.cos() * by.1).round();
+        let to = |along: f64| {
+            let by = along / (side - fixed.0);
+            let across = (self.width + self.skew.sin() * by, self.skew.cos() * by);
+            let turned = across.1.atan2(across.0);
+            // The width keeps its sign, and so does the height.
+            let turned = if self.width < 0.0 { turned + PI } else { turned };
+            let width = across.0.hypot(across.1).copysign(self.width);
+            let down = rotate((self.height * self.skew.tan(), self.height), -turned);
+            let angle = PI - (PI - self.angle - turned).rem_euclid(2.0 * PI);
+            Self {
+                angle: if angle.abs() < 1e-9 { 0.0 } else { angle },
+                width,
+                height: down.1,
+                skew: down.0.atan2(down.1 * self.height.signum()) * self.height.signum(),
+                ..*self
+            }
+        };
+        let possible = |new: &Self| {
+            new.height * self.height > 0.0
+                && new.skew.abs() <= MAX_SKEW
+                && new.width.abs() <= f64::from(MAX_SIZE)
+        };
+        let mut new = to(along);
+        if !possible(&new) {
+            // As far as it goes.
+            let (mut least, mut most) = (0.0, 1.0);
+            for _ in 0..40 {
+                let middle = (least + most) / 2.0;
+                if possible(&to(along * middle)) { least = middle } else { most = middle }
+            }
+            new = to(along * least);
+        }
+        if new.skew.abs() < 1e-9 {
+            new.skew = 0.0;
+        }
+        self.with_fixed(new, fixed)
+    }
 }
 
 fn rotate((x, y): (f64, f64), angle: f64) -> (f64, f64) {
@@ -162,6 +237,8 @@ pub(crate) struct Placed {
     /// Seen from the corner of the selection, so that it can be moved.
     placement: Placement,
     how: Scaling,
+    /// The same way, what is close enough to the canvas to be kept.
+    within: Bounds,
 }
 
 /// Enlarged parts of an original, for [`Scaling::RotSprite`].
@@ -180,7 +257,9 @@ impl Original {
     /// Whether nothing has to be made up, as for right angles without scaling.
     fn is_exact(&self, at: &Placement) -> bool {
         let straight = (at.angle / (PI / 2.0)).fract().abs();
-        straight.min(1.0 - straight) < 1e-6 && (at.width.abs(), at.height.abs()) == self.size()
+        let same = |a: f64, b: f64| (a.abs() - b).abs() < 1e-6;
+        let size = self.size();
+        straight.min(1.0 - straight) < 1e-6 && at.skew == 0.0 && same(at.width, size.0) && same(at.height, size.1)
     }
 
     /// An enlarged copy of a part, if that is needed.
@@ -189,10 +268,8 @@ impl Original {
         needed.then(|| scaling::enlarged(&self.parts[part].0, MAX_STEP / 4))
     }
 
-    /// The pixels of a part as they look somewhere else, and which of them are
-    /// selected. `large` is an enlarged copy to take them from instead. `None` if
-    /// nothing is left.
-    fn placed(&self, part: usize, at: &Placement, large: Option<&Image>) -> Option<(Selection, Image)> {
+    /// The pixels that a part may have somewhere else.
+    fn area(&self, part: usize, at: &Placement) -> Bounds {
         let (content, offset) = &self.parts[part];
         let size = self.size();
         let own = content.bounds_at(*offset).union(self.shape.bounds());
@@ -202,14 +279,28 @@ impl Original {
         let corners = [(left, top), (right, top), (right, bottom), (left, bottom)].map(|c| at.point(c));
         let least = |side: fn((f64, f64)) -> f64| corners.map(side).into_iter().fold(f64::MAX, f64::min);
         let most = |side: fn((f64, f64)) -> f64| corners.map(side).into_iter().fold(f64::MIN, f64::max);
-        let (left, top) = (least(|c| c.0).floor() as i32, least(|c| c.1).floor() as i32);
+        let (x, y) = (least(|c| c.0).floor() as i32, least(|c| c.1).floor() as i32);
         let (right, bottom) = (most(|c| c.0).ceil() as i32, most(|c| c.1).ceil() as i32);
-        let area = crate::Bounds {
-            x: left,
-            y: top,
-            width: right - left,
-            height: bottom - top,
-        };
+        Bounds { x, y, width: right - x, height: bottom - y }
+    }
+
+    /// As much of it all as is kept on a canvas.
+    fn kept(&self, at: &Placement, canvas: (u32, u32)) -> Bounds {
+        let areas = (0..self.parts.len()).map(|part| self.area(part, at));
+        areas.reduce(Bounds::union).map_or_else(Bounds::default, |all| reachable(all, canvas))
+    }
+
+    /// The pixels of a part as they look somewhere else, and which of them are
+    /// selected, as far as they fit `within` some bounds. `large` is an enlarged copy
+    /// to take them from instead. `None` if nothing is left.
+    fn placed(&self, part: usize, at: &Placement, within: Bounds, large: Option<&Image>) -> Option<(Selection, Image)> {
+        let (content, offset) = &self.parts[part];
+        let size = self.size();
+        let area = self.area(part, at).intersection(within);
+        if area.is_empty() {
+            return None;
+        }
+        let Bounds { x: left, y: top, .. } = area;
 
         let from = large.unwrap_or(content);
         let scale = f64::from(from.width()) / f64::from(content.width());
@@ -218,13 +309,14 @@ impl Original {
         // everywhere, so this must not depend on rounding errors.
         let index = |position: f64| (position + 1e-6).floor() as i32;
         let (sin, cos) = at.angle.sin_cos();
+        let lean = at.skew.tan();
         let mut found = Vec::with_capacity(area.width as usize * area.height as usize);
-        for y in top..bottom {
-            let y = f64::from(y) + 0.5 - at.center.1;
-            for x in left..right {
-                let x = f64::from(x) + 0.5 - at.center.0;
-                let across = ((x * cos + y * sin) / at.width + 0.5) * size.0;
-                let down = ((y * cos - x * sin) / at.height + 0.5) * size.1;
+        for row in top..top + area.height {
+            for column in left..left + area.width {
+                let (x, y) = (f64::from(column) + 0.5 - at.center.0, f64::from(row) + 0.5 - at.center.1);
+                let (x, y) = (x * cos + y * sin, y * cos - x * sin);
+                let across = ((x - y * lean) / at.width + 0.5) * size.0;
+                let down = (y / at.height + 0.5) * size.1;
                 let selected = self.shape.contains(index(across), index(down));
                 let pixel = from.get(index((across - start.0) * scale), index((down - start.1) * scale));
                 let pixel: Pixel = pixel.unwrap_or(TRANSPARENT);
@@ -240,11 +332,11 @@ impl Original {
 
     /// The same without which pixels are selected, but with where it starts.
     /// `None` if there is nothing to see anyway.
-    fn look(&self, part: usize, at: &Placement, large: Option<&Image>) -> Option<(Image, (i32, i32))> {
+    fn look(&self, part: usize, at: &Placement, within: Bounds, large: Option<&Image>) -> Option<(Image, (i32, i32))> {
         if self.parts[part].0.is_blank() {
             return None;
         }
-        let (selection, content) = self.placed(part, at, large)?;
+        let (selection, content) = self.placed(part, at, within, large)?;
         Some((content, (selection.bounds().x, selection.bounds().y)))
     }
 }
@@ -253,7 +345,7 @@ impl Placed {
     /// What a part looks like, seen from the corner of the selection.
     pub(crate) fn look(&self, part: usize) -> Option<(Image, (i32, i32))> {
         let large = self.original.enlarged(part, &self.placement, self.how);
-        self.original.look(part, &self.placement, large.as_ref())
+        self.original.look(part, &self.placement, self.within, large.as_ref())
     }
 }
 
@@ -315,17 +407,21 @@ impl Document {
         }
         let uses_large = how == Scaling::RotSprite && !original.is_exact(&to);
         let large = |part: usize| images.get(&part).filter(|_| uses_large);
-        let found = original.placed(0, &to, large(0));
+        let canvas = (self.sprite().width(), self.sprite().height());
+        let within = original.kept(&to, canvas);
+        let found = original.placed(0, &to, within, large(0));
         let found = found.filter(|(selection, _)| !selection.bounds().intersection(self.grid()).is_empty());
         if let Some((selection, content)) = found {
             let bounds = selection.bounds();
             let placement = to.moved((-bounds.x).into(), (-bounds.y).into());
+            let within = Bounds { x: within.x - bounds.x, y: within.y - bounds.y, ..within };
             let placed = Placed {
                 original: Arc::clone(&original),
                 placement,
                 how,
+                within,
             };
-            let look = |part: usize| original.look(part, &placement, large(part));
+            let look = |part: usize| original.look(part, &placement, within, large(part));
             self.place(Arc::new(floating.placed(content, placed, look)), &selection);
         }
         self.enlarged = Some(Enlarged { original, images });
@@ -415,6 +511,69 @@ mod tests {
         doc.set_placement(to, Scaling::RotSprite);
         assert_eq!(painted(&doc), [(5, 4, 'R'), (6, 4, 'R'), (7, 4, 'B')]);
         assert_eq!(doc.placement(), Some(to));
+    }
+
+    #[test]
+    fn skewing() {
+        let mut doc = Document::new(16, 16);
+        doc.stamp(6, 6, 1, BLUE);
+        doc.line((6, 7), (6, 9), 1, RED);
+        doc.commit();
+        doc.select(doc.rectangle((6, 6), (9, 9)));
+        doc.commit();
+        let before = doc.sprite().clone();
+        let start = doc.placement().unwrap();
+        let close = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6;
+        let corners = |at: &Placement| [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].map(|c| at.point(c));
+
+        // The upper side goes along with the pointer, and the lower one stays.
+        let leaning = start.skewed((0, -1), (4.2, 9.0), (0.0, 0.5));
+        assert!(std::iter::zip(corners(&leaning), [(10.0, 6.0), (14.0, 6.0), (10.0, 10.0), (6.0, 10.0)]).all(|(a, b)| close(a, b)));
+        assert!((leaning.skew.to_degrees() + 45.0).abs() < 1e-9);
+        for how in [Scaling::RotSprite, Scaling::Nearest] {
+            doc.set_placement(leaning, how);
+        }
+        let blue = |doc: &Document| painted(doc).into_iter().find(|p| p.2 == 'B').map(|p| (p.0, p.1));
+        assert_eq!(blue(&doc), Some((9, 6)));
+        assert_eq!(painted(&doc).len(), 4);
+        assert_eq!(doc.selection().unwrap().bounds().width, 7);
+        assert_eq!(doc.placement(), Some(leaning));
+        // From the middle, both do.
+        let both = start.skewed((0, 1), (2.0, 0.0), (0.0, 0.0));
+        assert!(close(both.center, start.center) && close(both.point((0.0, -0.5)), (6.0, 6.0)));
+        doc.set_placement(leaning.skewed((0, -1), (-4.0, 0.0), (0.0, 0.5)), Scaling::RotSprite);
+        doc.commit();
+        assert_eq!(doc.sprite(), &before);
+        doc.undo();
+        assert_eq!(doc.sprite(), &before);
+
+        // The other sides go up and down.
+        for box_ in [start, start.resized((-4.0, 4.0), (0.0, 0.0)), start.resized((4.0, -4.0), (0.0, 0.0)), leaning, start.turned((3.0, 3.0), 2.0)] {
+            for side in [-1, 1] {
+                let [x, y] = [0.0, 1.0].map(|down| box_.point((0.0, down)));
+                let along = (y.0 - x.0, y.1 - x.1);
+                let fixed = (f64::from(-side) / 2.0, 0.0);
+                let new = box_.skewed((side, 0), along, fixed);
+                for down in [-0.5, 0.5] {
+                    let (there, moved) = (box_.point((f64::from(side) / 2.0, down)), new.point((f64::from(side) / 2.0, down)));
+                    let (still, same) = (box_.point((fixed.0, down)), new.point((fixed.0, down)));
+                    let way = f64::hypot(along.0, along.1).round() / f64::hypot(along.0, along.1);
+                    assert!(close(still, same), "{still:?} {same:?}");
+                    assert!(close(moved, (there.0 + along.0 * way, there.1 + along.1 * way)), "{there:?} {moved:?} {along:?}");
+                }
+                assert!(new.width * box_.width > 0.0 && new.height * box_.height > 0.0);
+            }
+        }
+        // It ends before there is nothing left.
+        for handle in [(0, -1), (0, 1), (-1, 0), (1, 0)] {
+            for far in [-900.0, 900.0] {
+                let new = start.skewed(handle, (far, far), (0.0, 0.0));
+                assert!(new.skew.abs() <= MAX_SKEW + 1e-9 && new.skew.abs() > 1.0, "{handle:?} {new:?}");
+            }
+        }
+        // Scaling follows the pointer also when it leans.
+        let pulled = leaning.pulled((1, 1), (3.0, 2.0), OPPOSITE, false);
+        assert!(close(pulled.point((0.5, 0.5)), (13.0, 12.0)));
     }
 
     #[test]
