@@ -153,6 +153,10 @@ often they are made, and turns them off.
   entry goes to another one. Pixels can be double-wide or double-high, as on old computers,
   or have any other ratio of width and height. That can also be chosen for a new sprite.
   The canvas and all previews show them that way; exported images have square ones.
+- **Color profiles**: Sprite Properties (Cmd P) shows what the numbers of the colors stand for:
+  nothing in particular, sRGB, Display P3, Adobe RGB, ProPhoto RGB, or any profile from an
+  `.icc` or `.icm` file. "Assign" keeps the numbers, so the colors may look different, and
+  "Convert" changes them so that all layers, tiles, references and palettes look the same.
 - **Layer IDs**: "Unique Layer IDs" in the Sprite menu gives every layer an ID that stays
   the same when it is renamed or moved, for programs that read the file. The layer
   properties show it. Copies of layers get their own.

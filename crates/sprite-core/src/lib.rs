@@ -60,6 +60,7 @@ mod pasting;
 mod picking;
 mod picture;
 mod profile_conversion;
+mod profile_edits;
 mod placement;
 mod playing;
 mod png_io;

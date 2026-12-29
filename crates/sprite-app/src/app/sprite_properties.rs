@@ -4,7 +4,7 @@ use eframe::egui::{Grid, ScrollArea, Sense, Ui, Vec2};
 use sprite_core::{ColorMode, MAX_INDEXED, SpriteProperties, TRANSPARENT};
 
 use super::{
-    App, Dialog, dialog_buttons, enter_pressed,
+    App, Dialog, color_profiles::ProfileChoice, dialog_buttons, enter_pressed,
     pixel_shapes::{ShapeChoice, shape_fields},
     theme,
     user_data::{Notes, Subject, named},
@@ -22,6 +22,7 @@ const COLORS_HEIGHT: f32 = 60.0;
 pub(super) struct SpriteDialog {
     transparent: Option<u8>,
     pixels: ShapeChoice,
+    profile: ProfileChoice,
     notes: Notes,
 }
 
@@ -29,7 +30,8 @@ impl App {
     pub(super) fn edit_sprite_properties(&mut self) {
         self.project.playback = None;
         let SpriteProperties { user_data, transparent, pixel_shape } = self.project.doc.sprite().properties();
-        let dialog = SpriteDialog { transparent, pixels: ShapeChoice::of(pixel_shape), notes: Notes::new(user_data) };
+        let profile = ProfileChoice::of(self.project.doc.sprite().color_profile());
+        let dialog = SpriteDialog { transparent, pixels: ShapeChoice::of(pixel_shape), profile, notes: Notes::new(user_data) };
         self.dialog = Some(Dialog::Sprite(Box::new(dialog)));
     }
 
@@ -43,6 +45,8 @@ impl App {
             self.transparent_color(ui, index);
             ui.add_space(8.0);
         }
+        self.color_profile_row(ui, &mut dialog.profile);
+        ui.add_space(8.0);
         shape_fields(ui, &mut dialog.pixels);
         ui.add_space(8.0);
         let enter = self.notes_fields(ui, &mut dialog.notes, Subject::Sprite, LIST_HEIGHT) && enter;
