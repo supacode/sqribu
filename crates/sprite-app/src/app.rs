@@ -1931,6 +1931,15 @@ impl App {
             Command::Cut => self.cut(),
             Command::Copy => self.copy(),
             Command::Paste => self.request_paste(),
+            Command::FillSelection | Command::StrokeSelection => {
+                self.project.playback = None;
+                let pixel = self.pixel(false);
+                if command == Command::FillSelection {
+                    self.project.doc.fill_selection(pixel);
+                } else {
+                    self.project.doc.stroke_selection(pixel);
+                }
+            }
             Command::Clear => self.project.doc.clear(),
             Command::SelectAll => self.project.doc.select_all(),
             Command::Reselect => self.project.doc.reselect(),

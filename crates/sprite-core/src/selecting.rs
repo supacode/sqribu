@@ -165,7 +165,7 @@ pub(crate) fn polygon(corners: &[(i32, i32)], area: Bounds) -> Vec<Bounds> {
     rows
 }
 
-fn reshaped(old: &Selection, reshape: Reshape, by: i32, round: bool, grid: Bounds) -> Option<Selection> {
+pub(crate) fn reshaped(old: &Selection, reshape: Reshape, by: i32, round: bool, grid: Bounds) -> Option<Selection> {
     // How far to go sideways in each row, from `by` above to `by` below.
     let reach: Vec<i32> = if round {
         let side = 2 * by + 1;

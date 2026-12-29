@@ -435,6 +435,8 @@ fn symbol(icon: &str) -> &'static str {
         icon::SELECTION_BACKGROUND => "inset.filled.square.dashed",
         icon::SELECTION_INVERSE => "circle.lefthalf.filled",
         icon::SELECTION_FOREGROUND => "person.and.background.dotted",
+        icon::PAINT_BUCKET => "drop.fill",
+        icon::SQUARE => "square",
         icon::FLIP_HORIZONTAL => {
             "arrow.left.and.right.righttriangle.left.righttriangle.right"
         }
