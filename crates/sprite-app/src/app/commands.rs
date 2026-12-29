@@ -14,6 +14,7 @@ use super::{
     playback::speed_label,
     viewer::ViewerSetting,
     symmetry::Axis,
+    swatches::SwatchSize,
     theme,
 };
 
@@ -123,6 +124,7 @@ pub(super) enum Command {
     RemapArtwork,
     /// Changes the colors between the first and the last selected one.
     ColorGradient { by_hue: bool },
+    SwatchSize(SwatchSize),
     /// Those that the artwork has, or all others.
     SelectColors { used: bool },
     /// Whether every layer has an ID that is saved with it.
@@ -704,6 +706,9 @@ impl Command {
             Self::RemapArtwork => "Remap Artwork to Its Former Colors",
             Self::ColorGradient { by_hue: false } => "Make Gradient",
             Self::ColorGradient { by_hue: true } => "Make Hue Gradient",
+            Self::SwatchSize(SwatchSize::Small) => "Small Swatches",
+            Self::SwatchSize(SwatchSize::Medium) => "Medium Swatches",
+            Self::SwatchSize(SwatchSize::Large) => "Large Swatches",
             Self::SelectColors { used: true } => "Select Used Colors",
             Self::SelectColors { used: false } => "Select Unused Colors",
             Self::ToggleLayerIds => "Unique Layer IDs",
@@ -944,6 +949,9 @@ impl Command {
             Self::RemapArtwork => icon::PAINT_ROLLER,
             Self::ColorGradient { by_hue: false } => icon::GRADIENT,
             Self::ColorGradient { by_hue: true } => icon::RAINBOW,
+            Self::SwatchSize(SwatchSize::Small) => icon::GRID_NINE,
+            Self::SwatchSize(SwatchSize::Medium) => icon::GRID_FOUR,
+            Self::SwatchSize(SwatchSize::Large) => icon::SQUARE,
             Self::SelectColors { used: true } => icon::SELECTION_ALL,
             Self::SelectColors { used: false } => icon::SELECTION,
             Self::SortPalette(_) => icon::SORT_ASCENDING,

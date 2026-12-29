@@ -94,7 +94,7 @@ use menus::Opening;
 use onion::Onion;
 use outside::{Known, Outside};
 use palettes::{OwnPreset, PaletteChoice};
-use swatches::Swatches;
+use swatches::{SwatchSize, Swatches};
 use playback::{FrameField, PlaybackSettings};
 use projects::{Closed, Preview, Project};
 use recent::Recent;
@@ -148,6 +148,7 @@ const DISPLAY_KEY: &str = "display";
 const PICKER_KEY: &str = "color picker";
 /// The palettes that the user has kept.
 const PRESETS_KEY: &str = "palette presets";
+const SWATCH_SIZE_KEY: &str = "swatch size";
 const KEEPS_ARTWORK_KEY: &str = "keep artwork when moving colors";
 /// The lists of colors for shading that the user has kept.
 const SHADES_KEY: &str = "shades";
@@ -569,6 +570,7 @@ pub struct App {
     /// Palettes that the user has kept.
     presets: Vec<OwnPreset>,
     swatches: Swatches,
+    swatch_size: SwatchSize,
     /// Whether indexed artwork looks the same after moving colors, rather than
     /// keeping its positions in the palette.
     keeps_artwork: bool,
@@ -664,6 +666,7 @@ impl App {
             rename: None,
             presets: Vec::new(),
             swatches: Swatches::default(),
+            swatch_size: SwatchSize::default(),
             keeps_artwork: true,
             dialog: None,
             quitting: false,
@@ -715,6 +718,9 @@ impl App {
         }
         if let Some(presets) = eframe::get_value(storage, PRESETS_KEY) {
             self.presets = presets;
+        }
+        if let Some(size) = eframe::get_value(storage, SWATCH_SIZE_KEY) {
+            self.swatch_size = size;
         }
         if let Some(keeps) = eframe::get_value(storage, KEEPS_ARTWORK_KEY) {
             self.keeps_artwork = keeps;
@@ -2008,6 +2014,7 @@ impl App {
             Command::RemapArtwork => self.project.doc.remap_artwork(),
             Command::ToggleKeepArtwork => self.keeps_artwork = !self.keeps_artwork,
             Command::ColorGradient { by_hue } => self.make_gradient(by_hue),
+            Command::SwatchSize(size) => self.swatch_size = size,
             Command::SelectColors { used } => self.select_used_colors(used),
             Command::ZoomIn => self.project.canvas.zoom_step(true, self.canvas_rect, center),
             Command::ZoomOut => self.project.canvas.zoom_step(false, self.canvas_rect, center),
@@ -2527,6 +2534,7 @@ impl eframe::App for App {
         eframe::set_value(storage, CONVERSION_KEY, &self.conversion);
         eframe::set_value(storage, NEW_KEY, &self.new_sprite);
         eframe::set_value(storage, PRESETS_KEY, &self.presets);
+        eframe::set_value(storage, SWATCH_SIZE_KEY, &self.swatch_size);
         eframe::set_value(storage, KEEPS_ARTWORK_KEY, &self.keeps_artwork);
         eframe::set_value(storage, SHADES_KEY, &self.ink.saved);
         eframe::set_value(storage, BRUSHES_KEY, &self.brushes.saved);

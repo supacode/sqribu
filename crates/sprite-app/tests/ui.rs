@@ -5273,6 +5273,31 @@ fn gradients_between_colors() {
 }
 
 #[test]
+fn swatches_have_three_sizes() {
+    let mut harness = harness();
+    let place = |harness: &Harness<'_, Option<App>>| color_at(harness, 31);
+    let medium = place(&harness);
+    menu(&mut harness, "Palette", "Swatch Size");
+    entry(&mut harness, "Large Swatches");
+    assert!(place(&harness).y > medium.y + 30.0);
+    menu(&mut harness, "Palette", "Swatch Size");
+    entry(&mut harness, "Small Swatches");
+    let small = place(&harness);
+    assert!(small.y < medium.y - 30.0);
+    // Dragging finds the right ones.
+    let (from, to) = (color_at(&harness, 2), color_at(&harness, 20));
+    drag_to(&mut harness, from, to);
+    assert_eq!(app(&harness).selected_colors(), Vec::from_iter(2..=20));
+
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut harness = self::harness();
+    harness.state_mut().as_mut().unwrap().restore(&storage);
+    harness.run();
+    assert_eq!(place(&harness), small);
+}
+
+#[test]
 fn palette_with_the_transparent_color_in_the_middle() {
     let mut harness = harness();
     stroke(&mut harness, (3, 3), (5, 3));
