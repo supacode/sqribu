@@ -9,6 +9,7 @@ mod commands;
 mod converting;
 mod copies;
 mod corners;
+mod cursor;
 mod dimming;
 mod display;
 mod dock;
@@ -642,6 +643,8 @@ pub struct App {
     /// Whether the picker edits the right mouse button's colour.
     editing_secondary: bool,
     picker: ColorPicker,
+    /// The same for the crosshair.
+    cursor_picker: ColorPicker,
     /// Whether the picker changes the selected palette entry too.
     editing_palette: bool,
     /// The sprite pixel under the pointer, if any.
@@ -759,6 +762,7 @@ impl App {
             secondary: Ink::from_palette(6),
             editing_secondary: false,
             picker: ColorPicker::default(),
+            cursor_picker: ColorPicker::default(),
             editing_palette: false,
             hover: None,
             drag: None,
@@ -1681,7 +1685,7 @@ impl App {
                         self.project.doc.cell_outline(cell)
                     };
                     if picking || self.shows_brush_edges(tried) {
-                        self.project.canvas.paint_brush(&painter, rect, &outline);
+                        self.project.canvas.paint_brush(&painter, rect, &outline, self.display.cursor.color());
                     }
                     if self.tool == Tool::Spray && !picking {
                         self.paint_spray(&painter, cell);
@@ -1692,6 +1696,7 @@ impl App {
                 }
                 self.hover = self.pixel_on_sprite(pos);
             }
+            self.paint_crosshair(ui, &painter, pos);
         }
         if self.shows_only_canvas() {
             self.only_canvas_hint(ui);

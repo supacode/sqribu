@@ -1,7 +1,7 @@
 //! Drives the real interface headlessly.
 
 use eframe::egui::{
-    ColorImage, Color32, DroppedFile, Event, HoveredFile, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, TouchPhase, Vec2, ViewportCommand, ViewportId,
+    ColorImage, Color32, CursorIcon, DroppedFile, Event, HoveredFile, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, TouchPhase, Vec2, ViewportCommand, ViewportId,
     accesskit::{Role, Toggled},
 };
 use egui_kittest::{
@@ -4473,6 +4473,56 @@ fn the_brush_shows_what_a_click_would_do() {
     point(&mut harness, 20, 20);
     assert_eq!(middle(&mut harness, 20, 20), empty);
     assert_eq!(colors_at(&mut harness, &[edge]), [[255; 3]]);
+}
+
+#[test]
+fn the_crosshair_and_its_color() {
+    let mut harness = harness();
+    let set = |harness: &mut Harness<'_, Option<App>>, what: &str| {
+        menu(harness, "File", "Settings…");
+        click(harness, "Canvas");
+        choose(harness, "Crosshair");
+        click(harness, what);
+    };
+    let cursor = |harness: &Harness<'_, Option<App>>| harness.output().platform_output.cursor_icon;
+    point(&mut harness, 10, 10);
+    assert_eq!(cursor(&harness), CursorIcon::Crosshair);
+    set(&mut harness, "Large");
+    click(&mut harness, "Done");
+    point(&mut harness, 10, 10);
+    assert_eq!(cursor(&harness), CursorIcon::None);
+    let arm = at(&harness, 10, 10) + Vec2::new(10.0, 0.0);
+    assert_eq!(colors_at(&mut harness, &[arm, arm + Vec2::new(0.0, 1.5)]), [[255; 3], [0; 3]]);
+    // Only over the canvas, and where there would have been one.
+    press(&mut harness, Modifiers::NONE, Key::V);
+    point(&mut harness, 10, 10);
+    assert_ne!(cursor(&harness), CursorIcon::None);
+    press(&mut harness, Modifiers::NONE, Key::B);
+
+    set(&mut harness, "On the pixels");
+    click(&mut harness, "One color for crosshair and edges");
+    // There is another one in the Color section.
+    harness.get_all_by_role_and_label(Role::ColorWell, "Hex color").last().unwrap().click();
+    harness.run();
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    harness.event(Event::Text("00FF00".into()));
+    harness.run();
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    // That key is also the one for being done.
+    if harness.query_by_label("Done").is_some() {
+        click(&mut harness, "Done");
+    }
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut second = self::harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    second.run();
+    point(&mut second, 10, 10);
+    let places = [at(&second, 12, 10), at(&second, 10, 7), at(&second, 14, 10), at(&second, 10, 10) - Vec2::new(0.0, 6.0)];
+    let green = [0, 255, 0];
+    assert_eq!(colors_at(&mut second, &places)[..2], [green; 2]);
+    assert_ne!(colors_at(&mut second, &places)[2], green);
+    assert_eq!(colors_at(&mut second, &places)[3], green);
 }
 
 #[test]

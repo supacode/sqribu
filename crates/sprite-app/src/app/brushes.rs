@@ -407,7 +407,7 @@ impl App {
             _ => (pixel, pixel),
         };
         let outline = self.marked(from, to).map_or_else(Vec::new, |area| area.outline());
-        self.project.canvas.paint_brush(painter, self.canvas_rect, &outline);
+        self.project.canvas.paint_brush(painter, self.canvas_rect, &outline, self.display.cursor.color());
     }
 
     pub(super) fn transform_brush(&mut self, transform: Transform) {
