@@ -128,6 +128,7 @@ Reloading is an undo step, so nothing that was drawn is lost.
   "Tiles" places tiles from the list; the right mouse button clears them. "Convert to
   Tilemap…" in the Layer menu cuts a layer you have drawn into tiles, on all frames, with
   a new tileset or one you already have. "Convert to Normal Layer" does the opposite.
+  "Tileset Properties…" has the name of the tileset and the number of its first tile.
 - **Drawing**: Shift-click with the pencil or eraser draws a line from where the
   last stroke ended; with Cmd too it has even steps. Three buttons in the bar above say
   how strokes go on: connected, pixel-perfect, which leaves out the corners of steps, or

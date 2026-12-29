@@ -257,6 +257,7 @@ pub(super) enum Command {
     DeleteTile,
     /// What drawing pixels does to the tiles.
     TilesetMode(TilesetMode),
+    TilesetProperties,
 
     ZoomIn,
     ZoomOut,
@@ -861,6 +862,7 @@ impl Command {
             Self::SwapTileAxes => "Swap Tile Rows and Columns",
             Self::DeleteTile => "Delete Tile",
             Self::TilesetMode(mode) => tilesets::mode_name(mode),
+            Self::TilesetProperties => "Tileset Properties…",
             Self::ZoomIn => "Zoom In",
             Self::ZoomOut => "Zoom Out",
             Self::Fit => "Fit to Window",
@@ -1064,6 +1066,7 @@ impl Command {
             Self::FlipTileY => icon::FLIP_VERTICAL,
             Self::SwapTileAxes => icon::SWAP,
             Self::TilesetMode(mode) => tilesets::mode_icon(mode),
+            Self::TilesetProperties => icon::SLIDERS_HORIZONTAL,
             Self::DeletePaletteColor(_)
             | Self::DeleteColors
             | Self::DeleteLayer
@@ -1379,7 +1382,7 @@ impl App {
             Command::FlipTileX | Command::FlipTileY | Command::DeleteTile => {
                 self.current_tile() != Tile::EMPTY
             }
-            Command::TilesetMode(_) => doc.active_tileset().is_some(),
+            Command::TilesetMode(_) | Command::TilesetProperties => doc.active_tileset().is_some(),
             Command::SwapTileAxes => {
                 let square = doc.active_tileset().is_some_and(|i| {
                     let tileset = &sprite.tilesets()[i];

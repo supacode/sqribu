@@ -130,6 +130,7 @@ use shapes::{Held, RADIUS_WIDTH, ShapeDrag, shape_hint};
 use slices::SliceDrag;
 use spray::SpraySettings;
 use text::TextTool;
+use tilesets::TilesetDialog;
 use stabilizer::Stabilizer;
 use symmetry::Axis;
 use system_menu::SystemMenu;
@@ -403,6 +404,7 @@ enum Dialog {
     /// The color, text and custom properties of layers, cels or a slice.
     UserData(Box<UserDataDialog>),
     Sprite(Box<SpriteDialog>),
+    Tileset(Box<TilesetDialog>),
     Unsaved(Pending),
     /// The showing sprite's file was changed by something else.
     Outside(Outside),
@@ -2254,6 +2256,7 @@ impl App {
             Command::SwapTileAxes => self.project.tile.swap_axes ^= true,
             Command::DeleteTile => self.delete_tile(),
             Command::TilesetMode(mode) => self.tileset_mode = mode,
+            Command::TilesetProperties => self.edit_tileset(),
             Command::Play => self.toggle_playback(ctx, false),
             Command::PlayOnce => self.toggle_playback(ctx, true),
             Command::LoopFrames => self.loop_frames(),
@@ -2504,6 +2507,7 @@ impl App {
                     Dialog::Tag { index, tag, notes } => self.tag_dialog(ui, *index, tag, notes),
                     Dialog::GoToFrame(field) => self.go_to_frame_dialog(ui, field),
                     Dialog::UserData(data) => self.user_data_dialog(ui, data),
+                    Dialog::Tileset(about) => self.tileset_dialog(ui, about),
                     Dialog::Sprite(about) => self.sprite_properties_dialog(ui, about),
                     Dialog::Unsaved(pending) => self.unsaved_dialog(ui, *pending),
                     Dialog::Outside(about) => self.outside_dialog(ui, *about),

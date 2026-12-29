@@ -229,7 +229,8 @@ impl App {
             self.project.tile.index = index;
         }
         self.context_menu(&response, Self::tile_menu);
-        let label = format!("Tile {index}");
+        let set = self.project.doc.active_tileset().map(|tileset| &self.project.doc.sprite().tilesets()[tileset]);
+        let label = format!("Tile {}", set.map_or(0, |set| set.number(index.into())));
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &label));
         response.on_hover_text(label);
     }

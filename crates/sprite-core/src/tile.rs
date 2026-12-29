@@ -58,9 +58,10 @@ pub struct Tileset {
     pub(crate) tile_height: u32,
     /// The first one is always there, and always blank.
     pub(crate) tiles: Vec<Arc<Image>>,
-    /// Aseprite settings that mean nothing here but survive a save: the number
-    /// shown for the first tile, and which flipped copies it looks for.
+    /// The number shown for the first tile after the empty one.
     pub(crate) base_index: i16,
+    /// An Aseprite setting that means nothing here but survives a save: which
+    /// flipped copies it looks for.
     pub(crate) match_flips: u32,
 }
 
