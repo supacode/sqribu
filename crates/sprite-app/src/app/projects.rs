@@ -17,6 +17,7 @@ use super::{
     cels::CelSelection,
     layer_selection::LayerSelection,
     corners::Corners,
+    text::Typing,
     export::{GifSettings, SheetSettings},
     menu::{Entry, Menu},
     onion::OnionKey,
@@ -71,6 +72,8 @@ pub(super) struct Project {
     pub(super) pivot_for: Option<Arc<Selection>>,
     /// What is being made by clicking points for it.
     pub(super) corners: Option<Corners>,
+    /// Text that is not finished yet.
+    pub(super) typing: Option<Typing>,
     /// What the onion skin that is showing was made for.
     pub(super) onion: Option<OnionKey>,
     /// Where the last stroke ended, and whether it was made of tiles.
@@ -109,6 +112,7 @@ impl Project {
             pivot: (0.0, 0.0),
             pivot_for: None,
             corners: None,
+            typing: None,
             onion: None,
             last_point: None,
             slice: None,

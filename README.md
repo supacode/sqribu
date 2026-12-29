@@ -4,7 +4,7 @@ A modern pixel-art editor for Windows, macOS and Linux, written in Rust.
 
 Early days: several sprites in tabs, an interface you can rearrange, layers with groups and blend modes, tilemaps, animation frames with
 tags and playback, slices, RGB and indexed color, pencil, spray, eraser, fill,
-lines, curves, rectangles, ellipses, contours, polygons, gradients, blur, jumble, symmetry, tiled mode, eyedropper, marquees, lassos, magic wand and undo/redo.
+lines, curves, rectangles, ellipses, contours, polygons, gradients, blur, jumble, text, symmetry, tiled mode, eyedropper, marquees, lassos, magic wand and undo/redo.
 
 ## Files
 
@@ -204,6 +204,12 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Jumbling**: go over pixels with the jumble tool to mix them up, for rough edges and
   textures. They are dragged along a little too. No new colors come up. With less
   strength, fewer of them move.
+- **Text**: click with the text tool and type. Choose one of the fonts on your computer, or
+  the built-in one, with a size, bold (Cmd B), italic (Cmd I) and smooth edges. Letters are
+  filled with the left color, outlined with it, or both, with the outline in the right color.
+  All of it can be changed until you finish with Enter or a click next to the text;
+  Shift-Enter starts a line and Esc cancels. Drag the text by its edge to move it. It is
+  made of pixels on the layer after that, and one undo takes it back.
 - **Selecting**: drag with the rectangular or oval marquee, draw around
   something with the lasso, or click a color with the magic wand. With the polygon
   lasso, click corners one after the other, then the first one again, or press Enter.
@@ -310,6 +316,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Curve, Contour, Polygon           | K, D, Shift D                             |
 | Spray                             | Shift B                                   |
 | Blur, Jumble                      | R, and again for the other                |
+| Text                              | T                                         |
 | Square, circle or even line       | Shift with those tools                    |
 | Shape from the middle / move it   | Cmd / Space while dragging                |
 | Turn a shape / round its corners  | Alt / C while dragging                    |

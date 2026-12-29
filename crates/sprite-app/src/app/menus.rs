@@ -305,7 +305,7 @@ impl App {
         let entries = menu.entries();
         let chosen = entries.iter().find(|entry| entry.checked == Some(true));
         let chosen = chosen.map_or("", |entry| entry.label.as_str());
-        let button = drop_down_button(ui, id, width, label, chosen);
+        let button = drop_down_button(ui, id, width, chosen).labelled_by(label);
         if self.has_system_menus() {
             if button.clicked() {
                 self.open_system_menu(Opening::List(id, menu), Some(button.rect.left_top()));
@@ -361,7 +361,7 @@ impl App {
     pub(super) fn opens_menu(&self, pos: Pos2) -> bool {
         // Moving, slices and selections have no use for a second color, nor does what is
         // around the sprite.
-        let colorless = matches!(self.tool, Tool::Move | Tool::Slice) || self.tool.selects();
+        let colorless = matches!(self.tool, Tool::Move | Tool::Slice | Tool::Text) || self.tool.selects();
         let at = self.project.canvas.pixel_at(pos, self.canvas_rect);
         let (x, y) = self.project.doc.wrap_pixel(at);
         self.right_click_menus || colorless || !self.project.doc.sprite().contains(x, y)

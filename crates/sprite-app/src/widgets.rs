@@ -226,7 +226,7 @@ pub fn stepper(
 }
 
 /// What a list to choose from looks like while it is closed.
-pub fn drop_down_button(ui: &mut Ui, id: Id, width: f32, label: Id, chosen: &str) -> Response {
+pub fn drop_down_button(ui: &mut Ui, id: Id, width: f32, chosen: &str) -> Response {
     let (_, rect) = ui.allocate_space(vec2(width, 28.0));
     let response = ui.interact(rect, id, Sense::click());
     let colors = theme::colors();
@@ -248,7 +248,7 @@ pub fn drop_down_button(ui: &mut Ui, id: Id, width: f32, label: Id, chosen: &str
         info.current_text_value = Some(chosen.to_owned());
         info
     });
-    response.labelled_by(label)
+    response
 }
 
 /// A row of equally wide choices. Returns the one that was clicked.

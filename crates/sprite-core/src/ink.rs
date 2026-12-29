@@ -149,20 +149,11 @@ impl Document {
         let before = self.under(x, y, false)?;
         let color = self.blurred(x, y, strength)?;
         let sprite = &self.state.sprite;
-        // Several entries of the palette may look the same.
-        if color == sprite.resolve(before) {
-            return Some(before);
-        }
         if !sprite.is_indexed() {
             return Some(color);
         }
         let known = self.inking.known.entry((before, color));
-        Some(*known.or_insert_with(|| {
-            let closest = sprite.pixel_for(color, None);
-            // Otherwise, everything would grow into what is next to it.
-            let faint = u32::from(color[3]) * 2 < u32::from(sprite.resolve(closest)[3]);
-            if faint { TRANSPARENT } else { closest }
-        }))
+        Some(*known.or_insert_with(|| sprite.pixel_like(color, before)))
     }
 
     /// Goes on with a stroke even though part of it has just been committed.

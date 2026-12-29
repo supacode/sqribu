@@ -38,6 +38,7 @@ mod symmetry;
 #[cfg_attr(not(target_os = "macos"), path = "app/system_menu_none.rs")]
 mod system_menu;
 mod tags;
+mod text;
 mod tiled;
 mod tiles;
 mod timeline;
@@ -92,6 +93,7 @@ use select::{EdgeSettings, MoveDrag, SelectDrag};
 use shapes::{Held, RADIUS_WIDTH, ShapeDrag, shape_hint};
 use slices::SliceDrag;
 use spray::SpraySettings;
+use text::TextTool;
 use stabilizer::Stabilizer;
 use symmetry::Axis;
 use system_menu::SystemMenu;
@@ -127,6 +129,7 @@ const BRUSHES_KEY: &str = "brushes";
 const RECENT_KEY: &str = "recent";
 const FOLDER_COLORS_KEY: &str = "folder colors";
 const MOVING_KEY: &str = "move files without asking";
+const TEXT_KEY: &str = "text";
 /// The open folder and its tabs.
 const FOLDER_KEY: &str = "folder";
 
@@ -154,11 +157,12 @@ pub enum Tool {
     PolygonLasso,
     Wand,
     Move,
+    Text,
     Slice,
 }
 
 impl Tool {
-    const ALL: [(Self, &str); 23] = [
+    const ALL: [(Self, &str); 24] = [
         (Self::Pencil, icon::PENCIL_SIMPLE),
         (Self::Spray, icon::SPRAY_BOTTLE),
         (Self::Eraser, icon::ERASER),
@@ -174,6 +178,7 @@ impl Tool {
         (Self::Gradient, icon::GRADIENT),
         (Self::Blur, icon::DROP),
         (Self::Jumble, icon::SHUFFLE),
+        (Self::Text, icon::TEXT_T),
         (Self::Eyedropper, icon::EYEDROPPER),
         (Self::Marquee, icon::SELECTION),
         (Self::EllipseMarquee, icon::CIRCLE_DASHED),
@@ -213,6 +218,7 @@ impl Tool {
             Self::PolygonLasso => "Polygon Lasso",
             Self::Wand => "Magic Wand",
             Self::Move => "Move",
+            Self::Text => "Text",
             Self::Slice => "Slice",
         }
     }
@@ -469,6 +475,7 @@ pub struct App {
     ink: InkSettings,
     spray: SpraySettings,
     strengths: Strengths,
+    text: TextTool,
     /// What selecting does with the selection there is.
     combine: Combine,
     edge: EdgeSettings,
@@ -558,6 +565,7 @@ impl App {
             ink: InkSettings::default(),
             spray: SpraySettings::default(),
             strengths: Strengths::default(),
+            text: TextTool::default(),
             combine: Combine::Replace,
             edge: EdgeSettings::default(),
             tolerance: 0,
@@ -604,6 +612,9 @@ impl App {
         }
         if let Some(grid) = eframe::get_value(storage, GRID_KEY) {
             self.grid_view = grid;
+        }
+        if let Some(settings) = eframe::get_value(storage, TEXT_KEY) {
+            self.text.settings = settings;
         }
         if let Some(presets) = eframe::get_value(storage, PRESETS_KEY) {
             self.presets = presets;
@@ -711,6 +722,7 @@ impl App {
                 self.files.end_drag();
             }
             self.corner_keys(&ctx);
+            self.text_keys(&ctx);
             self.shape_keys(&ctx);
             command = self.shortcuts(&ctx);
         }
@@ -963,6 +975,7 @@ impl App {
             (Tool::Blur | Tool::Jumble, _) => return self.mixing_options(ui),
             (Tool::Eyedropper, _) => return self.eyedropper_options(ui),
             (Tool::Move, _) => return self.move_options(ui),
+            (Tool::Text, _) => return self.text_options(ui),
             (Tool::Slice, _) => "Drag to make a slice, or to move and resize one",
         };
         tool_hint(ui, hint);
@@ -1358,7 +1371,12 @@ impl App {
             self.navigate(ui);
         }
         let taking = self.brushes.taking;
-        self.drag_canvas(ui, hovered && !popup_open);
+        if self.project.typing.is_some() {
+            self.drag_text(ui, hovered && !popup_open);
+        } else {
+            self.drag_canvas(ui, hovered && !popup_open);
+        }
+        self.type_text(ui);
         let alt_picks = !self.tool.selects();
         let tool_wanted =
             ui.input(|i| (alt_picks && i.modifiers.alt) || i.key_down(Key::Space));
@@ -1379,6 +1397,7 @@ impl App {
         self.paint_handles(ui, &painter, hovered);
         self.paint_reference_handles(&painter);
         self.paint_corners(ui, &painter, hovered);
+        self.paint_text(ui, &painter);
 
         self.hover = None;
         let pointer = ui.input(|i| i.pointer.hover_pos());
@@ -1398,8 +1417,10 @@ impl App {
                 // Alt turns a shape that is being drawn.
                 let shaping = matches!(self.drag, Some(Drag::Shape(_)));
                 let picking = self.tool == Tool::Eyedropper || (alt_picks && modifiers.alt && !shaping);
-                let useless = (self.tool == Tool::Gradient || self.tool.mixes()) && self.project.doc.places_tiles();
-                if self.brushes.taking {
+                let useless = (matches!(self.tool, Tool::Gradient | Tool::Text) || self.tool.mixes()) && self.project.doc.places_tiles();
+                if self.project.typing.is_some() {
+                    ui.set_cursor_icon(self.text_cursor(pos));
+                } else if self.brushes.taking {
                     ui.set_cursor_icon(egui::CursorIcon::Crosshair);
                     self.paint_taking(&painter, pixel);
                 } else if let Some(cursor) = self.reference_cursor(pos).or_else(|| self.move_cursor(pos, modifiers)) {
@@ -1413,7 +1434,8 @@ impl App {
                     };
                     ui.set_cursor_icon(cursor);
                 } else if picking || (self.project.doc.can_draw() && !useless) {
-                    ui.set_cursor_icon(egui::CursorIcon::Crosshair);
+                    let writes = self.tool == Tool::Text && !picking;
+                    ui.set_cursor_icon(if writes { egui::CursorIcon::Text } else { egui::CursorIcon::Crosshair });
                     let cell = self.cell_at(pos);
                     let line = self.line_to(cell, modifiers);
                     if let Some(line) = line.filter(|_| !picking && self.drag.is_none()) {
@@ -1440,6 +1462,8 @@ impl App {
                             _ => self.dab(cell, if line.is_some() { 1.0 } else { 0.0 }),
                         };
                         self.project.doc.dab_outline(dab)
+                    } else if writes {
+                        Vec::new()
                     } else {
                         self.project.doc.cell_outline(cell)
                     };
@@ -1747,6 +1771,10 @@ impl App {
             self.project.doc.commit();
             self.spray.start();
             self.drag = Some(Drag::Spray { pixel, last: cell });
+        } else if self.tool == Tool::Text {
+            if !secondary {
+                self.start_typing(ui, cell);
+            }
         } else if self.tool == Tool::Gradient {
             self.project.playback = None;
             self.project.doc.commit();
@@ -1809,6 +1837,9 @@ impl App {
 
     fn run(&mut self, command: Command, ctx: &egui::Context) {
         if self.run_for_files(command) {
+            return;
+        }
+        if self.type_before(command) {
             return;
         }
         if !command.is_instant() {
@@ -2424,6 +2455,7 @@ impl eframe::App for App {
         eframe::set_value(storage, ONION_KEY, &self.onion);
         eframe::set_value(storage, DIMMING_KEY, &self.dimming);
         eframe::set_value(storage, GRID_KEY, &self.grid_view);
+        eframe::set_value(storage, TEXT_KEY, &self.text.settings);
         eframe::set_value(storage, PRESETS_KEY, &self.presets);
         eframe::set_value(storage, SHADES_KEY, &self.ink.saved);
         eframe::set_value(storage, BRUSHES_KEY, &self.brushes.saved);

@@ -91,6 +91,7 @@ impl App {
                 | Tool::Contour
                 | Tool::Polygon
                 | Tool::Gradient
+                | Tool::Text
                 | Tool::PolygonLasso
         );
         let Some(grid) = self.snap_grid().filter(|_| to_points) else {

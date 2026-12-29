@@ -92,7 +92,7 @@ impl App {
     fn uses_ink(&self) -> bool {
         let paints = !self.tool.selects()
             && !self.tool.mixes()
-            && !matches!(self.tool, Tool::Eraser | Tool::Eyedropper | Tool::Slice | Tool::Move);
+            && !matches!(self.tool, Tool::Eraser | Tool::Text | Tool::Eyedropper | Tool::Slice | Tool::Move);
         paints && !self.project.doc.places_tiles()
     }
 
