@@ -1,4 +1,4 @@
-//! Full screen, and showing only the canvas.
+//! Full screen, and showing only the canvas. For only the preview see `viewer`.
 
 use std::time::Duration;
 
@@ -68,6 +68,7 @@ impl App {
             self.check_item(&mut screen, full, Command::ToggleFullScreen);
         }
         self.check_item(&mut screen, self.shows_only_canvas(), Command::ToggleOnlyCanvas);
+        self.item(&mut screen, Command::ToggleOnlyPreview);
         menu.submenu(icon::FRAME_CORNERS, "Full Screen", screen);
     }
 

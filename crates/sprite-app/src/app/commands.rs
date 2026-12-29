@@ -199,6 +199,7 @@ pub(super) enum Command {
     FitPreview,
     ToggleFullScreen,
     ToggleOnlyCanvas,
+    ToggleOnlyPreview,
     NewTag,
     EditTag(usize),
     DeleteTag(usize),
@@ -455,6 +456,7 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             #[cfg(not(target_os = "macos"))]
             (Command::ToggleFullScreen, &[key(Key::F11)]),
             (Command::ToggleOnlyCanvas, &[command(Key::F)]),
+            (Command::ToggleOnlyPreview, &[key(Key::F8)]),
             (Command::ToggleTimeline, &[command(Key::T)]),
             (Command::ToggleOnionSkin, &[key(Key::F3)]),
             (Command::ToggleGrid, &[command(Key::Quote)]),
@@ -552,6 +554,27 @@ fn command_for(pressed: Key, modifiers: Modifiers) -> Option<(Command, KeyboardS
         // this would take Shift+B for B.
         find(&|pattern| pattern.command && modifiers.matches_logically(pattern))
     })
+}
+
+fn pressed_keys(ctx: &egui::Context) -> Vec<(Key, Modifiers)> {
+    ctx.input(|i| {
+        let keys = i.events.iter().filter_map(|event| match event {
+            Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } => Some((*key, *modifiers)),
+            _ => None,
+        });
+        keys.collect()
+    })
+}
+
+/// The commands for the keys that were pressed, whatever else is going on.
+pub(super) fn pressed_commands(ctx: &egui::Context) -> Vec<Command> {
+    let commands = pressed_keys(ctx).into_iter().filter_map(|(key, modifiers)| command_for(key, modifiers));
+    commands.map(|(command, _)| command).collect()
 }
 
 impl Command {
@@ -746,6 +769,7 @@ impl Command {
             Self::FitPreview => "Fit to Preview",
             Self::ToggleFullScreen => "Full Screen",
             Self::ToggleOnlyCanvas => "Only the Canvas",
+            Self::ToggleOnlyPreview => "Only the Preview",
             Self::NewTag => "New Tag…",
             Self::EditTag(_) => "Edit Tag…",
             Self::DeleteTag(_) => "Delete Tag",
@@ -934,6 +958,7 @@ impl Command {
             Self::FitPreview => Self::Fit.icon(),
             Self::ToggleFullScreen => icon::FRAME_CORNERS,
             Self::ToggleOnlyCanvas => icon::RESIZE,
+            Self::ToggleOnlyPreview => icon::MONITOR_PLAY,
             Self::NewTag => icon::TAG,
             Self::ToggleNineSlice => icon::GRID_NINE,
             Self::TogglePivot => icon::CROSSHAIR_SIMPLE,
@@ -1018,18 +1043,7 @@ impl App {
         {
             return Some(command);
         }
-        let pressed: Vec<_> = ctx.input(|i| {
-            let keys = i.events.iter().filter_map(|event| match event {
-                Event::Key {
-                    key,
-                    pressed: true,
-                    modifiers,
-                    ..
-                } => Some((*key, *modifiers)),
-                _ => None,
-            });
-            keys.collect()
-        });
+        let pressed = pressed_keys(ctx);
         let typing = ctx.text_edit_focused();
         let focused = ctx.memory(|m| m.focused().is_some());
         for (pressed, modifiers) in pressed {

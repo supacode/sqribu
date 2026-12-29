@@ -1,7 +1,7 @@
 //! The canvas viewport: panning, zooming and drawing the sprite.
 
 use eframe::egui::{
-    self, Color32, ColorImage, Pos2, Rect, Stroke, StrokeKind, TextureFilter, TextureHandle, TextureOptions, Vec2,
+    self, Color32, ColorImage, Pos2, Rect, Stroke, StrokeKind, TextureFilter, TextureHandle, TextureId, TextureOptions, Vec2,
     pos2, vec2,
 };
 use std::{borrow::Cow, sync::Arc};
@@ -382,6 +382,11 @@ impl Canvas {
         let unit = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         let scale = painter.pixels_per_point() * (rect.size() / self.size).min_elem();
         painter.image(self.sprite.at(scale), rect, unit, Color32::WHITE);
+    }
+
+    /// The same as a picture, for showing it at some scale.
+    pub fn picture(&self, scale: f32) -> TextureId {
+        self.sprite.at(scale)
     }
 
     /// Fills an area with a checkerboard. A cell starts at `corner`.
