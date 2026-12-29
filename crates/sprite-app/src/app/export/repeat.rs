@@ -6,10 +6,10 @@ use std::{
 };
 
 use eframe::egui::Ui;
-use sprite_core::{Color, StillFrames, encode_png};
+use sprite_core::{Color, StillFrames};
 
-use super::{App, Dialog, GifSettings, SheetSettings, stills::StillSettings, theme};
-use crate::{app::{outside::Known, slices::on_canvas}, widgets::primary_button};
+use super::{App, Dialog, GifSettings, SheetSettings, stills::StillSettings, theme, writing::Ending};
+use crate::{app::{outside::Known, work::Task}, widgets::primary_button};
 
 /// What to export, with all that was chosen for it.
 #[derive(Clone)]
@@ -107,60 +107,45 @@ fn found(names: &[&str], place: usize, name: &str) -> Option<usize> {
 }
 
 impl App {
-    /// Exports, and remembers it for the next time. Returns whether it worked.
-    pub(in crate::app) fn export_to(&mut self, export: Export, place: &Path, there: &HashSet<PathBuf>, again: bool) -> bool {
-        let written = match &export {
-            Export::Frames(settings) => self.write_series(settings, place, there, again),
-            _ => self.contents(&export, place, again).and_then(|files| {
-                let write = |(path, bytes): NewFile| match std::fs::write(&path, &bytes) {
-                    Ok(()) => Ok((path, Known::new(&bytes))),
-                    Err(e) => Err((path, e.to_string())),
-                };
-                files.into_iter().map(write).collect()
-            }),
+    /// Exports, and remembers it for the next time. This goes on in the background
+    /// if it takes long.
+    pub(in crate::app) fn export_to(&mut self, mut export: Export, place: &Path, there: &HashSet<PathBuf>, again: bool) {
+        let (work, size) = match self.prepare(&export, there, again) {
+            Ok(prepared) => prepared,
+            Err(error) => return self.fail("export", place, &error),
         };
-        match written {
-            Ok(files) => {
-                if let Some((path, _)) = files.first() {
-                    self.wrote(path);
-                }
-                let mut export = export;
-                let names = self.names_in(&mut export);
-                self.project.last_export = Some(LastExport { export, place: place.to_owned(), names, files });
-                true
-            }
-            Err((path, error)) => {
-                self.fail("export", &path, &error);
-                false
-            }
-        }
-    }
-
-    /// The files of everything but a series, which could be too much at once.
-    fn contents(&self, export: &Export, place: &Path, again: bool) -> Result<Vec<NewFile>, Failure> {
-        let sprite = self.project.doc.sprite();
-        let bytes = match export {
-            Export::Sheet(settings) => return self.sheet_files(place, settings, again),
-            Export::Gif(settings, background) => self.gif_file(settings, *background),
-            Export::Frame(settings, frame) => self.stills(settings).and_then(|stills| {
-                let file = stills.file(*frame, settings.scale, settings.format).map_err(|e| e.to_string())?;
-                Ok(file.bytes)
+        let names = self.names_in(&mut export);
+        let (id, target) = (self.project.id(), place.to_owned());
+        self.work(Task {
+            doing: "Exporting",
+            place: place.to_owned(),
+            size,
+            run: Box::new(move |progress| {
+                let ending = work.run(&target, progress);
+                Box::new(move |app| match ending {
+                    Ending::Done { files, note } => {
+                        if let Some((path, _)) = files.first() {
+                            app.wrote(path);
+                        }
+                        if let Some(project) = app.project_with(id) {
+                            project.last_export = Some(LastExport { export, place: target, names, files });
+                        }
+                        if let Some(note) = note {
+                            app.message(note);
+                        }
+                    }
+                    Ending::Failed((path, error)) => {
+                        app.wrote(&path);
+                        app.fail("export", &path, &error);
+                    }
+                    Ending::Stopped { written: 0, .. } => {}
+                    Ending::Stopped { written, count } => {
+                        app.wrote(&target.join("image"));
+                        app.message(format!("{written} of {count} images were exported before this was stopped."));
+                    }
+                })
             }),
-            Export::Slice { slice, frame } => {
-                let key = sprite.slices()[*slice].key(*frame);
-                match key.and_then(|key| on_canvas(key.bounds, sprite)) {
-                    Some(region) => encode_png(&sprite.flatten_region(*frame, region)).map_err(|e| e.to_string()),
-                    None => Err("Nothing of the slice is on the canvas.".into()),
-                }
-            }
-            Export::Frames(_) => Ok(Vec::new()),
-        };
-        let bytes = bytes.map_err(|e| (place.to_owned(), e))?;
-        let mut files = vec![(place.to_owned(), bytes)];
-        if let Export::Frame(settings, _) = export {
-            files.extend(settings.page(place));
-        }
-        Ok(files)
+        });
     }
 
     fn names_in(&self, export: &mut Export) -> Names {

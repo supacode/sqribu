@@ -411,7 +411,7 @@ impl App {
     pub(super) fn run_on_file(&mut self, action: FileAction) {
         match action {
             FileAction::Open(path) => self.open_files(vec![path]),
-            FileAction::Preview(path) => self.preview(path),
+            FileAction::Preview(path) => self.open_later(path, true),
             FileAction::UsePalette(path) => self.load_palette(&path),
             FileAction::Toggle(path) => {
                 if !self.files.expanded.remove(&path) {

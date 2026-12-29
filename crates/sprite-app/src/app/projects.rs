@@ -767,6 +767,10 @@ impl App {
         Some((place, Rect::from_x_y_ranges(x - 1.0..=x + 1.0, self.tab_bar.y_range())))
     }
 
+    pub(super) fn project_with(&mut self, id: u64) -> Option<&mut Project> {
+        std::iter::once(&mut self.project).chain(&mut self.others).find(|project| project.id == id)
+    }
+
     /// Opens files in tabs that stay, next to each other from `place` on. Those
     /// that have a tab already are moved there.
     pub(super) fn open_at(&mut self, paths: Vec<PathBuf>, place: usize) {

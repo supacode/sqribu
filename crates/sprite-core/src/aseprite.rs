@@ -8,7 +8,7 @@ use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 use crate::{
     Area, BlendMode, Bounds, Color, ColorMode, Direction, Frame, Grid, Image, LABEL_COLORS, Layer, LayerKind,
     MAX_INDEXED, MAX_SIZE, MAX_TILES, Pixel, PixelShape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Tile, TileFlips, Tileset, UserData, Uuid, canvas::{picture_at, picture_of}, cels::Cels, color_mode::index_pixel, color_names::ColorNames, slice::MAX_EXTENT,
+    Tile, TileFlips, Tileset, UserData, Uuid, canvas::{picture_at, picture_of}, cels::Cels, color_mode::index_pixel, color_names::ColorNames, progress::{counted, is_stopped}, slice::MAX_EXTENT,
 };
 
 mod user_data;
@@ -255,8 +255,11 @@ pub fn decode_aseprite(bytes: &[u8]) -> Result<Loaded> {
         new_palette_seen: false,
         unsupported: BTreeSet::new(),
     };
-    for frame in 0..frame_count {
+    for frame in counted(0..frame_count, 0.0..1.0) {
         loader.frame(frame, &mut file)?;
+    }
+    if is_stopped() {
+        return Err(AsepriteError::Damaged);
     }
     Ok(loader.finish())
 }

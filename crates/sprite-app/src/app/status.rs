@@ -7,10 +7,10 @@ use sprite_core::{Color, Tile};
 use super::{App, Drag, Tool, theme};
 use crate::widgets::{checker, color32, hex_code};
 
-const FONT_SIZE: f32 = 12.0;
+pub(super) const FONT_SIZE: f32 = 12.0;
 const SWATCH: f32 = 14.0;
 /// What the buttons at the right end need.
-const BUTTONS: f32 = 330.0;
+pub(super) const BUTTONS: f32 = 330.0;
 /// More names of slices would take too much room.
 const MOST_NAMES: usize = 2;
 
@@ -144,8 +144,8 @@ impl App {
         }
     }
 
-    /// Shows as many of them as there is room for.
-    pub(super) fn show_facts(ui: &mut Ui, mut facts: Vec<Fact>) {
+    /// Shows as many of them as there is room for, next to the buttons.
+    pub(super) fn show_facts(ui: &mut Ui, mut facts: Vec<Fact>, buttons: f32) {
         let gap = ui.spacing().item_spacing.x;
         let font = eframe::egui::FontId::proportional(FONT_SIZE);
         let mut widths: Vec<_> = facts
@@ -155,7 +155,7 @@ impl App {
                 text + gap + if fact.color.is_some() { SWATCH + 6.0 } else { 0.0 }
             })
             .collect();
-        while widths.iter().sum::<f32>() > ui.available_width() - BUTTONS && facts.len() > 1 {
+        while widths.iter().sum::<f32>() > ui.available_width() - buttons && facts.len() > 1 {
             let least = (0..facts.len()).min_by_key(|index| facts[*index].weight).unwrap_or(0);
             facts.remove(least);
             widths.remove(least);

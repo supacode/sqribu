@@ -4,6 +4,7 @@
 mod choices;
 mod repeat;
 mod stills;
+mod writing;
 
 use std::{collections::HashSet, path::{Path, PathBuf}, rc::Rc, time::Duration};
 
@@ -394,23 +395,6 @@ impl App {
         })
     }
 
-    fn gif_file(&self, gif: &GifSettings, background: Option<Color>) -> Result<Vec<u8>, String> {
-        let sprite = self.gif_sprite(gif)?;
-        let shape = shape_of(&sprite, gif.shape);
-        match gif.order(&sprite) {
-            Some(order) if gif.format == ImageFormat::Gif => {
-                let options = GifOptions { background, shape, ..gif.options };
-                encode_gif(&sprite, &order, &options).map_err(|e| e.to_string())
-            }
-            Some(order) => {
-                let GifOptions { loops, scale, .. } = gif.options;
-                let options = AnimationOptions { loops, scale, shape, write: gif.write };
-                gif.format.export_animation(&sprite, &order, &options).map_err(|e| e.to_string())
-            }
-            None => Err("The tags repeat too often for an animation.".into()),
-        }
-    }
-
     pub(super) fn sheet_dialog(&mut self, ui: &mut Ui, preview: &mut SheetPreview) -> bool {
         let enter = enter_pressed(ui.ctx());
         let mut settings = self.sheet_settings(preview.tiles).clone();
@@ -666,38 +650,6 @@ impl App {
         self.export_to(Export::Sheet(settings), path, &HashSet::new(), false);
     }
 
-    /// The image of a sheet, and its data. `asked` is whether that can be replaced.
-    fn sheet_files(&self, path: &Path, settings: &SheetSettings, asked: bool) -> Result<Vec<NewFile>, Failure> {
-        let SheetSettings { tileset, part, options, data, pattern, tag_pattern } = settings;
-        let failed = |path: &Path, error: &dyn ToString| (path.to_owned(), error.to_string());
-        let sprite = &match tileset {
-            Some(tileset) => self.project.doc.sprite().tiles_as_frames(*tileset),
-            None => self.sprite_part(*part).map_err(|e| failed(path, &e))?,
-        };
-        let sheet = sprite.sheet(options).map_err(|e| failed(path, &e))?;
-        let bytes = encode_png(&sheet.image()).map_err(|e| failed(path, &e))?;
-        let Some(format) = data else {
-            return Ok(vec![(path.to_owned(), bytes)]);
-        };
-
-        let data_path = path.with_extension(JSON);
-        // The system has only asked about replacing the image.
-        if !asked && data_path.exists() && !is_sheet_data(&data_path) {
-            let error = "This file is there already and is not data of a sprite sheet. \
-                         Choose another name for the sheet.";
-            return Err(failed(&data_path, &error));
-        }
-        let usual = Sheet::name_pattern(sprite, options);
-        let names = SheetNames {
-            image: &path.file_name().unwrap_or_default().to_string_lossy(),
-            sprite: &self.project.file_name(),
-            pattern: if pattern.trim().is_empty() { &usual } else { pattern },
-            tags: if tag_pattern.trim().is_empty() { TAG_NAME } else { tag_pattern },
-        };
-        let text = sheet.data(sprite, options, *format, names);
-        Ok(vec![(path.to_owned(), bytes), (data_path, text.into_bytes())])
-    }
-
     /// For the name of a file with only a tag in it.
     fn tag_suffix(&self, tag: Option<usize>) -> String {
         let tag = tag.map(|tag| self.project.doc.sprite().tags()[tag].name.as_str());
@@ -821,6 +773,51 @@ fn sheet_data(ui: &mut Ui, sprite: &Sprite, tiles: bool, settings: &mut SheetSet
 /// Names may have characters that files cannot.
 pub(super) fn file_safe(name: &str) -> String {
     name.replace(['/', '\\', ':'], "-")
+}
+
+/// Only as much of the sprite as is exported.
+fn gif_bytes(sprite: &Sprite, gif: &GifSettings, background: Option<Color>) -> Result<Vec<u8>, String> {
+    let shape = shape_of(sprite, gif.shape);
+    match gif.order(sprite) {
+        Some(order) if gif.format == ImageFormat::Gif => {
+            let options = GifOptions { background, shape, ..gif.options };
+            encode_gif(sprite, &order, &options).map_err(|e| e.to_string())
+        }
+        Some(order) => {
+            let GifOptions { loops, scale, .. } = gif.options;
+            let options = AnimationOptions { loops, scale, shape, write: gif.write };
+            gif.format.export_animation(sprite, &order, &options).map_err(|e| e.to_string())
+        }
+        None => Err("The tags repeat too often for an animation.".into()),
+    }
+}
+
+/// The image of a sheet, and its data. `asked` is whether that can be replaced.
+fn sheet_files(sprite: &Sprite, file: &str, path: &Path, settings: &SheetSettings, asked: bool) -> Result<Vec<NewFile>, Failure> {
+    let SheetSettings { options, data, pattern, tag_pattern, .. } = settings;
+    let failed = |path: &Path, error: &dyn ToString| (path.to_owned(), error.to_string());
+    let sheet = sprite.sheet(options).map_err(|e| failed(path, &e))?;
+    let bytes = encode_png(&sheet.image()).map_err(|e| failed(path, &e))?;
+    let Some(format) = data else {
+        return Ok(vec![(path.to_owned(), bytes)]);
+    };
+
+    let data_path = path.with_extension(JSON);
+    // The system has only asked about replacing the image.
+    if !asked && data_path.exists() && !is_sheet_data(&data_path) {
+        let error = "This file is there already and is not data of a sprite sheet. \
+                     Choose another name for the sheet.";
+        return Err(failed(&data_path, &error));
+    }
+    let usual = Sheet::name_pattern(sprite, options);
+    let names = SheetNames {
+        image: &path.file_name().unwrap_or_default().to_string_lossy(),
+        sprite: file,
+        pattern: if pattern.trim().is_empty() { &usual } else { pattern },
+        tags: if tag_pattern.trim().is_empty() { TAG_NAME } else { tag_pattern },
+    };
+    let text = sheet.data(sprite, options, *format, names);
+    Ok(vec![(path.to_owned(), bytes), (data_path, text.into_bytes())])
 }
 
 /// The pixels that an export has, if it can keep those of the sprite.

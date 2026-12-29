@@ -57,7 +57,7 @@ pub(super) fn encode_animation(animated: &Animated<'_>) -> Result<Vec<u8>> {
     // No color for the background, and how often it plays. 0 is for ever.
     chunk(b"ANIM", &[0, 0, 0, 0, u8::from(!animated.loops), 0], &mut content);
     let mut shown: Option<Image> = None;
-    for (image, duration) in animated.frames() {
+    for (image, duration) in animated.frames(0.0..1.0) {
         let whole = Region { x: 0, y: 0, width, height };
         // If it looks the same, a single empty pixel covers nothing.
         let region = shown.as_ref().map_or(Some(whole), |before| changed(before, &image));

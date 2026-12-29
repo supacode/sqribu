@@ -84,6 +84,11 @@ often they are made, and turns them off.
   size, the frame, and buttons for the zoom. It also tells what is under the pointer: the
   position, the color or the tile, and the names of slices. While something is dragged it
   measures it, like how far artwork has moved, or the length and the angle of a line.
+- **Long work**: exports that take long and large files that are opened go on in the
+  background. The line at the bottom shows how far they are, with a button to stop them;
+  what comes after waits its turn. Exported and saved files only take the place of the old
+  ones once they are complete. Of a series, the images that were done stay. Quitting waits
+  until all is done, unless you stop it.
 - **Sections**: drag a section by its title. The highlight shows where it will
   go: the middle of another section or its titles to stack them as tabs, near an
   edge to put it next to that one, or the edge of the window to span all of it.

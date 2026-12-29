@@ -1,8 +1,10 @@
 //! Writing pictures for other programs, in more formats than sprites can be saved
 //! in, as something may get lost.
 
+use std::ops::Range;
+
 use super::{ImageError, ImageFormat, Numbers, Result, flic, ico, jpeg_writer, pcx, web, webp_writer};
-use crate::{BlendMode, Color, ColorMode, Image, MAX_INDEXED, PixelShape, Sprite, StillScale, blend::blend, scaling::nearest, still::too_large};
+use crate::{BlendMode, Color, ColorMode, Image, MAX_INDEXED, PixelShape, Sprite, StillScale, blend::blend, progress::counted, scaling::nearest, still::too_large};
 
 /// What some formats leave a choice about. Each one only looks at what it knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,9 +154,10 @@ impl Animated<'_> {
         (palette.len() <= MAX_INDEXED).then_some(palette)
     }
 
-    /// Every frame as it looks, with its duration in milliseconds.
-    pub(super) fn frames(&self) -> impl Iterator<Item = (Image, u16)> {
-        self.order.iter().map(|frame| {
+    /// Every frame as it looks, with its duration in milliseconds. Going through
+    /// them is some part of the work.
+    pub(super) fn frames(&self, part: Range<f32>) -> impl Iterator<Item = (Image, u16)> {
+        counted(self.order.iter(), part).map(|frame| {
             let mut image = self.sprite.flatten(*frame);
             if (image.width(), image.height()) != self.size {
                 image = nearest(&image, self.size.0, self.size.1);
@@ -186,7 +189,7 @@ impl ImageFormat {
         match self {
             // Just all pictures.
             Self::Ico => {
-                let pictures: Result<Vec<_>> = animated.frames().map(|(image, _)| ico::Drawn::colors(&image)).collect();
+                let pictures: Result<Vec<_>> = animated.frames(0.0..1.0).map(|(image, _)| ico::Drawn::colors(&image)).collect();
                 ico::encode(&pictures?)
             }
             Self::Flic => flic::encode(&animated),
