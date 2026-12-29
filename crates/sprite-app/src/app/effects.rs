@@ -10,7 +10,7 @@ use sprite_core::{Adjustment, CelRange, Channels, Color, Curve, Effect, HueModel
 use super::{App, Dialog, dialog_buttons, enter_pressed, neighbors::outline_settings, theme};
 use crate::{
     color_picker::ColorPicker,
-    widgets::{check_box, choices, icon_button, numbers, swatch},
+    widgets::{check_box, choices, icon_button, numbers, slider, swatch},
 };
 
 /// The effects that there is a dialog for.
@@ -406,9 +406,9 @@ fn amount(
         let name = ui.colored_label(theme::colors().muted, label).id;
         ui.add_space((start + 82.0 - ui.cursor().left()).max(0.0));
         ui.spacing_mut().slider_width = ui.available_width() - NUMBER - ui.spacing().item_spacing.x;
-        let slider = ui.add(Slider::new(value, range.clone()).show_value(false));
-        let slider = slider.labelled_by(name).on_hover_text("Double-click to reset");
-        if slider.double_clicked() {
+        let response = slider(ui, Slider::new(value, range.clone()).show_value(false));
+        let response = response.labelled_by(name).on_hover_text("Double-click to reset");
+        if response.double_clicked() {
             *value = 0.clamp(*range.start(), *range.end());
         }
         let number = DragValue::new(value).range(range).suffix(suffix);

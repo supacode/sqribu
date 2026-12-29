@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::{App, Command, theme};
 use crate::{
     canvas::Dim,
-    widgets::{icon_button, toggle_button},
+    widgets::{icon_button, slider, toggle_button},
 };
 
 /// The settings, in a form that is kept between runs.
@@ -56,8 +56,7 @@ impl App {
                     let field = egui::DragValue::new(&mut dimming.percent).range(0..=100).suffix("%");
                     ui.add_sized([54.0, 28.0], field).labelled_by(label);
                     ui.spacing_mut().slider_width = ui.available_width();
-                    let slider = egui::Slider::new(&mut dimming.percent, 0..=100).show_value(false);
-                    ui.add(slider).labelled_by(label);
+                    slider(ui, egui::Slider::new(&mut dimming.percent, 0..=100).show_value(false)).labelled_by(label);
                 });
                 // Whoever changes it wants to see it.
                 dimming.on |= dimming.percent != before;

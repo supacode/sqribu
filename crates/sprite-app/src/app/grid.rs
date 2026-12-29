@@ -9,7 +9,7 @@ use sprite_core::{Color, FillOptions, Grid, LABEL_COLORS, MAX_SIZE};
 
 use super::{App, Command, Tool, theme};
 use crate::canvas::GridLines;
-use crate::widgets::{color32, divider, numbers, swatch, switch_row, toggle_button};
+use crate::widgets::{color32, divider, numbers, slider, swatch, switch_row, toggle_button};
 
 const WIDTH: f32 = 236.0;
 const SWATCH: f32 = 22.0;
@@ -219,8 +219,7 @@ fn line_settings(ui: &mut Ui, lines: &mut Lines, drawing: Color, name: &str) {
                 let field = DragValue::new(&mut lines.percent).range(5..=100).suffix("%");
                 ui.add_sized([48.0, 28.0], field).labelled_by(label);
                 ui.spacing_mut().slider_width = ui.available_width();
-                let slider = egui::Slider::new(&mut lines.percent, 5..=100).show_value(false);
-                ui.add(slider).labelled_by(label);
+                slider(ui, egui::Slider::new(&mut lines.percent, 5..=100).show_value(false)).labelled_by(label);
             });
         });
     });
