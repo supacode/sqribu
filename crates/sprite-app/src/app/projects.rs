@@ -523,6 +523,16 @@ impl App {
         std::iter::once(&mut self.project).chain(&mut self.others)
     }
 
+    /// Has every sprite keep to the limit for its undo steps.
+    pub(super) fn limit_undo(&mut self) {
+        // While it is being typed, it may be a small one for a moment.
+        if matches!(self.dialog, Some(Dialog::Settings)) {
+            return;
+        }
+        let limit = self.undo_settings.limit();
+        self.projects_mut().for_each(|project| project.doc.set_undo_limit(limit));
+    }
+
     /// Has tabs from [`Self::tabs_inside`] follow what was moved.
     pub(super) fn move_tabs(&mut self, tabs: &[(u64, PathBuf)], to: &Path) {
         for project in self.projects_mut() {

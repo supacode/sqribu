@@ -168,7 +168,8 @@ often they are made, and turns them off.
   stays inside the selection.
 - **Undo history**: the clock next to the undo buttons, or File → Undo History, shows the
   steps by name. Click one to go back or forward to it; those that are undone stay in
-  the list until something else is changed. A disk marks what the file has.
+  the list until something else is changed. A disk marks what the file has. All steps are kept,
+  unless File → Settings limits the memory they take; then the oldest ones go first.
 - **Choosing colors**: the button at the bottom of the Color section switches between a
   square, a wheel and sliders. The sliders are for RGB, HSV, HSL or gray, with numbers to
   type. The wheel can be that of light or of paint, where red is across from green, and

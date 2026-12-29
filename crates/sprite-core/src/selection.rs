@@ -21,6 +21,11 @@ pub struct Selection {
 }
 
 impl Selection {
+    /// How much memory the mask takes.
+    pub(crate) fn bytes(&self) -> usize {
+        self.mask.len()
+    }
+
     pub fn rect(bounds: Bounds) -> Option<Self> {
         Self::from_fn(bounds, |_, _| true)
     }

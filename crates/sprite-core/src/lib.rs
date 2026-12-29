@@ -39,6 +39,7 @@ mod layers;
 mod mask_file;
 mod loop_section;
 mod matrix;
+mod memory;
 mod merging;
 mod numbered;
 pub mod onion;

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::Bounds;
+use crate::{Bounds, memory::Parts};
 
 /// Straight (unmultiplied) RGBA, 8 bits per channel.
 pub type Color = [u8; 4];
@@ -277,6 +277,15 @@ impl Image {
     pub(crate) fn sheets(&self) -> impl Iterator<Item = &[Pixel]> {
         let outside = self.outside.iter().map(|outside| outside.pixels.pixels());
         std::iter::once(self.pixels()).chain(outside)
+    }
+
+    /// How much memory the pixels take, without those outside.
+    pub(crate) fn bytes(&self) -> usize {
+        size_of_val(&self.pixels[..])
+    }
+
+    pub(crate) fn share_outside(&self, parts: &mut Parts) {
+        self.outside.iter().for_each(|outside| parts.share(outside, outside.pixels.bytes()));
     }
 
     /// How many pixels are kept because of what is outside.

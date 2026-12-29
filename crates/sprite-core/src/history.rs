@@ -60,8 +60,10 @@ impl Document {
 
     /// Undoes or redoes until `count` steps are left.
     pub fn go_to_step(&mut self, count: usize) {
+        let dropped = self.dropped;
         self.commit();
-        let count = count.min(self.step_count());
+        // Finishing a stroke may leave no room for the oldest ones.
+        let count = count.saturating_sub(self.dropped - dropped).min(self.step_count());
         while self.undo.len() > count {
             self.undo();
         }

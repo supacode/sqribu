@@ -7456,6 +7456,36 @@ fn settings_are_kept_between_runs() {
     assert!(second.query_by_role_and_label(Role::SpinButton, "Back up every").is_none());
 }
 
+#[test]
+fn the_memory_for_undo_can_be_limited() {
+    let mut harness = harness();
+    menu(&mut harness, "Sprite", "Resize Canvas");
+    type_into(&mut harness, Role::SpinButton, "Width", "512");
+    type_into(&mut harness, Role::SpinButton, "Height", "512");
+    click(&mut harness, "Resize");
+    let steps = |harness: &mut Harness<'_, Option<App>>, from: i32| {
+        for x in from..from + 8 {
+            stroke(harness, (x, 4), (x, 8));
+            press(harness, Modifiers::SHIFT, Key::X);
+            press(harness, Modifiers::SHIFT, Key::X);
+        }
+        app(harness).document().step_count()
+    };
+    let all = steps(&mut harness, 0);
+    assert!(all > 24);
+    menu(&mut harness, "File", "Settings…");
+    click(&mut harness, "Limit the memory for undo");
+    type_into(&mut harness, Role::SpinButton, "Use at most", "3");
+    click(&mut harness, "Done");
+    let sprite = app(&harness).document().sprite().clone();
+    let left = app(&harness).document().step_count();
+    // A cel has 1 MB, and each stroke after hiding the layer makes another.
+    assert!(left < 12, "{left}");
+    assert!(*app(&harness).document().sprite() == sprite);
+    let count = steps(&mut harness, 8);
+    assert!(count < 12, "{count}");
+}
+
 /// Three frames, with a tag for the last two.
 fn animated() -> Harness<'static, Option<App>> {
     let mut harness = harness();
