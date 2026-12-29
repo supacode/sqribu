@@ -5,7 +5,9 @@ use std::{
     sync::Arc,
 };
 
-use crate::{Area, CanvasError, Document, Image, Key, MAX_FRAMES, Sprite, UserData, document::Merge, extension_data::size_of_map};
+use crate::{
+    Area, Bounds, CanvasError, Document, Image, Key, MAX_FRAMES, Sprite, UserData, document::Merge, extension_data::size_of_map,
+};
 
 #[derive(Clone, Debug)]
 struct Cel {
@@ -13,13 +15,15 @@ struct Cel {
     opacity: u8,
     /// Where it is, on reference layers.
     area: Area,
+    /// See [`Sprite::cel_box`].
+    bounds: Option<Bounds>,
     user_data: UserData,
     key: Key,
 }
 
 impl Cel {
     fn new(image: Arc<Image>, opacity: u8) -> Self {
-        Self { image, opacity, area: Area::default(), user_data: UserData::default(), key: Key::new() }
+        Self { image, opacity, area: Area::default(), bounds: None, user_data: UserData::default(), key: Key::new() }
     }
 
     /// One that is the same, but not the very same.
@@ -114,6 +118,19 @@ impl Cels {
 
     pub(crate) fn set_area(&mut self, frame: usize, area: Area) {
         self.cels[self.frames[frame].cel].area = area;
+    }
+
+    /// What it is said to cover, in the pixels or tiles of the image.
+    pub(crate) fn bounds(&self, frame: usize) -> Option<Bounds> {
+        self.cels[self.frames[frame].cel].bounds
+    }
+
+    pub(crate) fn set_bounds(&mut self, frame: usize, bounds: Option<Bounds>) {
+        self.cels[self.frames[frame].cel].bounds = bounds;
+    }
+
+    pub(crate) fn map_bounds(&mut self, change: impl Fn(Bounds) -> Option<Bounds>) {
+        self.cels.iter_mut().for_each(|cel| cel.bounds = cel.bounds.and_then(&change));
     }
 
     pub(crate) fn user_data(&self, frame: usize) -> &UserData {
@@ -801,7 +818,7 @@ pub(crate) fn clear(cels: &mut Cels, frame: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Bounds, Color, decode_aseprite, encode_aseprite};
+    use crate::{Color, decode_aseprite, encode_aseprite};
 
     const RED: Color = [255, 0, 0, 255];
     const BLUE: Color = [0, 0, 255, 255];

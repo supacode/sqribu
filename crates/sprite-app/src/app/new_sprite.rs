@@ -127,7 +127,7 @@ impl App {
         if create {
             let size = [*width, *height];
             self.new_sprite.size = Some(size);
-            let mut sprite = new_sprite(size, &self.default_palette, self.new_sprite.mode, self.new_background(), self.new_sprite.pixels.shape());
+            let mut sprite = new_sprite(size, &self.default_palette, self.new_sprite.mode, self.new_background(), self.new_sprite.pixels.shape()).with_whole_cels();
             sprite.set_color_profile(self.colors.working().clone());
             match folder {
                 Some(folder) => self.new_file(folder, &sprite),

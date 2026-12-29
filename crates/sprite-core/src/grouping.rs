@@ -41,6 +41,7 @@ impl Document {
     /// belongs together.
     pub fn start_group(&mut self) -> StepGroup {
         self.commit();
+        self.groups += 1;
         StepGroup(self.steps.now())
     }
 
@@ -48,6 +49,7 @@ impl Document {
     /// meanwhile, all steps stay as they are.
     pub fn end_group(&mut self, group: StepGroup, name: &'static str) {
         self.commit();
+        self.groups = self.groups.saturating_sub(1);
         let Some(count) = self.steps_since(&group).filter(|count| *count > 0) else {
             return;
         };
@@ -77,6 +79,7 @@ impl Document {
     /// Goes back to how everything was at the start, as if nothing had been done.
     pub fn cancel_group(&mut self, group: StepGroup) {
         self.commit();
+        self.groups = self.groups.saturating_sub(1);
         if let Some(count) = self.steps_since(&group) {
             self.take_back_steps(count);
         }

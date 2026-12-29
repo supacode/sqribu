@@ -123,7 +123,8 @@ impl Tileset {
         self.tiles[0].index(x, y)
     }
 
-    pub(crate) fn pixel(&self, tile: Tile, x: u32, y: u32) -> Pixel {
+    /// What shows at a pixel of a cell with this tile.
+    pub fn pixel(&self, tile: Tile, x: u32, y: u32) -> Pixel {
         let image = self.tiles.get(usize::from(tile.index));
         match (image, self.locate(tile, x, y)) {
             (Some(image), Some(index)) => image.pixels()[index],

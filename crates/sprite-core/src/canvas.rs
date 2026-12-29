@@ -13,7 +13,7 @@ use std::{
 
 use crate::{
     Area, Bounds, Document, Image, Layer, LayerKind, MAX_SIZE, MAX_TILES, Pixel, Scaling, Selection,
-    SliceKey, Sprite, TRANSPARENT, Tile, Tileset, Transform, image::reachable, scaling,
+    SliceKey, Sprite, TRANSPARENT, Tile, Tileset, Transform, cel_boxes::{in_pixels, in_units}, image::reachable, scaling,
     slice::MAX_EXTENT, tile_matching::TileFinder,
 };
 
@@ -257,6 +257,9 @@ impl Sprite {
         });
         let mut done: HashMap<*const Image, Arc<Image>> = HashMap::new();
         let mut cels = before.clone();
+        let unit = |tileset: Option<usize>| self.unit_of(tileset);
+        let (from_unit, to_unit) = (unit(from), unit(to));
+        cels.map_bounds(|old| Some(in_units(in_pixels(old, from_unit), to_unit)));
         for cel in cels.iter_mut() {
             let key = Arc::as_ptr(cel);
             if let Some(new) = done.get(&key) {
@@ -359,6 +362,11 @@ impl Sprite {
                 Ok(on(cel, cells))
             },
         )?;
+        new.map_cel_boxes(self, |old| {
+            let place = Bounds { x: old.x - bounds.x, y: old.y - bounds.y, ..old };
+            let kept = if cut { place.intersection(Bounds { x: 0, y: 0, ..bounds }) } else { place };
+            (!kept.is_empty()).then_some(kept)
+        });
         new.map_references(
             |_| None,
             |area| area.moved((bounds.x.saturating_neg(), bounds.y.saturating_neg())),
@@ -474,6 +482,12 @@ impl Sprite {
             },
         )?;
         let (across, down) = (ratio(size.0, old.0), ratio(size.1, old.1));
+        new.map_cel_boxes(self, |old| Some(Bounds {
+            x: (f64::from(old.x) * across) as i32,
+            y: (f64::from(old.y) * down) as i32,
+            width: ((f64::from(old.width) * across) as i32).max(1),
+            height: ((f64::from(old.height) * down) as i32).max(1),
+        }));
         new.map_references(
             |_| None,
             |area| Area::new(area.x * across, area.y * down, area.width * across, area.height * down),
@@ -532,6 +546,7 @@ impl Sprite {
                 tiles.cut(&transform.image(&picture, false))
             },
         )?;
+        new.map_cel_boxes(self, |old| Some(transform.place(old, old_size)));
         new.turn_references(transform, (self.width, self.height));
         new.map_slices(|key| {
             let within = (key.bounds.width, key.bounds.height);

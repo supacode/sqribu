@@ -16,6 +16,8 @@ struct Moving {
     unit: (i32, i32),
     /// Of a reference picture, which stays as it is otherwise.
     area: Option<Area>,
+    /// What the cel covered.
+    bounds: Option<Bounds>,
 }
 
 /// Artwork about to be moved, for [`Document::shift`].
@@ -103,7 +105,7 @@ impl Document {
             };
             around = Some(around.map_or(painted, |other| other.union(painted)));
             step = (multiple(step.0, unit.0), multiple(step.1, unit.1));
-            cels.push(Moving { layer, frame, content, corner: (place.x, place.y), unit, area });
+            cels.push(Moving { layer, frame, content, corner: (place.x, place.y), unit, area, bounds: layers[layer].cels.bounds(frame) });
         }
         let selection = self.selection().cloned();
         Some(Shift { cels, painted: around?, step, selection })
@@ -139,6 +141,8 @@ impl Document {
                 let size = (cels[cel.frame].width(), cels[cel.frame].height());
                 let corner = (cel.corner.0 + by.0 / cel.unit.0, cel.corner.1 + by.1 / cel.unit.1);
                 cels[cel.frame] = Arc::new(Image::placed(size, corner, &cel.content));
+                let bounds = cel.bounds.map(|old| Bounds { x: old.x + by.0 / cel.unit.0, y: old.y + by.1 / cel.unit.1, ..old });
+                cels.set_bounds(cel.frame, bounds);
             }
             state.selection = shift.selection.as_ref().map(|selection| {
                 let bounds = selection.bounds();

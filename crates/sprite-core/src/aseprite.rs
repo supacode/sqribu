@@ -547,7 +547,9 @@ impl Loader {
         if image.painted_anywhere() != content.painted_anywhere() {
             self.note("artwork far outside the canvas");
         }
-        self.sprite.layers[layer].cels[frame] = Arc::new(image);
+        let cels = &mut self.sprite.layers[layer].cels;
+        cels[frame] = Arc::new(image);
+        cels.set_bounds(frame, Some(content.bounds_at(corner)));
     }
 
     fn tile_cel(

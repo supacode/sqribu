@@ -48,6 +48,8 @@ pub(super) fn read(path: &Path, bytes: &[u8]) -> Result<Loaded, String> {
         return decode_aseprite(bytes).map_err(|e| e.to_string());
     }
     let (found, mut loaded) = decode_other(path, bytes)?;
+    // An image is there also if all of it is transparent.
+    loaded.sprite = loaded.sprite.with_whole_cels();
     // The name would allow to save over it in another format.
     if !found.can_write() && format(path).is_none_or(ImageFormat::can_write) {
         loaded.unsupported.push("a format that is not the one in its name");
