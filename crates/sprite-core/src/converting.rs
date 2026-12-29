@@ -58,7 +58,7 @@ impl Document {
             let name = unused_name("Tilemap", 1, |name| layers.iter().any(|layer| layer.name == name));
             sprite.layers[layer].name = name;
         }
-        self.edit(None, |state| state.sprite = sprite);
+        self.named("Convert to Tilemap").edit(None, |state| state.sprite = sprite);
         Ok(())
     }
 
@@ -80,7 +80,7 @@ impl Document {
         let mut sprite = self.sprite().clone();
         sprite.convert_layer(layer, None)?;
         sprite.drop_tilesets(vec![tileset]);
-        self.edit(None, |state| state.sprite = sprite);
+        self.named("Convert to Layer").edit(None, |state| state.sprite = sprite);
         Ok(())
     }
 }

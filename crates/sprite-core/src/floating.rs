@@ -516,7 +516,7 @@ impl Document {
             self.lift_from(&cells, cels)
         });
         self.tile_base.clone_from(&floating.base);
-        self.edit(Some(Merge::Float), |state| {
+        self.named("Clear").edit(Some(Merge::Float), |state| {
             if only_active && floating.is_several() {
                 // The others may need the tiles that there are by now.
                 let first = &floating.parts[0];

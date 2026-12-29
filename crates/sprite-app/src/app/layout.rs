@@ -59,11 +59,12 @@ pub(super) enum Section {
     Slices,
     Preview,
     Files,
+    History,
 }
 
 impl Section {
     /// Those that benefit most from more space come first.
-    pub(super) const ALL: [Self; 9] = [
+    pub(super) const ALL: [Self; 10] = [
         Self::Canvas,
         Self::Layers,
         Self::Files,
@@ -73,13 +74,14 @@ impl Section {
         Self::Tileset,
         Self::Slices,
         Self::Preview,
+        Self::History,
     ];
 
     /// The ones that can be hidden, grouped by where they are at first.
     pub(super) const MENU: &[&[Self]] = &[
         &[Self::Files],
         &[Self::Palette, Self::Color, Self::Tileset],
-        &[Self::Layers, Self::Slices, Self::Preview],
+        &[Self::Layers, Self::Slices, Self::History, Self::Preview],
         &[Self::Timeline],
     ];
 
@@ -94,6 +96,7 @@ impl Section {
             Self::Slices => "Slices",
             Self::Preview => "Preview",
             Self::Files => "Files",
+            Self::History => "History",
         }
     }
 
@@ -108,6 +111,7 @@ impl Section {
             Self::Slices => icon::BOUNDING_BOX,
             Self::Preview => icon::MONITOR_PLAY,
             Self::Files => icon::TREE_VIEW,
+            Self::History => icon::CLOCK_COUNTER_CLOCKWISE,
         }
     }
 
@@ -125,7 +129,7 @@ impl Section {
     /// The height it gets above or below others.
     fn height(self) -> f32 {
         match self {
-            Self::Canvas | Self::Files | Self::Layers | Self::Tileset | Self::Slices => 320.0,
+            Self::Canvas | Self::Files | Self::Layers | Self::Tileset | Self::Slices | Self::History => 320.0,
             Self::Color => 308.0,
             Self::Palette => 204.0,
             Self::Timeline => 232.0,
@@ -219,6 +223,7 @@ impl Default for Layout {
         // Drawing comes first; animating is one click away.
         layout.set_open(Section::Timeline, false);
         layout.add_files();
+        layout.add_history();
         layout
     }
 }
@@ -235,6 +240,21 @@ impl Layout {
         self.set_open(Section::Files, false);
     }
 
+    /// Adds the undo steps behind the layers, hidden until they are asked for.
+    fn add_history(&mut self) {
+        let Some(tabs) = self.stack_of(Section::Layers) else {
+            return;
+        };
+        let front = self.showing_at(Section::Layers);
+        let index = self.tree.tiles.get_container(tabs).map_or(0, Container::num_children);
+        let _ = self.tree.tiles.insert_pane(Section::History);
+        self.place(Section::History, Place::Stack { tabs, index });
+        self.set_open(Section::History, false);
+        if let Some(front) = front {
+            self.bring_up(front);
+        }
+    }
+
     /// Whether every section is in there once. A saved layout may come from a
     /// version that had other ones.
     pub(super) fn is_complete(&self) -> bool {
@@ -247,7 +267,8 @@ impl Layout {
 
     /// A saved layout with what has changed in the original one since. The color
     /// used to be right above the palette; now it is below, unless the user has
-    /// moved them elsewhere. The files have not always been there.
+    /// moved them elsewhere. The files and the undo steps have not always been
+    /// there.
     pub(super) fn updated(mut self) -> Self {
         let before = std::mem::replace(&mut self.version, VERSION);
         let stacks = (self.stack_of(Section::Color), self.stack_of(Section::Palette));
@@ -261,6 +282,9 @@ impl Layout {
         }
         if self.tree.tiles.find_pane(&Section::Files).is_none() {
             self.add_files();
+        }
+        if self.tree.tiles.find_pane(&Section::History).is_none() {
+            self.add_history();
         }
         self
     }
@@ -1189,6 +1213,7 @@ impl App {
             Section::Slices => self.slices_section(ui),
             Section::Preview => self.preview_section(ui),
             Section::Files => self.files_section(ui),
+            Section::History => self.history_section(ui),
         }
     }
 }
@@ -1309,6 +1334,20 @@ mod tests {
         let files = rect(&new, Section::Files);
         assert_eq!((files.left(), files.height()), (0.0, 700.0));
         assert_eq!(rect(&new, Section::Preview), before);
+    }
+
+    #[test]
+    fn older_layouts_get_the_undo_steps() {
+        let space = area(1200.0, 700.0);
+        let mut old = Layout::default();
+        let history = old.tree.tiles.find_pane(&Section::History).unwrap();
+        old.tree.remove_recursively(history);
+        old.arrange(space);
+        assert!(!old.is_complete());
+        let mut new = old.updated();
+        assert!(new.is_complete() && !new.is_open(Section::History) && new.shows(Section::Layers));
+        new.set_open(Section::History, true);
+        assert!(new.are_stacked(Section::History, Section::Layers) && new.shows(Section::History));
     }
 
     #[test]

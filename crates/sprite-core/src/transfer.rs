@@ -517,7 +517,7 @@ impl Document {
             Part::Layers(layers, _) => porter.insert_layers(layers, layer),
         }?;
         let (sprite, raised) = (porter.to, porter.raised);
-        self.edit(None, |state| {
+        self.named("Paste").edit(None, |state| {
             state.sprite = sprite;
             match &inserted {
                 Inserted::Cels(range) => state.layer = *range.layers().end(),

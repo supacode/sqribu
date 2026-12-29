@@ -6,7 +6,7 @@ use std::{
 use crate::{
     BlendMode, Bounds, Brush, CelRange, Color, Conversion, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
     NewTileset, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, Tag, TileFlips,
-    Symmetry, UserData, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, picture::{ImageBrush, Painting}, tile_drawing::{TileBase, TilesetMode}, cels::{self, Cels}, floating::{Floating, Opaque}, layers::Solo, placement::Enlarged, shape, symmetry::Mirror,
+    Symmetry, UserData, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, history::plain_name, picture::{ImageBrush, Painting}, tile_drawing::{TileBase, TilesetMode}, cels::{self, Cels}, floating::{Floating, Opaque}, layers::Solo, placement::Enlarged, shape, symmetry::Mirror,
 };
 
 struct PixelChange {
@@ -62,6 +62,11 @@ impl State {
 }
 
 /// One undo step.
+pub(crate) struct Step {
+    pub(crate) name: &'static str,
+    edit: Edit,
+}
+
 enum Edit {
     /// Pixel or tile writes on one cel, in the order they happened.
     Pixels {
@@ -151,14 +156,18 @@ pub struct Document {
     pub(crate) tileset_mode: TilesetMode,
     /// How the tileset was before the current stroke.
     pub(crate) tile_base: Option<Arc<TileBase>>,
-    undo: Vec<Edit>,
-    redo: Vec<Edit>,
+    pub(crate) undo: Vec<Step>,
+    pub(crate) redo: Vec<Step>,
+    /// What the next step is called, and those without a name.
+    pub(crate) name: Option<&'static str>,
+    pub(crate) usual_name: &'static str,
+    pub(crate) revision: u64,
     /// The end of a pixel-perfect stroke, until the next commit.
     tip: Option<Tip>,
     /// For selecting it again once nothing is selected.
     pub(crate) last_selection: Option<Arc<Selection>>,
     /// Undo depth that matches the file on disk; `None` once unreachable.
-    saved_at: Option<usize>,
+    pub(crate) saved_at: Option<usize>,
     pub(crate) changes: Changes,
     /// For turning something repeatedly, until the next commit.
     pub(crate) enlarged: Option<Enlarged>,
@@ -209,6 +218,9 @@ impl Document {
             tile_base: None,
             undo: Vec::new(),
             redo: Vec::new(),
+            name: None,
+            usual_name: "",
+            revision: 0,
             tip: None,
             last_selection: None,
             saved_at: Some(0),
@@ -411,7 +423,7 @@ impl Document {
             self.push(Edit::Selection {
                 selection: self.state.selection.clone(),
                 floating: self.state.floating.clone(),
-            });
+            }, "Select");
             self.merge = Some(Merge::Select);
         }
         self.state.selection = selection.map(Arc::new);
@@ -525,8 +537,8 @@ impl Document {
         self.trailing = None;
         self.tile_base = None;
         self.enlarged = None;
-        if let Some(edit) = self.undo.pop() {
-            self.apply(edit, true);
+        if let Some(step) = self.undo.pop() {
+            self.apply(step.edit, true);
         }
     }
 
@@ -822,7 +834,7 @@ impl Document {
         };
         if existing.is_none() {
             let new = self.state.sprite.new_tileset(new);
-            self.edit(None, |state| state.sprite.tilesets.push(new));
+            self.named("New Tilemap").edit(None, |state| state.sprite.tilesets.push(new));
             // Adding the layer belongs to the same undo step.
             Self::insert(&mut self.state, kind, "Tilemap");
             self.state.sprite.settle_layer_ids();
@@ -833,7 +845,8 @@ impl Document {
 
     fn add(&mut self, kind: LayerKind, name: &str) {
         if self.state.sprite.layers.len() < MAX_LAYERS {
-            self.edit(None, |state| Self::insert(state, kind, name));
+            let step = if kind == LayerKind::Image { "New Layer" } else { "New Tilemap" };
+            self.named(step).edit(None, |state| Self::insert(state, kind, name));
         }
     }
 
@@ -864,7 +877,7 @@ impl Document {
             self.clear_selected(false);
         } else if self.can_clear() {
             self.tile_base = self.current_tile_base();
-            self.edit(Some(Merge::Float), |state| {
+            self.named("Clear").edit(Some(Merge::Float), |state| {
                 cels::clear(&mut state.sprite.layers[state.layer].cels, state.frame);
             });
             self.commit();
@@ -881,7 +894,7 @@ impl Document {
         if !self.can_ungroup() {
             return;
         }
-        self.edit(None, |state| {
+        self.named("Ungroup").edit(None, |state| {
             let sprite = &mut state.sprite;
             for i in sprite.contents(state.layer) {
                 sprite.layers[i].level -= 1;
@@ -893,7 +906,7 @@ impl Document {
 
     pub fn rename_layer(&mut self, layer: usize, name: &str) {
         if self.state.sprite.layers[layer].name != name {
-            self.edit(None, |state| {
+            self.named("Rename Layer").edit(None, |state| {
                 state.sprite.layers[layer].name = name.into();
             });
         }
@@ -915,14 +928,14 @@ impl Document {
 
     pub fn convert_to_rgb(&mut self) {
         if self.state.sprite.is_indexed() {
-            self.edit(None, |state| state.sprite.make_rgb());
+            self.named("Convert to RGB").edit(None, |state| state.sprite.make_rgb());
         }
     }
 
     pub fn set_palette_color(&mut self, index: usize, color: Color) {
         let current = self.state.sprite.palette.get(index);
         if current.is_some_and(|current| *current != color) {
-            self.edit(Some(Merge::PaletteColor(index)), |state| {
+            self.named("Change Color").edit(Some(Merge::PaletteColor(index)), |state| {
                 let former = state.sprite.all_former_colors();
                 Arc::make_mut(&mut state.sprite.palette)[index] = color;
                 state.sprite.keep_former(former);
@@ -939,7 +952,7 @@ impl Document {
         if !self.can_add_palette_color() {
             return None;
         }
-        self.edit(None, |state| {
+        self.named("Add Color").edit(None, |state| {
             let old = &state.sprite.palette;
             state.sprite.palette = old.iter().copied().chain([color]).collect();
         });
@@ -976,13 +989,13 @@ impl Document {
 
     pub fn add_tag(&mut self, tag: Tag) {
         let tag = self.checked_tag(tag);
-        self.edit(None, |state| state.sprite.tags.push(tag));
+        self.named("New Tag").edit(None, |state| state.sprite.tags.push(tag));
     }
 
     pub fn set_tag(&mut self, index: usize, tag: Tag) {
         let tag = self.checked_tag(tag);
         if self.state.sprite.tags[index] != tag {
-            self.edit(None, |state| state.sprite.tags[index] = tag);
+            self.named("Tag Properties").edit(None, |state| state.sprite.tags[index] = tag);
         }
     }
 
@@ -993,7 +1006,7 @@ impl Document {
     }
 
     pub fn remove_tag(&mut self, index: usize) {
-        self.edit(None, |state| {
+        self.named("Delete Tag").edit(None, |state| {
             state.sprite.tags.remove(index);
         });
     }
@@ -1020,7 +1033,7 @@ impl Document {
             }],
         };
         self.commit();
-        self.edit(Some(Merge::Slice(index)), |state| {
+        self.named("New Slice").edit(Some(Merge::Slice(index)), |state| {
             state.sprite.slices.push(slice);
         });
         index
@@ -1034,7 +1047,7 @@ impl Document {
 
     pub fn rename_slice(&mut self, index: usize, name: &str) {
         if self.state.sprite.slices[index].name != name {
-            self.edit(None, |state| {
+            self.named("Rename Slice").edit(None, |state| {
                 state.sprite.slices[index].name = name.into();
             });
         }
@@ -1062,7 +1075,7 @@ impl Document {
         if self.state.sprite.frames.len() >= MAX_FRAMES {
             return;
         }
-        self.edit(None, |state| {
+        self.named("New Frame").edit(None, |state| {
             let sprite = &mut state.sprite;
             let from = state.frame;
             state.frame += 1;
@@ -1089,7 +1102,7 @@ impl Document {
     /// Removes the active frame, unless it is the only one.
     pub fn remove_frame(&mut self) {
         if self.state.sprite.frames.len() > 1 {
-            self.edit(None, |state| {
+            self.named("Delete Frame").edit(None, |state| {
                 let (sprite, frame) = (&mut state.sprite, state.frame);
                 sprite.frames.remove(frame);
                 for layer in &mut sprite.layers {
@@ -1109,7 +1122,7 @@ impl Document {
     pub fn move_frame(&mut self, to: usize) {
         let to = to.min(self.state.sprite.frames.len() - 1);
         if to != self.state.frame {
-            self.edit(Some(Merge::FrameOrder), |state| {
+            self.named("Move Frame").edit(Some(Merge::FrameOrder), |state| {
                 let frame = state.sprite.frames.remove(state.frame);
                 state.sprite.frames.insert(to, frame);
                 for layer in &mut state.sprite.layers {
@@ -1123,7 +1136,7 @@ impl Document {
     pub fn set_frame_duration(&mut self, frame: usize, duration_ms: u16) {
         let duration_ms = duration_ms.max(1);
         if self.state.sprite.frames[frame].duration_ms != duration_ms {
-            self.edit(Some(Merge::Duration(frame)), |state| {
+            self.named("Frame Duration").edit(Some(Merge::Duration(frame)), |state| {
                 state.sprite.frames[frame] = Frame { duration_ms };
             });
         }
@@ -1134,18 +1147,21 @@ impl Document {
         let frames = &self.state.sprite.frames;
         let frame = frames[self.state.frame].clone();
         if frames.iter().any(|other| *other != frame) {
-            self.edit(None, |state| state.sprite.frames.fill(frame));
+            self.named("Frame Duration").edit(None, |state| state.sprite.frames.fill(frame));
         }
     }
 
     // History.
 
     pub(crate) fn edit(&mut self, merge: Option<Merge>, change: impl FnOnce(&mut State)) {
+        let name = self.name.take();
         if merge.is_none() || merge != self.merge {
             self.commit();
-            self.push(Edit::Structure(Box::new(self.state.clone())));
+            self.name = name;
+            self.push(Edit::Structure(Box::new(self.state.clone())), plain_name(merge));
             self.merge = merge;
         }
+        self.revision += 1;
         self.state.floating = None;
         if merge == Some(Merge::Tiles) {
             // These come one for each pixel, and never change the background.
@@ -1179,32 +1195,37 @@ impl Document {
                 frame: self.state.frame,
                 changes: std::mem::take(&mut self.current),
             };
-            self.push(edit);
+            self.push(edit, "Draw");
+            self.revision += 1;
         }
+        self.name = None;
     }
 
-    fn push(&mut self, edit: Edit) {
+    /// `plain` is what it is called if there is no better name.
+    fn push(&mut self, edit: Edit, plain: &'static str) {
         if self.saved_at.is_some_and(|saved| saved > self.undo.len()) {
             // The way there is about to be lost, unless this is the same.
             self.saved_at = (!self.is_modified()).then_some(self.undo.len());
         }
         self.redo.clear();
-        self.undo.push(edit);
+        let usual = Some(self.usual_name).filter(|name| !name.is_empty());
+        let name = self.name.take().or(usual).unwrap_or(plain);
+        self.undo.push(Step { name, edit });
     }
 
     pub fn undo(&mut self) {
         self.commit();
-        if let Some(edit) = self.undo.pop() {
+        if let Some(Step { name, edit }) = self.undo.pop() {
             let edit = self.apply(edit, true);
-            self.redo.push(edit);
+            self.redo.push(Step { name, edit });
         }
     }
 
     pub fn redo(&mut self) {
         self.commit();
-        if let Some(edit) = self.redo.pop() {
+        if let Some(Step { name, edit }) = self.redo.pop() {
             let edit = self.apply(edit, false);
-            self.undo.push(edit);
+            self.undo.push(Step { name, edit });
         }
     }
 
@@ -1246,6 +1267,7 @@ impl Document {
                 }
             }
         }
+        self.revision += 1;
         self.everything_changed();
         edit
     }
@@ -1275,7 +1297,7 @@ impl Document {
         } else {
             &self.redo[self.redo.len() - (saved - self.undo.len())..]
         };
-        let harmless = |edit: &Edit| matches!(edit, Edit::Selection { .. });
+        let harmless = |step: &Step| matches!(step.edit, Edit::Selection { .. });
         !self.current.is_empty() || !steps.iter().all(harmless)
     }
 
@@ -1306,7 +1328,8 @@ impl Document {
             sprite,
         };
         let old = std::mem::replace(&mut self.state, state);
-        self.push(Edit::Structure(Box::new(old)));
+        self.push(Edit::Structure(Box::new(old)), "Load Again");
+        self.revision += 1;
         self.solo = None;
         self.last_selection = None;
         self.everything_changed();

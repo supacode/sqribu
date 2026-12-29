@@ -203,7 +203,7 @@ impl Document {
     pub fn import_sheet(&mut self, cells: &SheetCells) -> Result<(), ImportError> {
         self.commit();
         let sprite = self.sprite().frames_from_sheet(self.active_frame(), cells)?;
-        self.edit(None, |state| {
+        self.named("Import Sprite Sheet").edit(None, |state| {
             state.sprite = sprite;
             (state.layer, state.frame, state.selection) = (0, 0, None);
         });

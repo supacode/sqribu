@@ -28,6 +28,7 @@ mod freeform;
 mod gif;
 mod gradient;
 mod grid;
+mod history;
 pub mod hue;
 mod image;
 mod image_file;

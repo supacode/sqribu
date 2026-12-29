@@ -74,7 +74,8 @@ Reloading is an undo step, so nothing that was drawn is lost.
   edge to put it next to that one, or the edge of the window to span all of it.
   Escape cancels. Drag the gutters to resize. The ⋮ menu has a
   small map of the window to choose a place on, arrows to reorder tabs, and a
-  button to hide the section; the View menu brings it back. The layout is
+  button to hide the section; the View menu brings it back, and File → Undo History the
+  History section. The layout is
   remembered; View → Reset Layout brings back the original one.
 - **Menus**: on macOS they are those of the system, at the top of the screen.
   Everywhere, right-click layers, frames, tags, slices, tiles, colors, tabs or the
@@ -158,6 +159,9 @@ Reloading is an undo step, so nothing that was drawn is lost.
   only what is connected. Behind the button next to that: going through corners,
   and looking at all visible layers, for coloring below or above line art. Filling
   stays inside the selection.
+- **Undo history**: the clock next to the undo buttons, or File → Undo History, shows the
+  steps by name. Click one to go back or forward to it; those that are undone stay in
+  the list until something else is changed. A disk marks what the file has.
 - **Choosing colors**: the button at the bottom of the Color section switches between a
   square, a wheel and sliders. The sliders are for RGB, HSV, HSL or gray, with numbers to
   type. The wheel can be that of light or of paint, where red is across from green, and

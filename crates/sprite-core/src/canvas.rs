@@ -677,7 +677,7 @@ impl Document {
                 selection.contains(x + bounds.x, y + bounds.y)
             })
         });
-        self.reshape(sprite, selection);
+        self.or_named("Canvas Size").reshape(sprite, selection);
         Ok(())
     }
 
@@ -752,7 +752,7 @@ impl Document {
                 )
             })
         });
-        self.reshape(sprite, selection);
+        self.or_named("Sprite Size").reshape(sprite, selection);
         Ok(())
     }
 
@@ -767,7 +767,7 @@ impl Document {
                 selection.contains(x, y)
             })
         });
-        self.reshape(sprite, selection);
+        self.or_named("Turn Sprite").reshape(sprite, selection);
         Ok(())
     }
 }

@@ -449,7 +449,7 @@ impl Document {
             turned.x.clamp(1 - turned.width, size.0 as i32 - 1),
             turned.y.clamp(1 - turned.height, size.1 as i32 - 1),
         );
-        self.edit(None, |state| {
+        self.or_named("Transform").edit(None, |state| {
             state.sprite.layers[state.layer].cels[state.frame] = Arc::new(Image::placed(size, corner, &content));
         });
         self.commit();

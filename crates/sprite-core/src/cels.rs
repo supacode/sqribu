@@ -424,7 +424,7 @@ impl Document {
         if sources.is_empty() {
             return;
         }
-        self.edit(None, |state| {
+        self.named("Link Cels").edit(None, |state| {
             for (layer, source) in sources {
                 for frame in source + 1..=range.frames.1 {
                     state.sprite.layers[layer].cels.link(frame, source);
@@ -446,7 +446,7 @@ impl Document {
             return;
         }
         let layers = self.open_layers(range);
-        self.edit(None, |state| {
+        self.named("Unlink Cels").edit(None, |state| {
             for layer in layers {
                 for frame in range.frames() {
                     state.sprite.layers[layer].cels.unlink(frame);
@@ -472,7 +472,7 @@ impl Document {
             return;
         }
         let layers = self.open_layers(range);
-        self.edit(None, |state| {
+        self.named("Reverse Cels").edit(None, |state| {
             for layer in layers {
                 state.sprite.layers[layer].cels.reverse(range.frames());
             }
@@ -505,7 +505,7 @@ impl Document {
         if !layers.iter().any(differs) {
             return;
         }
-        self.edit(Some(Merge::CelOpacity(*range)), |state| {
+        self.named("Cel Opacity").edit(Some(Merge::CelOpacity(*range)), |state| {
             for layer in layers {
                 for frame in range.frames() {
                     state.sprite.layers[layer].cels.set_opacity(frame, opacity);
@@ -527,7 +527,7 @@ impl Document {
             return;
         }
         let layers = self.open_layers(range);
-        self.edit(None, |state| {
+        self.named("Clear Cels").edit(None, |state| {
             for layer in layers {
                 let cels = &mut state.sprite.layers[layer].cels;
                 for frame in range.frames() {
@@ -555,7 +555,7 @@ impl Document {
             ..*range
         };
         let layers = self.open_layers(range);
-        self.edit(None, |state| {
+        self.named("Duplicate Cels").edit(None, |state| {
             let sprite = &mut state.sprite;
             sprite.extend_frames(copies.frames.1 + 1, count);
             for layer in layers {
@@ -646,7 +646,7 @@ impl Document {
             sprite.layers[layer].cels.tidy();
         }
         let (layer, frame) = (self.state.layer, self.state.frame);
-        self.edit(None, |state| {
+        self.or_named("Move Cels").edit(None, |state| {
             state.sprite = sprite;
             if range.contains(layer, frame) {
                 state.layer = layer - range.layers.0 + to.layers.0;
@@ -683,7 +683,7 @@ impl Document {
         if !layers.iter().any(differs) {
             return;
         }
-        self.edit(None, |state| {
+        self.named("Cel Order").edit(None, |state| {
             for layer in layers {
                 let cels = &mut state.sprite.layers[layer].cels;
                 for frame in range.frames() {

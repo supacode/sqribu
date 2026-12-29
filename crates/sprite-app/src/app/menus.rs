@@ -88,6 +88,8 @@ impl App {
         self.item(menu, Command::Save);
         self.item(menu, Command::SaveAs);
         menu.separator();
+        // The menu with the other sections is as long as small windows allow.
+        self.history_item(menu);
         let mut export = Menu::default();
         self.item(&mut export, Command::ExportFrame);
         self.item(&mut export, Command::ExportFrames);
@@ -200,7 +202,7 @@ impl App {
         self.screen_menu(menu);
         for group in Section::MENU {
             menu.separator();
-            for section in *group {
+            for section in group.iter().filter(|section| **section != Section::History) {
                 let command = match section {
                     Section::Timeline => Command::ToggleTimeline,
                     _ => Command::ToggleSection(*section),

@@ -334,7 +334,7 @@ impl Document {
         self.commit();
         let sprite = self.adjusted(by, None);
         if sprite != *self.sprite() {
-            self.edit(None, |state| state.sprite = sprite);
+            self.or_named("Change Colors").edit(None, |state| state.sprite = sprite);
             self.commit();
         }
     }

@@ -3572,6 +3572,57 @@ fn shortcuts_work_everywhere_but_in_text() {
     assert!(harness.query_by_label("Keyboard shortcuts").is_none());
 }
 
+/// The rows of the undo history: name, middle, and whether it is the current one.
+fn steps(harness: &Harness<'_, Option<App>>) -> Vec<(String, Pos2, bool)> {
+    let corner = section(harness, "History").unwrap() + Vec2::new(-60.0, 12.0);
+    let rows = harness.query_all_by_role(Role::Button).filter_map(|node| {
+        let middle = node.rect().center();
+        let on = node.accesskit_node().toggled()? == Toggled::True;
+        (middle.x > corner.x && middle.y > corner.y && middle.y < corner.y + 300.0).then(|| (node.accesskit_node().label().unwrap(), middle, on))
+    });
+    rows.collect()
+}
+
+fn go_to_step(harness: &mut Harness<'_, Option<App>>, name: &str) {
+    let at = steps(harness).into_iter().find(|(step, ..)| step == name).unwrap().1;
+    button(harness, at, true);
+    button(harness, at, false);
+    harness.run();
+}
+
+#[test]
+fn the_history_lists_steps_and_goes_to_them() {
+    let mut harness = harness();
+    assert!(section(&harness, "History").is_none());
+    stroke(&mut harness, (2, 2), (9, 2));
+    press(&mut harness, Modifiers::SHIFT, Key::N);
+    press(&mut harness, Modifiers::NONE, Key::M);
+    stroke(&mut harness, (0, 0), (9, 9));
+    stroke(&mut harness, (5, 5), (7, 7));
+    press(&mut harness, Modifiers::COMMAND, Key::R);
+    click(&mut harness, "Cancel");
+    press(&mut harness, Modifiers::NONE, Key::U);
+    stroke(&mut harness, (3, 3), (8, 8));
+    press(&mut harness, Modifiers::NONE, Key::Backspace);
+    let count = app(&harness).document().step_count();
+
+    menu(&mut harness, "File", "Undo History");
+    let names = ["Start", "Pencil", "New Layer", "Marquee", "Move", "Rectangle", "Clear"];
+    let rows = steps(&harness);
+    assert_eq!(rows.iter().map(|row| row.0.as_str()).collect::<Vec<_>>(), names);
+    assert!(rows[count].2 && count == 6);
+    go_to_step(&mut harness, "Marquee");
+    let doc = app(&harness).document();
+    assert_eq!((doc.current_step(), doc.step_count()), (3, 6));
+    assert_eq!((steps(&harness).iter().position(|row| row.2), doc.selection().unwrap().bounds().width), (Some(3), 10));
+    go_to_step(&mut harness, "Start");
+    assert!(app(&harness).document().sprite().layers()[0].cel(0).is_blank());
+    go_to_step(&mut harness, "Rectangle");
+    assert_eq!(app(&harness).document().sprite().layers().len(), 2);
+    click(&mut harness, "Undo history");
+    assert!(section(&harness, "History").is_none());
+}
+
 /// The first and last selected pixel, and how many there are.
 fn selected(harness: &Harness<'_, Option<App>>) -> Option<((i32, i32), (i32, i32), usize)> {
     let selection = app(harness).document().selection()?;

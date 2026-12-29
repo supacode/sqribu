@@ -67,14 +67,14 @@ impl Sprite {
 
 impl Document {
     /// `notes` are the color, text and properties of the new tiles.
-    fn rearrange_tiles(&mut self, tileset: usize, entries: Vec<Entry>, notes: Vec<UserData>) -> Rearranged {
+    fn rearrange_tiles(&mut self, name: &'static str, tileset: usize, entries: Vec<Entry>, notes: Vec<UserData>) -> Rearranged {
         let same = entries.len() == self.sprite().tilesets()[tileset].tiles().len()
             && entries.iter().enumerate().all(|(index, (_, before))| *before == Some(index));
         if same {
             return Rearranged { places: (0..entries.len()).map(Some).collect(), added: Vec::new() };
         }
         let mut rearranged = Rearranged::default();
-        self.edit(None, |state| {
+        self.named(name).edit(None, |state| {
             rearranged = state.sprite.rebuild_tileset(tileset, entries);
             for (index, data) in std::iter::zip(&rearranged.added, notes) {
                 state.sprite.tilesets[tileset].set_tile_user_data(*index, data);
@@ -89,7 +89,7 @@ impl Document {
         let mut gone = vec![false; entries.len()];
         which.iter().filter(|index| **index < entries.len()).for_each(|index| gone[*index] = true);
         entries.retain(|(_, index)| index.is_none_or(|index| index == 0 || !gone[index]));
-        self.rearrange_tiles(tileset, entries, Vec::new())
+        self.rearrange_tiles("Delete Tiles", tileset, entries, Vec::new())
     }
 
     /// The tiles that are anywhere on the layers with a tileset, on any frame, by
@@ -110,7 +110,7 @@ impl Document {
         let (moved, mut entries): (Vec<_>, Vec<_>) = start.into_iter().partition(is_moved);
         let (more, end): (Vec<_>, Vec<_>) = end.into_iter().partition(is_moved);
         entries.extend(moved.into_iter().chain(more).chain(end));
-        self.rearrange_tiles(tileset, entries, Vec::new())
+        self.rearrange_tiles("Move Tiles", tileset, entries, Vec::new())
     }
 
     /// Tiles as something to paste, into a tileset or anywhere else.
@@ -157,7 +157,7 @@ impl Document {
         let (tiles, notes): (Vec<_>, Vec<_>) = tiles.into_iter().take(room).unzip();
         entries.extend(tiles.into_iter().map(|tile| (tile, None)));
         entries.extend(end);
-        (self.rearrange_tiles(tileset, entries, notes), wanted)
+        (self.rearrange_tiles("Paste Tiles", tileset, entries, notes), wanted)
     }
 }
 

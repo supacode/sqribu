@@ -107,7 +107,7 @@ impl Document {
         // On other layers this makes no difference.
         self.tile_mode |= tiles.is_some();
         // The same kind of edit as placing it, so that it is one undo step.
-        self.edit(Some(Merge::Float), |state| Self::insert(state, kind, name));
+        self.named("Paste as New Layer").edit(Some(Merge::Float), |state| Self::insert(state, kind, name));
         self.place(self.float_above(content), &cells);
         self.commit();
     }
