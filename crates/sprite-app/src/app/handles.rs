@@ -3,13 +3,12 @@
 use std::f64::consts::PI;
 
 use eframe::egui::{
-    self, Align2, Color32, CursorIcon, Modifiers, Painter, Pos2, Rect, Response, Stroke, StrokeKind, Ui, Vec2, vec2,
+    self, Align2, Color32, CursorIcon, Modifiers, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2, vec2,
 };
 use egui_phosphor::regular as icon;
-use sprite_core::{CelRange, MAX_SIZE, Placement, Scaling};
+use sprite_core::{CelRange, Placement, Scaling};
 
 use super::{App, Dialog, Drag, theme};
-use crate::widgets::toggle_button;
 
 const SIZE: f32 = 8.0;
 /// How far outside the box they are, so that they cover no pixels.
@@ -52,11 +51,11 @@ pub(super) struct HandleDrag {
 pub(super) struct Turning {
     pub(super) how: Scaling,
     /// Whether to show the pivot even before anything is turned.
-    show_pivot: bool,
+    pub(super) show_pivot: bool,
 }
 
 /// Whether the sides of a box are not those of the selection.
-fn is_turned(placement: &Placement) -> bool {
+pub(super) fn is_turned(placement: &Placement) -> bool {
     placement.angle != 0.0 || placement.skew != 0.0
 }
 
@@ -72,7 +71,7 @@ fn resize_cursor(along: Vec2) -> CursorIcon {
 
 impl App {
     /// The box to show handles around, if the current tool has any.
-    fn handled_box(&self) -> Option<Placement> {
+    pub(super) fn handled_box(&self) -> Option<Placement> {
         let selecting = matches!(self.drag, Some(Drag::Select(_))) || self.project.corners.is_some();
         let selecting = selecting || self.selection_settings.only_edges;
         self.project.doc.placement().filter(|_| self.tool.selects() && !selecting)
@@ -101,7 +100,7 @@ impl App {
     }
 
     /// Where the pivot is in the sprite, and whether it can be seen.
-    fn pivot(&self, placement: &Placement) -> ((f64, f64), bool) {
+    pub(super) fn pivot(&self, placement: &Placement) -> ((f64, f64), bool) {
         let shown = self.turning.show_pivot || is_turned(placement);
         // While it is hidden there is no telling where it was left.
         let at = if shown { self.project.pivot } else { (0.0, 0.0) };
@@ -260,60 +259,6 @@ impl App {
             }
             let font = theme::icons(18.0);
             painter.text(pos, Align2::CENTER_CENTER, icon::ARROW_CLOCKWISE, font, Color32::WHITE);
-        }
-    }
-
-    /// The size and angle of what is selected, to be typed in.
-    pub(super) fn placement_options(&mut self, ui: &mut Ui, placement: &Placement) {
-        let size = (placement.width.abs().round(), placement.height.abs().round());
-        let mut new = size;
-        let mut angle = (placement.angle.to_degrees() * 10.0).round() / 10.0;
-        let old_angle = angle;
-        let field = |ui: &mut Ui, label: &str, name: &str, width: f32, value: egui::DragValue<'_>| -> Response {
-            ui.spacing_mut().item_spacing.x = 5.0;
-            if !label.is_empty() {
-                ui.colored_label(theme::colors().muted, label);
-            }
-            let response = ui.add_sized(vec2(width, 28.0), value).on_hover_text(name);
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::SpinButton, true, name));
-            ui.add_space(5.0);
-            response
-        };
-        let pixels = |value| egui::DragValue::new(value).range(1.0..=f64::from(MAX_SIZE)).max_decimals(0);
-        let degrees = egui::DragValue::new(&mut angle).range(-180.0..=180.0).max_decimals(1).suffix("°");
-        let responses = [
-            field(ui, "W", "Selection width", 42.0, pixels(&mut new.0)),
-            field(ui, "H", "Selection height", 42.0, pixels(&mut new.1)),
-            field(ui, "", "Selection angle", 56.0, degrees.speed(1.0)),
-        ];
-        let mut to = *placement;
-        if new != size {
-            let flipped = (placement.width.signum(), placement.height.signum());
-            // The corner at the top left stays, or whatever it was turned into.
-            to = to.resized((new.0 * flipped.0, new.1 * flipped.1), (-0.5, -0.5));
-        }
-        if angle != old_angle {
-            let (pivot, _) = self.pivot(placement);
-            to = to.turned(pivot, angle.to_radians() - placement.angle);
-        }
-        let hint = "Show the point to turn around, to move it";
-        let turned = is_turned(placement);
-        let shown = turned || self.turning.show_pivot;
-        let pivot = toggle_button(ui, icon::CROSSHAIR_SIMPLE, "Pivot", hint, shown, !turned);
-        if pivot.clicked() {
-            self.turning.show_pivot ^= true;
-        }
-        let smooth = self.turning.how == Scaling::RotSprite;
-        let hint = "smoother edges when scaling and turning, without new colors";
-        let changed = toggle_button(ui, icon::BEZIER_CURVE, "RotSprite", hint, smooth, true).clicked();
-        if changed {
-            self.turning.how = if smooth { Scaling::Nearest } else { Scaling::RotSprite };
-        }
-        if to != *placement || (changed && self.project.doc.is_floating()) {
-            self.project.doc.set_placement(to, self.turning.how);
-        }
-        if responses.iter().any(|field| field.drag_stopped() || field.lost_focus()) {
-            self.project.doc.commit();
         }
     }
 }

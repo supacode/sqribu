@@ -4385,6 +4385,53 @@ fn what_is_moved_can_cover_with_empty_pixels() {
 }
 
 #[test]
+fn typing_where_and_how_what_is_selected_is() {
+    let mut harness = harness();
+    stroke(&mut harness, (8, 8), (11, 8));
+    press(&mut harness, Modifiers::NONE, Key::M);
+    stroke(&mut harness, (8, 8), (11, 11));
+    let enter = |harness: &mut Harness<'_, Option<App>>, field: &str, text: &str| {
+        type_into(harness, Role::SpinButton, field, text);
+        press(harness, Modifiers::NONE, Key::Enter);
+        let (from, to, _) = selected(harness).unwrap();
+        (from.0, from.1, to.0 - from.0 + 1, to.1 - from.1 + 1)
+    };
+    let painted = |harness: &Harness<'_, Option<App>>| {
+        app(harness).document().active_cel().pixels().iter().filter(|pixel| pixel[3] != 0).count()
+    };
+    assert_eq!(enter(&mut harness, "Selection X", "20"), (20, 8, 4, 4));
+    assert_eq!(enter(&mut harness, "Selection Y", "3"), (20, 3, 4, 4));
+    assert_eq!(app(&harness).document().active_cel().get(20, 3), Some(app(&harness).primary()));
+    // Each is a step of its own.
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(selected(&harness).unwrap().0, (20, 8));
+    // Some of it always stays inside.
+    assert_eq!(enter(&mut harness, "Selection X", "-50").0, -3);
+    enter(&mut harness, "Selection X", "10");
+    let skewed = enter(&mut harness, "Selection skew", "45");
+    assert_eq!((skewed.2, skewed.3, painted(&harness)), (7, 4, 4));
+    assert_eq!(enter(&mut harness, "Selection skew", "0"), (10, 8, 4, 4));
+    // Beyond that there is nothing left to see.
+    enter(&mut harness, "Selection skew", "200");
+    let placement = app(&harness).document().placement().unwrap();
+    assert_eq!(placement.skew.to_degrees().round(), 85.0);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(enter(&mut harness, "Selection width", "8"), (10, 8, 8, 4));
+    assert_eq!(painted(&harness), 8);
+
+    // The magic wand has them with its other settings.
+    press(&mut harness, Modifiers::NONE, Key::W);
+    assert!(harness.query_by_label("Selection X").is_none());
+    click(&mut harness, "More selection settings");
+    assert_eq!(enter(&mut harness, "Selection Y", "9"), (10, 9, 8, 4));
+    // Without the artwork there is only the position.
+    click(&mut harness, "Move only the edges");
+    assert!(harness.query_by_label("Selection width").is_none());
+    assert_eq!(enter(&mut harness, "Selection Y", "2"), (10, 2, 8, 4));
+    assert_eq!(app(&harness).document().active_cel().get(10, 9), Some(app(&harness).primary()));
+}
+
+#[test]
 fn moving_only_the_edges_of_the_selection() {
     let mut harness = harness();
     stroke(&mut harness, (8, 8), (15, 8));

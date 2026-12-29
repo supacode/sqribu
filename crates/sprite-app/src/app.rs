@@ -42,6 +42,7 @@ mod references;
 mod resize;
 mod screen;
 mod select;
+mod selection_numbers;
 mod selection_settings;
 mod shapes;
 mod slices;
@@ -547,6 +548,8 @@ pub struct App {
     tolerance: u8,
     turning: Turning,
     selection_settings: SelectionSettings,
+    /// Whether some numbers for the selection had no room in the bar.
+    numbers_left_out: bool,
     /// Whether it only takes what is connected.
     connected: bool,
     /// What the paint bucket fills.
@@ -656,6 +659,7 @@ impl App {
             tolerance: 0,
             turning: Turning::default(),
             selection_settings: SelectionSettings::default(),
+            numbers_left_out: false,
             connected: true,
             fill: FillOptions::default(),
             gradient: GradientOptions::default(),

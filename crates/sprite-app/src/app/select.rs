@@ -340,12 +340,11 @@ impl App {
         ui.add_space(12.0);
         ui.spacing_mut().item_spacing.x = 8.0;
         let only_edges = self.selection_settings.only_edges;
-        if self.tool != Tool::Wand
-            && self.project.corners.is_none()
-            && !only_edges
-            && let Some(placement) = self.project.doc.placement()
-        {
-            return self.placement_options(ui, &placement);
+        if self.tool != Tool::Wand && self.has_selection_numbers() {
+            self.selection_numbers_in_bar(ui);
+            if self.handled_box().is_some() {
+                return;
+            }
         }
         if self.tool != Tool::Wand {
             let hint = match self.tool {
