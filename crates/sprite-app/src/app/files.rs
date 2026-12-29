@@ -79,6 +79,9 @@ pub(super) struct Files {
     expanded: HashSet<PathBuf>,
     /// One to open with all that are in it, once the list is not being drawn.
     expanding: Option<PathBuf>,
+    /// Whether to bring the file of the showing sprite into view, once the list
+    /// has it.
+    revealing: bool,
     filter: String,
     listing: Option<Result<Listing, String>>,
     reading: Option<Reading>,
@@ -113,6 +116,7 @@ impl Default for Files {
             folder: None,
             expanded: HashSet::new(),
             expanding: None,
+            revealing: false,
             filter: String::new(),
             listing: None,
             reading: None,
@@ -145,6 +149,12 @@ impl Files {
 
     pub(super) fn end_drag(&mut self) {
         self.dragged = None;
+    }
+
+    /// Has the list open the folders around the file of the showing sprite and
+    /// scroll to it. If the list is hidden, it does so when it is shown.
+    pub(super) fn reveal_showing(&mut self) {
+        self.revealing = true;
     }
 
     /// Something else was copied since.
@@ -281,6 +291,7 @@ impl App {
     fn show_folder(&mut self, path: PathBuf) {
         self.files = Files {
             folder: Some(path),
+            revealing: true,
             in_front: self.files.in_front,
             discard: self.files.discard,
             ..Files::default()
@@ -525,7 +536,8 @@ impl App {
                 ui.colored_label(muted, format!("The folder could not be read.\n{e}"));
             }
             Some(Ok(listing)) => {
-                self.file_rows(ui, header, listing);
+                let revealed = self.reveal_file(listing);
+                self.file_rows(ui, header, listing, revealed.as_deref());
                 if listing.partial {
                     ui.add_space(6.0);
                     ui.colored_label(muted, "There is too much in this folder to list all of it.");
@@ -534,6 +546,36 @@ impl App {
         }
         self.files.listing = listing;
         self.files.expand_all();
+    }
+
+    /// Opens the folders around the file of the showing sprite, if that was asked
+    /// for. Returns where it is.
+    fn reveal_file(&mut self, listing: &Listing) -> Option<PathBuf> {
+        if !self.files.revealing {
+            return None;
+        }
+        let file = self.project.file().and_then(|file| {
+            let has = |path: &Path| listing.items.iter().any(|item| item.path == path);
+            if has(file) {
+                return Some(file.clone());
+            }
+            // The same place may have been written in another way.
+            let root = self.files.folder()?;
+            let rest = file.canonicalize().ok()?;
+            let path = root.join(rest.strip_prefix(root.canonicalize().ok()?).ok()?);
+            has(&path).then_some(path)
+        });
+        // One that was just saved may only be in the list after reading it again.
+        self.files.revealing = file.is_none() && self.files.reading.is_some();
+        let file = file?;
+        if let Some(parent) = file.parent() {
+            self.reveal_inside(parent);
+        }
+        let shown = listing.visible(&self.files.expanded, &self.files.filter);
+        if !shown.iter().any(|index| listing.items[*index].path == file) {
+            self.files.filter.clear();
+        }
+        Some(file)
     }
 
     fn no_folder(&mut self, ui: &mut Ui) {
@@ -608,7 +650,8 @@ impl App {
         }
     }
 
-    fn file_rows(&mut self, ui: &mut Ui, header: Rect, listing: &Listing) {
+    /// Scrolls to the one that is `revealed`.
+    fn file_rows(&mut self, ui: &mut Ui, header: Rect, listing: &Listing, revealed: Option<&Path>) {
         let shown = listing.visible(&self.files.expanded, &self.files.filter);
         let paths: Vec<&Path> = shown.iter().map(|index| listing.items[*index].path.as_path()).collect();
         self.tidy_file_selection(&paths);
@@ -649,6 +692,11 @@ impl App {
 
         // Folders may have thousands of files, so only what is seen is drawn.
         let clip = ui.clip_rect();
+        // Rows that can be seen stay where they are, as they may just be clicked.
+        let revealed = revealed.and_then(|file| paths.iter().position(|path| *path == file));
+        if let Some(row) = revealed.map(row_at).filter(|row| !clip.y_range().contains(row.center().y)) {
+            ui.scroll_to_rect(row, Some(egui::Align::Center));
+        }
         let first = ((clip.top() - area.top()) / ROW).floor().max(0.0) as usize;
         let end = ((clip.bottom() - area.top()) / ROW).ceil().max(0.0) as usize;
         let end = end.min(shown.len());

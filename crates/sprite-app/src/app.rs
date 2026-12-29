@@ -417,6 +417,9 @@ pub struct App {
     last_id: u64,
     dragged_tab: Option<Id>,
     scroll_to_tab: bool,
+    /// Where the tabs are, and all of the bar they are in.
+    tab_places: Vec<Rect>,
+    tab_bar: Rect,
     files: Files,
     folder_colors: FolderColors,
     /// Whether files that are dragged to a folder move right away.
@@ -526,6 +529,8 @@ impl App {
             last_id: 0,
             dragged_tab: None,
             scroll_to_tab: false,
+            tab_places: Vec::new(),
+            tab_bar: Rect::NOTHING,
             files: Files::default(),
             folder_colors: FolderColors::default(),
             moves_without_asking: false,
@@ -2237,6 +2242,9 @@ impl App {
                 self.project.doc.mark_saved();
                 self.recent.add_file(&path);
                 self.wrote(&path);
+                if self.project.path.as_ref() != Some(&path) {
+                    self.files.reveal_showing();
+                }
                 self.project.path = Some(path);
                 self.project.preview = None;
                 true

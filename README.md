@@ -37,13 +37,14 @@ Reloading is an undo step, so nothing that was drawn is lost.
   or closes it with everything in it, and Folder Color gives it a color, which goes for
   everything inside that has none of its own. The folder and its
   tabs come back in the next run. Changes made by other programs show up in the list when
-  you return to the window.
+  you return to the window. Going to a tab opens the folders around its file and scrolls
+  to it.
 - **Several files**: Cmd-click files and folders to select more than one, or Shift-click for
   all in between. Right-click them to open, copy, duplicate, rename or discard them together,
   or to put them into a new folder. Renaming gives them numbers: "tree" makes tree_1 and
   tree_2, each with its own extension. Drag them to a folder to move them. That asks first,
   until you choose not to be asked; the menu of the open folder, at the top of the list, turns
-  it back on. While the selection is blue, Cmd C, Cmd V, Cmd A, F2, Delete and Cmd Z are for the
+  it back on. Drag them to the tabs to open them there. While the selection is blue, Cmd C, Cmd V, Cmd A, F2, Delete and Cmd Z are for the
   files instead of the sprite. Nothing is ever replaced, and all of it can be undone until the
   folder is closed. On Windows and Linux, discarded files have to be put back from the trash
   by hand.

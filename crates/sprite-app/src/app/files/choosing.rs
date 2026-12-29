@@ -24,6 +24,13 @@ const MOST_NAMES: usize = 5;
 /// How close to the end of the list something is dragged for it to scroll.
 const EDGE: f32 = 24.0;
 
+/// Those of the files that can be opened in tabs.
+fn sprites_in(listing: &Listing, paths: &[PathBuf]) -> Vec<PathBuf> {
+    let sprites = listing.items.iter().filter(|item| item.kind == Kind::Sprite);
+    let sprites: std::collections::HashSet<&Path> = sprites.map(|item| item.path.as_path()).collect();
+    paths.iter().filter(|path| sprites.contains(path.as_path())).cloned().collect()
+}
+
 /// How something in the list was clicked, to select it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Click {
@@ -281,12 +288,10 @@ impl App {
     }
 
     fn sprites_among(&self, paths: &[PathBuf]) -> Vec<PathBuf> {
-        let Some(Ok(listing)) = &self.files.listing else {
-            return Vec::new();
-        };
-        let sprites = listing.items.iter().filter(|item| item.kind == Kind::Sprite);
-        let sprites: std::collections::HashSet<&Path> = sprites.map(|item| item.path.as_path()).collect();
-        paths.iter().filter(|path| sprites.contains(path.as_path())).cloned().collect()
+        match &self.files.listing {
+            Some(Ok(listing)) => sprites_in(listing, paths),
+            _ => Vec::new(),
+        }
     }
 
     /// The menu of several files.
@@ -326,6 +331,7 @@ impl App {
     }
 
     /// Shows where dragged files would go, and moves them when they are let go.
+    /// Among the tabs, they are opened instead.
     /// `header` is the row of the open folder.
     pub(super) fn drag_files(&mut self, ui: &mut Ui, header: Rect, area: Rect, listing: &Listing, shown: &[usize]) {
         let Some(paths) = &self.files.dragged else {
@@ -346,6 +352,8 @@ impl App {
             }
         });
         let moving = folder.as_ref().and_then(|folder| Self::movable(paths, folder));
+        let tab = self.tab_place_at(pos).map(|(place, line)| (sprites_in(listing, &self.files.chosen), place, line));
+        let tab = tab.filter(|(sprites, ..)| !sprites.is_empty());
 
         // Goes on to what is not in view.
         let speed = 600.0 * ui.input(|i| i.stable_dt.min(0.1));
@@ -364,17 +372,22 @@ impl App {
             let line = Stroke::new(1.5, theme::ACCENT);
             ui.painter().rect_stroke(target, theme::RADIUS, line, StrokeKind::Inside);
         }
-        ui.set_cursor_icon(if moving.is_some() { CursorIcon::Grabbing } else { CursorIcon::NotAllowed });
+        ui.set_cursor_icon(if moving.is_some() || tab.is_some() { CursorIcon::Grabbing } else { CursorIcon::NotAllowed });
         let painter = ui.ctx().layer_painter(LayerId::new(Order::Tooltip, Id::unique("dragged files")));
+        if let Some((_, _, line)) = &tab {
+            painter.rect_filled(*line, 1.0, theme::ACCENT);
+        }
         let font = egui::FontId::proportional(13.0);
-        let text = painter.layout_no_wrap(count(paths), font, theme::ON_ACCENT);
+        let text = painter.layout_no_wrap(count(tab.as_ref().map_or(paths, |(sprites, ..)| sprites)), font, theme::ON_ACCENT);
         let label = Align2::LEFT_CENTER.anchor_size(pos + vec2(14.0, 14.0), text.size() + vec2(16.0, 10.0));
         painter.rect_filled(label, theme::RADIUS, theme::ACCENT);
         painter.galley(label.min + vec2(8.0, 5.0), text, theme::ON_ACCENT);
 
         if ui.input(|i| i.pointer.any_released()) {
             self.files.dragged = None;
-            if let (Some(folder), Some(paths)) = (folder, moving) {
+            if let Some((sprites, place, _)) = tab {
+                self.open_at(sprites, place);
+            } else if let (Some(folder), Some(paths)) = (folder, moving) {
                 if self.moves_without_asking {
                     self.move_files(&paths, &folder);
                 } else {
