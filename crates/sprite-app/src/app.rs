@@ -33,6 +33,7 @@ mod tags;
 mod tiled;
 mod tiles;
 mod timeline;
+mod user_data;
 
 use std::path::{Path, PathBuf};
 
@@ -80,6 +81,7 @@ use spray::SpraySettings;
 use stabilizer::Stabilizer;
 use symmetry::Axis;
 use system_menu::SystemMenu;
+use user_data::UserDataDialog;
 
 const GAP: f32 = theme::GAP;
 /// How wide the field for the angle of the brush is.
@@ -278,6 +280,8 @@ enum Dialog {
         index: Option<usize>,
         tag: Tag,
     },
+    /// The color, text and custom properties of layers.
+    UserData(Box<UserDataDialog>),
     Unsaved(Pending),
     Shortcuts,
     Message(String),
@@ -1839,6 +1843,7 @@ impl App {
             Command::NewReference => self.ask_for_reference(),
             Command::FitReference => self.project.doc.fit_reference(),
             Command::RenameLayer => self.rename_layer(),
+            Command::LayerProperties => self.edit_user_data(),
             Command::DuplicateLayer => {
                 let copies = self.project.doc.duplicate_layers(&layers);
                 self.keep_layers(copies);
@@ -2129,7 +2134,9 @@ impl App {
         let modal = modal.show(ctx, |ui| {
                 let wide = matches!(dialog, Dialog::Shortcuts | Dialog::Sheet(_));
                 let list = matches!(dialog, Dialog::Palette(_));
-                ui.set_width(if wide { 640.0 } else if list { 440.0 } else { 300.0 });
+                let data = matches!(dialog, Dialog::UserData(_));
+                let width = if data { user_data::WIDTH } else { 300.0 };
+                ui.set_width(if wide { 640.0 } else if list { 440.0 } else { width });
                 match &mut dialog {
                     Dialog::New { width, height } => self.new_dialog(ui, width, height),
                     Dialog::SpriteSize(size) => self.sprite_size_dialog(ui, size),
@@ -2148,6 +2155,7 @@ impl App {
                         height,
                     } => self.tilemap_dialog(ui, *convert, tileset, width, height),
                     Dialog::Tag { index, tag } => self.tag_dialog(ui, *index, tag),
+                    Dialog::UserData(data) => self.user_data_dialog(ui, data),
                     Dialog::Unsaved(pending) => self.unsaved_dialog(ui, *pending),
                     Dialog::Shortcuts => self.shortcuts_dialog(ui),
                     Dialog::Message(message) => {

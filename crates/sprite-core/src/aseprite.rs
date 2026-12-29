@@ -8,8 +8,10 @@ use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 use crate::{
     Area, BlendMode, Bounds, Color, ColorMode, Direction, Frame, Image, LABEL_COLORS, Layer, LayerKind,
     MAX_INDEXED, MAX_SIZE, MAX_TILES, Pixel, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Tile, Tileset, canvas::{picture_at, picture_of}, cels::Cels, color_mode::index_pixel, slice::MAX_EXTENT,
+    Tile, Tileset, UserData, canvas::{picture_at, picture_of}, cels::Cels, color_mode::index_pixel, slice::MAX_EXTENT,
 };
+
+mod user_data;
 
 const FILE_MAGIC: u16 = 0xA5E0;
 const FRAME_MAGIC: u16 = 0xF1FA;
@@ -145,6 +147,8 @@ struct FileLayer {
 enum Owner {
     Tag(usize),
     Slice(usize),
+    /// By its position in [`Loader::sprite`].
+    Layer(usize),
     Other,
 }
 
@@ -346,6 +350,7 @@ impl Loader {
             return Err(AsepriteError::TooManyCels);
         }
         file_layer.index = Some(self.sprite.layers.len());
+        self.owner = Owner::Layer(self.sprite.layers.len());
         self.file_layers.push(file_layer);
         let blank = match kind {
             LayerKind::Image => Arc::clone(&self.blank),
@@ -368,6 +373,7 @@ impl Loader {
             cels: Cels::new(blank, self.sprite.frames.len()),
             continuous: flags & 16 != 0 && !is_group,
             background,
+            user_data: UserData::default(),
         });
         Ok(())
     }
@@ -674,26 +680,22 @@ impl Loader {
 
     /// Aseprite also writes empty ones, which carry nothing.
     fn user_data(&mut self, data: &mut Reader<'_>) -> Result<()> {
-        let flags = data.u32()?;
-        let labelled = match self.owner {
+        let (mut found, mut lost) = user_data::read(data)?;
+        match self.owner {
+            Owner::Layer(index) => self.sprite.layers[index].user_data = std::mem::take(&mut found),
             Owner::Tag(index) => {
                 self.owner = Owner::Tag(index + 1);
-                self.sprite.tags.get_mut(index).map(|t| &mut t.color)
+                if let Some(tag) = self.sprite.tags.get_mut(index) {
+                    tag.color = found.color.take().unwrap_or(tag.color);
+                }
             }
-            Owner::Slice(index) => Some(&mut self.sprite.slices[index].color),
-            Owner::Other => None,
-        };
-        if flags & 1 != 0 {
-            data.string()?;
-        }
-        let mut lost = flags & !2 != 0;
-        if flags & 2 != 0 {
-            let color = data.array()?;
-            match labelled {
-                Some(label) => *label = color,
-                None => lost = true,
+            Owner::Slice(index) => {
+                let slice = &mut self.sprite.slices[index];
+                slice.color = found.color.take().unwrap_or(slice.color);
             }
+            Owner::Other => {}
         }
+        lost |= !found.is_empty();
         if lost {
             self.note("custom labels or properties");
         }
@@ -888,7 +890,12 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
                 chunks.push(tags_chunk(&sprite.tags));
                 chunks.extend(sprite.tags.iter().map(|tag| color_chunk(tag.color)));
             }
-            chunks.extend(order.iter().map(|i| layer_chunk(&sprite.layers[*i])));
+            for layer in order.iter().map(|i| &sprite.layers[*i]) {
+                chunks.push(layer_chunk(layer));
+                if !layer.user_data.is_empty() {
+                    chunks.push(user_data::write(&layer.user_data));
+                }
+            }
             for slice in &sprite.slices {
                 chunks.push(slice_chunk(slice));
                 chunks.push(color_chunk(slice.color));
@@ -1185,10 +1192,7 @@ fn slice_chunk(slice: &Slice) -> Vec<u8> {
 
 /// User data that gives the chunk before it a colour.
 fn color_chunk(color: Color) -> Vec<u8> {
-    let mut body = Vec::new();
-    put32(&mut body, 2);
-    body.extend(color);
-    chunk(USER_DATA, &body)
+    user_data::write(&UserData { color: Some(color), ..UserData::default() })
 }
 
 #[cfg(test)]
@@ -1227,6 +1231,7 @@ mod tests {
         key.center = Some(Bounds::around((2, 2), (5, 5)));
         doc.set_slice_key(slice, key);
         doc.add_slice_key(slice);
+        doc.change_user_data(&[1, 2], &UserData::default(), &user_data::tests::sample());
         doc.sprite().clone()
     }
 
