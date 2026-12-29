@@ -1,6 +1,9 @@
 use std::{error::Error, fmt, io::Cursor};
 
-use crate::{Image, MAX_SIZE};
+use crate::{
+    Color, Image, MAX_SIZE,
+    image_file::{Numbers, Picture},
+};
 
 #[derive(Debug)]
 pub enum PngError {
@@ -49,6 +52,60 @@ pub fn decode_png(bytes: &[u8]) -> Result<Image, PngError> {
         raw.as_chunks().0.to_vec()
     };
     Ok(Image::from_pixels(width, height, pixels))
+}
+
+/// Reads a PNG the way it is, with its palette if it has one. Also tells whether
+/// it is animated, as only the first frame is read.
+pub(crate) fn read(bytes: &[u8]) -> Result<(Picture, bool), PngError> {
+    let mut decoder = png::Decoder::new(Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::IDENTITY);
+    let mut reader = decoder.read_info().map_err(PngError::Decode)?;
+    let info = reader.info();
+    let animated = info.animation_control().is_some_and(|control| control.num_frames > 1);
+    if info.color_type != png::ColorType::Indexed {
+        return Ok((Picture::Colors(decode_png(bytes)?), animated));
+    }
+    let (width, height) = info.size();
+    if width > MAX_SIZE || height > MAX_SIZE {
+        return Err(PngError::TooLarge { width, height });
+    }
+    let opacity = info.trns.as_deref().unwrap_or_default().iter().copied().chain(std::iter::repeat(255));
+    let colors = info.palette.as_deref().unwrap_or_default().as_chunks().0.iter();
+    let palette: Vec<Color> = colors.zip(opacity).map(|(&[r, g, b], a)| [r, g, b, a]).collect();
+
+    // Several numbers share a byte if they have less than 8 bits.
+    let bits = info.bit_depth as usize;
+    let per_byte = 8 / bits;
+    let length = (width as usize).div_ceil(per_byte);
+    let mut raw = vec![0; length * height as usize];
+    reader.next_frame(&mut raw).map_err(PngError::Decode)?;
+    let number = |row: &[u8], x: usize| {
+        let shift = 8 - bits * (x % per_byte + 1);
+        row[x / per_byte] >> shift & (0xFF >> (8 - bits))
+    };
+    let rows = raw.chunks_exact(length);
+    let numbers: Vec<u8> = rows.flat_map(|row| (0..width as usize).map(move |x| number(row, x))).collect();
+    Ok((Picture::indexed((width, height), &numbers, palette), animated))
+}
+
+pub(crate) fn encode_numbers(picture: &Numbers) -> Result<Vec<u8>, PngError> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, picture.width, picture.height);
+    encoder.set_color(png::ColorType::Indexed);
+    encoder.set_depth(match picture.bits() {
+        1 => png::BitDepth::One,
+        4 => png::BitDepth::Four,
+        _ => png::BitDepth::Eight,
+    });
+    encoder.set_palette(picture.palette.iter().flat_map(|color| [color[0], color[1], color[2]]).collect::<Vec<u8>>());
+    // Only up to the last one that is not opaque.
+    if let Some(last) = picture.palette.iter().rposition(|color| color[3] != 255) {
+        encoder.set_trns(picture.palette[..=last].iter().map(|color| color[3]).collect::<Vec<u8>>());
+    }
+    let mut writer = encoder.write_header().map_err(PngError::Encode)?;
+    writer.write_image_data(&picture.rows().flatten().collect::<Vec<u8>>()).map_err(PngError::Encode)?;
+    writer.finish().map_err(PngError::Encode)?;
+    Ok(out)
 }
 
 pub fn encode_png(image: &Image) -> Result<Vec<u8>, PngError> {

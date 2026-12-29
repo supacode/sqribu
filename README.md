@@ -12,8 +12,11 @@ Sprites are saved as `.aseprite`, so they open in Aseprite too. PNG files can be
 opened, and saved as long as they have one layer and one frame. Any frame, or all
 of them as a sprite sheet, can be exported as PNG.
 
+PNG files with a palette open as indexed sprites, and indexed sprites are saved with
+their palette as PNG.
+
 Files using features Sprite does not have yet (grayscale color, custom properties
-of tilesets or the sprite, and so on) open as a copy, which protects the original.
+of tilesets or the sprite, animation in PNG files, and so on) open as a copy, which protects the original.
 
 File → Open Recent has the last files and folders.
 

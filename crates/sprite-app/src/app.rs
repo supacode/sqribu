@@ -15,6 +15,7 @@ mod freehand;
 mod gradient;
 mod grid;
 mod handles;
+mod images;
 mod inks;
 mod layer_selection;
 mod layers;
@@ -56,7 +57,7 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 use sprite_core::{
     Bounds, Brush, Channels, Clip, Color, Combine, Dab, Document, Effect, FillOptions, Image, MAX_BRUSH, MAX_INDEXED, MAX_SIZE, Paint, PickSource, Picking, Pixel, Reshape, Selection, Shape, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
-    decode_aseprite, decode_png, encode_aseprite, encode_png, is_aseprite,
+    encode_png,
 };
 
 use crate::{
@@ -1902,7 +1903,7 @@ impl App {
             }
             Command::Open => {
                 let picked = rfd::FileDialog::new()
-                    .add_filter("Sprites and images", &["aseprite", "ase", "png"])
+                    .add_filter("Sprites and images", &images::extensions())
                     .pick_files();
                 for path in picked.unwrap_or_default() {
                     self.open(path);
@@ -2239,7 +2240,7 @@ impl App {
                 return self.fail("open", &path, &e.to_string());
             }
         };
-        let (sprite, unsupported) = match decode(&bytes) {
+        let (sprite, unsupported) = match images::decode(&path, &bytes) {
             Ok(loaded) => loaded,
             Err(e) => return self.fail("open", &path, &e),
         };
@@ -2269,20 +2270,20 @@ impl App {
 
     /// Saves to `path`, or asks where if `None`. Returns whether it was saved.
     pub fn save(&mut self, path: Option<PathBuf>) -> bool {
-        let flat = self.project.doc.sprite().is_flat();
+        let sprite = self.project.doc.sprite();
         // A PNG that has gained layers or frames needs a new home.
-        let path = path.filter(|path| flat || !has_extension(path, PNG));
+        let path = path.filter(|path| images::fits(sprite, path));
         let path = path.or_else(|| {
-            let name = match &self.project.path {
-                Some(path) if !flat => format!("{}.aseprite", stem(path)),
-                _ => self.project.file_name(),
-            };
+            let mut name = self.project.file_name();
+            if !images::fits(sprite, Path::new(&name)) {
+                name = format!("{}.aseprite", stem(Path::new(&name)));
+            }
             let mut dialog = rfd::FileDialog::new()
                 .set_title("Save sprite")
                 .set_file_name(name)
                 .add_filter("Aseprite file", ASEPRITE);
-            if flat {
-                dialog = dialog.add_filter("PNG image", PNG);
+            for (name, extensions) in images::formats_for(sprite) {
+                dialog = dialog.add_filter(name, extensions);
             }
             if let (None, Some(folder)) = (&self.project.path, self.files.folder()) {
                 dialog = dialog.set_directory(folder);
@@ -2297,14 +2298,7 @@ impl App {
             return false;
         }
 
-        let bytes = if !has_extension(&path, PNG) {
-            Ok(encode_aseprite(self.project.doc.sprite()))
-        } else if flat {
-            encode_png(&self.project.doc.sprite().flatten(0)).map_err(|e| e.to_string())
-        } else {
-            Err("PNG can't hold everything in this sprite. Save as .aseprite, or use Export.".into())
-        };
-        let written = bytes.and_then(|bytes| {
+        let written = images::encode(self.project.doc.sprite(), &path).and_then(|bytes| {
             std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
             Ok(Known::new(&bytes))
         });
@@ -2586,16 +2580,6 @@ fn tool_hint(ui: &mut egui::Ui, hint: &str) {
 fn has_extension(path: &Path, extensions: &[&str]) -> bool {
     path.extension()
         .is_some_and(|e| extensions.iter().any(|known| e.eq_ignore_ascii_case(known)))
-}
-
-/// Reads a sprite, and names what in it would not be kept when saving.
-fn decode(bytes: &[u8]) -> Result<(Sprite, Vec<&'static str>), String> {
-    if is_aseprite(bytes) {
-        let loaded = decode_aseprite(bytes).map_err(|e| e.to_string())?;
-        return Ok((loaded.sprite, loaded.unsupported));
-    }
-    let image = decode_png(bytes).map_err(|e| e.to_string())?;
-    Ok((Sprite::from_image(image), Vec::new()))
 }
 
 /// For what cannot be saved to its own file.

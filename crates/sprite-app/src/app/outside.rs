@@ -8,7 +8,7 @@ use std::{
 
 use eframe::egui::Ui;
 
-use super::{App, Dialog, PNG, Pending, copy_name, decode, has_extension};
+use super::{App, Dialog, Pending, copy_name, images};
 use crate::widgets::primary_button;
 
 /// What a file held when it was last read or written here.
@@ -79,7 +79,7 @@ impl App {
     pub(super) fn save_own(&mut self, pending: Option<Pending>) -> bool {
         let path = self.project.path.clone();
         // Others ask for a new place.
-        let fits = |path: &Path| self.project.doc.sprite().is_flat() || !has_extension(path, PNG);
+        let fits = |path: &Path| images::fits(self.project.doc.sprite(), path);
         if path.as_deref().is_some_and(fits) && self.changed_outside().is_some() {
             self.dialog = Some(Dialog::Outside(Outside::Saving(pending)));
             return false;
@@ -94,7 +94,7 @@ impl App {
         };
         let read = std::fs::read(&path).map_err(|e| e.to_string());
         let (bytes, (sprite, unsupported)) =
-            match read.and_then(|bytes| decode(&bytes).map(|loaded| (bytes, loaded))) {
+            match read.and_then(|bytes| images::decode(&path, &bytes).map(|loaded| (bytes, loaded))) {
                 Ok(loaded) => loaded,
                 Err(e) => return self.fail("reload", &path, &e),
             };

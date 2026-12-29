@@ -201,7 +201,8 @@ impl Sprite {
         &self.slices
     }
 
-    /// Whether a plain image can hold everything in this sprite.
+    /// Whether a plain image can hold everything in this sprite, as far as it
+    /// can hold a palette. See also [`crate::ImageFormat::can_hold`].
     pub fn is_flat(&self) -> bool {
         let [layer] = &self.layers[..] else {
             return false;
@@ -217,7 +218,6 @@ impl Sprite {
             && layer.cel_user_data(0).is_empty()
             && layer.blend == BlendMode::Normal
             && !self.layer_ids
-            && !self.is_indexed()
             && self.tags.is_empty()
             && self.slices.is_empty()
     }

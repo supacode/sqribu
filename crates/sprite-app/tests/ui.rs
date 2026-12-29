@@ -821,6 +821,39 @@ fn files_keep_layers_and_frames() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+#[test]
+fn images_of_other_formats() {
+    let folder = std::env::temp_dir().join(format!("sprite-images-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut harness = harness();
+    let app_mut = |harness: &mut Harness<'static, Option<App>>, run: &dyn Fn(&mut App)| {
+        run(harness.state_mut().as_mut().unwrap());
+        harness.run();
+    };
+    stroke(&mut harness, (3, 3), (9, 9));
+    let artwork = app(&harness).document().sprite().flatten(0);
+    let flat = folder.join("flat.png");
+    app_mut(&mut harness, &|app| assert!(app.save(Some(flat.clone()))));
+    press(&mut harness, Modifiers::COMMAND, Key::W);
+    app_mut(&mut harness, &|app| app.open(flat.clone()));
+    assert_eq!(app(&harness).document().sprite().flatten(0), artwork);
+    assert!(!app(&harness).document().is_modified());
+
+    // Indexed ones keep their palette, with what is transparent.
+    menu(&mut harness, "Sprite", "Convert to Indexed Color");
+    let indexed = app(&harness).document().sprite().clone();
+    let file = folder.join("indexed.png");
+    app_mut(&mut harness, &|app| assert!(app.save(Some(file.clone()))));
+    press(&mut harness, Modifiers::COMMAND, Key::W);
+    app_mut(&mut harness, &|app| app.open(file.clone()));
+    assert_eq!(app(&harness).document().sprite(), &indexed);
+    // Their palettes can be used in other sprites.
+    new_sprite(&mut harness, "16");
+    app_mut(&mut harness, &|app| app.load_palette(&folder.join("indexed.png")));
+    assert_eq!(palette(&harness), indexed.palette());
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 fn menu(harness: &mut Harness<'_, Option<App>>, menu: &str, entry: &str) {
     harness.get_by_role_and_label(Role::Button, menu).click();
     harness.run();

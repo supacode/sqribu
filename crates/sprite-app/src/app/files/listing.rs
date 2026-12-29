@@ -12,7 +12,7 @@ use std::{
 use sprite_core::PaletteFormat;
 
 use super::name;
-use crate::app::{ASEPRITE, PNG, has_extension};
+use crate::app::{has_extension, images};
 
 /// Most items to list, and most to look at for them. Someone may well open the
 /// whole disk.
@@ -151,7 +151,7 @@ impl Walk<'_> {
             // Links to folders could go around in circles.
             let kind = if kind.is_dir() {
                 Kind::Folder
-            } else if has_extension(&path, ASEPRITE) || has_extension(&path, PNG) {
+            } else if images::is_sprite(&path) {
                 Kind::Sprite
             } else if has_extension(&path, &PaletteFormat::ALL.map(PaletteFormat::extension)) {
                 Kind::Palette

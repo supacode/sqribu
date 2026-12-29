@@ -1,0 +1,88 @@
+//! Which files can be opened and saved, and what is in them.
+
+use std::path::Path;
+
+use sprite_core::{
+    Image, ImageFormat, Loaded, Sprite, decode_aseprite, decode_image, decode_still, encode_aseprite, is_aseprite,
+};
+
+use super::{ASEPRITE, has_extension};
+
+fn extension(path: &Path) -> &str {
+    path.extension().and_then(|extension| extension.to_str()).unwrap_or_default()
+}
+
+fn format(path: &Path) -> Option<ImageFormat> {
+    ImageFormat::from_extension(extension(path))
+}
+
+/// The extensions of everything that opens as a sprite.
+pub(super) fn extensions() -> Vec<&'static str> {
+    let images = ImageFormat::ALL.iter().flat_map(|format| format.extensions());
+    ASEPRITE.iter().chain(images).copied().collect()
+}
+
+/// Whether a file has a sprite or an image in it, going by its name.
+pub(super) fn is_sprite(path: &Path) -> bool {
+    has_extension(path, ASEPRITE) || format(path).is_some()
+}
+
+/// Reads a sprite, and names what in it would not be kept when saving.
+pub(super) fn decode(path: &Path, bytes: &[u8]) -> Result<(Sprite, Vec<&'static str>), String> {
+    if is_aseprite(bytes) {
+        let loaded = decode_aseprite(bytes).map_err(|e| e.to_string())?;
+        return Ok((loaded.sprite, loaded.unsupported));
+    }
+    let (_, Loaded { sprite, unsupported }) = decode_image(bytes, extension(path)).map_err(|e| e.to_string())?;
+    Ok((sprite, unsupported))
+}
+
+/// Reads only the first frame, without its palette.
+pub(super) fn read_picture(path: &Path) -> Result<Image, String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    if is_aseprite(&bytes) {
+        return Ok(decode_aseprite(&bytes).map_err(|e| e.to_string())?.sprite.flatten(0));
+    }
+    let sprite = decode_still(&bytes, extension(path)).map_err(|e| e.to_string())?;
+    Ok(sprite.flatten(0))
+}
+
+/// Whether a file with that name can hold everything in a sprite.
+pub(super) fn fits(sprite: &Sprite, path: &Path) -> bool {
+    format(path).is_none_or(|format| format.can_hold(sprite))
+}
+
+/// The images that a sprite can be saved as, with a name for each.
+pub(super) fn formats_for(sprite: &Sprite) -> impl Iterator<Item = (String, &'static [&'static str])> {
+    let formats = ImageFormat::ALL.into_iter().filter(|format| format.can_hold(sprite));
+    formats.map(|format| (format!("{} image", format.name()), format.extensions()))
+}
+
+pub(super) fn encode(sprite: &Sprite, path: &Path) -> Result<Vec<u8>, String> {
+    match format(path) {
+        Some(format) => format.encode(sprite).map_err(|e| e.to_string()),
+        None => Ok(encode_aseprite(sprite)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sprite_core::Document;
+
+    #[test]
+    fn only_some_files_can_be_saved_over() {
+        let mut doc = Document::new(4, 4);
+        let fit = |doc: &Document| {
+            let names = ["a.png", "a.aseprite", "a"];
+            names.into_iter().filter(|name| fits(doc.sprite(), Path::new(name))).collect::<Vec<_>>()
+        };
+        assert_eq!(fit(&doc), ["a.png", "a.aseprite", "a"]);
+        assert_eq!(formats_for(doc.sprite()).count(), 1);
+        doc.add_layer();
+        assert_eq!(fit(&doc), ["a.aseprite", "a"]);
+        assert_eq!(formats_for(doc.sprite()).count(), 0);
+        assert!(encode(doc.sprite(), Path::new("a.png")).is_err());
+        assert!(is_sprite(Path::new("x/hero.PNG")) && !is_sprite(Path::new("notes.txt")));
+    }
+}

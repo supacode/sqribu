@@ -3,9 +3,9 @@
 use std::path::Path;
 
 use eframe::egui::{Color32, CursorIcon, Modifiers, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2, vec2};
-use sprite_core::{Area, Image, decode_aseprite, decode_png, is_aseprite};
+use sprite_core::Area;
 
-use super::{App, Drag, Tool, stem, theme};
+use super::{App, Drag, Tool, images, stem, theme};
 
 const SIZE: f32 = 8.0;
 /// How far from the middle of a handle it can still be grabbed.
@@ -23,20 +23,11 @@ pub(super) struct ReferenceDrag {
     cel: (usize, usize),
 }
 
-fn read_picture(path: &Path) -> Result<Image, String> {
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    if is_aseprite(&bytes) {
-        let loaded = decode_aseprite(&bytes).map_err(|e| e.to_string())?;
-        return Ok(loaded.sprite.flatten(0));
-    }
-    decode_png(&bytes).map_err(|e| e.to_string())
-}
-
 impl App {
     pub(super) fn ask_for_reference(&mut self) {
         let picked = rfd::FileDialog::new()
             .set_title("Add reference image")
-            .add_filter("Images and sprites", &["png", "aseprite", "ase"])
+            .add_filter("Images and sprites", &images::extensions())
             .pick_file();
         if let Some(path) = picked {
             self.add_reference(&path);
@@ -45,7 +36,7 @@ impl App {
 
     /// Adds a layer with the picture in a file, ready to be put into place.
     pub fn add_reference(&mut self, path: &Path) {
-        match read_picture(path) {
+        match images::read_picture(path) {
             Ok(image) => {
                 self.project.doc.add_reference(&stem(path), &image);
                 self.tool = Tool::Move;
