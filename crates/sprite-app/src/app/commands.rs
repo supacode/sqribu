@@ -63,6 +63,8 @@ pub(super) enum Command {
     },
     /// Of what is selected, or the active layer.
     Transform(Transform),
+    /// The same. What goes over an edge comes in at the opposite one.
+    ShiftAround { x: i32, y: i32 },
     ToggleRightClickMenus,
 
     Tool(Tool),
@@ -548,6 +550,10 @@ impl Command {
             Self::StrokeSelection => "Stroke Selection",
             Self::SelectColorRange => "Select Color Range…",
             Self::SelectArtwork => "Select Artwork",
+            Self::ShiftAround { x: ..=-1, .. } => "Shift Left",
+            Self::ShiftAround { x: 1.., .. } => "Shift Right",
+            Self::ShiftAround { y: ..=-1, .. } => "Shift Up",
+            Self::ShiftAround { .. } => "Shift Down",
             Self::Clear => "Clear Artwork",
             Self::SelectAll => "Select All",
             Self::Deselect => "Deselect",
@@ -747,6 +753,10 @@ impl Command {
             Self::StrokeSelection => icon::SQUARE,
             Self::SelectColorRange => icon::EYEDROPPER,
             Self::SelectArtwork => icon::SELECTION_FOREGROUND,
+            Self::ShiftAround { x: ..=-1, .. } => icon::ARROW_LEFT,
+            Self::ShiftAround { x: 1.., .. } => icon::ARROW_RIGHT,
+            Self::ShiftAround { y: ..=-1, .. } => icon::ARROW_UP,
+            Self::ShiftAround { .. } => icon::ARROW_DOWN,
             Self::Clear => icon::ERASER,
             Self::SelectAll => icon::SELECTION_ALL,
             Self::Deselect => icon::SELECTION_SLASH,
@@ -1075,6 +1085,7 @@ impl App {
             Command::Paste => doc.can_draw(),
             Command::FillSelection | Command::StrokeSelection => doc.can_fill_selection(),
             Command::SelectArtwork => doc.has_artwork_on(&self.selected_layers()),
+            Command::ShiftAround { .. } => doc.can_shift_around(),
             Command::Deselect | Command::ReshapeSelection(_) | Command::SelectionAsGrid => doc.selection().is_some(),
             Command::Reselect => doc.can_reselect(),
             Command::Nudge { .. } if self.tool == Tool::Move => doc.can_shift(&self.selected_cels()),

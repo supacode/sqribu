@@ -124,9 +124,18 @@ impl App {
         menu.separator();
         self.item(menu, Command::NewBrush);
         menu.separator();
+        // Turning has a menu of its own, or this one would be too long for small windows.
+        let mut rotate = Menu::default();
         for transform in TRANSFORMS {
-            self.item(menu, Command::Transform(transform));
+            let flips = matches!(transform, Transform::FlipX | Transform::FlipY);
+            self.item(if flips { &mut *menu } else { &mut rotate }, Command::Transform(transform));
         }
+        menu.submenu(icon::ARROW_CLOCKWISE, "Rotate", rotate);
+        let mut shift = Menu::default();
+        for (x, y) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+            self.item(&mut shift, Command::ShiftAround { x, y });
+        }
+        menu.submenu(icon::ARROWS_OUT_CARDINAL, "Shift Around", shift);
         menu.separator();
         self.check_item(menu, self.right_click_menus, Command::ToggleRightClickMenus);
     }

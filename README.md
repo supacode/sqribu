@@ -237,6 +237,8 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Moving and turning**: with a selection tool, the arrow keys move what is
   selected. The Edit menu flips and rotates it, or everything on the layer if
   nothing is selected.
+- **Shifting around**: Edit → Shift Around moves what is selected, or the layer, by one
+  pixel. What leaves on one side comes back on the other, which helps with seamless patterns.
 - **Moving layers**: the move tool (V) drags everything on the active layer, or in all
   selected cels and groups, along with the selection. Shift keeps it straight, Escape
   puts it back, and the arrow keys work too. "Auto-select layer" goes to the one you
