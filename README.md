@@ -648,6 +648,9 @@ Scripts in Lua can use these parts of a sprite and of Sprite:
   `sprite:newSlice(0, 0, 16, 16)` add one, and `deleteTag` and `deleteSlice` take one or its
   name. `app.tag` is the innermost tag at the active frame. Slices have the position of the
   first frame.
+- **Tilesets**: `sprite.tilesets`, `newTileset` and `deleteTileset` work the same way, and
+  `sprite:newTile` and `sprite:deleteTile` are for the tiles in one. `tileset:tile(1)` has the
+  picture of a tile. `app.fgTile` is the tile to place, and `sprite.gridBounds` the grid.
 
 ## Command line
 

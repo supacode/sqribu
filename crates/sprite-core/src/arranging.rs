@@ -83,6 +83,17 @@ impl Document {
         rearranged
     }
 
+    /// Adds an empty tile before the one at an index, or at the end. Cells go on
+    /// showing the same tiles. Does nothing if there are as many as there can be.
+    pub fn add_empty_tile(&mut self, tileset: usize, before: usize) {
+        let mut entries = self.sprite().tile_entries(tileset);
+        if entries.len() < MAX_TILES {
+            let empty = Arc::clone(&entries[0].0);
+            entries.insert(before.clamp(1, entries.len()), (empty, None));
+            self.rearrange_tiles("New Tile", tileset, entries, Vec::new());
+        }
+    }
+
     /// Removes tiles. Cells that used them become empty.
     pub fn remove_tiles(&mut self, tileset: usize, which: &[usize]) -> Rearranged {
         let mut entries = self.sprite().tile_entries(tileset);
@@ -198,6 +209,21 @@ mod tests {
     fn first_pixels(doc: &Document) -> Vec<Color> {
         let tiles = doc.sprite().tilesets()[0].tiles();
         tiles.iter().map(|tile| doc.sprite().resolve(tile.pixels()[0])).collect()
+    }
+
+    #[test]
+    fn empty_tiles_can_be_added_anywhere() {
+        let mut doc = sample();
+        let (look, count) = (doc.sprite().flatten(0), doc.sprite().tilesets()[0].tiles().len());
+        doc.add_empty_tile(0, 2);
+        doc.add_empty_tile(0, 100);
+        doc.add_empty_tile(0, 0);
+        let tiles = doc.sprite().tilesets()[0].tiles();
+        let blank: Vec<usize> = (0..tiles.len()).filter(|index| tiles[*index].is_blank()).collect();
+        assert_eq!(blank, [0, 1, 3, count + 2]);
+        assert_eq!(doc.sprite().flatten(0), look);
+        doc.undo();
+        assert_eq!(doc.sprite().tilesets()[0].tiles().len(), count + 2);
     }
 
     #[test]

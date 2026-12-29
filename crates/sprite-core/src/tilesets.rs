@@ -1,6 +1,8 @@
 //! What can be changed about a tileset as a whole.
 
-use crate::{CanvasError, Document, LayerKind, TileFlips, Tileset, UserData, document::copy_name};
+use std::sync::Arc;
+
+use crate::{CanvasError, Document, Image, LayerKind, MAX_SIZE, MAX_TILES, TRANSPARENT, TileFlips, Tileset, UserData, document::copy_name};
 
 /// What a tileset is called, and how its tiles are counted.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,6 +30,15 @@ impl Tileset {
             flips: self.flips,
             user_data: self.user_data.clone(),
         }
+    }
+
+    /// One with empty tiles, up to as many as there can be.
+    pub fn blank(name: String, tile_width: u32, tile_height: u32, count: usize) -> Self {
+        let size = |side: u32| side.clamp(1, MAX_SIZE);
+        let mut new = Self::new(name, size(tile_width), size(tile_height));
+        let empty = Arc::clone(&new.tiles[0]);
+        new.tiles.resize(count.clamp(1, MAX_TILES), empty);
+        new
     }
 
     /// The number that a tile goes by, which may not start at 1.
@@ -59,6 +70,24 @@ impl Document {
         });
     }
 
+    /// Adds a tileset as it is. No layer uses it yet.
+    pub fn add_tileset(&mut self, tileset: Tileset) {
+        self.named("New Tileset").edit(None, |state| state.sprite.tilesets.push(tileset));
+    }
+
+    /// Gives a tile another picture, of which only as much is taken as fits. The
+    /// first tile stays empty.
+    pub fn set_tile_image(&mut self, tileset: usize, tile: usize, image: &Image) {
+        let set = &self.sprite().tilesets[tileset];
+        let same_size = (image.width(), image.height()) == (set.tile_width, set.tile_height);
+        if tile == 0 || tile >= set.tiles.len() || (same_size && *set.tiles[tile] == *image) {
+            return;
+        }
+        let bounds = set.tiles[0].bounds_at((0, 0));
+        let new = Arc::new(Image::from_fn(bounds, |x, y| image.get(x, y).unwrap_or(TRANSPARENT)));
+        self.named("Change Tile").edit(None, |state| state.sprite.tilesets[tileset].tiles[tile] = new);
+    }
+
     /// Not if a locked layer uses it.
     pub fn can_remove_tileset(&self, tileset: usize) -> bool {
         self.layers_with(tileset).into_iter().all(|layer| !self.sprite().is_locked(layer))
@@ -69,6 +98,11 @@ impl Document {
         if !self.can_remove_tileset(tileset) {
             return Ok(());
         }
+        self.remove_used_tileset(tileset)
+    }
+
+    /// The same, also if locked layers use it.
+    pub fn remove_used_tileset(&mut self, tileset: usize) -> Result<(), CanvasError> {
         self.commit();
         let mut sprite = self.sprite().clone();
         for layer in self.layers_with(tileset) {
@@ -94,6 +128,43 @@ impl Document {
 mod tests {
     use super::*;
     use crate::{CelRange, Color, Layer, decode_aseprite, encode_aseprite};
+
+    #[test]
+    fn tilesets_can_be_there_without_a_layer() {
+        let mut doc = Document::new(8, 8);
+        doc.add_tileset(Tileset::blank(String::new(), 4, 2, 3));
+        doc.add_tileset(Tileset::blank("a".into(), 0, 1 << 20, 0));
+        let sizes = |doc: &Document| -> Vec<_> {
+            doc.sprite().tilesets().iter().map(|set| (set.tile_width(), set.tile_height(), set.tiles().len())).collect()
+        };
+        assert_eq!(sizes(&doc), [(4, 2, 3), (1, MAX_SIZE, 1)]);
+        let image = Image::from_pixels(1, 1, vec![[1, 2, 3, 255]]);
+        doc.set_tile_image(0, 2, &image);
+        // The first one is always empty, and others are not there.
+        doc.set_tile_image(0, 0, &image);
+        doc.set_tile_image(0, 3, &image);
+        let set = &doc.sprite().tilesets()[0];
+        assert_eq!((set.tiles()[2].get(0, 0), set.tiles()[2].width()), (Some([1, 2, 3, 255]), 4));
+        assert!(set.tiles()[0].is_blank() && set.tiles()[1].is_blank());
+        doc.undo();
+        doc.undo();
+        assert_eq!(sizes(&doc), [(4, 2, 3)]);
+    }
+
+    #[test]
+    fn tilesets_of_locked_layers_only_go_if_that_is_meant() {
+        let mut doc = Document::new(4, 4);
+        doc.add_tilemap(None, 4, 4);
+        doc.stamp(0, 0, 1, [9, 9, 9, 255]);
+        doc.commit();
+        let look = doc.sprite().flatten(0);
+        doc.toggle_layer_locked(1);
+        doc.remove_tileset(0).unwrap();
+        assert_eq!(doc.sprite().tilesets().len(), 1);
+        doc.remove_used_tileset(0).unwrap();
+        assert!(doc.sprite().tilesets().is_empty() && doc.sprite().layers()[1].tileset().is_none());
+        assert_eq!(doc.sprite().flatten(0), look);
+    }
 
     #[test]
     fn names_and_numbers_are_kept_in_files() {
