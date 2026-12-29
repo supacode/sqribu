@@ -93,7 +93,7 @@ mod tests {
         assert_eq!(fit(&doc), ["a.aseprite", "a"]);
         assert_eq!(formats_for(doc.sprite()).count(), 0);
         assert!(encode(doc.sprite(), Path::new("a.jpg")).is_err());
-        assert!(is_sprite(Path::new("x/photo.JPEG")) && !is_sprite(Path::new("notes.txt")));
+        assert!(is_sprite(Path::new("x/photo.JPEG")) && is_sprite(Path::new("large.psb")) && !is_sprite(Path::new("notes.txt")));
         assert!(!is_sprite(Path::new("logo.svg")) && !extensions().contains(&"css"));
     }
 }

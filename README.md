@@ -10,9 +10,13 @@ lines, curves, rectangles, ellipses, contours, polygons, gradients, blur, jumble
 
 Sprites are saved as `.aseprite`, so they open in Aseprite too. PNG, BMP, TGA
 and QOI files can be opened, and saved as long as they have one layer and one frame.
-GIF, JPEG, WebP, ICO, PCX, FLI and FLC files can only be opened, so saving asks for a new file.
+GIF, JPEG, WebP, ICO, PCX, FLI, FLC and PSD files can only be opened, so saving asks for a new file.
 Animated GIF, WebP, FLI and FLC files keep their frames and durations. All pictures of an ICO file
-become frames, the largest first. Any frame can be exported
+become frames, the largest first. Photoshop files, PSD and the larger PSB, open with their
+layers, groups, opacity, blend modes, hidden layers and slices, in RGB, grayscale or with a
+palette. Masks are applied. If there is something else in them, such as layer effects or
+adjustment layers, Sprite says what is missing. CMYK and Lab files can't be opened.
+Any frame can be exported
 as an image, and all of them as a sprite sheet or an animated GIF, WebP or FLC.
 
 Images with a palette, such as indexed PNG files, open as indexed sprites. Indexed sprites
