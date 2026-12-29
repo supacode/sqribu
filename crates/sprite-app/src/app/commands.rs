@@ -1348,7 +1348,7 @@ impl App {
 
     /// Some keys depend on the tool. With the slice tool they are for the slices
     /// instead of the layers.
-    fn in_context(&self, command: Command) -> Command {
+    pub(super) fn in_context(&self, command: Command) -> Command {
         if self.can_run_on_lists(command).is_some() {
             return command;
         }

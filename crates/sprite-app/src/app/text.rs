@@ -121,9 +121,32 @@ impl TextTool {
         self.fonts.for_interface(family)
     }
 
+    /// Letters of the built-in font in one line, with smooth edges, as others than
+    /// this tool draw them. The size is in pixels.
+    pub(super) fn line(&mut self, text: &str, size: i32) -> Option<Line> {
+        let look = Look { family: BUILT_IN.into(), size: size.clamp(1, 512), bold: false, italic: false, smooth: true };
+        let set = Typeset::new(&mut self.fonts, &look, text)?;
+        Some(Line { size: set.size(), cover: set.cover(&look) })
+    }
+
     #[cfg(test)]
     pub(super) fn add_font(&mut self, family: &str, bytes: Vec<u8>) {
         self.fonts.add(family, bytes);
+    }
+}
+
+/// See [`TextTool::line`].
+pub(super) struct Line {
+    /// Width and height, with what belongs to letters around them.
+    pub(super) size: (f32, f32),
+    cover: Cover,
+}
+
+impl Line {
+    /// Where the pixels start that are covered, how many there are in a row, and how
+    /// much each of them is.
+    pub(super) fn covered(&self) -> ((i32, i32), i32, &[u8]) {
+        ((self.cover.x, self.cover.y), self.cover.width, &self.cover.values)
     }
 }
 

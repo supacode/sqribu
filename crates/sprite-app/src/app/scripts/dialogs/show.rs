@@ -10,8 +10,9 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 
 use super::{
-    BOTTOM, Color, Fact, Facts, File, Kind, MOST_LETTERS, Open, Press, Widget, Window,
+    BOTTOM, Color, Fact, Facts, File, Key, Kind, MOST_LETTERS, Open, Press, Widget, Window,
     arrange::{self, Plan, body_font, label_side, title_font},
+    canvas::button_number,
     host, typed, written,
 };
 use crate::{
@@ -31,14 +32,18 @@ const SMALLEST: Vec2 = vec2(80.0, 60.0);
 /// What a script has to know about after its dialog was shown.
 #[derive(Default)]
 pub(in crate::app) struct Told {
-    pub(super) events: Vec<(String, Facts)>,
+    pub(super) events: Vec<(String, Facts, Option<Key>)>,
+    /// Whether some canvas has to be drawn.
+    pub(super) paints: bool,
     pub(super) resizes: bool,
     pub(super) closes: bool,
+    /// The canvas that wants the keys.
+    pub(super) key_canvas: Option<(Id, usize)>,
 }
 
 impl Told {
     pub(super) fn event(&mut self, index: usize, name: &str, facts: Facts) {
-        self.events.push((format!("{index}.{name}"), facts));
+        self.events.push((format!("{index}.{name}"), facts, None));
     }
 
     /// If there is a function for it.
@@ -56,6 +61,7 @@ impl App {
             return;
         }
         let modal = self.scripts.modal();
+        self.scripts.key_canvas = None;
         for open in self.scripts.windows.clone() {
             // One before it may have closed it.
             let is_open = |window: &Window| window.open.is_some();
@@ -65,6 +71,7 @@ impl App {
             let is_waited_for = modal.as_ref().is_some_and(|modal| Rc::ptr_eq(modal, &open.window));
             let mut told = Told::default();
             self.show_window(ctx, &open, is_waited_for, &mut told);
+            self.scripts.key_canvas = told.key_canvas.or(self.scripts.key_canvas);
             self.tell_scripts(&open, told);
         }
     }
@@ -98,7 +105,7 @@ impl App {
         let any_popup = Popup::is_any_open(ctx);
         // Before anything in it takes that key itself.
         let has_keys = is_waited_for || window.has_focus;
-        let enters = has_keys && !any_popup && !opened.is_menu && enter_pressed(ctx);
+        let enters = has_keys && !any_popup && !opened.is_menu && enter_pressed(ctx) || std::mem::take(&mut window.entered);
         area.show(ctx, |ui| {
             ui.set_clip_rect(ctx.content_rect());
             if is_modal {
@@ -325,6 +332,9 @@ impl App {
                 }
             }
             Kind::File(file) => changed = file_field(ui, file, id, size, &name, &named),
+            Kind::Canvas(canvas) => {
+                canvas.show(ui, id, index, &name, &handles, told);
+            }
             Kind::Tabs { .. } => {}
         }
         if changed {
@@ -512,18 +522,6 @@ fn color_button(ui: &mut Ui, color: sprite_core::Color, size: Vec2, name: &str) 
     text.text(rect.left_center() + vec2(31.0, 0.0), egui::Align2::LEFT_CENTER, &code, body_font(), colors.text);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), name));
     response
-}
-
-/// The numbers that scripts have for buttons.
-fn button_number(button: Option<egui::PointerButton>) -> i64 {
-    match button {
-        None => 0,
-        Some(egui::PointerButton::Primary) => 1,
-        Some(egui::PointerButton::Secondary) => 2,
-        Some(egui::PointerButton::Middle) => 3,
-        Some(egui::PointerButton::Extra1) => 4,
-        Some(egui::PointerButton::Extra2) => 5,
-    }
 }
 
 /// Colors next to each other. Returns the button that one was clicked with, or let go

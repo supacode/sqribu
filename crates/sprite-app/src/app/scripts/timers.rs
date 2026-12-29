@@ -111,7 +111,7 @@ impl App {
                 timer.next = Some(next + steps * timer.interval);
                 drop(timer);
                 if !self.scripts.events.iter().any(|event| event.owner == owner) {
-                    self.scripts.events.push_back(Event { owner, window: None, name: TICK.to_owned(), facts: Vec::new() });
+                    self.scripts.events.push_back(Event { owner, window: None, name: TICK.to_owned(), facts: Vec::new(), key: None });
                 }
             } else {
                 soonest = soonest.min(next - now);

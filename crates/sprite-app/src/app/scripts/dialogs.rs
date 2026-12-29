@@ -4,6 +4,8 @@
 //! in a table that belongs to the dialog, so that both can go together.
 
 mod arrange;
+mod canvas;
+mod keys;
 mod running;
 mod show;
 
@@ -25,6 +27,8 @@ use super::{
     host, truth,
 };
 use crate::color_picker::ColorPicker;
+use canvas::Canvas;
+pub(super) use keys::Key;
 
 /// The numbers that scripts have for sides.
 const LEFT: i32 = 0x4_0000;
@@ -65,6 +69,8 @@ pub(in crate::app) struct Window {
     /// What gets the keys next, and whether something in it has them.
     wants_focus: Option<usize>,
     has_focus: bool,
+    /// Whether Enter was pressed, and nothing else had a use for it.
+    entered: bool,
 }
 
 /// How a dialog is shown.
@@ -118,6 +124,8 @@ struct Widget {
 struct Row {
     /// Without room for labels.
     is_whole: bool,
+    /// Whether it takes space that is left below.
+    grows: bool,
     /// Whether everything in it has the same width.
     is_even: bool,
     widgets: Vec<usize>,
@@ -154,6 +162,7 @@ enum Kind {
     Color { color: Color, picker: Box<ColorPicker> },
     Shades { colors: Vec<Color>, sorts: bool, hot: Option<usize>, held: Option<usize> },
     File(File),
+    Canvas(Box<Canvas>),
     Tabs { tabs: Vec<Tab>, chosen: usize, align: i32 },
 }
 
@@ -183,6 +192,7 @@ impl Kind {
             Self::Color { .. } => "color",
             Self::Shades { .. } => "shades",
             Self::File(_) => "file",
+            Self::Canvas(_) => "canvas",
             Self::Tabs { .. } => "tabs",
         }
     }
@@ -196,6 +206,8 @@ pub(super) struct Event {
     pub(super) window: Option<Shared>,
     pub(super) name: String,
     pub(super) facts: Facts,
+    /// If it was a key, which others may have a use for afterwards.
+    pub(super) key: Option<Key>,
 }
 
 /// What there is to know about an event, by name.
@@ -252,6 +264,7 @@ impl Window {
             shown_size: None,
             wants_focus: None,
             has_focus: false,
+            entered: false,
         }
     }
 
@@ -262,6 +275,7 @@ impl Window {
         let (kind, has_label) = (widget.kind.name(), widget.label.is_some());
         let row = Row {
             is_whole: kind == "tabs" || (kind == "separator" && !has_label),
+            grows: matches!(&widget.kind, Kind::Canvas(canvas) if canvas.grows),
             is_even: kind == "button",
             widgets: Vec::new(),
         };
@@ -323,6 +337,7 @@ impl Widget {
                 Kind::Color { .. } => "Color",
                 Kind::Shades { .. } => "Colors",
                 Kind::File(_) => "File",
+                Kind::Canvas(_) => "Canvas",
                 _ => "Text",
             },
         }
@@ -728,11 +743,17 @@ fn build(lua: &Lua, dialog: &AnyUserData, name: &str, values: &Value) -> mlua::R
             hot: None,
             held: None,
         },
-        _ => Kind::File(File::read(options)?),
+        "file" => Kind::File(File::read(options)?),
+        _ => Kind::Canvas(Box::new(Canvas::new(
+            options.whole("width")?.unwrap_or(0),
+            options.whole("height")?.unwrap_or(0),
+            options.flag("vexpand")?.unwrap_or(true),
+        ))),
     };
     let events: &[_] = match &kind {
         Kind::Slider { .. } => &["onchange", "onrelease"],
         Kind::Shades { .. } => &["onclick"],
+        Kind::Canvas(_) => &canvas::EVENTS,
         Kind::Separator(_) | Kind::Label(_) => &[],
         _ => &["onchange"],
     };
@@ -800,6 +821,7 @@ impl Kind {
             Self::Shades { colors, sorts: true, .. } => Data::Colors(colors.clone()),
             Self::Shades { colors, hot, .. } => Data::One(Fact::Color(*colors.get((*hot)?)?)),
             Self::File(file) => Data::One(Fact::Text(file.path.clone())),
+            Self::Canvas(_) => return None,
             Self::Tabs { tabs, chosen, .. } => Data::One(Fact::Text(tabs.get(*chosen)?.id.clone())),
         })
     }
@@ -848,7 +870,7 @@ fn set_data(lua: &Lua, dialog: &AnyUserData, values: &Value) -> mlua::Result<()>
         let text = text_of(&value);
         let mut changes = false;
         match &mut window.widgets[index].kind {
-            Kind::Separator(_) => {}
+            Kind::Separator(_) | Kind::Canvas(_) => {}
             Kind::Press { style: Press::Item, .. } => {}
             Kind::Press { .. } => window.select(index, truth(&value)),
             Kind::Label(old) | Kind::Entry { text: old, .. } => *old = text.map_or(std::mem::take(old), cut),
@@ -888,7 +910,7 @@ fn tell_change(dialog: &AnyUserData, index: usize) -> mlua::Result<()> {
             _ => Vec::new(),
         }
     };
-    let event = Event { owner: dialog.clone(), window: Some(window), name: format!("{index}.onchange"), facts };
+    let event = Event { owner: dialog.clone(), window: Some(window), name: format!("{index}.onchange"), facts, key: None };
     host::with(|app| {
         app.scripts.events.push_back(event);
         Ok(())
@@ -933,6 +955,7 @@ fn modify(lua: &Lua, dialog: &AnyUserData, values: &Value) -> mlua::Result<()> {
     let (list, option) = (options.texts("options")?, options.text("option")?);
     let (color, colors) = (options.color("color", lua)?, options.colors("colors", lua)?);
     let file = options.text("filename")?;
+    let cursor = options.whole("mouseCursor")?.or(options.whole("mousecursor")?);
 
     let mut changes = false;
     {
@@ -967,8 +990,10 @@ fn modify(lua: &Lua, dialog: &AnyUserData, values: &Value) -> mlua::Result<()> {
         changes |= option.is_some_and(|option| widget.kind.choose(&option));
         changes |= color.is_some_and(|color| widget.kind.set_color(color));
         changes |= file.is_some_and(|file| widget.kind.set_file(file));
-        if let (Kind::Shades { colors: old, .. }, Some(colors)) = (&mut widget.kind, colors) {
-            *old = colors;
+        match (&mut widget.kind, colors, cursor) {
+            (Kind::Shades { colors: old, .. }, Some(colors), _) => *old = colors,
+            (Kind::Canvas(canvas), _, Some(cursor)) => canvas.cursor = cursor,
+            _ => {}
         }
         if let Some(selected) = selected {
             window.select(index, selected);
@@ -1038,6 +1063,7 @@ fn show(lua: &Lua, dialog: &AnyUserData, values: &Value, is_menu: bool) -> mlua:
         let place = |suits: &dyn Fn(&&Widget) -> bool| window.widgets.iter().position(|widget| suits(&widget));
         let focus = place(&takes_keys).or_else(|| if is_modal && !is_menu { place(&is_typed) } else { None });
         window.wants_focus = focus;
+        window.entered = false;
         window.open = Some(Opened { is_modal, is_menu, moves_canvas });
         drop(window);
         // It comes to the front if it is open already.
@@ -1102,7 +1128,7 @@ impl UserData for DialogRef {
         });
         for name in [
             "button", "check", "menuItem", "radio", "tab", "endtabs", "separator", "label", "entry", "number", "slider",
-            "combobox", "color", "shades", "file",
+            "combobox", "color", "shades", "file", "canvas",
         ] {
             methods.add_function(name, move |lua, (dialog, options): (AnyUserData, Value)| {
                 build(lua, &dialog, name, &options)?;
@@ -1152,6 +1178,13 @@ pub(super) fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
     host.set("show", lua.create_function(|lua, (dialog, options): (AnyUserData, Value)| show(lua, &dialog, &options, false))?)?;
     host.set("show_menu", lua.create_function(|lua, (dialog, options): (AnyUserData, Value)| show(lua, &dialog, &options, true))?)?;
     host.set("is_stopping", lua.create_function(|_, ()| host::with(|app| Ok(app.scripts.signals.stop.get())))?)?;
+    host.set("pass_key", lua.create_function(|_, key: mlua::UserDataRef<Key>| {
+        host::with(|app| {
+            app.pass_script_key(&key);
+            Ok(())
+        })
+    })?)?;
+    canvas::install(lua, host)?;
     lua.load(include_str!("dialogs.lua")).set_name("=prelude").call::<()>(host)?;
     running::keep(lua, host)?;
     lua.globals().set("Dialog", lua.create_function(|lua, options: Value| {

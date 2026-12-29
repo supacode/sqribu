@@ -674,6 +674,11 @@ more in them than fits into the window scroll. If a function of a dialog fails, 
 shows a text for a moment, and `app.theme` has the colors of the interface and a few sizes, for
 dialogs that fit in.
 
+A `canvas` in a dialog is drawn by the script itself, with rectangles, lines, curves, texts and
+pictures. It is only drawn when the script asks for that with `repaint()`, and when its size or
+the colors of the interface change. It can follow the pointer, the wheel and the keyboard; keys
+that it does not keep for itself are shortcuts of the app as usual.
+
 ## Command line
 
 ```sh

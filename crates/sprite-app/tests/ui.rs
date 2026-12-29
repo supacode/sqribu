@@ -9263,19 +9263,109 @@ fn script_dialogs_with_tabs() {
 }
 
 #[test]
+fn scripts_draw_on_a_canvas() {
+    let mut harness = harness();
+    run_lua(
+        &mut harness,
+        "paints, keys, moves = 0, {}, 0
+         mark = Point(10, 10)
+         dlg = Dialog('Painting')
+         dlg:canvas{ id='c', width=300, height=200,
+             onpaint=function(ev)
+               local gc = ev.context
+               paints = paints + 1
+               gc.color = Color(255, 0, 0)
+               gc:fillRect(Rectangle(0, 0, 100, 50))
+               gc.antialias = true
+               gc.color = app.theme.color.text
+               gc.strokeWidth = 3
+               gc:beginPath() gc:roundedRect(Rectangle(20, 70, 120, 60), 12) gc:stroke()
+               gc:beginPath() gc:moveTo(170, 130) gc:cubicTo(200, 20, 240, 200, 290, 60) gc:stroke()
+               gc.color = Color{ r=13, g=110, b=253, a=128 }
+               gc:beginPath() gc:oval(Rectangle(80, 20, 90, 90)) gc:fill()
+               gc.color = app.theme.color.text
+               local size = gc:measureText('Hello there')
+               gc:fillText('Hello there', gc.width - size.width - 8, 8)
+               gc:drawThemeRect('button_normal', Rectangle(20, 150, 80, 28))
+               gc:drawThemeRect('sunken_focused', Rectangle(110, 150, 80, 28))
+               gc.color = Color(0, 255, 0)
+               gc:fillRect(mark.x, mark.y, 10, 10)
+             end,
+             onmousedown=function(ev) mark = Point(ev.x, ev.y) button = ev.button dlg:repaint() end,
+             onmousemove=function(ev) moves = moves + 1 end,
+             onwheel=function(ev) wheel = ev.deltaY end,
+             onkeydown=function(ev) keys[#keys + 1] = ev.code .. '=' .. ev.key if ev.code == 'KeyE' then ev:stopPropagation() end end }
+         dlg:label{ id='out', text='-' }:button{ text='OK' }
+         dlg:show{ wait=false }",
+    );
+    let canvas = harness.get_by_role_and_label(Role::Canvas, "c").rect();
+    assert_eq!(canvas.size(), Vec2::new(300.0, 200.0));
+    let spot = |x: f32, y: f32| canvas.min + Vec2::new(x, y);
+    let (red, green) = ([255, 0, 0], [0, 255, 0]);
+    assert_eq!(colors_at(&mut harness, &[spot(50.0, 5.0), spot(15.0, 15.0)]), [red, green]);
+    picture_of_dialog(&mut harness, "script-canvas");
+    // It is drawn again in the other colors, but not for nothing.
+    let ground = colors_at(&mut harness, &[spot(5.0, 195.0)]);
+    menu(&mut harness, "View", "Light Mode");
+    harness.run();
+    let light = colors_at(&mut harness, &[spot(5.0, 195.0), spot(-5.0, 195.0)]);
+    assert!(light[0] != ground[0] && light[0] == light[1]);
+    for _ in 0..5 {
+        harness.run();
+    }
+    button(&mut harness, spot(40.0, 30.0), true);
+    button(&mut harness, spot(40.0, 30.0), false);
+    // The pointer would be in the way.
+    harness.event(Event::PointerMoved(spot(150.0, 190.0)));
+    harness.run();
+    assert_eq!(colors_at(&mut harness, &[spot(15.0, 15.0), spot(45.0, 35.0)]), [red, green]);
+    harness.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Line,
+        delta: Vec2::new(0.0, -1.0),
+        source: MouseWheelSource::Unknown,
+        phase: TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run();
+    // What it does not keep for itself goes on to the app.
+    press(&mut harness, Modifiers::NONE, Key::E);
+    harness.run();
+    assert_eq!(app(&harness).tool(), Tool::Pencil);
+    press(&mut harness, Modifiers::NONE, Key::B);
+    press(&mut harness, Modifiers::NONE, Key::G);
+    harness.run();
+    assert_eq!(app(&harness).tool(), Tool::Fill);
+    let drawn = if std::env::var_os("SPRITE_SCREENSHOTS").is_some() { 5 } else { 3 };
+    run_lua(
+        &mut harness,
+        &format!(
+            "assert(paints == {drawn}, paints) assert(button == 1 and wheel == 1 and moves > 0)
+             assert(table.concat(keys, ' ') == 'KeyE=e KeyB=b KeyG=g', table.concat(keys, ' '))
+             dlg:modify{{ id='out', text='as expected' }}"
+        ),
+    );
+    harness.get_by_label("as expected");
+    assert!(!app(&harness).document().is_modified());
+}
+
+#[test]
 fn problems_in_script_dialogs_are_said_once() {
     let mut harness = harness();
     let count = |harness: &Harness<'_, Option<App>>| harness.query_all_by_label_contains("did not work").count();
     run_lua(
         &mut harness,
         "dlg = Dialog('Broken')
-         dlg:entry{ id='e', label='Text:', onchange=function(ev) error('works badly') end }
+         dlg:canvas{ id='c', width=100, height=50, onpaint=function(ev) error('paints badly') end,
+                     onmousemove=function() dlg:repaint() end }
          dlg:show{ wait=false }",
     );
-    type_into(&mut harness, Role::TextInput, "Text:", "a");
     assert_eq!(count(&harness), 1);
     click(&mut harness, "OK");
-    type_into(&mut harness, Role::TextInput, "Text:", "b");
+    let canvas = harness.get_by_role_and_label(Role::Canvas, "c").rect();
+    for x in 0..5 {
+        harness.event(Event::PointerMoved(canvas.min + Vec2::new(10.0 + x as f32, 10.0)));
+        harness.run();
+    }
     assert_eq!(count(&harness), 0);
     run_lua(&mut harness, "dlg:close()");
     assert!(harness.query_by_label("Broken").is_none());
@@ -9333,7 +9423,7 @@ fn odd_script_dialogs_do_no_harm() {
     run_lua(
         &mut harness,
         "local huge, nan = math.huge, 0 / 0
-         local names = { 'label', 'entry', 'number', 'slider', 'combobox', 'color', 'shades', 'file', 'check',
+         local names = { 'label', 'entry', 'number', 'slider', 'combobox', 'color', 'shades', 'file', 'canvas', 'check',
                          'radio', 'button', 'separator', 'menuItem', 'tab', 'newrow', 'samerow', 'endtabs' }
          local values = { nan, huge, -huge, math.mininteger, math.maxinteger, '', '\\0 \\n x', {}, true, print }
          local keys = { 'id', 'label', 'text', 'min', 'max', 'value', 'decimals', 'options', 'option', 'color', 'colors',

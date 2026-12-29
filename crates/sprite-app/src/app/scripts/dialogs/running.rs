@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mlua::{IntoLuaMulti, Lua, MultiValue, Table};
+use mlua::{IntoLuaMulti, Lua, MultiValue, Table, Value};
 
 use super::{Event, Facts, Open, Shared, show::Told};
 use crate::app::{App, scripts::{Request, Scripts}};
@@ -41,23 +41,33 @@ impl App {
         if let Some(index) = windows.iter().position(|open| Rc::ptr_eq(&open.window, window)) {
             let owner = windows.remove(index).owner;
             let name = "onclose".to_owned();
-            self.scripts.events.push_back(Event { owner, window: None, name, facts: Vec::new() });
+            self.scripts.events.push_back(Event { owner, window: None, name, facts: Vec::new(), key: None });
         }
         self.ctx.request_repaint();
     }
 
     /// Has the script know what happened in a dialog.
     pub(in crate::app) fn tell_scripts(&mut self, open: &Open, told: Told) {
-        let mut tell = |name: String, facts: Facts| {
+        let mut tell = |name: String, facts: Facts, key| {
+            // Only the last place matters if the script can't keep up.
+            if let Some(last) = self.scripts.events.back_mut().filter(|last| name.ends_with(".onmousemove") && last.name == name)
+                && last.owner == open.owner
+            {
+                last.facts = facts;
+                return;
+            }
             // What closes it still counts.
             let (owner, window) = (open.owner.clone(), (!told.closes).then(|| Rc::clone(&open.window)));
-            self.scripts.events.push_back(Event { owner, window, name, facts });
+            self.scripts.events.push_back(Event { owner, window, name, facts, key });
         };
         if told.resizes {
-            tell("onresize".to_owned(), Vec::new());
+            tell("onresize".to_owned(), Vec::new(), None);
         }
-        for (name, facts) in told.events {
-            tell(name, facts);
+        if told.paints {
+            tell("paint".to_owned(), Vec::new(), None);
+        }
+        for (name, facts, key) in told.events {
+            tell(name, facts, key);
         }
         if told.closes {
             self.close_script_window(&open.window);
@@ -79,7 +89,8 @@ impl App {
                 for (name, fact) in event.facts {
                     facts.raw_set(name, fact)?;
                 }
-                Ok((lua.named_registry_value(DISPATCH)?, (event.owner, event.name, facts).into_lua_multi(lua)?))
+                let key = event.key.map_or(Ok(Value::Nil), |key| lua.create_userdata(key).map(Value::UserData))?;
+                Ok((lua.named_registry_value(DISPATCH)?, (event.owner, event.name, facts, key).into_lua_multi(lua)?))
             };
             match self.scripts.lua().and_then(|lua| given(&lua)) {
                 Ok((function, given)) => self.run_function("Script", function, given),
