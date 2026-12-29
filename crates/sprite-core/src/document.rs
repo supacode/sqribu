@@ -1064,6 +1064,8 @@ impl Document {
             direction: Default::default(),
             repeat: 0,
             color: LABEL_COLORS[tags.len() % LABEL_COLORS.len()],
+            text: String::new(),
+            properties: Default::default(),
         }
     }
 
@@ -1103,6 +1105,8 @@ impl Document {
                 slices.iter().any(|s| s.name == name)
             }),
             color: LABEL_COLORS[index % LABEL_COLORS.len()],
+            text: String::new(),
+            properties: Default::default(),
             keys: vec![SliceKey {
                 frame: 0,
                 bounds,
@@ -1198,9 +1202,7 @@ impl Document {
                 if linked {
                     cels.insert_link(state.frame, from);
                 } else if copy {
-                    cels.insert(state.frame, Arc::clone(&cels[from]), cels.opacity(from));
-                    cels.set_z_index(state.frame, cels.z_index(from));
-                    cels.set_area(state.frame, cels.area(from));
+                    cels.insert_copy(state.frame, from);
                 } else {
                     cels.insert(state.frame, cels::blank_like(&cels[from]), 255);
                 }

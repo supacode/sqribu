@@ -5,7 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use crate::{Area, CanvasError, Document, Image, MAX_FRAMES, Sprite, document::Merge};
+use crate::{Area, CanvasError, Document, Image, MAX_FRAMES, Sprite, UserData, document::Merge};
 
 #[derive(Clone, Debug)]
 struct Cel {
@@ -13,6 +13,13 @@ struct Cel {
     opacity: u8,
     /// Where it is, on reference layers.
     area: Area,
+    user_data: UserData,
+}
+
+impl Cel {
+    fn new(image: Arc<Image>, opacity: u8) -> Self {
+        Self { image, opacity, area: Area::default(), user_data: UserData::default() }
+    }
 }
 
 /// What a frame has of its own, also if its cel is linked.
@@ -36,13 +43,8 @@ pub(crate) struct Cels {
 impl Cels {
     /// The same image on every frame, but not linked.
     pub(crate) fn new(image: Arc<Image>, count: usize) -> Self {
-        let cel = Cel {
-            image,
-            opacity: 255,
-            area: Area::default(),
-        };
         Self {
-            cels: vec![cel; count],
+            cels: vec![Cel::new(image, 255); count],
             frames: (0..count).map(|cel| Place { cel, z_index: 0 }).collect(),
         }
     }
@@ -67,6 +69,14 @@ impl Cels {
 
     pub(crate) fn set_area(&mut self, frame: usize, area: Area) {
         self.cels[self.frames[frame].cel].area = area;
+    }
+
+    pub(crate) fn user_data(&self, frame: usize) -> &UserData {
+        &self.cels[self.frames[frame].cel].user_data
+    }
+
+    pub(crate) fn user_data_mut(&mut self, frame: usize) -> &mut UserData {
+        &mut self.cels[self.frames[frame].cel].user_data
     }
 
     pub(crate) fn z_index(&self, frame: usize) -> i16 {
@@ -104,7 +114,10 @@ impl Cels {
 
     /// Gives a frame another cel of its own.
     pub(crate) fn set(&mut self, frame: usize, image: Arc<Image>, opacity: u8) {
-        let cel = Cel { image, opacity, area: Area::default() };
+        self.replace(frame, Cel::new(image, opacity));
+    }
+
+    fn replace(&mut self, frame: usize, cel: Cel) {
         if self.is_linked(frame) {
             self.frames[frame].cel = self.cels.len();
             self.cels.push(cel);
@@ -116,9 +129,7 @@ impl Cels {
 
     /// Gives a frame a cel of its own that is like the one of `source`.
     fn set_copy(&mut self, frame: usize, source: usize) {
-        let area = self.area(source);
-        self.set(frame, Arc::clone(&self[source]), self.opacity(source));
-        self.set_area(frame, area);
+        self.replace(frame, self.cels[self.frames[source].cel].clone());
     }
 
     /// Has a frame look just like `source`, with the same cel.
@@ -140,7 +151,14 @@ impl Cels {
             z_index: 0,
         };
         self.frames.insert(frame, place);
-        self.cels.push(Cel { image, opacity, area: Area::default() });
+        self.cels.push(Cel::new(image, opacity));
+    }
+
+    /// Inserts a frame with a cel of its own that is like the one of `source`.
+    pub(crate) fn insert_copy(&mut self, frame: usize, source: usize) {
+        let Place { cel, z_index } = self.frames[source];
+        self.frames.insert(frame, Place { cel: self.cels.len(), z_index });
+        self.cels.push(self.cels[cel].clone());
     }
 
     /// Inserts a frame linked to `source`.
@@ -176,11 +194,7 @@ impl Cels {
             cel: self.cels.len(),
             z_index: 0,
         };
-        self.cels.push(Cel {
-            image: blank,
-            opacity: 255,
-            area: Area::default(),
-        });
+        self.cels.push(Cel::new(blank, 255));
     }
 
     /// Puts some frames of `source` here, from the frame `to` on. They stay
@@ -241,7 +255,7 @@ impl IndexMut<usize> for Cels {
     }
 }
 
-/// Whether both look the same with the same links.
+/// Whether both have the same on every frame, with the same links.
 impl PartialEq for Cels {
     fn eq(&self, other: &Self) -> bool {
         self.frames.len() == other.frames.len()
@@ -251,6 +265,7 @@ impl PartialEq for Cels {
                     && self.opacity(frame) == other.opacity(frame)
                     && self.z_index(frame) == other.z_index(frame)
                     && self.area(frame) == other.area(frame)
+                    && self.user_data(frame) == other.user_data(frame)
                     && self[frame] == other[frame]
             })
     }

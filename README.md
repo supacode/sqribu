@@ -13,7 +13,7 @@ opened, and saved as long as they have one layer and one frame. Any frame, or al
 of them as a sprite sheet, can be exported as PNG.
 
 Files using features Sprite does not have yet (grayscale color, custom properties
-on anything but layers, and so on) open as a copy, which protects the original.
+of tilesets or the sprite, and so on) open as a copy, which protects the original.
 
 File → Open Recent has the last files and folders.
 
@@ -70,6 +70,10 @@ Reloading is an undo step, so nothing that was drawn is lost.
   timeline, a text, which shows when you point at the layer, and custom properties:
   named values for games and scripts that read the file. Layers without a color show that
   of their group. With several layers selected, only what you change goes to all of them.
+- **Cels, tags and slices** can have a color, a text and custom properties as well: "Cel
+  Properties…" and "Slice Properties…" are in their right-click menus, and for tags it is all
+  in the dialog that a click on one opens. Linked cels share theirs. The data of exported
+  sprite sheets has all of that, too.
 - **Layer IDs**: "Unique Layer IDs" in the Sprite menu gives every layer an ID that stays
   the same when it is renamed or moved, for programs that read the file. The layer
   properties show it. Copies of layers get their own.
@@ -332,7 +336,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Export animated GIF               | Cmd Alt E                                 |
 | All shortcuts                     | Cmd / or F1                               |
 
-With the slice tool, F2, Cmd J and Delete are for the selected slice. The arrow
+With the slice tool, F2, Shift F2, Cmd J and Delete are for the selected slice. The arrow
 keys move the selection only with the tools that select, and Shift H and
 Shift V flip the tile to place while placing tiles with another tool.
 

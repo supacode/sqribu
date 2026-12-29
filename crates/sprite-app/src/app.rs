@@ -87,7 +87,7 @@ use spray::SpraySettings;
 use stabilizer::Stabilizer;
 use symmetry::Axis;
 use system_menu::SystemMenu;
-use user_data::UserDataDialog;
+use user_data::{Notes, UserDataDialog};
 
 const GAP: f32 = theme::GAP;
 /// How wide the field for the angle of the brush is.
@@ -292,8 +292,9 @@ enum Dialog {
     Tag {
         index: Option<usize>,
         tag: Tag,
+        notes: Box<Notes>,
     },
-    /// The color, text and custom properties of layers.
+    /// The color, text and custom properties of layers, cels or a slice.
     UserData(Box<UserDataDialog>),
     Unsaved(Pending),
     /// The showing sprite's file was changed by something else.
@@ -1983,6 +1984,7 @@ impl App {
                 let by = if command == Command::CelForward { 1 } else { -1 };
                 self.project.doc.shift_cel_order(&cels, by);
             }
+            Command::CelProperties => self.edit_cel_user_data(),
             Command::ResetCelOrder => {
                 let cels = self.selected_cels();
                 self.project.doc.reset_cel_order(&cels);
@@ -2002,6 +2004,7 @@ impl App {
             Command::TogglePivot => self.toggle_pivot(),
             Command::ChangeSliceFromHere => self.change_slice_from_here(),
             Command::ExportSlice => self.export_slice(),
+            Command::SliceProperties => self.edit_slice_user_data(),
             Command::DeleteSlice => self.delete_slice(),
             Command::FlipTileX => self.project.tile.flip_x ^= true,
             Command::FlipTileY => self.project.tile.flip_y ^= true,
@@ -2193,7 +2196,7 @@ impl App {
         let modal = modal.show(ctx, |ui| {
                 let wide = matches!(dialog, Dialog::Shortcuts | Dialog::Sheet(_));
                 let list = matches!(dialog, Dialog::Palette(_));
-                let data = matches!(dialog, Dialog::UserData(_));
+                let data = matches!(dialog, Dialog::UserData(_) | Dialog::Tag { .. });
                 let width = if data { user_data::WIDTH } else { 300.0 };
                 ui.set_width(if wide { 640.0 } else if list { 440.0 } else { width });
                 match &mut dialog {
@@ -2214,7 +2217,7 @@ impl App {
                         width,
                         height,
                     } => self.tilemap_dialog(ui, *convert, tileset, width, height),
-                    Dialog::Tag { index, tag } => self.tag_dialog(ui, *index, tag),
+                    Dialog::Tag { index, tag, notes } => self.tag_dialog(ui, *index, tag, notes),
                     Dialog::UserData(data) => self.user_data_dialog(ui, data),
                     Dialog::Unsaved(pending) => self.unsaved_dialog(ui, *pending),
                     Dialog::Outside(about) => self.outside_dialog(ui, *about),

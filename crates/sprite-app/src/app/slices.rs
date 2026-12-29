@@ -290,8 +290,9 @@ impl App {
                 ui.visuals_mut().selection.bg_fill = theme::colors().raised;
                 ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
                     for index in 0..self.project.doc.sprite().slices().len() {
-                        let name = &self.project.doc.sprite().slices()[index].name;
-                        let button = egui::Button::selectable(selected == Some(index), name)
+                        let slice = &self.project.doc.sprite().slices()[index];
+                        let text = slice.text.clone();
+                        let button = egui::Button::selectable(selected == Some(index), &slice.name)
                             .truncate()
                             .min_size(vec2(0.0, 28.0));
                         let response = ui.add(button);
@@ -299,6 +300,9 @@ impl App {
                             self.project.slice = Some(index);
                         }
                         self.context_menu(&response, Self::slice_menu);
+                        if !text.is_empty() {
+                            response.on_hover_text(text);
+                        }
                     }
                 });
             });

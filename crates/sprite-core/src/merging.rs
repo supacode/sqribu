@@ -100,6 +100,11 @@ impl Sprite {
                 cels.link(frame, *same);
             } else {
                 cels.set(frame, Arc::new(self.merged(frame, &shown)), 255);
+                // That of the lowest one that has any.
+                let mut data = shown.iter().map(|layer| self.layers[*layer].cels.user_data(frame));
+                if let Some(data) = data.find(|data| !data.is_empty()) {
+                    cels.user_data_mut(frame).clone_from(data);
+                }
                 known.insert(look, frame);
             }
             cels.set_z_index(frame, z_index);
@@ -299,6 +304,8 @@ impl Document {
             new.cels = sprite.part(&sprite.outermost(layers)).merged_cels(wanted);
         }
         new.cels.iter_mut().for_each(|cel| *cel = Arc::new(only_selected(cel, &selection)));
+        // Only pixels are selected, not what is noted about the cel.
+        (0..sprite.frames.len()).for_each(|frame| *new.cels.user_data_mut(frame) = Default::default());
         if new.cels.iter().all(|cel| cel.is_blank()) {
             return;
         }

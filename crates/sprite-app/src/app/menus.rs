@@ -566,6 +566,8 @@ impl App {
         item(menu, Command::CelForward, "Bring Cels Forward");
         item(menu, Command::CelBackward, "Send Cels Backward");
         self.item(menu, Command::ResetCelOrder);
+        menu.separator();
+        self.item(menu, Command::CelProperties);
     }
 
     /// For the space next to the frames, too.
@@ -614,6 +616,7 @@ impl App {
         let key = self.slice_key();
         self.item(menu, Command::RenameSlice);
         self.item(menu, Command::DuplicateSlice);
+        self.item(menu, Command::SliceProperties);
         menu.separator();
         let nine = key.is_some_and(|key| key.center.is_some());
         let label = if nine { "Remove 9-Slice" } else { "Add 9-Slice" };

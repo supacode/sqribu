@@ -340,10 +340,12 @@ impl App {
             let (active_layer, active_frame) = self.active_cel();
             let linked = layer.is_linked(frame);
             let same = linked && index == active_layer && layer.are_linked(frame, active_frame);
-            let own = layer.user_data.color.map(color32);
-            let color = if same { theme::ACCENT_HOVER } else { own.unwrap_or(colors.text) };
+            let label = layer.cel_user_data(frame).color.map(color32);
+            let own = label.or(layer.user_data.color.map(color32));
+            // The bars show links as well, so its own color can stay.
+            let color = if same && label.is_none() { theme::ACCENT_HOVER } else { own.unwrap_or(colors.text) };
             if layer.cel(frame).is_blank() {
-                painter.circle(center, 2.0, colors.panel, Stroke::new(1.0, colors.muted));
+                painter.circle(center, 2.0, colors.panel, Stroke::new(1.0, label.unwrap_or(colors.muted)));
             } else {
                 // Fainter ones are fainter here too, but never gone.
                 let strength = 0.35 + 0.65 * f32::from(layer.cel_opacity(frame)) / 255.0;
@@ -405,6 +407,10 @@ impl App {
             let count = z_index.unsigned_abs();
             let layers = if count == 1 { "layer" } else { "layers" };
             notes.push(format!("Moved {count} {layers} further {place}"));
+        }
+        let text = &layer.cel_user_data(frame).text;
+        if !text.is_empty() {
+            notes.push(text.clone());
         }
         if !layer.is_group() && !notes.is_empty() && self.reorder.is_none() {
             response.on_hover_text(notes.join("\n"));

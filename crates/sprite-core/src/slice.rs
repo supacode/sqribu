@@ -1,4 +1,4 @@
-use crate::Color;
+use crate::{Color, Properties, UserData};
 
 /// Furthest a slice may reach from the sprite's corner, so sums cannot overflow.
 pub(crate) const MAX_EXTENT: i32 = 1 << 20;
@@ -71,11 +71,25 @@ pub struct SliceKey {
 pub struct Slice {
     pub name: String,
     pub color: Color,
+    /// For whatever reads the file, like the properties.
+    pub text: String,
+    pub properties: Properties,
     /// Sorted by frame. Never empty.
     pub(crate) keys: Vec<SliceKey>,
 }
 
 impl Slice {
+    /// The color, text and properties. There always is a color.
+    pub fn user_data(&self) -> UserData {
+        UserData { color: Some(self.color), text: self.text.clone(), properties: self.properties.clone() }
+    }
+
+    /// Without a color, it keeps the one it has.
+    pub fn set_user_data(&mut self, data: UserData) {
+        self.color = data.color.unwrap_or(self.color);
+        (self.text, self.properties) = (data.text, data.properties);
+    }
+
     pub fn keys(&self) -> &[SliceKey] {
         &self.keys
     }
@@ -154,6 +168,8 @@ mod tests {
         Slice {
             name: String::new(),
             color: [0; 4],
+            text: String::new(),
+            properties: Properties::new(),
             keys: frames.iter().map(key).collect(),
         }
     }

@@ -74,6 +74,11 @@ impl Layer {
         self.cels.z_index(frame)
     }
 
+    /// The color, text and properties of a cel. Linked ones share them.
+    pub fn cel_user_data(&self, frame: usize) -> &UserData {
+        self.cels.user_data(frame)
+    }
+
     /// Whether another frame has the same cel.
     pub fn is_linked(&self, frame: usize) -> bool {
         self.cels.is_linked(frame)
@@ -207,6 +212,7 @@ impl Sprite {
             && layer.opacity == 255
             && layer.cel_opacity(0) == 255
             && layer.z_index(0) == 0
+            && layer.cel_user_data(0).is_empty()
             && layer.blend == BlendMode::Normal
             && !self.layer_ids
             && !self.is_indexed()

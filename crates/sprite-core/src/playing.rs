@@ -158,6 +158,8 @@ mod tests {
                 direction: *direction,
                 repeat: *repeat,
                 color: [0; 4],
+                text: String::new(),
+                properties: Vec::new(),
             });
         }
         doc.sprite().clone()
