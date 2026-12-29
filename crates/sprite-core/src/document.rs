@@ -1,12 +1,12 @@
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::BTreeMap,
     sync::Arc,
 };
 
 use crate::{
     BlendMode, Bounds, Brush, CelRange, Color, Conversion, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
-    MAX_TILES, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Symmetry, Tile, UserData, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, picture::{ImageBrush, Painting}, cels::{self, Cels}, floating::{Floating, Opaque}, layers::Solo, placement::Enlarged, shape, symmetry::Mirror,
+    Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, Tag,
+    Symmetry, UserData, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, picture::{ImageBrush, Painting}, tile_drawing::{TileBase, TilesetMode}, cels::{self, Cels}, floating::{Floating, Opaque}, layers::Solo, placement::Enlarged, shape, symmetry::Mirror,
 };
 
 struct PixelChange {
@@ -30,15 +30,6 @@ pub(crate) struct State {
     pub(crate) looped: Option<(usize, usize)>,
 }
 
-/// Where drawing on a tile ends up.
-struct TileSpot {
-    tile: Tile,
-    /// Index in the tilemap.
-    cell: usize,
-    /// Index in the tile.
-    pixel: usize,
-}
-
 impl State {
     /// The tileset to draw into, unless `tiles` are being placed.
     fn drawn_tileset(&self, tiles: bool) -> Option<usize> {
@@ -54,11 +45,12 @@ impl State {
         }
     }
 
-    /// Draws without checking whether that is allowed, and without history.
-    pub(crate) fn put(&mut self, tiles: bool, x: i32, y: i32, after: Pixel) {
-        if let Some(tileset) = self.drawn_tileset(tiles) {
-            if let Some(spot) = self.tile_spot(tileset, x, y, after) {
-                self.put_into_tile(tileset, spot, after);
+    /// Draws without checking whether that is allowed, and without history. On a
+    /// tilemap it is about pixels if there is a `base`.
+    pub(crate) fn put(&mut self, base: Option<&TileBase>, x: i32, y: i32, after: Pixel) {
+        if let Some(base) = base {
+            if let Some(spot) = self.tile_spot(base.mode, base.count(), (x, y), after) {
+                self.put_into_tile(&spot, after);
             }
             return;
         }
@@ -66,44 +58,6 @@ impl State {
         if let Some(index) = cel.index(x, y).filter(|i| cel.pixels()[*i] != after) {
             Arc::make_mut(cel).replace(index, after);
         }
-    }
-
-    /// `None` if drawing there would not change anything, or is not possible.
-    fn tile_spot(&self, tileset: usize, x: i32, y: i32, after: Pixel) -> Option<TileSpot> {
-        let Self {
-            sprite,
-            layer,
-            frame,
-            ..
-        } = self;
-        let before = sprite.pixel_at(*layer, *frame, x, y)?;
-        let tile = sprite.tile_at(*layer, *frame, x, y)?;
-        let set = &sprite.tilesets[tileset];
-        if before == after || (tile == Tile::EMPTY && set.tiles.len() >= MAX_TILES) {
-            return None;
-        }
-        let (width, height) = (set.tile_width, set.tile_height);
-        let (x, y) = (x as u32, y as u32);
-        let cell = (y / height * set.grid_size(sprite.width, 0).0 + x / width) as usize;
-        // Diagonally flipped tiles that are not square have dead corners.
-        let pixel = set.locate(tile, x % width, y % height)?;
-        Some(TileSpot { tile, cell, pixel })
-    }
-
-    fn put_into_tile(&mut self, tileset: usize, spot: TileSpot, after: Pixel) {
-        let set = &mut self.sprite.tilesets[tileset];
-        let mut target = usize::from(spot.tile.index);
-        if spot.tile == Tile::EMPTY {
-            target = set.tiles.len();
-            set.tiles.push(Arc::new(Image::new(set.tile_width, set.tile_height)));
-            let new = Tile {
-                index: target as u16,
-                ..Tile::EMPTY
-            };
-            let cel = &mut self.sprite.layers[self.layer].cels[self.frame];
-            Arc::make_mut(cel).replace(spot.cell, new.to_pixel());
-        }
-        Arc::make_mut(&mut set.tiles[target]).replace(spot.pixel, after);
     }
 }
 
@@ -190,8 +144,9 @@ pub struct Document {
     tiled: Tiled,
     /// Whether the changes of the stroke are a sketch.
     pub(crate) sketching: bool,
-    /// Size of the tileset before the current stroke started adding to it.
-    pub(crate) old_tiles: usize,
+    pub(crate) tileset_mode: TilesetMode,
+    /// How the tileset was before the current stroke.
+    pub(crate) tile_base: Option<Arc<TileBase>>,
     undo: Vec<Edit>,
     redo: Vec<Edit>,
     /// The end of a pixel-perfect stroke, until the next commit.
@@ -246,7 +201,8 @@ impl Document {
             symmetry: Symmetry::default(),
             tiled: Tiled::default(),
             sketching: false,
-            old_tiles: 0,
+            tileset_mode: TilesetMode::default(),
+            tile_base: None,
             undo: Vec::new(),
             redo: Vec::new(),
             tip: None,
@@ -563,6 +519,7 @@ impl Document {
     pub(crate) fn undo_merged(&mut self) {
         self.merge = None;
         self.trailing = None;
+        self.tile_base = None;
         self.enlarged = None;
         if let Some(edit) = self.undo.pop() {
             self.apply(edit, true);
@@ -786,9 +743,8 @@ impl Document {
         if !self.can_draw() || !self.is_selected(x, y) {
             return false;
         }
-        let tileset = self.active_tileset();
-        if let Some(tileset) = tileset.filter(|_| !self.tile_mode) {
-            return self.keep_inking(|doc| doc.write_into_tile(tileset, x, y, after));
+        if self.active_tileset().is_some() && !self.tile_mode {
+            return self.keep_inking(|doc| doc.write_into_tile(x, y, after));
         }
         let after = match self.sprite().is_background(self.active_layer()) {
             true => self.sprite().pixel_over(self.background, after, 255),
@@ -833,59 +789,6 @@ impl Document {
         };
         let region = &mut self.changes.region;
         *region = Some(region.map_or(changed, |r| r.union(changed)));
-    }
-
-    fn write_into_tile(&mut self, tileset: usize, x: i32, y: i32, after: Pixel) -> bool {
-        let Some(spot) = self.state.tile_spot(tileset, x, y, after) else {
-            return false;
-        };
-        if self.merge != Some(Merge::Tiles) {
-            self.commit();
-            self.old_tiles = self.state.sprite.tilesets[tileset].tiles.len();
-        }
-        self.edit(Some(Merge::Tiles), |state| {
-            state.put_into_tile(tileset, spot, after);
-        });
-        true
-    }
-
-    /// After a stroke, replaces the tiles it added by equal ones if possible.
-    fn merge_new_tiles(&mut self) {
-        let State {
-            sprite,
-            layer,
-            frame,
-            ..
-        } = &mut self.state;
-        let Some(tileset) = sprite.layers[*layer].tileset() else {
-            return;
-        };
-        let tiles = &mut sprite.tilesets[tileset].tiles;
-        if tiles.len() <= self.old_tiles {
-            return;
-        }
-        let added = tiles.split_off(self.old_tiles);
-        let mut known: HashMap<Arc<Image>, usize> = HashMap::new();
-        for (index, tile) in tiles.iter().enumerate() {
-            known.entry(Arc::clone(tile)).or_insert(index);
-        }
-        let mut moved = Vec::with_capacity(added.len());
-        for tile in added {
-            let index = *known.entry(tile).or_insert_with_key(|tile| {
-                tiles.push(Arc::clone(tile));
-                tiles.len() - 1
-            });
-            moved.push(index as u16);
-        }
-        // Only the cel being drawn on can have them.
-        let cel = &mut sprite.layers[*layer].cels[*frame];
-        *cel = Arc::new(cel.map(|pixel| {
-            let mut tile = Tile::from_pixel(pixel);
-            if let Some(new) = usize::from(tile.index).checked_sub(self.old_tiles) {
-                tile.index = moved[new];
-            }
-            tile.to_pixel()
-        }));
     }
 
     // Layers.
@@ -950,9 +853,11 @@ impl Document {
         if self.can_clear() && self.state.selection.is_some() {
             self.clear_selected(false);
         } else if self.can_clear() {
-            self.edit(None, |state| {
+            self.tile_base = self.current_tile_base();
+            self.edit(Some(Merge::Float), |state| {
                 cels::clear(&mut state.sprite.layers[state.layer].cels, state.frame);
             });
+            self.commit();
         }
     }
 
@@ -997,21 +902,7 @@ impl Document {
             return;
         }
         self.edit(None, |state| {
-            state.sprite.tilesets[tileset].tiles.remove(tile);
-            let layers = state.sprite.layers.iter_mut();
-            for layer in layers.filter(|l| l.tileset() == Some(tileset)) {
-                for cel in layer.cels.iter_mut().filter(|cel| !cel.is_blank()) {
-                    *cel = Arc::new(cel.map(|pixel| {
-                        let mut placed = Tile::from_pixel(pixel);
-                        match usize::from(placed.index) {
-                            i if i == tile => return TRANSPARENT,
-                            i if i > tile => placed.index -= 1,
-                            _ => {}
-                        }
-                        placed.to_pixel()
-                    }));
-                }
-            }
+            state.sprite.drop_tiles(tileset, &[tile]);
         });
     }
 
@@ -1310,7 +1201,9 @@ impl Document {
         self.enlarged = None;
         self.place_trailing();
         if matches!(self.merge.take(), Some(Merge::Tiles | Merge::Float)) {
-            self.merge_new_tiles();
+            if let Some(base) = self.tile_base.take() {
+                self.state.settle_tiles(&base);
+            }
             self.everything_changed();
         }
         if !self.current.is_empty() {
@@ -1593,6 +1486,7 @@ pub(crate) fn new_layer(sprite: &Sprite, kind: LayerKind, name: &str, level: u16
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{TRANSPARENT, Tile};
     use crate::{Figure, Scaling, Transform};
     const RED: Color = [255, 0, 0, 255];
     const BLUE: Color = [0, 0, 255, 255];
@@ -2375,6 +2269,7 @@ mod tests {
             doc.set_tiled(Tiled { x: on(1) && on(2), y: on(3) });
             doc.set_brush([Brush::Square, Brush::Round, Brush::Line][random(3)]);
             doc.set_brush_angle(random(180) as i32 - 90);
+            doc.set_tileset_mode(TilesetMode::ALL[random(4)]);
             let depth = doc.undo.len();
             let layer = random(doc.sprite().layers.len());
             let frame = random(doc.sprite().frames.len());

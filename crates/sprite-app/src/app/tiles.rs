@@ -8,7 +8,7 @@ use egui_phosphor::regular as icon;
 use sprite_core::{MAX_TILE_SIZE, Sprite, Tile};
 
 use super::{App, dialog_buttons, enter_pressed, size_fields, theme, menu::Menu};
-use crate::{canvas::pixel_size, widgets::{checker, choices, toggle_button, trash_button}};
+use crate::{canvas::pixel_size, widgets::{checker, choices, icon_button, toggle_button, trash_button}};
 
 /// Tiles in a row, or more if there is room.
 const COLUMNS: usize = 5;
@@ -129,6 +129,8 @@ impl App {
         };
         let current = self.current_tile();
         let chosen = current != Tile::EMPTY;
+        let menu = icon_button(ui, icon::GRID_FOUR, "Tileset menu", "", true);
+        self.button_menu(&menu, Self::tileset_menu);
         ui.add_space(6.0);
         let name = &self.project.doc.sprite().tilesets()[tileset].name;
         let name = egui::RichText::new(name).color(theme::colors().muted);

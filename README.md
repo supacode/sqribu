@@ -120,7 +120,11 @@ Reloading is an undo step, so nothing that was drawn is lost.
   drawing, on all frames. It keeps its own resolution and is not part of the artwork, so
   it is not exported. With the move tool, drag it to move it and its corners to scale it.
 - **Tilemaps**: a tilemap layer is drawn on in two ways. "Pixels" changes the
-  tiles themselves, everywhere they are used, and makes new ones on empty cells.
+  tiles themselves. The arrow next to it, or "Tileset" in the Layer menu, has what that
+  means: "Edit and Add Tiles" changes them everywhere they are
+  used, and makes new ones on empty cells. "Only Edit Tiles" leaves those empty.
+  "Automatic Tiles" changes only the place that you draw on, and adds and removes tiles as
+  needed. "Always Add Tiles" does so too, but never changes or removes one.
   "Tiles" places tiles from the list; the right mouse button clears them. "Convert to
   Tilemap…" in the Layer menu cuts a layer you have drawn into tiles, on all frames, with
   a new tileset or one you already have. "Convert to Normal Layer" does the opposite.

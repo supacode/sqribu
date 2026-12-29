@@ -560,6 +560,10 @@ impl App {
             }
             if layer.tileset().is_none() {
                 self.item(menu, Command::MakeTilemap);
+            } else {
+                let mut tileset = Menu::default();
+                self.tileset_menu(&mut tileset);
+                menu.submenu(icon::GRID_FOUR, "Tileset", tileset);
             }
             if layer.tileset().is_some() || doc.sprite().is_background(doc.active_layer()) {
                 self.item(menu, Command::MakePlain);

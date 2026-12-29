@@ -1386,6 +1386,58 @@ fn tilemaps_from_pixels_and_tiles() {
 }
 
 #[test]
+fn modes_for_drawing_on_tiles() {
+    let mut harness = harness();
+    let color = app(&harness).primary();
+    click(&mut harness, "New tilemap layer");
+    click(&mut harness, "8");
+    click(&mut harness, "Create");
+    let tiles = |harness: &Harness<'_, Option<App>>| {
+        app(harness).document().sprite().tilesets()[0].tiles().len()
+    };
+    let shown = |harness: &Harness<'_, Option<App>>, x, y| {
+        app(harness).document().sprite().color_at(0, x, y)
+    };
+    stroke(&mut harness, (1, 2), (3, 2));
+    stroke(&mut harness, (9, 2), (11, 2));
+    assert_eq!(tiles(&harness), 2);
+
+    // The same two places, but only one changes.
+    click(&mut harness, "Layer");
+    harness.get_by_role_and_label(Role::Button, "Tileset").click();
+    harness.run();
+    click(&mut harness, "Automatic Tiles");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    stroke(&mut harness, (1, 5), (3, 5));
+    assert_eq!((shown(&harness, 1, 5), shown(&harness, 9, 5)), (Some(color), Some(TRANSPARENT)));
+    assert_eq!(tiles(&harness), 3);
+    stroke(&mut harness, (9, 5), (11, 5));
+    assert_eq!(tiles(&harness), 2);
+
+    click(&mut harness, "What drawing does to the tiles");
+    click(&mut harness, "Only Edit Tiles");
+    stroke(&mut harness, (6, 6), (20, 6));
+    assert_eq!((shown(&harness, 9, 6), shown(&harness, 17, 6)), (Some(color), Some(TRANSPARENT)));
+    assert_eq!(tiles(&harness), 2);
+
+    click(&mut harness, "What drawing does to the tiles");
+    click(&mut harness, "Always Add Tiles");
+    stroke(&mut harness, (1, 0), (1, 0));
+    assert_eq!((tiles(&harness), shown(&harness, 9, 0)), (3, Some(TRANSPARENT)));
+
+    // It is kept.
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut second = self::harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    click(&mut second, "New tilemap layer");
+    click(&mut second, "Create");
+    click(&mut second, "What drawing does to the tiles");
+    let entry = second.get_by_role_and_label(Role::CheckBox, "Always Add Tiles");
+    assert_eq!(entry.accesskit_node().toggled(), Some(Toggled::True));
+}
+
+#[test]
 fn exporting_a_tileset() {
     let folder = Folder::new("tileset");
     let mut harness = harness();

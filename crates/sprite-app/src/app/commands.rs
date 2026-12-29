@@ -5,7 +5,7 @@ use eframe::egui::{
     self, Align, Event, Key, KeyboardShortcut, Layout, Modifiers, Popup, RichText, Ui, vec2,
 };
 use egui_phosphor::regular as icon;
-use sprite_core::{Color, PaletteOrder, Tile, Reshape, Transform};
+use sprite_core::{Color, PaletteOrder, Tile, Reshape, TilesetMode, Transform};
 
 use super::{
     App, Section, Tool,
@@ -14,7 +14,7 @@ use super::{
     playback::speed_label,
     viewer::ViewerSetting,
     symmetry::Axis,
-    swatches::SwatchSize,
+    swatches::SwatchSize, tilesets,
     timeline_clipboard::Part,
     theme,
 };
@@ -255,6 +255,8 @@ pub(super) enum Command {
     FlipTileY,
     SwapTileAxes,
     DeleteTile,
+    /// What drawing pixels does to the tiles.
+    TilesetMode(TilesetMode),
 
     ZoomIn,
     ZoomOut,
@@ -858,6 +860,7 @@ impl Command {
             Self::FlipTileY => "Flip Tile Vertically",
             Self::SwapTileAxes => "Swap Tile Rows and Columns",
             Self::DeleteTile => "Delete Tile",
+            Self::TilesetMode(mode) => tilesets::mode_name(mode),
             Self::ZoomIn => "Zoom In",
             Self::ZoomOut => "Zoom Out",
             Self::Fit => "Fit to Window",
@@ -1060,6 +1063,7 @@ impl Command {
             Self::FlipTileX => icon::FLIP_HORIZONTAL,
             Self::FlipTileY => icon::FLIP_VERTICAL,
             Self::SwapTileAxes => icon::SWAP,
+            Self::TilesetMode(mode) => tilesets::mode_icon(mode),
             Self::DeletePaletteColor(_)
             | Self::DeleteColors
             | Self::DeleteLayer
@@ -1375,6 +1379,7 @@ impl App {
             Command::FlipTileX | Command::FlipTileY | Command::DeleteTile => {
                 self.current_tile() != Tile::EMPTY
             }
+            Command::TilesetMode(_) => doc.active_tileset().is_some(),
             Command::SwapTileAxes => {
                 let square = doc.active_tileset().is_some_and(|i| {
                     let tileset = &sprite.tilesets()[i];
