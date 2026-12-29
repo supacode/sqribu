@@ -5,18 +5,8 @@ use std::{cell::Cell, cell::RefCell, collections::HashMap, sync::Arc};
 
 use crate::{
     Bounds, CelRange, Color, ColorMode, Directions, Document, Image, Matrix, Pixel, Selection, Sprite,
-    TRANSPARENT, Tile, Tiled, curve::Curve,
+    TRANSPARENT, Tile, Tiled, curve::Curve, hue::{HueModel, from_hue, to_hue},
 };
-
-/// How to describe a colour for changing it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum HueModel {
-    /// Lighter ends in white.
-    #[default]
-    Hsl,
-    /// Brighter ends in the pure colour.
-    Hsv,
-}
 
 /// A change of a picture.
 #[derive(Clone, Debug, PartialEq)]
@@ -136,46 +126,6 @@ impl Effect {
         // Those that are not to be changed may be anything.
         (0..4).all(|i| !channels[i] || color[i].abs_diff(from[i]) <= *tolerance)
     }
-}
-
-/// Hue in degrees, saturation and lightness or value.
-fn to_hue(color: [u8; 3], model: HueModel) -> [f64; 3] {
-    let [r, g, b] = color.map(|value| f64::from(value) / 255.0);
-    let (highest, lowest) = (r.max(g).max(b), r.min(g).min(b));
-    let range = highest - lowest;
-    let hue = if range == 0.0 {
-        0.0
-    } else if highest == r {
-        60.0 * ((g - b) / range).rem_euclid(6.0)
-    } else if highest == g {
-        60.0 * ((b - r) / range + 2.0)
-    } else {
-        60.0 * ((r - g) / range + 4.0)
-    };
-    let share = |of: f64| if range == 0.0 { 0.0 } else { range / of };
-    match model {
-        HueModel::Hsv => [hue, share(highest), highest],
-        HueModel::Hsl => {
-            let lightness = (highest + lowest) / 2.0;
-            [hue, share(1.0 - (2.0 * lightness - 1.0).abs()), lightness]
-        }
-    }
-}
-
-fn from_hue([hue, saturation, light]: [f64; 3], model: HueModel) -> [u8; 3] {
-    let (range, lowest) = match model {
-        HueModel::Hsv => (light * saturation, light * (1.0 - saturation)),
-        HueModel::Hsl => {
-            let range = (1.0 - (2.0 * light - 1.0).abs()) * saturation;
-            (range, light - range / 2.0)
-        }
-    };
-    let part = |offset: f64| {
-        let position = (hue / 60.0 + offset).rem_euclid(6.0);
-        let share = ((position - 3.0).abs() - 1.0).clamp(0.0, 1.0);
-        ((lowest + range * share) * 255.0).round().clamp(0.0, 255.0) as u8
-    };
-    [part(0.0), part(4.0), part(2.0)]
 }
 
 impl Adjustment {
