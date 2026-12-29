@@ -1,8 +1,10 @@
-//! Inline colour picker: a square with a hue strip, a wheel, or sliders. Below are
-//! opacity and hex.
+//! Inline colour picker: a square with a hue strip, a spectrum, wheels, or sliders.
+//! Below are opacity and hex.
 
+mod normals;
 mod shade;
 mod sliders;
+mod spectrum;
 mod view;
 mod wheel;
 
@@ -20,7 +22,7 @@ use crate::{
     widgets::{checker, color32},
 };
 
-/// Of the square and the wheel.
+/// Of the square, the spectrum and the wheels.
 const HEIGHT: f32 = 132.0;
 const STRIP_HEIGHT: f32 = 12.0;
 
@@ -43,6 +45,8 @@ impl ColorPicker {
         let mut swatches = Vec::new();
         let changed = match self.view.mode {
             Mode::Square => self.square(ui) | self.hue_strip(ui),
+            Mode::Spectrum => self.spectrum(ui) | self.saturation_strip(ui),
+            Mode::Normals => self.normals(ui, *color),
             Mode::Wheel => {
                 let (changed, harmony) = self.wheel(ui, *color);
                 swatches = harmony;
@@ -113,17 +117,10 @@ impl ColorPicker {
     }
 
     fn square(&mut self, ui: &mut Ui) -> bool {
-        let size = vec2(ui.available_width(), HEIGHT);
-        let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
-        name(&response, "Saturation and brightness");
-        let changed = if let Some(pos) = response.interact_pointer_pos() {
-            let saturation = remap_clamp(pos.x, rect.x_range(), 0.0..=1.0);
-            let value = remap_clamp(pos.y, rect.y_range(), 1.0..=0.0);
-            self.set_hsv([self.shade.hsv()[0], saturation.into(), value.into()]);
-            true
-        } else {
-            false
-        };
+        let (rect, picked) = area_picks(ui, "Saturation and brightness");
+        if let Some((saturation, value)) = picked {
+            self.set_hsv([self.shade.hsv()[0], saturation, value]);
+        }
 
         let [hue, saturation, value] = self.shade.hsv();
         let full = opaque(from_hsv([hue, 1.0, 1.0]));
@@ -139,21 +136,22 @@ impl ColorPicker {
             lerp(rect.y_range(), 1.0 - value as f32),
         );
         paint_knob(ui, knob, opaque(self.shade.rgb()));
-        changed
+        picked.is_some()
     }
 
     fn hue_strip(&mut self, ui: &mut Ui) -> bool {
-        let pure = |share: f64| from_hsv([share * 360.0, 1.0, 1.0]);
-        let width = ui.available_width();
-        let (response, share) = strip_picks(ui, "Hue", width, pure);
         let [mut hue, saturation, value] = self.shade.hsv();
+        let (s, v) = if self.view.matched { (saturation, value) } else { (1.0, 1.0) };
+        let shown = |share: f64| from_hsv([share * 360.0, s, v]);
+        let width = ui.available_width();
+        let (response, share) = strip_picks(ui, "Hue", width, shown);
         if let Some(share) = share {
             hue = share * 360.0;
             self.set_hsv([hue, saturation, value]);
         }
         let rect = response.rect;
         let knob = pos2(lerp(track(rect), (hue / 360.0) as f32), rect.center().y);
-        paint_knob(ui, knob, opaque(pure(hue / 360.0)));
+        paint_knob(ui, knob, opaque(shown(hue / 360.0)));
         share.is_some()
     }
 
@@ -222,6 +220,20 @@ fn alpha_strip(ui: &mut Ui, color: &mut Color, width: f32) -> Response {
     let knob = pos2(lerp(track(rect), f32::from(a) / 255.0), rect.center().y);
     paint_knob(ui, knob, color32(*color));
     response
+}
+
+/// A field to pick from, still empty. Returns what was picked, as shares from the
+/// left and from the bottom.
+fn area_picks(ui: &mut Ui, label: &str) -> (Rect, Option<(f64, f64)>) {
+    let size = vec2(ui.available_width(), HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    name(&response, label);
+    let picked = response.interact_pointer_pos().map(|pos| {
+        let x = remap_clamp(pos.x, rect.x_range(), 0.0..=1.0);
+        let y = remap_clamp(pos.y, rect.y_range(), 1.0..=0.0);
+        (x.into(), y.into())
+    });
+    (rect, picked)
 }
 
 /// A strip of what each point of it stands for, still without a knob. Returns

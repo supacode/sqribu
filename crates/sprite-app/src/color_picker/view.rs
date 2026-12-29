@@ -22,8 +22,12 @@ pub(super) enum Mode {
     /// Saturation and brightness, with the hue below.
     #[default]
     Square,
+    /// Hue and lightness, with the saturation below.
+    Spectrum,
     /// Hue and saturation, with the brightness below.
     Wheel,
+    /// Directions of a surface, as colours.
+    Normals,
     Sliders,
 }
 
@@ -42,9 +46,11 @@ pub(super) enum Channels {
 pub struct View {
     pub(super) mode: Mode,
     pub(super) channels: Channels,
+    /// Whether the hues below the square are as pale and dark as the colour.
+    pub(super) matched: bool,
     /// Whether the wheel is that of paint, not of light.
     pub(super) paint: bool,
-    /// Whether the wheel has fields instead of all colours.
+    /// Whether the wheels have fields instead of all colours.
     pub(super) stepped: bool,
     /// As its place among all of them.
     pub(super) harmony: usize,
@@ -79,13 +85,30 @@ impl View {
         let (font, color) = (theme::semibold(13.0), theme::colors().text);
         ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, "Choose Colors With", font, color);
 
-        let modes = [Mode::Square, Mode::Wheel, Mode::Sliders];
-        let selected = modes.iter().position(|mode| *mode == self.mode);
-        if let Some(choice) = choices(ui, &["Square", "Wheel", "Sliders"], selected, 6.0) {
-            self.mode = modes[choice];
+        let rows: [&[_]; 2] = [
+            &[(Mode::Square, "Square"), (Mode::Spectrum, "Spectrum"), (Mode::Wheel, "Wheel")],
+            &[(Mode::Normals, "Normal Map"), (Mode::Sliders, "Sliders")],
+        ];
+        for row in rows {
+            let names: Vec<_> = row.iter().map(|(_, name)| *name).collect();
+            let selected = row.iter().position(|(mode, _)| *mode == self.mode);
+            if let Some(choice) = choices(ui, &names, selected, 6.0) {
+                self.mode = row[choice].0;
+            }
         }
-        if self.mode != Mode::Wheel {
-            return;
+        match self.mode {
+            Mode::Wheel => {}
+            Mode::Square => {
+                switch_row(ui, &mut self.matched, "Hues match the color")
+                    .on_hover_text("The strip has them as pale and dark as the color is");
+                return;
+            }
+            Mode::Normals => {
+                switch_row(ui, &mut self.stepped, "In steps")
+                    .on_hover_text("Twelve directions, each in five steps from the front");
+                return;
+            }
+            Mode::Spectrum | Mode::Sliders => return,
         }
 
         ui.add_space(4.0);
