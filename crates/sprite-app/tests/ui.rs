@@ -5273,6 +5273,49 @@ fn gradients_between_colors() {
 }
 
 #[test]
+fn new_sprites_start_with_the_default_palette() {
+    let mut harness = harness();
+    menu(&mut harness, "Palette", "Palette Presets");
+    click(&mut harness, "PICO-8 palette");
+    click(&mut harness, "Use Palette");
+    menu(&mut harness, "Palette", "Save as Default Palette");
+    harness.get_by_label_contains("New sprites start with this palette");
+    click(&mut harness, "OK");
+    click(&mut harness, "New sprite");
+    click(&mut harness, "Create");
+    assert_eq!(palette(&harness), preset("PICO-8"));
+    // Indexed ones, too.
+    click(&mut harness, "New sprite");
+    click(&mut harness, "Indexed");
+    click(&mut harness, "Create");
+    assert!(app(&harness).document().sprite().is_indexed());
+    assert_eq!(palette(&harness), [&[[0; 4]], &preset("PICO-8")[..]].concat());
+    click(&mut harness, "New sprite");
+    click(&mut harness, "RGB");
+    click(&mut harness, "Create");
+    menu(&mut harness, "Palette", "Reverse Colors");
+    assert_ne!(palette(&harness), preset("PICO-8"));
+    menu(&mut harness, "Palette", "Load Default Palette");
+    assert_eq!(palette(&harness), preset("PICO-8"));
+
+    // Also the one that is there after starting again.
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut harness = self::harness();
+    assert_ne!(palette(&harness), preset("PICO-8"));
+    harness.state_mut().as_mut().unwrap().restore(&storage);
+    harness.run();
+    assert_eq!(palette(&harness), preset("PICO-8"));
+    assert!(!app(&harness).document().is_modified());
+    // What the artwork of an indexed one gets is up to the user.
+    convert_to_indexed(&mut harness);
+    menu(&mut harness, "Palette", "Reverse Colors");
+    menu(&mut harness, "Palette", "Load Default Palette");
+    click(&mut harness, "Use Palette");
+    assert_eq!(palette(&harness)[1..], preset("PICO-8"));
+}
+
+#[test]
 fn swatches_have_three_sizes() {
     let mut harness = harness();
     let place = |harness: &Harness<'_, Option<App>>| color_at(harness, 31);

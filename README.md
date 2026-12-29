@@ -328,6 +328,8 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Remapping**: when the palette of an indexed sprite was changed or reordered and the
   artwork looks different, "Remap Artwork to Its Former Colors" in the Palette menu gives
   it the colors it had before, or the closest ones that are there now.
+- **Default palette**: "Save as Default Palette" in the Palette menu has new sprites start
+  with the current one. "Load Default Palette" gives it to the open sprite.
 - **Gradients**: "Make Gradient" in the right-click menu of several selected colors changes
   those between the first and the last one in even steps, and "Make Hue Gradient" goes
   through the hues. With only two selected, it is all colors between them.

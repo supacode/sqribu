@@ -33,8 +33,8 @@ pub(super) struct NewSettings {
     background: Background,
 }
 
-fn new_sprite(width: u32, height: u32, indexed: bool, background: Option<Color>) -> Sprite {
-    let mut doc = Document::new(width, height);
+fn new_sprite(size: [u32; 2], palette: &[Color], indexed: bool, background: Option<Color>) -> Sprite {
+    let mut doc = Document::from_sprite(Sprite::new(size[0], size[1]).with_palette(palette));
     if let Some(color) = background {
         doc.set_background_color(color);
         doc.make_background(0);
@@ -105,8 +105,9 @@ impl App {
 
         let (create, cancel) = dialog_buttons(ui, "Create", enter);
         if create {
-            self.new_sprite.size = Some([*width, *height]);
-            let sprite = new_sprite(*width, *height, self.new_sprite.indexed, self.new_background());
+            let size = [*width, *height];
+            self.new_sprite.size = Some(size);
+            let sprite = new_sprite(size, &self.default_palette, self.new_sprite.indexed, self.new_background());
             match folder {
                 Some(folder) => self.new_file(folder, &sprite),
                 None => self.add_project(sprite, None, None),
@@ -122,14 +123,20 @@ mod tests {
 
     #[test]
     fn new_sprites_are_as_asked_for() {
-        assert_eq!(new_sprite(3, 5, false, None), Sprite::new(3, 5));
+        let palette = Sprite::new(1, 1).palette().to_vec();
+        assert_eq!(new_sprite([3, 5], &palette, false, None), Sprite::new(3, 5));
         let color = [12, 34, 56, 255];
         for indexed in [false, true] {
-            let sprite = new_sprite(3, 5, indexed, Some(color));
+            let sprite = new_sprite([3, 5], &palette, indexed, Some(color));
             assert_eq!((sprite.width(), sprite.height(), sprite.is_indexed()), (3, 5, indexed));
             assert!(sprite.has_background());
             assert!(sprite.flatten(0).pixels().iter().all(|pixel| *pixel == color));
         }
-        assert!(new_sprite(3, 5, true, None).flatten(0).is_blank());
+        assert!(new_sprite([3, 5], &palette, true, None).flatten(0).is_blank());
+
+        // Indexed ones have an entry for what is transparent as well.
+        let sprite = new_sprite([3, 5], &[color], true, None);
+        assert_eq!(sprite.palette(), [[0; 4], color]);
+        assert!(sprite.is_transparent_index(0));
     }
 }

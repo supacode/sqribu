@@ -148,6 +148,7 @@ const DISPLAY_KEY: &str = "display";
 const PICKER_KEY: &str = "color picker";
 /// The palettes that the user has kept.
 const PRESETS_KEY: &str = "palette presets";
+const DEFAULT_PALETTE_KEY: &str = "default palette";
 const SWATCH_SIZE_KEY: &str = "swatch size";
 const KEEPS_ARTWORK_KEY: &str = "keep artwork when moving colors";
 /// The lists of colors for shading that the user has kept.
@@ -569,6 +570,8 @@ pub struct App {
     rename: Option<Rename>,
     /// Palettes that the user has kept.
     presets: Vec<OwnPreset>,
+    /// What new sprites start with.
+    default_palette: Vec<Color>,
     swatches: Swatches,
     swatch_size: SwatchSize,
     /// Whether indexed artwork looks the same after moving colors, rather than
@@ -586,7 +589,7 @@ impl App {
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
         Self {
             ctx: ctx.clone(),
-            project: Project::placeholder(ctx, 0),
+            project: Project::placeholder(ctx, 0, &sprite_core::palette::DEFAULT),
             others: Vec::new(),
             closed: Vec::new(),
             looked_outside: None,
@@ -665,6 +668,7 @@ impl App {
             reorder: None,
             rename: None,
             presets: Vec::new(),
+            default_palette: sprite_core::palette::DEFAULT.to_vec(),
             swatches: Swatches::default(),
             swatch_size: SwatchSize::default(),
             keeps_artwork: true,
@@ -718,6 +722,10 @@ impl App {
         }
         if let Some(presets) = eframe::get_value(storage, PRESETS_KEY) {
             self.presets = presets;
+        }
+        if let Some(palette) = eframe::get_value(storage, DEFAULT_PALETTE_KEY) {
+            self.default_palette = palette;
+            self.start_with_default_palette();
         }
         if let Some(size) = eframe::get_value(storage, SWATCH_SIZE_KEY) {
             self.swatch_size = size;
@@ -2073,6 +2081,8 @@ impl App {
             Command::DeleteLayer => self.project.doc.remove_layers(&layers),
             Command::PalettePresets => self.choose_palette(),
             Command::SavePreset => self.save_preset(),
+            Command::SaveDefaultPalette => self.save_default_palette(),
+            Command::LoadDefaultPalette => self.offer_palette("Default palette".into(), self.default_palette.clone()),
             Command::LoadPalette => self.ask_for_palette(),
             Command::SavePalette => self.ask_where_to_save_palette(),
             Command::PaletteFromSprite => {
@@ -2534,6 +2544,7 @@ impl eframe::App for App {
         eframe::set_value(storage, CONVERSION_KEY, &self.conversion);
         eframe::set_value(storage, NEW_KEY, &self.new_sprite);
         eframe::set_value(storage, PRESETS_KEY, &self.presets);
+        eframe::set_value(storage, DEFAULT_PALETTE_KEY, &self.default_palette);
         eframe::set_value(storage, SWATCH_SIZE_KEY, &self.swatch_size);
         eframe::set_value(storage, KEEPS_ARTWORK_KEY, &self.keeps_artwork);
         eframe::set_value(storage, SHADES_KEY, &self.ink.saved);
