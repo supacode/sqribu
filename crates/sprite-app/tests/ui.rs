@@ -8541,6 +8541,37 @@ fn exporting_a_jpeg() {
 }
 
 #[test]
+fn exporting_css_with_a_page() {
+    let folder = Folder::new("css");
+    let mut harness = animated();
+    let read = |name: &str| std::fs::read_to_string(folder.0.join(name)).unwrap();
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::E);
+    choose(&mut harness, "Format");
+    entry(&mut harness, "CSS");
+    type_into(&mut harness, Role::SpinButton, "Pixel size", "10");
+    harness.get_by_label("Preview, 320 × 320 px");
+    click(&mut harness, "Use variables");
+    click(&mut harness, "Add an HTML page");
+    harness.state_mut().as_mut().unwrap().write_frame(&folder.0.join("line.css"));
+    harness.run();
+    assert!(read("line.css").contains("--pixel-size: 10px;"));
+    assert!(read("line.html").contains("href=\"line.css\""));
+
+    // A page of something else stays, and then there is no CSS either.
+    std::fs::write(folder.0.join("other.html"), "mine").unwrap();
+    harness.state_mut().as_mut().unwrap().write_frame(&folder.0.join("other.css"));
+    harness.run();
+    assert_eq!(read("other.html"), "mine");
+    assert!(!folder.0.join("other.css").exists());
+
+    let settings = folder.0.join("all");
+    std::fs::create_dir(&settings).unwrap();
+    harness.state_mut().as_mut().unwrap().write_frames(&settings);
+    harness.run();
+    assert_eq!(std::fs::read_dir(&settings).unwrap().count(), 6);
+}
+
+#[test]
 fn icons_have_a_largest_size() {
     let mut harness = animated();
     press(&mut harness, Modifiers::COMMAND, Key::P);

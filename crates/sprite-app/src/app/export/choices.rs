@@ -96,6 +96,15 @@ impl App {
             ui.add_space(4.0);
             number_field(ui, column, "Quality", DragValue::new(&mut options.quality).range(1..=100).speed(0.3).suffix(" %"));
         }
+        if matches!(format, ImageFormat::Svg | ImageFormat::Css) {
+            ui.add_space(4.0);
+            let size = DragValue::new(&mut options.pixel_size).range(1..=1000).speed(0.1).suffix(" px");
+            number_field(ui, column, "Pixel size", size);
+        }
+        if format == ImageFormat::Css {
+            ui.add_space(4.0);
+            check_box(ui, &mut options.variables, "Use variables").on_hover_text("For the size, and for the colors of an indexed sprite");
+        }
         if format.needs_background() {
             ui.add_space(4.0);
             ui.colored_label(theme::colors().muted, "Behind what is transparent");
