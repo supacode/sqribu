@@ -103,6 +103,7 @@ pub(super) enum Subject {
     Cel,
     Tag,
     Slice,
+    Sprite,
 }
 
 impl Subject {
@@ -112,12 +113,13 @@ impl Subject {
             Self::Cel => "cel",
             Self::Tag => "tag",
             Self::Slice => "slice",
+            Self::Sprite => "sprite",
         }
     }
 
     /// The others always have a color.
     fn can_be_plain(self) -> bool {
-        matches!(self, Self::Layer | Self::Cel)
+        matches!(self, Self::Layer | Self::Cel | Self::Sprite)
     }
 }
 

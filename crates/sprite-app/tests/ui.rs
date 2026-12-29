@@ -1467,6 +1467,34 @@ fn tags_and_slices_have_a_text_and_properties() {
 }
 
 #[test]
+fn sprites_have_properties() {
+    let mut harness = harness();
+    let data = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().properties().user_data;
+    press(&mut harness, Modifiers::COMMAND, Key::P);
+    harness.get_by_label("Sprite properties");
+    // The bar at the bottom has the size as well.
+    assert_eq!(harness.query_all_by_label("32 × 32 px").count(), 2);
+    harness.get_by_label("1 layer, 1 frame");
+    harness.get_by_label("No sprite color");
+    click(&mut harness, "Sprite color 2");
+    type_into(&mut harness, Role::MultilineTextInput, "Text", "hero");
+    click(&mut harness, "Add property");
+    type_into(&mut harness, Role::TextInput, "Name of property 1", "speed");
+    type_into(&mut harness, Role::TextInput, "Value of property 1", "fast");
+    click(&mut harness, "Apply");
+    let after = data(&harness);
+    assert_eq!((after.color, after.text.as_str()), (Some(sprite_core::LABEL_COLORS[1]), "hero"));
+    assert_eq!(after.properties, [("speed".to_owned(), sprite_core::Value::Text("fast".into()))]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert!(data(&harness).is_empty());
+
+    menu(&mut harness, "Sprite", "Sprite Properties…");
+    click(&mut harness, "Sprite color 1");
+    click(&mut harness, "Cancel");
+    assert!(data(&harness).is_empty());
+}
+
+#[test]
 fn layers_can_have_ids() {
     let mut harness = harness();
     let id = |harness: &Harness<'_, Option<App>>, layer: usize| app(harness).document().sprite().layers()[layer].id();

@@ -145,6 +145,8 @@ struct FileLayer {
 /// What the next user data chunk belongs to.
 #[derive(Clone, Copy)]
 enum Owner {
+    /// Until the first of the others.
+    Sprite,
     Tag(usize),
     Slice(usize),
     /// By its position in [`Loader::sprite`].
@@ -235,7 +237,7 @@ pub fn decode_aseprite(bytes: &[u8]) -> Result<Loaded> {
         file_layers: Vec::new(),
         deepest: 0,
         file_tilesets: Vec::new(),
-        owner: Owner::Other,
+        owner: Owner::Sprite,
         last_cel: None,
         palette: Vec::new(),
         new_palette_seen: false,
@@ -281,8 +283,13 @@ impl Loader {
     }
 
     fn chunk(&mut self, frame: usize, kind: u16, mut data: Reader<'_>) -> Result<()> {
-        // This comes between a cel and its user data.
-        if !matches!(kind, USER_DATA | CEL_EXTRA) {
+        let keeps_owner = match self.owner {
+            // Its user data comes after the palette.
+            Owner::Sprite => !matches!(kind, LAYER | CEL | TAGS | SLICE | TILESET),
+            // This comes between a cel and its user data.
+            _ => matches!(kind, USER_DATA | CEL_EXTRA),
+        };
+        if !keeps_owner {
             self.owner = Owner::Other;
         }
         let old_palette = (frame > 0).then(|| self.palette.clone());
@@ -705,6 +712,10 @@ impl Loader {
     fn user_data(&mut self, data: &mut Reader<'_>) -> Result<()> {
         let (mut found, mut lost) = user_data::read(data)?;
         match self.owner {
+            Owner::Sprite => {
+                self.owner = Owner::Other;
+                self.sprite.user_data = std::mem::take(&mut found);
+            }
             Owner::Layer(index) => self.sprite.layers[index].user_data = std::mem::take(&mut found),
             Owner::Cel(layer, frame) => {
                 *self.sprite.layers[layer].cels.user_data_mut(frame) = std::mem::take(&mut found);
@@ -911,6 +922,9 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
         if index == 0 {
             chunks.push(color_profile_chunk());
             chunks.push(palette_chunk(&sprite.palette));
+            if !sprite.user_data.is_empty() {
+                chunks.push(user_data::write(&sprite.user_data));
+            }
             for (id, tileset) in sprite.tilesets.iter().enumerate() {
                 chunks.push(tileset_chunk(id, tileset, transparent));
             }
@@ -1229,7 +1243,7 @@ fn slice_chunk(slice: &Slice) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CelRange, Document};
+    use crate::{CelRange, Document, SpriteProperties};
 
     fn sample() -> Sprite {
         let mut doc = Document::new(20, 12);
@@ -1274,6 +1288,7 @@ mod tests {
         let cels = CelRange::between((0, 1), (tilemap, 2));
         doc.change_cel_user_data(&cels, &UserData::default(), &user_data);
         doc.duplicate_cels(&CelRange::between((0, 1), (0, 1)), true);
+        doc.set_sprite_properties(SpriteProperties { user_data });
         doc.sprite().clone()
     }
 
@@ -1290,6 +1305,68 @@ mod tests {
             assert_eq!(loaded.sprite, sprite);
             assert!(loaded.unsupported.is_empty(), "{:?}", loaded.unsupported);
         }
+    }
+
+    /// A file with these chunks in its only frame, laid out by hand.
+    fn file_with(chunks: &[(u16, Vec<u8>)]) -> Vec<u8> {
+        let mut out = vec![0; 128];
+        out[4..6].copy_from_slice(&[0xE0, 0xA5]);
+        // One frame, 4 × 3 pixels, RGBA, and layers with an opacity.
+        for (at, value) in [(6, 1), (8, 4), (10, 3), (12, 32), (14, 1)] {
+            out[at] = value;
+        }
+        let size: usize = chunks.iter().map(|(_, body)| 6 + body.len()).sum();
+        out.extend((16 + size as u32).to_le_bytes());
+        out.extend([0xFA, 0xF1, chunks.len() as u8, 0, 100, 0, 0, 0, chunks.len() as u8, 0, 0, 0]);
+        for (kind, body) in chunks {
+            out.extend((6 + body.len() as u32).to_le_bytes());
+            out.extend(kind.to_le_bytes());
+            out.extend(body);
+        }
+        let size = (out.len() as u32).to_le_bytes();
+        out[..4].copy_from_slice(&size);
+        out
+    }
+
+    #[test]
+    fn the_sprite_has_the_user_data_after_the_palette() {
+        // Two colors from index 0 to 1, neither with a name.
+        let mut palette = vec![2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0];
+        palette.extend([0; 8]);
+        palette.extend([0, 0, 0, 0, 0, 255, 0, 0, 255, 255, 255, 255]);
+        let old_palette = vec![1, 0, 0, 2, 0, 0, 0, 255, 255, 255];
+        // Has a text and a color.
+        let notes = |text: &str| {
+            let mut body = vec![3, 0, 0, 0, text.len() as u8, 0];
+            body.extend(text.bytes());
+            body.extend([10, 20, 30, 255]);
+            body
+        };
+        // Visible and editable, with a blend mode, an opacity and a name.
+        let layer = vec![3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 1, 0, b'a'];
+        let profile = vec![0; 16];
+
+        let chunks = [(0x2007, profile), (0x2019, palette), (0x0004, old_palette), (0x2020, notes("hero")), (0x2004, layer.clone()), (0x2020, notes("arm"))];
+        let loaded = decode_aseprite(&file_with(&chunks)).unwrap();
+        assert!(loaded.unsupported.is_empty(), "{:?}", loaded.unsupported);
+        let named = |text: &str| UserData { color: Some([10, 20, 30, 255]), text: text.into(), ..UserData::default() };
+        assert_eq!(loaded.sprite.user_data, named("hero"));
+        assert_eq!(loaded.sprite.layers[0].user_data, named("arm"));
+        // It is written at the same place.
+        let written = encode_aseprite(&loaded.sprite);
+        let kinds = |bytes: &[u8]| {
+            let (mut at, mut kinds) = (128 + 16, Vec::new());
+            while at < bytes.len() {
+                kinds.push(u16::from_le_bytes([bytes[at + 4], bytes[at + 5]]));
+                at += u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+            }
+            kinds
+        };
+        assert_eq!(kinds(&written), [0x2007, 0x2019, 0x2020, 0x2004, 0x2020]);
+
+        // Behind a layer, it is that of the layer.
+        let loaded = decode_aseprite(&file_with(&[(0x2004, layer), (0x2020, notes("arm"))])).unwrap();
+        assert!(loaded.sprite.user_data.is_empty());
     }
 
     #[test]

@@ -167,6 +167,8 @@ impl App {
         let indexed = self.project.doc.sprite().is_indexed();
         self.item(menu, if indexed { Command::ConvertToRgb } else { Command::ConvertToIndexed });
         self.check_item(menu, self.project.doc.sprite().has_layer_ids(), Command::ToggleLayerIds);
+        menu.separator();
+        self.item(menu, Command::SpriteProperties);
     }
 
     fn grid_menu(&self) -> Menu {

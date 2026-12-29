@@ -120,6 +120,7 @@ pub(super) enum Command {
     /// Into a new tab.
     DuplicateSprite { merged: bool },
     SpriteFromSelection,
+    SpriteProperties,
     ResizeSprite,
     ResizeCanvas,
     CropToSelection,
@@ -366,6 +367,7 @@ const BINDINGS: &[(&str, &[Binding])] = &[
         "Sprite",
         &[
             (Command::SpriteFromSelection, &[command_alt(Key::N)]),
+            (Command::SpriteProperties, &[command(Key::P)]),
             (Command::ResizeSprite, &[command_alt(Key::I)]),
             (Command::ResizeCanvas, &[key(Key::C)]),
         ],
@@ -645,6 +647,7 @@ impl Command {
             Self::DuplicateSprite { merged: false } => "Duplicate Sprite",
             Self::DuplicateSprite { merged: true } => "Duplicate Merged",
             Self::SpriteFromSelection => "New Sprite from Selection",
+            Self::SpriteProperties => "Sprite Properties…",
             Self::ResizeSprite => "Resize Sprite…",
             Self::ResizeCanvas => "Resize Canvas…",
             Self::CropToSelection => "Crop to Selection",
@@ -841,7 +844,7 @@ impl Command {
             Self::NewReference => icon::IMAGE,
             Self::FitReference => icon::ARROWS_IN,
             Self::RenameLayer | Self::RenameSlice => icon::TEXTBOX,
-            Self::LayerProperties | Self::CelProperties | Self::SliceProperties => icon::SLIDERS_HORIZONTAL,
+            Self::LayerProperties | Self::CelProperties | Self::SliceProperties | Self::SpriteProperties => icon::SLIDERS_HORIZONTAL,
             // A new frame starts as a copy of the active one.
             Self::DuplicateLayer | Self::DuplicateSlice | Self::NewFrame => icon::COPY,
             Self::ToggleLayerVisible => icon::EYE,
