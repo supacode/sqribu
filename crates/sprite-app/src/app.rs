@@ -1072,6 +1072,7 @@ impl App {
         }
 
         self.take_drops(&ctx);
+        self.take_script_keys(&ctx);
         self.follow_file_keys(&ctx, popup_open);
         self.follow_swatch_keys(&ctx, popup_open);
         self.follow_timeline_keys(&ctx, popup_open);

@@ -75,7 +75,7 @@ impl BlendMode {
     }
 
     /// What `source` turns into over an opaque `under`.
-    fn mix(self, under: [u8; 3], source: [u8; 3]) -> [u8; 3] {
+    pub fn mix(self, under: [u8; 3], source: [u8; 3]) -> [u8; 3] {
         let channels =
             |f: fn(u8, u8) -> u8| std::array::from_fn(|i| f(under[i], source[i]));
         match self {

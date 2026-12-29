@@ -9,6 +9,7 @@
 mod app_object;
 mod app_parts;
 mod color;
+mod context;
 mod dialogs;
 mod geometry;
 mod host;
@@ -23,6 +24,7 @@ mod selections;
 mod slices;
 mod sprite_parts;
 mod stand_in;
+mod surface;
 mod tags;
 mod tilesets;
 mod timers;
@@ -35,7 +37,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use eframe::egui::{Context, Ui};
+use eframe::egui::{Context, Id, Ui};
 use mlua::{AnyUserData, Function, HookTriggers, IntoLuaMulti, Lua, LuaOptions, MetaMethod, MultiValue, StdLib, Table, Thread, UserData, UserDataMethods, Value, VmState};
 use sprite_core::{StepGroup, step_name};
 
@@ -108,6 +110,8 @@ pub(super) struct Scripts {
     windows: Vec<dialogs::Open>,
     /// What its dialogs and timers have functions for, in this order.
     events: VecDeque<dialogs::Event>,
+    /// The canvas that wants the keys, as a widget and by its place in the dialog.
+    key_canvas: Option<(Id, usize)>,
     timers: Vec<AnyUserData>,
     tip: Option<tips::Tip>,
     /// Whether there is no window, and so nobody to ask.

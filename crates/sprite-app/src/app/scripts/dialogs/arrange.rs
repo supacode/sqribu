@@ -93,6 +93,7 @@ impl Arranging<'_> {
             Kind::Color { .. } => vec2(96.0, HEIGHT),
             Kind::Shades { colors, .. } => vec2((colors.len() as f32 * 20.0).clamp(20.0, 400.0), HEIGHT),
             Kind::File(file) => vec2(if file.has_entry { 200.0 } else { 160.0 }, HEIGHT),
+            Kind::Canvas(canvas) => canvas.size.max(Vec2::splat(1.0)),
             Kind::Tabs { tabs, .. } => {
                 let strip: f32 = tabs.iter().filter(|tab| tab.visible).map(|tab| self.tab_width(tab)).sum();
                 let page = |tab: &Tab| self.needs(&tab.rows).size();
@@ -146,13 +147,15 @@ impl Arranging<'_> {
 
     fn place(&self, rows: &[Row], area: Rect, plan: &mut Plan) {
         let needs = self.needs(rows);
+        let growing = rows.iter().filter(|row| row.grows && !self.shown(row).is_empty()).count();
+        let more = ((area.height() - needs.height) / growing.max(1) as f32).max(0.0).floor();
         let mut y = area.top();
         for row in rows {
             let shown = self.shown(row);
             if shown.is_empty() {
                 continue;
             }
-            let height = tallest(&shown);
+            let height = tallest(&shown) + if row.grows { more } else { 0.0 };
             let left = area.left() + if row.is_whole { 0.0 } else { needs.labels };
             if let Some((index, _, align)) = self.label(row) {
                 let room = Rect::from_min_max(pos2(area.left(), y), pos2(left - LABEL_GAP, y + height));
@@ -175,10 +178,10 @@ impl Arranging<'_> {
                 (false, true) => least.x + more,
                 (false, false) => least.x,
             };
-            // In the middle of higher ones.
+            // In the middle of higher ones, if it can't be higher itself.
             let kind = &self.window.widgets[*index].kind;
-            let height = least.y;
-            let top = room.top() + ((room.height() - height) / 2.0).floor();
+            let height = if row.grows && matches!(kind, Kind::Canvas(_)) { room.height() } else { least.y };
+            let top = if row.grows { room.top() } else { room.top() + ((room.height() - height) / 2.0).floor() };
             let rect = Rect::from_min_size(pos2(x.round(), top), vec2((x + width).round() - x.round(), height));
             plan.widgets.push((*index, rect));
             if let Kind::Tabs { tabs, chosen, align } = kind {

@@ -2,9 +2,15 @@
 //! few sizes, and how large the window is.
 
 use eframe::egui::Color32;
+use kurbo::{RoundedRect, Shape as _};
 use mlua::{MetaMethod, UserData, UserDataFields, UserDataMethods, Value};
+use sprite_core::Bounds;
 
-use super::{color::Color, host};
+use super::{
+    color::Color,
+    host,
+    surface::{Clip, Mode, Paint, Surface},
+};
 use crate::theme::{self, ACCENT, ACCENT_HOVER, ON_ACCENT};
 
 /// The colors and sizes of the interface.
@@ -72,6 +78,47 @@ fn borders(name: &str) -> [i32; 4] {
         "window_without_title" | "dialog" => [16; 4],
         _ if name.contains("menu") => [6; 4],
         _ => [0; 4],
+    }
+}
+
+impl Theme {
+    /// Draws what is behind a button and so on.
+    pub(super) fn draw_rect(surface: &mut Surface, name: &str, rect: Bounds, clip: &Clip) {
+        const KNOWN: [&str; 12] =
+            ["sunken", "button", "buttonset", "toolbutton", "check", "menu", "window", "tooltip", "timeline", "tab", "slider", "listitem"];
+        if rect.is_empty() || !KNOWN.iter().any(|known| name.starts_with(known)) {
+            return;
+        }
+        let colors = theme::colors();
+        let is_chosen = ["selected", "clicked", "active", "full"].iter().any(|part| name.contains(part));
+        let is_ground = ["window", "tooltip", "menu"].iter().any(|part| name.starts_with(part));
+        let inside = if is_chosen {
+            ACCENT
+        } else if name.contains("hot") || name.contains("hover") {
+            colors.hover
+        } else if is_ground {
+            colors.panel
+        } else {
+            colors.raised
+        };
+        let edge = if name.contains("focus") { ACCENT } else { colors.line };
+        let side = |place: i32| f64::from(place).clamp(-1e6, 1e6);
+        let whole = kurbo::Rect::new(
+            side(rect.x),
+            side(rect.y),
+            side(rect.x) + side(rect.width),
+            side(rect.y) + side(rect.height),
+        );
+        let radius = (whole.width().min(whole.height()) / 2.0).min(4.0);
+        let mut fill = |rect: kurbo::Rect, radius: f64, color: Color32| {
+            let paint = Paint { color: color.to_srgba_unmultiplied(), mode: Mode::OVER, smooth: true, clip: clip.clone() };
+            surface.fill(&RoundedRect::from_rect(rect, radius).to_path(0.05), &paint);
+        };
+        if inside != ACCENT {
+            fill(whole, radius, edge);
+        }
+        let around = if inside == ACCENT || whole.width().min(whole.height()) < 3.0 { 0.0 } else { 1.0 };
+        fill(whole.inset(-around), (radius - around).max(0.0), inside);
     }
 }
 
