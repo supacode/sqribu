@@ -744,6 +744,15 @@ sprite --help                      # all options
   What comes after `--` is always a file.
 - On macOS, the program is in the app: `Sprite.app/Contents/MacOS/sprite`.
 
+## Scripts
+
+Scripts are written in Lua. Names and constants are the ones that many
+scripts for pixel art use already, so those often run as they are.
+
+- **Colors**: `Color` takes red, green and blue, hue and saturation, a gray or a palette
+  entry, and turns one into the other. `app.pixelColor` does the same for the plain
+  numbers in images, and `ImageSpec` and `ColorSpace` say what an image is like.
+
 ## Build and run
 
 Needs [Rust](https://rustup.rs) 1.95 or newer.

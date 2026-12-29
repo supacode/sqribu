@@ -11,7 +11,11 @@ use super::{
 };
 
 pub(super) fn gone(kind: &str) -> mlua::Error {
-    mlua::Error::runtime(format!("This {kind} is gone."))
+    error(format!("This {kind} is gone."))
+}
+
+pub(super) fn error(text: impl std::fmt::Display) -> mlua::Error {
+    mlua::Error::runtime(text)
 }
 
 /// An open sprite, by the number of its project.

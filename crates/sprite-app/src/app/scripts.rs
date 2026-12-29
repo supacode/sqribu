@@ -9,16 +9,21 @@
 mod app_object;
 mod app_parts;
 mod color;
+mod color_space;
+mod constants;
 mod context;
 mod dialogs;
 mod geometry;
 mod host;
 mod ids;
+mod image_spec;
 mod lists;
 mod looks;
 mod notes;
 mod palettes;
 mod parts;
+mod picture;
+mod pixel_color;
 mod ranges;
 mod selections;
 mod slices;
@@ -29,6 +34,7 @@ mod tags;
 mod tilesets;
 mod timers;
 mod tips;
+mod values;
 
 use std::{
     cell::Cell,
@@ -201,6 +207,9 @@ fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
 
     geometry::install(&lua)?;
     color::install(&lua)?;
+    color_space::install(&lua)?;
+    image_spec::install(&lua)?;
+    constants::install(&lua)?;
     app_object::install(&lua)?;
     ids::install(&lua)?;
     palettes::install(&lua)?;
