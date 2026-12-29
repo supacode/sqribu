@@ -93,6 +93,19 @@ pub const ON_ACCENT: Color32 = Color32::WHITE;
 /// On top of the colours of tags and slices.
 pub const INK: Color32 = Color32::from_rgb(13, 14, 17);
 
+/// For folders, in dark and in light mode.
+pub const FOLDERS: [[Color32; 2]; 9] = [
+    [Color32::from_rgb(232, 87, 82), Color32::from_rgb(208, 58, 54)],
+    [Color32::from_rgb(230, 142, 76), Color32::from_rgb(210, 108, 32)],
+    [Color32::from_rgb(230, 202, 88), Color32::from_rgb(190, 148, 14)],
+    [Color32::from_rgb(134, 208, 88), Color32::from_rgb(78, 154, 40)],
+    [Color32::from_rgb(82, 206, 170), Color32::from_rgb(18, 150, 120)],
+    [Color32::from_rgb(92, 178, 232), Color32::from_rgb(28, 128, 200)],
+    [Color32::from_rgb(150, 112, 240), Color32::from_rgb(112, 74, 214)],
+    [Color32::from_rgb(230, 96, 156), Color32::from_rgb(206, 58, 124)],
+    [Color32::from_rgb(156, 158, 166), Color32::from_rgb(118, 120, 130)],
+];
+
 pub const BAR_HEIGHT: f32 = 46.0;
 /// The settings of the current tool.
 pub const OPTIONS_HEIGHT: f32 = 40.0;

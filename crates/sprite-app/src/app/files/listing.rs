@@ -96,6 +96,23 @@ impl Listing {
         visible.reverse();
         visible
     }
+
+    /// How the lines next to the `visible` ones go on. For each of them, bit n
+    /// tells whether more follows in the same folder at depth n. The one after
+    /// its own depth is for what is in it.
+    pub(super) fn lines(&self, visible: &[usize]) -> Vec<u64> {
+        let mut below = 0;
+        let lines = visible.iter().rev().map(|index| {
+            let own = 1 << self.items[*index].depth;
+            let lines = below;
+            // What is deeper belongs to this one, and not to those above.
+            below = (below & (own - 1)) | own;
+            lines
+        });
+        let mut lines: Vec<u64> = lines.collect();
+        lines.reverse();
+        lines
+    }
 }
 
 struct Walk<'a> {
@@ -240,6 +257,11 @@ mod tests {
         open.insert(folder.join("enemies"));
         let all = ["enemies", "bats", "slime.ASE", "new", "Colors.GPL", "hero.aseprite"];
         assert_eq!(names(listing.visible(&open, "")), all);
+        // One from the folder to the two in it, and to the end of the list.
+        assert_eq!(listing.lines(&listing.visible(&open, "")), [0b11, 0b11, 0b1, 0b1, 0b1, 0]);
+        // The line at depth 1 goes on past what is deeper.
+        let deep = listing.lines(&listing.visible(&open, "enem"));
+        assert_eq!(deep, [0b10, 0b110, 0b10, 0]);
 
         // Filters look into closed folders, and at their names.
         assert_eq!(names(listing.visible(&open, " BAT.")), ["enemies", "bats", "bat.png"]);

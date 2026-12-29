@@ -1,13 +1,13 @@
 //! What a menu consists of. Our own popups show it, and on macOS the system.
 
 use eframe::egui::{
-    self, Atom, Button, IdSalt, KeyboardShortcut, Rect, Ui, Vec2, WidgetInfo, accesskit::Role,
+    self, Atom, Button, Color32, IdSalt, KeyboardShortcut, Rect, Ui, Vec2, WidgetInfo, accesskit::Role,
     containers::menu::SubMenuButton, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
 
 use super::{Command, commands::shortcut_text, menu_style, theme};
-use crate::widgets::paint_icon;
+use crate::widgets::{paint_folder, paint_icon};
 
 /// An entry of a menu.
 #[derive(Clone, Debug, PartialEq)]
@@ -19,6 +19,8 @@ pub(super) struct Entry<A> {
     pub(super) enabled: bool,
     /// Whether it is on, if it is something that can be.
     pub(super) checked: Option<bool>,
+    /// Shows a folder in this color instead of the icon.
+    pub(super) folder: Option<Color32>,
     pub(super) action: A,
 }
 
@@ -30,6 +32,7 @@ impl<A> Entry<A> {
             shortcut: None,
             enabled,
             checked: None,
+            folder: None,
             action,
         }
     }
@@ -41,6 +44,7 @@ impl<A> Entry<A> {
             shortcut: self.shortcut,
             enabled: self.enabled,
             checked: self.checked,
+            folder: self.folder,
             action: action(self.action),
         }
     }
@@ -203,7 +207,10 @@ impl<A> Entry<A> {
                 paint_icon(ui.painter(), rect, icon::CHECK, 14.0, colors.text);
             }
             if let Some(rect) = button.rect(picture) {
-                paint_icon(ui.painter(), rect, self.icon, 16.0, colors.muted);
+                match self.folder {
+                    Some(color) => paint_folder(ui.painter(), rect, 16.0, false, color),
+                    None => paint_icon(ui.painter(), rect, self.icon, 16.0, colors.muted),
+                }
             }
             button.response
         });

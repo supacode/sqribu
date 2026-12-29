@@ -24,7 +24,7 @@ sprite-core = { path = "../sprite-core" }
 # For the menu bar, context menus and the trash.
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = [
-    "std", "NSAppearance", "NSApplication", "NSCell", "NSEvent", "NSImage",
+    "std", "NSAppearance", "NSApplication", "NSCell", "NSColor", "NSEvent", "NSImage",
     "NSMenu", "NSMenuItem", "NSResponder", "NSView", "NSWindow",
     "objc2-core-foundation",
 ] }

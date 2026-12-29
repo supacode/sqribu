@@ -34,7 +34,8 @@ Reloading is an undo step, so nothing that was drawn is lost.
   Right-click for new sprites and folders, to rename, or to move something to the trash;
   open tabs follow. The filter also finds what is in closed folders, and
   the button at the end of that row closes all folders at once. The menu of a folder opens
-  or closes it with everything in it. The folder and its
+  or closes it with everything in it, and Folder Color gives it a color, which goes for
+  everything inside that has none of its own. The folder and its
   tabs come back in the next run. Changes made by other programs show up in the list when
   you return to the window.
 - **Where things are**: the tools are at the bottom of the canvas, and the
