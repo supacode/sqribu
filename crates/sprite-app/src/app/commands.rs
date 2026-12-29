@@ -63,6 +63,8 @@ pub(super) enum Command {
     PasteAsSprite,
     PasteAsLayer,
     PasteAsReference,
+    /// As pixels to be put into place.
+    InsertText,
     Clear,
     /// With the left color, or the tile to place.
     FillSelection,
@@ -696,6 +698,7 @@ impl Command {
             Self::PasteAsSprite => "Paste as New Sprite",
             Self::PasteAsLayer => "Paste as New Layer",
             Self::PasteAsReference => "Paste as Reference Layer",
+            Self::InsertText => "Insert Text…",
             Self::FillSelection => "Fill Selection",
             Self::StrokeSelection => "Stroke Selection",
             Self::SelectColorRange => "Select Color Range…",
@@ -1075,6 +1078,7 @@ impl Command {
             Self::NewLayer | Self::NewEmptyFrame => icon::PLUS,
             Self::NewTilemap => icon::GRID_FOUR,
             Self::NewReference | Self::PasteAsReference => icon::IMAGE,
+            Self::InsertText => icon::TEXT_T,
             Self::FitReference => icon::ARROWS_IN,
             Self::RenameLayer | Self::RenameSlice => icon::TEXTBOX,
             Self::LayerProperties | Self::CelProperties | Self::SliceProperties | Self::SpriteProperties => icon::SLIDERS_HORIZONTAL,
@@ -1424,6 +1428,7 @@ impl App {
             Command::Paste => doc.can_draw() || self.timeline_clipboard.has_copied(),
             Command::PasteAsLayer => doc.can_add_layer(),
             Command::PasteAsReference => doc.can_add_reference(),
+            Command::InsertText => doc.can_draw(),
             Command::FillSelection | Command::StrokeSelection => doc.can_fill_selection(),
             Command::SelectArtwork => doc.has_artwork_on(&self.selected_layers()),
             Command::ShiftAround { .. } => doc.can_shift_around(),

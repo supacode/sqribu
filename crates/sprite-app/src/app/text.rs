@@ -2,6 +2,7 @@
 //! while they are typed, so that they look like they will in the end.
 
 mod fonts;
+mod insert;
 mod options;
 mod typeset;
 
@@ -14,6 +15,7 @@ use sprite_core::Color;
 
 use super::{App, Command, Tool, theme};
 use fonts::{BUILT_IN, Fonts};
+pub(super) use insert::TextDialog;
 use options::Names;
 use typeset::{Cover, Look, Typeset};
 
@@ -106,6 +108,8 @@ pub(super) struct TextTool {
     pub(super) settings: TextSettings,
     fonts: Fonts,
     names: Names,
+    /// What the dialog has put on a layer last.
+    inserted: String,
     /// How many texts there have been, to tell them apart.
     count: u64,
 }

@@ -4793,6 +4793,91 @@ fn fonts_can_be_looked_for() {
 }
 
 #[test]
+fn text_from_a_dialog_floats() {
+    let mut harness = harness();
+    let open = |harness: &mut Harness<'static, Option<App>>| {
+        harness.get_by_role_and_label(Role::Button, "Edit").click();
+        harness.run();
+        click(harness, "Paste Special");
+        click(harness, "Insert Text…");
+    };
+    let selected = |harness: &Harness<'_, Option<App>>| app(harness).document().selection().map(|selection| selection.bounds());
+    let color = app(&harness).primary();
+    open(&mut harness);
+    // Without letters there is nothing to insert.
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    write(&mut harness, "l");
+    type_into(&mut harness, Role::SpinButton, "Text size", "18");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert!(harness.query_by_label("Insert text").is_none());
+    let bounds = selected(&harness).unwrap();
+    let letter = colored(&harness);
+    assert_eq!(letter.len(), (bounds.width * bounds.height) as usize);
+    let cel = app(&harness).document().active_cel();
+    assert!(letter.iter().all(|(x, y)| cel.get(*x, *y) == Some(color)));
+    // In the middle, and ready to be moved.
+    assert!((bounds.x + bounds.width / 2 - 16).abs() <= 1 && (bounds.y + bounds.height / 2 - 16).abs() <= 1);
+    press(&mut harness, Modifiers::SHIFT, Key::ArrowRight);
+    assert_eq!(selected(&harness).unwrap().x, bounds.x + 8);
+    assert_eq!(colored(&harness).len(), letter.len());
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert!(colored(&harness).is_empty() && !app(&harness).document().can_undo());
+
+    // It starts with the last text and settings, and Escape leaves everything as it was.
+    open(&mut harness);
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    assert!(!app(&harness).document().can_undo());
+    open(&mut harness);
+    click(&mut harness, "Both");
+    click(&mut harness, "Insert");
+    let around = selected(&harness).unwrap();
+    assert_eq!((around.width, around.height), (bounds.width + 2, bounds.height + 2));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+
+    // Shades of gray, and colors of the palette, also with smooth edges.
+    convert_to_indexed(&mut harness);
+    open(&mut harness);
+    click(&mut harness, "Smooth edges");
+    write(&mut harness, "o");
+    click(&mut harness, "Insert");
+    let sprite = app(&harness).document().sprite();
+    let shown = sprite.flatten(0);
+    assert!(!shown.is_blank());
+    assert!(shown.pixels().iter().all(|pixel| pixel[3] == 0 || sprite.palette().contains(pixel)));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    menu(&mut harness, "Sprite", "Convert to Grayscale");
+    if harness.query_by_label("Convert").is_some() {
+        click(&mut harness, "Convert");
+    }
+    open(&mut harness);
+    click(&mut harness, "Insert");
+    let shown = app(&harness).document().sprite().flatten(0);
+    assert!(!shown.is_blank() && shown.pixels().iter().all(|[r, g, b, _]| r == g && g == b));
+}
+
+/// On a tilemap it becomes part of the tiles, even while those are being placed.
+#[test]
+fn text_from_a_dialog_on_a_tilemap() {
+    let mut harness = harness();
+    press(&mut harness, Modifiers::SHIFT, Key::T);
+    click(&mut harness, "Create");
+    click(&mut harness, "Tiles");
+    assert!(app(&harness).document().places_tiles());
+    menu(&mut harness, "Help", "Run Command");
+    write(&mut harness, "insert text");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    write(&mut harness, "l");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    let doc = app(&harness).document();
+    assert!(!doc.places_tiles() && !doc.sprite().flatten(0).is_blank());
+    assert!(doc.sprite().tilesets()[0].tiles().len() > 1);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    let doc = app(&harness).document();
+    assert!(doc.sprite().flatten(0).is_blank() && doc.sprite().tilesets()[0].tiles().len() == 1);
+}
+
+#[test]
 fn inks_change_what_drawing_does() {
     let mut harness = harness();
     let pixel = |harness: &Harness<'_, Option<App>>, x, y| {

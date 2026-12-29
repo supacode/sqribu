@@ -127,6 +127,7 @@ impl App {
         self.item(&mut special, Command::PasteAsSprite);
         self.item(&mut special, Command::PasteAsLayer);
         self.item(&mut special, Command::PasteAsReference);
+        self.item(&mut special, Command::InsertText);
         menu.submenu(icon::CLIPBOARD, "Paste Special", special);
         self.item(menu, Command::Clear);
         self.item(menu, Command::FillSelection);

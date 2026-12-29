@@ -368,6 +368,10 @@ often they are made, and turns them off.
   All of it can be changed until you finish with Enter or a click next to the text;
   Shift-Enter starts a line and Esc cancels. Drag the text by its edge to move it. It is
   made of pixels on the layer after that, and one undo takes it back.
+- **Insert text**: Edit → Paste Special → Insert Text has the same fonts and settings in a
+  dialog, with colors of its own and a preview. The text floats in the middle of the view
+  afterwards, selected, so that you can move, scale and turn it like something pasted. It
+  uses the colors of indexed and grayscale sprites, and becomes part of the tiles on a tilemap.
 - **Selecting**: drag with the rectangular or oval marquee, draw around
   something with the lasso, or click a color with the magic wand. With the polygon
   lasso, click corners one after the other, then the first one again, or press Enter.

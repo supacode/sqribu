@@ -480,6 +480,7 @@ fn symbol(icon: &str) -> &'static str {
         icon::HASH_STRAIGHT => "number",
         icon::MAGNET_STRAIGHT => "scope",
         icon::GRID_NINE => "rectangle.split.3x3",
+        icon::TEXT_T => "textformat",
         icon::TEXTBOX => "character.cursor.ibeam",
         icon::EYE => "eye",
         icon::EYE_CLOSED => "eye.slash",
