@@ -6,7 +6,7 @@ use eframe::egui::{
 };
 use sprite_core::CelRange;
 
-use super::{App, Reorder, cels::scroll_along, theme};
+use super::{App, Reorder, cels::scroll_along, theme, timeline_clipboard::Part};
 
 /// Several frames that were selected together. It ends as soon as another frame
 /// becomes active in any other way.
@@ -111,6 +111,7 @@ impl App {
     /// Selects frames by pressing and clicking on the tile of one of them. Dragging
     /// moves what is selected, or selects several when it starts on a `number`.
     pub(super) fn click_frame(&mut self, ui: &Ui, response: &Response, frame: usize, number: Rect) {
+        self.take_timeline_keys(ui, response, Part::Frames);
         let (pressed, modifiers) = ui.input(|i| (i.pointer.primary_pressed(), i.modifiers));
         if response.secondary_clicked() && !self.is_frame_selected(frame) {
             self.select_frames(vec![frame], frame, frame);

@@ -15,6 +15,7 @@ use super::{
     viewer::ViewerSetting,
     symmetry::Axis,
     swatches::SwatchSize,
+    timeline_clipboard::Part,
     theme,
 };
 
@@ -54,6 +55,9 @@ pub(super) enum Command {
     Copy,
     /// Of all visible layers.
     CopyMerged,
+    /// Whole cels, frames or layers that are selected.
+    CopyPart(Part),
+    CutPart(Part),
     Paste,
     PasteAsSprite,
     PasteAsLayer,
@@ -646,6 +650,12 @@ impl Command {
             Self::Cut => "Cut",
             Self::Copy => "Copy",
             Self::CopyMerged => "Copy Merged",
+            Self::CopyPart(Part::Cels) => "Copy Cel",
+            Self::CopyPart(Part::Frames) => "Copy Frame",
+            Self::CopyPart(Part::Layers) => "Copy Layer",
+            Self::CutPart(Part::Cels) => "Cut Cel",
+            Self::CutPart(Part::Frames) => "Cut Frame",
+            Self::CutPart(Part::Layers) => "Cut Layer",
             Self::Paste => "Paste",
             Self::PasteAsSprite => "Paste as New Sprite",
             Self::PasteAsLayer => "Paste as New Layer",
@@ -896,8 +906,8 @@ impl Command {
             Self::Quit => icon::SIGN_OUT,
             Self::Undo => icon::ARROW_U_UP_LEFT,
             Self::Redo => icon::ARROW_U_UP_RIGHT,
-            Self::Cut => icon::SCISSORS,
-            Self::Copy => icon::COPY,
+            Self::Cut | Self::CutPart(_) => icon::SCISSORS,
+            Self::Copy | Self::CopyPart(_) => icon::COPY,
             Self::CopyMerged => icon::COPY_SIMPLE,
             Self::Paste => icon::CLIPBOARD,
             Self::PasteAsSprite | Self::SpriteFromSelection => icon::FILE_PLUS,
@@ -1271,11 +1281,14 @@ impl App {
                 doc.can_undo() || self.project.corners.is_some() || self.project.typing.is_some()
             }
             Command::Redo => doc.can_redo(),
+            Command::Copy | Command::Cut if self.as_part_command(command) != command => true,
             Command::Copy => doc.has_artwork(),
             Command::Cut => doc.can_draw() && doc.has_artwork(),
             Command::Clear => doc.can_clear(),
+            Command::CopyPart(part) => self.can_copy_part(part, false),
+            Command::CutPart(part) => self.can_copy_part(part, true),
             Command::CopyMerged => doc.can_copy_merged(),
-            Command::Paste => doc.can_draw(),
+            Command::Paste => doc.can_draw() || self.timeline_clipboard.has_copied(),
             Command::PasteAsLayer => doc.can_add_layer(),
             Command::PasteAsReference => doc.can_add_reference(),
             Command::FillSelection | Command::StrokeSelection => doc.can_fill_selection(),

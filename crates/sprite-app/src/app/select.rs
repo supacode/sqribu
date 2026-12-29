@@ -451,13 +451,14 @@ impl App {
     }
 
     /// Puts something copied on the clipboard.
-    fn keep_clip(&mut self, clip: Clip) {
+    pub(super) fn keep_clip(&mut self, clip: Clip) {
         let image = clip.image();
         let size = [image.width() as usize, image.height() as usize];
         let pixels = image.pixels().as_flattened();
         self.ctx.copy_image(ColorImage::from_rgba_unmultiplied(size, pixels));
         self.clip = Some(clip);
         self.files.forget_copied();
+        self.timeline_clipboard.forget_copied();
         self.pasting = None;
     }
 
@@ -480,26 +481,27 @@ impl App {
         self.end_drag();
         self.project.corners = None;
         self.rename = None;
-        if !self.can_run(command) {
+        let known = image.is_none_or(|image| self.clip.as_ref().is_some_and(|clip| is_same(clip.image(), image)));
+        if !known {
+            self.timeline_clipboard.forget_copied();
+        }
+        if !self.can_run(command) || command == Command::Paste && self.paste_part() {
             return;
         }
-        if let Some(image) = image {
-            let known = self.clip.as_ref().is_some_and(|clip| is_same(clip.image(), image));
-            if !known {
-                let [width, height] = image.resolution();
-                if width == 0 || height == 0 {
-                    return;
-                }
-                if width.max(height) > MAX_SIZE as usize {
-                    return self.message(format!(
-                        "The copied image is {width} × {height} px. The limit is \
-                         {MAX_SIZE} × {MAX_SIZE} px."
-                    ));
-                }
-                let pixels = image.pixels().iter().map(|pixel| pixel.to_srgba_unmultiplied());
-                let image = Image::from_pixels(width as u32, height as u32, pixels.collect());
-                self.clip = Some(Clip::from_image(image));
+        if let Some(image) = image.filter(|_| !known) {
+            let [width, height] = image.resolution();
+            if width == 0 || height == 0 {
+                return;
             }
+            if width.max(height) > MAX_SIZE as usize {
+                return self.message(format!(
+                    "The copied image is {width} × {height} px. The limit is \
+                     {MAX_SIZE} × {MAX_SIZE} px."
+                ));
+            }
+            let pixels = image.pixels().iter().map(|pixel| pixel.to_srgba_unmultiplied());
+            let image = Image::from_pixels(width as u32, height as u32, pixels.collect());
+            self.clip = Some(Clip::from_image(image));
         }
         let Some(clip) = &self.clip else {
             return;

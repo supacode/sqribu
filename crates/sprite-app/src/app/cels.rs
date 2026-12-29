@@ -7,7 +7,7 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 use sprite_core::CelRange;
 
-use super::{App, Reorder, theme, user_data::paint_label};
+use super::{App, Reorder, theme, timeline_clipboard::Part, user_data::paint_label};
 use crate::widgets::{color32, small_icon};
 
 pub(super) const ROW: f32 = 24.0;
@@ -121,7 +121,7 @@ impl App {
     }
 
     /// Selects a range that has the active cel at a corner.
-    fn keep_selected(&mut self, range: CelRange) {
+    pub(super) fn keep_selected(&mut self, range: CelRange) {
         self.project.scroll_to_frame = true;
         let to = self.active_cel();
         // The active one is at a corner, so this is the opposite one.
@@ -397,7 +397,11 @@ impl App {
         if response.secondary_clicked() && !selected {
             self.select_cels((index, frame), (index, frame));
         }
-        self.context_menu(&response, Self::cel_menu);
+        self.take_timeline_keys(ui, &response, Part::Cels);
+        self.context_menu(&response, |app, menu| {
+            app.part_items(menu, &[Part::Cels]);
+            app.cel_menu(menu);
+        });
         let layer = &self.project.doc.sprite().layers()[index];
         let (opacity, z_index) = (layer.cel_opacity(frame), layer.z_index(frame));
         let mut notes = Vec::new();
