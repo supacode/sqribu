@@ -185,6 +185,7 @@ impl Sprite {
                 if index == usize::from(transparent) { *color } else { colors(*color) }
             });
             new.palette = entries.collect();
+            new.keep_former(self.all_former_colors());
             return new;
         }
 

@@ -120,6 +120,10 @@ pub struct Sprite {
     pub(crate) layers: Vec<Layer>,
     pub(crate) frames: Vec<Frame>,
     pub(crate) palette: Arc<[Color]>,
+    /// What pixels of an indexed sprite looked like when they were drawn, by
+    /// palette entry, if the palette has changed under them since. It is not
+    /// saved. See [`crate::Document::remap_artwork`].
+    pub(crate) former_colors: Option<Arc<[Color]>>,
     pub(crate) color_mode: ColorMode,
     pub(crate) tilesets: Vec<Tileset>,
     pub(crate) tags: Vec<Tag>,
@@ -162,6 +166,7 @@ impl Sprite {
             }],
             frames: vec![Frame::default()],
             palette: palette::DEFAULT.into(),
+            former_colors: None,
             color_mode: ColorMode::Rgb,
             tilesets: Vec::new(),
             tags: Vec::new(),

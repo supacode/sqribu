@@ -98,6 +98,7 @@ impl Sprite {
             })
             .collect();
         self.map_pixels(|pixel| if pixel[3] == 0 { pixel } else { new[usize::from(pixel[0])] });
+        self.keep_former(if keep_positions { old.all_former_colors() } else { Vec::new() });
     }
 
     /// The colours of all layers and frames in the order they appear in, and

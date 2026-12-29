@@ -52,6 +52,7 @@ impl App {
         menu.submenu(icon::SELECTION, "Selected Colors", self.selected_colors_menu());
         if self.project.doc.sprite().is_indexed() {
             self.check_item(menu, self.keeps_artwork, Command::ToggleKeepArtwork);
+            self.item(menu, Command::RemapArtwork);
         }
         menu.separator();
         for order in PaletteOrder::ALL {

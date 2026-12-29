@@ -1019,7 +1019,9 @@ impl Document {
         let current = self.state.sprite.palette.get(index);
         if current.is_some_and(|current| *current != color) {
             self.edit(Some(Merge::PaletteColor(index)), |state| {
+                let former = state.sprite.all_former_colors();
                 Arc::make_mut(&mut state.sprite.palette)[index] = color;
+                state.sprite.keep_former(former);
             });
         }
     }
@@ -2324,7 +2326,9 @@ mod tests {
 
         let loaded = crate::decode_aseprite(&crate::encode_aseprite(sprite)).unwrap();
         assert!(loaded.unsupported.is_empty(), "{:?}", loaded.unsupported);
-        assert_eq!(&loaded.sprite, sprite);
+        // Files do not have what the palette was before.
+        let saved = Sprite { former_colors: None, ..sprite.clone() };
+        assert_eq!(loaded.sprite, saved);
     }
 
     /// Random edits, then all the way back and forth again.

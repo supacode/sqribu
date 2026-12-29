@@ -33,6 +33,13 @@ impl App {
         if indexed && ink.color[3] != 0 && !palette.contains(&ink.color) {
             ui.colored_label(theme::colors().muted, "Draws in the closest palette color.");
         }
+        // At hand for those who move colors without the artwork.
+        if !self.keeps_artwork && self.can_run(Command::RemapArtwork) {
+            let hint = "The artwork gets the colors it had before the palette was changed, or the closest ones";
+            if ui.button("Remap Artwork").on_hover_text(hint).clicked() {
+                self.command = Some(Command::RemapArtwork);
+            }
+        }
     }
 
     pub(super) fn palette_buttons(&mut self, ui: &mut egui::Ui) {
