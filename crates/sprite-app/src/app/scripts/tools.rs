@@ -261,7 +261,11 @@ fn pixel_of(doc: &Document, ink: super::super::Ink) -> Pixel {
     let sprite = doc.sprite();
     let entry = ink.index.and_then(|index| sprite.palette().get(index).copied());
     let color = match ink.index {
-        Some(index) if sprite.is_transparent_index(index) && !sprite.is_background(doc.active_layer()) => TRANSPARENT,
+        Some(index) if sprite.is_transparent_index(index) => match entry {
+            // The background has no holes.
+            Some([r, g, b, _]) if sprite.is_background(doc.active_layer()) => [r, g, b, 255],
+            _ => TRANSPARENT,
+        },
         _ => entry.unwrap_or(ink.color),
     };
     doc.pixel_for(color, ink.index)
@@ -352,6 +356,8 @@ fn ink_of(doc: &Document, by: &Use, main: Pixel, shade: &[sprite_core::Color]) -
         // Without a picture, the opacity only matters to those that are about it.
         (_, Kind::Simple) if by.brush.has_picture() && opacity < 255 => Ink::Compose { opacity },
         (_, Kind::Simple) => Ink::Simple,
+        // This keeps the palette entry.
+        (_, Kind::Compose) if opacity == 255 && !by.brush.has_picture() && doc.sprite().resolve(main)[3] == 255 => Ink::Simple,
         (_, Kind::Compose) => Ink::Compose { opacity },
         (_, Kind::Copy) => Ink::Copy,
         (_, Kind::LockAlpha) => Ink::LockAlpha { opacity },
