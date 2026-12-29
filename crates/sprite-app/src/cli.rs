@@ -1,7 +1,12 @@
 //! The command line. Everything is done in here without a window, except for
 //! showing one, which is left to `main`.
 
+mod changing;
+mod job;
+mod naming;
 mod options;
+mod saving;
+mod writing;
 
 use std::{ffi::OsString, fmt, io::Write, path::PathBuf};
 
@@ -22,12 +27,14 @@ pub enum Next {
 enum Failure {
     /// The options make no sense. Nothing has been done then.
     Usage(String),
+    Other(String),
 }
 
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Usage(text) => write!(f, "{text}\nTry {APP_SLUG} --help for all options."),
+            Self::Other(text) => f.write_str(text),
         }
     }
 }
@@ -36,20 +43,21 @@ impl Failure {
     fn code(&self) -> u8 {
         match self {
             Self::Usage(_) => 2,
+            Self::Other(_) => 1,
         }
     }
 }
 
 /// Does what the arguments say, which come without the name of the program.
 pub fn run(arguments: impl IntoIterator<Item = OsString>, out: &mut dyn Write, err: &mut dyn Write) -> Next {
-    follow(arguments, out).unwrap_or_else(|failure| {
+    follow(arguments, out, err).unwrap_or_else(|failure| {
         // There is no one to tell if that does not work.
         let _ = writeln!(err, "{APP_SLUG}: {failure}");
         Next::Exit(failure.code())
     })
 }
 
-fn follow(arguments: impl IntoIterator<Item = OsString>, out: &mut dyn Write) -> Result<Next, Failure> {
+fn follow(arguments: impl IntoIterator<Item = OsString>, out: &mut dyn Write, err: &mut dyn Write) -> Result<Next, Failure> {
     let arguments = options::parse(arguments).map_err(Failure::Usage)?;
     let has = |flag: Flag| arguments.iter().any(|argument| argument.flag() == Some(flag));
     if has(Flag::Help) {
@@ -59,6 +67,14 @@ fn follow(arguments: impl IntoIterator<Item = OsString>, out: &mut dyn Write) ->
     if has(Flag::Version) {
         let _ = writeln!(out, "{APP_NAME} {}", env!("CARGO_PKG_VERSION"));
         return Ok(Next::Exit(0));
+    }
+    if has(Flag::Batch) {
+        job::Job::new(&arguments, err).run(arguments)?;
+        return Ok(Next::Exit(0));
+    }
+    // The window is not for scripts, and nothing should be written by surprise.
+    if let Some(flag) = arguments.iter().find_map(Argument::flag) {
+        return Err(Failure::Usage(format!("--{} works only together with --batch.", flag.name())));
     }
     let files = arguments.into_iter().filter_map(|argument| match argument {
         Argument::File(path) => Some(path),
@@ -83,16 +99,11 @@ fn help() -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod testing;
 
-    /// What happens, what is printed, and the errors.
-    fn told(arguments: &[&str]) -> (Next, String, String) {
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        let next = run(arguments.iter().map(OsString::from), &mut out, &mut err);
-        let text = |bytes| String::from_utf8(bytes).unwrap();
-        (next, text(out), text(err))
-    }
+#[cfg(test)]
+mod tests {
+    use super::{testing::told, *};
 
     #[test]
     fn help_and_version() {
@@ -119,6 +130,16 @@ mod tests {
         let (next, out, err) = told(&["a.png", "--nonsense"]);
         assert_eq!((next, out.as_str()), (Next::Exit(2), ""));
         assert_eq!(err, "sprite: There is no option --nonsense.\nTry sprite --help for all options.\n");
-        assert!(told(&["--help=3"]).2.contains("--help takes no value"));
+        for (arguments, error) in [
+            (&["--help=3"][..], "--help takes no value"),
+            (&["-b", "--save-as"], "--save-as needs a value: <file>"),
+            (&["-b", "a.png", "--script", "x.lua"], "--script is not supported. There are no scripts."),
+            // The window is not for this.
+            (&["a.png", "--save-as", "b.png"], "--save-as works only together with --batch."),
+            (&["-b", "--scale", "no"], "--scale needs a number above 0"),
+        ] {
+            let (next, _, err) = told(arguments);
+            assert!(next == Next::Exit(2) && err.contains(error), "{err}");
+        }
     }
 }

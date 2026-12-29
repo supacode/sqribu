@@ -705,8 +705,9 @@ pub(crate) fn named(sprite: &Sprite, pattern: &str, file: &str, frame: Named) ->
     })
 }
 
-/// Replaces the marks in a pattern. Those without a value stay as they are.
-fn fill_in(pattern: &str, mark: impl Fn(&str) -> Option<String>) -> String {
+/// Replaces marks such as `{title}` in a pattern. Those without a value stay as
+/// they are.
+pub fn fill_in(pattern: &str, mark: impl Fn(&str) -> Option<String>) -> String {
     let mut result = String::new();
     let mut rest = pattern;
     while let Some(open) = rest.find('{') {

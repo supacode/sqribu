@@ -13,6 +13,40 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).unwrap()
 }
 
+/// A folder for one test, which is gone afterwards.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let folder = std::env::temp_dir().join(format!("sprite-program-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        Self(folder)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn saving_from_the_folder_it_is_started_in() {
+    let folder = Folder::new("saving");
+    let mut doc = sprite_core::Document::new(4, 6);
+    doc.add_frame(false);
+    std::fs::write(folder.0.join("walk.aseprite"), sprite_core::encode_aseprite(doc.sprite())).unwrap();
+    let saved = sprite(&folder.0, &["-b", "walk.aseprite", "--scale", "2", "--save-as", "{title}_{frame01}.png"]);
+    assert!(saved.status.success() && saved.stdout.is_empty() && saved.stderr.is_empty(), "{saved:?}");
+    let image = std::fs::read(folder.0.join("walk_02.png")).unwrap();
+    assert_eq!(sprite_core::decode_png(&image).unwrap().height(), 12);
+
+    let failed = sprite(&folder.0, &["-b", "nothing.png", "--save-as", "a.png"]);
+    assert_eq!(failed.status.code(), Some(1));
+    assert!(text(&failed.stderr).starts_with("sprite: Could not open nothing.png: "));
+    assert!(!folder.0.join("a.png").exists());
+}
+
 #[test]
 fn help_version_and_mistakes() {
     let here = PathBuf::from(".");
