@@ -199,6 +199,49 @@ fn closing_with_unsaved_changes_asks_first() {
 }
 
 #[test]
+fn closed_tabs_can_be_opened_again() {
+    let mut harness = harness();
+    let shift = Modifiers::COMMAND | Modifiers::SHIFT;
+    let blank = |harness: &Harness<'_, Option<App>>| app(harness).document().active_cel().is_blank();
+    harness.get_by_role_and_label(Role::Button, "File").click();
+    harness.run();
+    assert!(harness.get_by_label_contains("Reopen Closed Tab").accesskit_node().is_disabled());
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    for size in ["16", "64", "128"] {
+        new_sprite(&mut harness, size);
+    }
+    click(&mut harness, "Untitled.aseprite");
+    stroke(&mut harness, (1, 1), (5, 5));
+    click(&mut harness, "Close Untitled 2.aseprite");
+    press(&mut harness, Modifiers::COMMAND, Key::W);
+    click(&mut harness, "Don't Save");
+    assert_eq!(tabs(&harness), ["Untitled 3.aseprite"]);
+
+    // The last one comes first, at its old place, with its changes and history.
+    menu(&mut harness, "File", "Reopen Closed Tab");
+    assert_eq!(tabs(&harness), ["Untitled.aseprite", "Untitled 3.aseprite"]);
+    assert_eq!(app(&harness).active_project(), 0);
+    assert!(!blank(&harness) && app(&harness).document().is_modified());
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert!(blank(&harness));
+    press(&mut harness, shift, Key::T);
+    let names = ["Untitled.aseprite", "Untitled 2.aseprite", "Untitled 3.aseprite"];
+    assert_eq!((tabs(&harness), app(&harness).active_project()), (names.map(str::to_owned).to_vec(), 1));
+    assert_eq!(app(&harness).document().sprite().width(), 64);
+    // There are no more.
+    press(&mut harness, shift, Key::T);
+    assert_eq!(app(&harness).project_count(), 3);
+
+    // The empty sprite that is there without any others makes way.
+    press(&mut harness, shift, Key::W);
+    assert_eq!(app(&harness).document().sprite().width(), 32);
+    for _ in 0..3 {
+        press(&mut harness, shift, Key::T);
+    }
+    assert_eq!(app(&harness).project_count(), 3);
+}
+
+#[test]
 fn quitting_asks_about_every_changed_sprite() {
     let mut harness = harness();
     for _ in 0..3 {
@@ -6068,6 +6111,48 @@ fn the_folder_and_its_tabs_come_back() {
     let fourth = restored(&settings);
     assert!(app(&fourth).folder().is_none());
     assert_eq!(app(&fourth).project_count(), 1);
+}
+
+#[test]
+fn closed_tabs_know_what_became_of_their_files() {
+    let folder = art_folder("closed");
+    let mut harness = harness();
+    let (hero, moved) = (folder.join("hero.aseprite"), folder.join("knight.aseprite"));
+    let open = |harness: &mut Harness<'static, Option<App>>, path: &std::path::Path| {
+        harness.state_mut().as_mut().unwrap().open(path.to_owned());
+        harness.run();
+    };
+    let shift = Modifiers::COMMAND | Modifiers::SHIFT;
+    open(&mut harness, &hero);
+    press(&mut harness, Modifiers::COMMAND, Key::W);
+    // It has a tab again already.
+    open(&mut harness, &hero);
+    press(&mut harness, shift, Key::T);
+    assert_eq!(tabs(&harness), ["hero.aseprite"]);
+    // The same with changes, which must not end up in the same file.
+    stroke(&mut harness, (1, 1), (5, 5));
+    press(&mut harness, Modifiers::COMMAND, Key::W);
+    click(&mut harness, "Don't Save");
+    open(&mut harness, &hero);
+    press(&mut harness, shift, Key::T);
+    assert_eq!(app(&harness).project_count(), 2);
+    assert!(app(&harness).document().is_modified());
+    press(&mut harness, shift, Key::W);
+    click(&mut harness, "Don't Save");
+
+    // Changed by another program in the meantime.
+    let larger = sprite_core::Sprite::new(48, 48);
+    std::fs::write(&hero, sprite_core::encode_aseprite(&larger)).unwrap();
+    press(&mut harness, shift, Key::T);
+    click(&mut harness, "Reload");
+    assert_eq!(app(&harness).document().sprite().width(), 48);
+    press(&mut harness, Modifiers::COMMAND, Key::W);
+    // Gone: what was in it is only here now.
+    std::fs::rename(&hero, &moved).unwrap();
+    press(&mut harness, shift, Key::T);
+    assert_eq!(app(&harness).document().sprite().width(), 48);
+    assert!(app(&harness).document().is_modified());
+    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 #[test]

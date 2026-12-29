@@ -24,7 +24,8 @@ of tilesets or the sprite, animation in PNG files, and so on) open as a copy, wh
 Files can also be dropped on the window, several at once: sprites and images open in tabs,
 folders in the Files section, and a palette gives its colors to the sprite you see.
 
-File → Open Recent has the last files and folders.
+File → Open Recent has the last files and folders. File → Reopen Closed Tab (Cmd Shift T)
+brings back the tab closed last, with its undo history, and then those before it.
 
 When another program changes the file of an open sprite, Sprite asks whether to reload it
 once you return to the window or go to its tab, and before saving over such changes.
@@ -395,6 +396,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Pan                               | Trackpad scroll, middle-drag, Space-drag  |
 | Save / save as                    | Cmd S / Cmd Shift S                       |
 | Close tab / all tabs              | Cmd W or middle-click / Cmd Shift W       |
+| Reopen the closed tab             | Cmd Shift T                               |
 | Next / previous tab               | Ctrl Tab / Ctrl Shift Tab                 |
 | Undo / Redo                       | Cmd Z / Cmd Shift Z                       |
 | Clear the selection, or the cels  | Delete                                    |

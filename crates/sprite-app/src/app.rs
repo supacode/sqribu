@@ -84,7 +84,7 @@ use onion::Onion;
 use outside::{Known, Outside};
 use palettes::{OwnPreset, PaletteChoice};
 use playback::{FrameField, PlaybackSettings};
-use projects::{Preview, Project};
+use projects::{Closed, Preview, Project};
 use recent::Recent;
 use color_range::{ColorRange, RangeSettings};
 use effects::{EffectDialog, EffectKind};
@@ -422,6 +422,8 @@ pub struct App {
     /// The other open ones, in the order of their tabs, and where the showing
     /// one goes among them.
     others: Vec<Project>,
+    /// Those closed last, to be opened again. The last one is at the end.
+    closed: Vec<Closed>,
     /// The project whose file was last looked at for changes by others.
     looked_outside: Option<u64>,
     position: usize,
@@ -539,6 +541,7 @@ impl App {
             ctx: ctx.clone(),
             project: Project::placeholder(ctx, 0),
             others: Vec::new(),
+            closed: Vec::new(),
             looked_outside: None,
             position: 0,
             last_id: 0,
@@ -1921,6 +1924,7 @@ impl App {
             Command::OpenRecent(place) => self.open_recent(place),
             Command::OpenRecentFolder(place) => self.open_recent_folder(place),
             Command::ClearRecent => self.recent = Recent::default(),
+            Command::ReopenTab => self.reopen_tab(),
             Command::CloseTab => self.close_tabs([self.position]),
             Command::CloseAllTabs => self.close_tabs(0..self.project_count()),
             Command::NextTab => self.step_project(true),
