@@ -6,7 +6,7 @@ use std::{
 use crate::{
     BlendMode, Bounds, Brush, CelRange, Color, Conversion, FillOptions, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
     NewTileset, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, Tag, TileFlips,
-    Symmetry, UserData, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, history::plain_name, memory::Ledger, picture::{ImageBrush, Painting}, tile_drawing::{TileBase, TilesetMode}, cels::{self, Cels}, floating::{Floating, Opaque}, layers::Solo, placement::Enlarged, shape, steps::{StateId, Steps}, symmetry::Mirror, trial::Overlay,
+    Symmetry, UserData, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, history::plain_name, memory::Ledger, picture::{ImageBrush, Painting}, tile_drawing::{TileBase, TilesetMode}, cel_boxes::PastEdges, cels::{self, Cels}, floating::{Floating, Opaque}, layers::Solo, placement::Enlarged, shape, steps::{StateId, Steps}, symmetry::Mirror, trial::Overlay,
 };
 
 pub(crate) struct PixelChange {
@@ -106,6 +106,8 @@ pub(crate) enum Merge {
     /// Moving or scaling a reference picture.
     Reference,
     Grid,
+    /// Single pixels anywhere, see [`Document::write_cel`].
+    Written,
 }
 
 /// The last point of a pixel-perfect stroke. It goes if it turns out to be the
@@ -184,6 +186,10 @@ pub struct Document {
     pub(crate) previewed: Option<Box<Sprite>>,
     /// Takes what is drawn instead of the sprite, see [`Self::try_brush`].
     pub(crate) tried: Option<Overlay>,
+    /// Pixels past the edges of the canvas that are not in their images yet.
+    pub(crate) past_edges: PastEdges,
+    /// How many groups of steps have not ended, see [`Self::start_group`].
+    pub(crate) groups: usize,
 }
 
 impl Document {
@@ -240,6 +246,8 @@ impl Document {
             background: [0, 0, 0, 255],
             previewed: None,
             tried: None,
+            past_edges: PastEdges::default(),
+            groups: 0,
         }
     }
 
@@ -1239,6 +1247,7 @@ impl Document {
         self.inking.finish();
         self.enlarged = None;
         self.place_trailing();
+        self.finish_writing();
         if matches!(self.merge.take(), Some(Merge::Tiles | Merge::Float)) {
             if let Some(base) = self.tile_base.take() {
                 self.state.settle_tiles(&base);
