@@ -183,6 +183,7 @@ impl App {
 
     fn view_menu(&self, menu: &mut Menu) {
         self.zoom_items(menu);
+        self.screen_menu(menu);
         for group in Section::MENU {
             menu.separator();
             for section in *group {
@@ -208,7 +209,6 @@ impl App {
         self.check_item(menu, self.dimming.on, Command::ToggleDimming);
         self.check_item(menu, self.onion.on, Command::ToggleOnionSkin);
         self.check_item(menu, theme::is_light(), Command::ToggleLightMode);
-        menu.separator();
         self.item(menu, Command::ResetLayout);
     }
 
@@ -416,6 +416,10 @@ impl App {
                 app.slice_menu(menu);
             } else {
                 app.canvas_menu(menu);
+            }
+            if app.shows_only_canvas() {
+                menu.separator();
+                app.item_as(menu, "Show Everything Again", Command::ToggleOnlyCanvas);
             }
         });
     }

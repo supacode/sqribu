@@ -1,7 +1,7 @@
 //! Drives the real interface headlessly.
 
 use eframe::egui::{
-    ColorImage, Color32, DroppedFile, Event, HoveredFile, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, TouchPhase, Vec2,
+    ColorImage, Color32, DroppedFile, Event, HoveredFile, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, TouchPhase, Vec2, ViewportCommand, ViewportId,
     accesskit::{Role, Toggled},
 };
 use egui_kittest::{
@@ -4615,6 +4615,69 @@ fn the_size_and_colors_of_the_checkerboard() {
     harness.state_mut().as_mut().unwrap().restore(&storage);
     harness.run();
     assert_eq!(corner(&mut harness), [0x33, 0x66, 0x99]);
+}
+
+#[test]
+fn showing_only_the_canvas() {
+    let mut harness = harness();
+    let labels = ["File", "Pencil", "Layer 1", "Zoom In"];
+    let hidden = |harness: &Harness<'_, Option<App>>| labels.map(|label| harness.query_all_by_label(label).next().is_none());
+    let visible = hidden(&harness);
+    assert_eq!(visible, [false; 4]);
+    let before = app(&harness).sprite_rect();
+    press(&mut harness, Modifiers::COMMAND, Key::F);
+    assert!(app(&harness).shows_only_canvas());
+    assert_eq!(hidden(&harness), [true; 4]);
+    // It fits the whole window now, and says how to get back for a while.
+    let screen = harness.ctx.content_rect();
+    assert_eq!(app(&harness).sprite_rect().center().round(), screen.center().round());
+    assert!(app(&harness).sprite_rect().width() > before.width());
+    let hint = |harness: &Harness<'_, Option<App>>| harness.query_by_label_contains("shows everything again").is_some();
+    assert!(hint(&harness));
+    harness.run_steps(300);
+    assert!(!hint(&harness));
+
+    // Drawing and shortcuts work as ever.
+    stroke(&mut harness, (4, 4), (8, 4));
+    assert!(app(&harness).document().is_modified());
+    press(&mut harness, Modifiers::NONE, Key::E);
+    assert_eq!(app(&harness).tool(), Tool::Eraser);
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    assert_eq!(hidden(&harness), visible);
+    assert_eq!(app(&harness).sprite_rect(), before);
+
+    // Escape is for what is going on first.
+    press(&mut harness, Modifiers::COMMAND, Key::F);
+    let start = at(&harness, 4, 4);
+    right_click(&mut harness, start);
+    harness.get_by_label("Show Everything Again");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    assert!(app(&harness).shows_only_canvas() && harness.query_by_label("Show Everything Again").is_none());
+    right_click(&mut harness, start);
+    entry(&mut harness, "Show Everything Again");
+    assert!(!app(&harness).shows_only_canvas());
+
+    // What is about something hidden shows it.
+    press(&mut harness, Modifiers::COMMAND, Key::F);
+    press(&mut harness, Modifiers::NONE, Key::F2);
+    assert!(!app(&harness).shows_only_canvas());
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press(&mut harness, Modifiers::COMMAND, Key::F);
+    press(&mut harness, Modifiers::COMMAND, Key::T);
+    assert!(section(&harness, "Timeline").is_some());
+}
+
+#[test]
+fn full_screen_from_the_menu() {
+    let mut harness = harness();
+    harness.get_by_label("View").click();
+    harness.run();
+    harness.get_by_label("Full Screen").click();
+    harness.run();
+    harness.get_by_role_and_label(Role::CheckBox, "Full Screen").click();
+    harness.step();
+    let commands = &harness.output().viewport_output[&ViewportId::ROOT].commands;
+    assert!(commands.contains(&ViewportCommand::Fullscreen(true)), "{commands:?}");
 }
 
 #[test]

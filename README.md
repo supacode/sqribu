@@ -168,6 +168,9 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Zooming out** mixes the pixels that no longer fit on the screen, so that thin lines get
   fainter instead of vanishing. To leave some of them out instead, turn off View → Show on
   Canvas → Smooth When Zoomed Out.
+- **Full screen** and showing **only the canvas** are in View → Full Screen. The second hides
+  all sections, bars and tools, and the shortcuts still work. Escape or Cmd F brings
+  everything back.
 - **Checkerboard**: View → Show on Canvas → Checkerboard sets the size and the two colors of
   what shows behind holes, for the canvas and for the preview. Dark and light mode have
   their own colors. The size stays the same, or zooms with the sprite.
@@ -418,6 +421,8 @@ On Windows and Linux, use Ctrl for Cmd.
 | Use a saved brush                 | Alt 1 to 9                                |
 | Flip / turn your own brush        | Shift H, Shift V / Shift R                |
 | Zoom                              | Mouse wheel, pinch, Cmd + / −, Cmd 0 fits |
+| Full screen                       | F11, or Ctrl Cmd F on macOS               |
+| Only the canvas                   | Cmd F, Escape goes back                   |
 | Pan                               | Trackpad scroll, middle-drag, Space-drag  |
 | Save / save as                    | Cmd S / Cmd Shift S                       |
 | Close tab / all tabs              | Cmd W or middle-click / Cmd Shift W       |
