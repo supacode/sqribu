@@ -6,11 +6,14 @@ use std::{
     rc::Rc,
 };
 
-use sprite_core::Sprite;
+use sprite_core::{Bounds, CanvasError, Document, Sprite};
 
 use super::{
+    Failure,
     job::{Done, Job, failure, real},
     naming::{self, About},
+    options::Flag,
+    values::numbers,
     writing::Target,
 };
 
@@ -32,6 +35,21 @@ struct Parts<'a> {
     file: &'a Path,
 }
 
+/// Reads the value of `--crop`.
+pub(super) fn cropped_to(value: &str) -> Done<Bounds> {
+    let [x, y, width, height] = numbers::<i32, 4>(Flag::Crop, value)?;
+    if width < 1 || height < 1 {
+        return Err(Failure::Usage("--crop needs a width and height above 0.".into()));
+    }
+    Ok(Bounds { x, y, width, height })
+}
+
+fn cut(sprite: &Sprite, bounds: Bounds) -> Result<Sprite, CanvasError> {
+    let mut doc = Document::from_sprite(sprite.clone());
+    doc.set_canvas(bounds)?;
+    Ok(doc.sprite().clone())
+}
+
 impl Job<'_> {
     pub(super) fn save_as(&mut self, name: &str) -> Done {
         let Some(last) = self.opened.len().checked_sub(1) else {
@@ -47,7 +65,7 @@ impl Job<'_> {
             let pattern = self.settings.pattern.clone().unwrap_or_else(|| name.to_owned());
             self.parts(&Parts { open: last, pattern: &pattern, file: Path::new(name) }, &mut outputs)?;
         }
-        self.used_settings();
+        self.used_settings(|flag| !matches!(flag, Flag::DitheringAlgorithm | Flag::DitheringMatrix));
 
         // Everything is checked before anything is written.
         let mut taken = HashSet::new();
@@ -73,9 +91,29 @@ impl Job<'_> {
     }
 
     fn parts(&mut self, parts: &Parts, outputs: &mut Vec<Output>) -> Done {
-        let sprite = Rc::new(self.opened[parts.open].doc.sprite().clone());
+        let open = &self.opened[parts.open];
+        let mut sprite = open.doc.sprite().clone();
+        if let Some(bounds) = self.settings.crop {
+            sprite = cut(&sprite, bounds).map_err(|e| open.failed(&e))?;
+        }
+        sprite = self.trimmed(sprite).map_err(|e| open.failed(&e))?;
+        let sprite = Rc::new(sprite);
         let frames: Vec<usize> = (0..sprite.frames().len()).collect();
         self.images(parts, &sprite, &frames, About::default(), outputs)
+    }
+
+    /// Without empty borders, if there should be none.
+    fn trimmed(&self, sprite: Sprite) -> Result<Sprite, CanvasError> {
+        let settings = &self.settings;
+        let content = if settings.trim || settings.trim_sprite { sprite.shown_content() } else { None };
+        match content {
+            Some(bounds) if settings.trim_by_grid => {
+                let whole = Bounds { x: 0, y: 0, width: sprite.width() as i32, height: sprite.height() as i32 };
+                cut(&sprite, sprite.grid().cells_around(bounds).intersection(whole))
+            }
+            Some(bounds) => cut(&sprite, bounds),
+            None => Ok(sprite),
+        }
     }
 
     /// The file for some frames, or one for each of them.
@@ -191,6 +229,30 @@ mod tests {
         assert_eq!(folder.size("a.png"), (8, 8));
         folder.batch("@a.png --scale 0.5 --overwrite --save-as {path}/{name}");
         assert_eq!(folder.size("a.png"), (4, 4));
+    }
+
+    #[test]
+    fn cropping_and_trimming() {
+        let folder = Folder::new("cropping");
+        let mut doc = walk();
+        // What is hidden does not count.
+        doc.add_layer();
+        doc.stamp(7, 7, 1, BLUE);
+        doc.commit();
+        doc.set_layers_visible(&[1], false);
+        doc.set_grid(sprite_core::Grid { x: 0, y: 0, width: 4, height: 4 });
+        folder.add("walk.aseprite", &doc);
+        folder.batch("@walk.aseprite --crop 1,1,2,3 --save-as @crop.gif --save-as @crop.aseprite");
+        assert_eq!((folder.size("crop.gif"), folder.size("crop.aseprite")), ((2, 3), (2, 3)));
+        assert_eq!(folder.read("crop.aseprite").flatten(2).get(1, 0), Some(RED));
+        folder.batch("@walk.aseprite --trim --save-as @trim.gif --trim-by-grid --save-as @grid.gif");
+        assert_eq!((folder.size("trim.gif"), folder.size("grid.gif")), ((3, 1), (4, 4)));
+        let (_, _, err) = folder.run("-b @walk.aseprite --crop 0,0,2,2 --sheet @s.png");
+        assert!(err.contains("--crop changed nothing"), "{err}");
+        for value in ["1,2,3", "1,2,0,4", "a,b,c,d"] {
+            let (next, _, err) = folder.run(&format!("-b @walk.aseprite --crop {value}"));
+            assert!(next == crate::cli::Next::Exit(2) && err.contains("--crop needs"), "{err}");
+        }
     }
 
     #[test]

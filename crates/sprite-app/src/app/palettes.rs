@@ -378,7 +378,7 @@ fn palette_format(path: &Path) -> Option<PaletteFormat> {
     PaletteFormat::from_extension(path.extension()?.to_str()?)
 }
 
-pub(super) fn read_palette(path: &Path) -> Result<Vec<Color>, String> {
+pub(crate) fn read_palette(path: &Path) -> Result<Vec<Color>, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     if let Some(format) = palette_format(path) {
         return format.decode(&bytes).map_err(|e| e.to_string());

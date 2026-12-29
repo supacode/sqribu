@@ -1,11 +1,11 @@
 //! One sheet with the frames of all open sprites, and data about it. Most
 //! options for that can be anywhere, as it is made at the very end.
 
-use std::{path::{Path, PathBuf}, str::FromStr};
+use std::path::{Path, PathBuf};
 
 use sprite_core::{Sheet, SheetData, SheetLayout, SheetLists, SheetOptions, SheetPart, SheetTrim, Sprite};
 
-use super::{Failure, job::{Done, Job, failure}, options::Flag, writing::Target};
+use super::{job::{Done, Job, failure}, options::Flag, values::{choice, number}, writing::Target};
 
 #[derive(Default)]
 pub(super) struct SheetSettings {
@@ -30,21 +30,6 @@ struct Item {
     split_tags: bool,
     /// The tiles of its visible tilemaps instead of its frames.
     tiles: bool,
-}
-
-/// A whole number that is not less than `least`.
-pub(super) fn number<T: FromStr + PartialOrd + std::fmt::Display>(flag: Flag, value: &str, least: T) -> Done<T> {
-    let number = value.trim().parse::<T>().ok().filter(|number| *number >= least);
-    number.ok_or_else(|| Failure::Usage(format!("--{} needs a whole number from {least}, not “{value}”.", flag.name())))
-}
-
-/// One of the names that go with an option.
-pub(super) fn choice<T: Copy>(flag: Flag, value: &str, names: &[(&str, T)]) -> Done<T> {
-    let found = names.iter().find(|(name, _)| *name == value).map(|(_, choice)| *choice);
-    found.ok_or_else(|| {
-        let names: Vec<&str> = names.iter().map(|(name, _)| *name).collect();
-        Failure::Usage(format!("--{} can be {}, but not “{value}”.", flag.name(), names.join(", ")))
-    })
 }
 
 const LAYOUTS: [(&str, SheetLayout); 5] = [
@@ -109,7 +94,7 @@ impl Job<'_> {
             split_tags: settings.split_tags,
             tiles: settings.export_tileset,
         });
-        self.used_settings();
+        self.used_settings(|flag| flag != Flag::Crop);
     }
 
     /// Makes the sheet, if there is to be one.

@@ -7,6 +7,7 @@ mod naming;
 mod options;
 mod saving;
 mod sheets;
+mod values;
 mod writing;
 
 use std::{ffi::OsString, fmt, io::Write, path::PathBuf};
