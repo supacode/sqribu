@@ -147,6 +147,7 @@ impl App {
         let tabs = self.tabs_inside(from);
         fs::rename(from, to).map_err(|e| e.to_string())?;
         self.move_tabs(&tabs, to);
+        self.move_closed(from, to);
         self.recent.follow(from, to);
         self.folder_colors.follow(from, to);
         let follow = |path: PathBuf| match path.strip_prefix(from) {

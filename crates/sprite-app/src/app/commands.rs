@@ -27,6 +27,7 @@ pub(super) enum Command {
     OpenRecent(usize),
     OpenRecentFolder(usize),
     ClearRecent,
+    ReopenTab,
     Save,
     SaveAs,
     ExportFrame,
@@ -289,6 +290,7 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::New, &[command(Key::N)]),
             (Command::Open, &[command(Key::O)]),
             (Command::OpenFolder, &[command_shift(Key::O)]),
+            (Command::ReopenTab, &[command_shift(Key::T)]),
             (Command::Save, &[command(Key::S)]),
             (Command::SaveAs, &[command_shift(Key::S)]),
             (Command::ExportFrame, &[command_shift(Key::E)]),
@@ -541,6 +543,7 @@ impl Command {
             Self::OpenRecent(_) => "Open Recent File",
             Self::OpenRecentFolder(_) => "Open Recent Folder",
             Self::ClearRecent => "Clear List",
+            Self::ReopenTab => "Reopen Closed Tab",
             Self::Save => "Save",
             Self::SaveAs => "Save As…",
             Self::ExportFrame => "Export Frame as PNG…",
@@ -752,6 +755,7 @@ impl Command {
             Self::OpenRecent(_) => icon::FILE,
             Self::OpenRecentFolder(_) => icon::FOLDER,
             Self::ClearRecent => icon::BROOM,
+            Self::ReopenTab => icon::ARROW_COUNTER_CLOCKWISE,
             Self::Save => icon::FLOPPY_DISK,
             Self::SaveAs => icon::FLOPPY_DISK_BACK,
             Self::ExportFrame | Self::ExportSlice => icon::FILE_IMAGE,
@@ -1099,6 +1103,7 @@ impl App {
         let sprite = doc.sprite();
         match command {
             Command::CloseFolder => self.files.folder().is_some(),
+            Command::ReopenTab => self.can_reopen_tab(),
             Command::Undo => {
                 doc.can_undo() || self.project.corners.is_some() || self.project.typing.is_some()
             }

@@ -37,6 +37,8 @@ const UNTITLED: &str = "Untitled";
 const NAME_WIDTH: f32 = 180.0;
 const TAB_PADDING: f32 = 12.0;
 const CLOSE_SIZE: f32 = 20.0;
+/// How many closed tabs can be opened again.
+const MOST_CLOSED: usize = 10;
 
 /// A file that is only being looked at. The next one takes its place.
 pub(super) struct Preview {
@@ -168,6 +170,14 @@ impl Project {
             && !self.doc.can_undo()
             && !self.doc.can_redo()
     }
+}
+
+/// A tab that was closed. It keeps its undo history, and changes that were not
+/// saved, in case that was a mistake.
+pub(super) struct Closed {
+    project: Project,
+    /// Where it was among the tabs.
+    place: usize,
 }
 
 /// What was done with the tabs.
@@ -377,17 +387,75 @@ impl App {
         } else if index == self.position {
             self.close_project();
         } else if index < self.position {
-            self.others.remove(index);
+            let project = self.others.remove(index);
             self.position -= 1;
+            self.keep_closed(project, index);
         } else {
-            self.others.remove(index - 1);
+            let project = self.others.remove(index - 1);
+            self.keep_closed(project, index);
+        }
+    }
+
+    fn keep_closed(&mut self, project: Project, place: usize) {
+        if project.is_unused() {
+            return;
+        }
+        if self.closed.len() == MOST_CLOSED {
+            self.closed.remove(0);
+        }
+        self.closed.push(Closed { project, place });
+    }
+
+    pub(super) fn can_reopen_tab(&self) -> bool {
+        !self.closed.is_empty()
+    }
+
+    /// Brings back the tab that was closed last, to where it was.
+    pub(super) fn reopen_tab(&mut self) {
+        let Some(Closed { mut project, place }) = self.closed.pop() else {
+            return;
+        };
+        if let Some(file) = project.file().cloned() {
+            let tab = self.tab_of(&file);
+            if let Some(tab) = tab.filter(|_| !project.doc.is_modified()) {
+                // It was opened again in another way.
+                return self.select_project(tab);
+            }
+            if tab.is_some() || !file.exists() {
+                project.name = project.file_name();
+                (project.path, project.known, project.preview) = (None, None, None);
+                project.doc.mark_unsaved();
+            }
+        }
+        self.leave_project();
+        let old = std::mem::replace(&mut self.project, project);
+        if !old.is_unused() {
+            self.others.insert(self.position, old);
+        }
+        self.position = place.min(self.others.len());
+        // The file may have changed in the meantime.
+        self.looked_outside = None;
+        self.keep_open();
+        self.show_tab();
+    }
+
+    /// Has closed tabs follow what was moved.
+    pub(super) fn move_closed(&mut self, from: &Path, to: &Path) {
+        for Closed { project, .. } in &mut self.closed {
+            let preview = project.preview.as_mut().map(|preview| &mut preview.file);
+            for path in project.path.iter_mut().chain(preview) {
+                if let Ok(rest) = path.strip_prefix(from) {
+                    *path = super::files::join(to, rest);
+                }
+            }
         }
     }
 
     /// Closes the showing sprite without asking.
     pub(super) fn close_project(&mut self) {
         self.leave_project();
-        self.project = if self.others.is_empty() {
+        let place = self.position;
+        let next = if self.others.is_empty() {
             let id = self.next_id();
             Project::placeholder(&self.ctx, id)
         } else {
@@ -395,6 +463,8 @@ impl App {
             self.position = self.position.min(self.others.len() - 1);
             self.others.remove(self.position)
         };
+        let closed = std::mem::replace(&mut self.project, next);
+        self.keep_closed(closed, place);
         self.show_tab();
     }
 
