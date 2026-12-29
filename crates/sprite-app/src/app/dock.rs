@@ -83,8 +83,9 @@ impl App {
     }
 
     pub(super) fn dock(&mut self, ui: &Ui) {
-        // Keys choose tools too.
-        if let Some(group) = GROUPS.iter().position(|tools| tools.contains(&self.tool)) {
+        // Keys choose tools too. A borrowed one goes back soon.
+        if self.borrowed.is_none()
+            && let Some(group) = GROUPS.iter().position(|tools| tools.contains(&self.tool)) {
             self.dock.shown[group] = self.tool;
         }
         let (pointer, moved, pressed, released) = ui.input(|i| {

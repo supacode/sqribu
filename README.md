@@ -89,6 +89,11 @@ often they are made, and turns them off.
   canvas for what can be done with them. On the canvas, dragging with the right
   button still paints with the right color. To do that with single clicks too,
   turn off Edit → Right-Click Opens Menus.
+- **Right mouse button**: File → Settings → Mouse chooses what dragging with it does on the
+  canvas: painting with the right color, picking a color, erasing, panning, selecting, also
+  with a lasso, or moving the layer that is there. The tool is the same as before afterwards.
+  Selection tools, the eraser and others with their own use for the button keep that,
+  except that panning works with all of them.
 - **Light mode**: View → Light Mode switches between dark and light. The choice
   is remembered.
 - **Groups**: Cmd G puts the active layer into a new group. Drag layers in and

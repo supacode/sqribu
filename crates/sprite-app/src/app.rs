@@ -46,6 +46,7 @@ mod picks;
 mod playback;
 mod projects;
 mod recent;
+mod right_button;
 mod run_command;
 mod references;
 mod resize;
@@ -124,6 +125,7 @@ use recent::Recent;
 use color_range::{ColorRange, RangeSettings};
 use effects::{EffectDialog, EffectKind};
 use resize::{CanvasSize, SpriteSize};
+use right_button::{Borrowed, RightButton};
 use corners::CORNERS_HINT;
 use dimming::Dimming;
 use display::Display;
@@ -199,6 +201,7 @@ const BACKUPS_KEY: &str = "backups";
 const UNDO_KEY: &str = "undo";
 const SHORTCUTS_KEY: &str = "shortcuts";
 const WHEEL_KEY: &str = "mouse wheel";
+const RIGHT_BUTTON_KEY: &str = "right mouse button";
 /// The open folder and its tabs.
 const FOLDER_KEY: &str = "folder";
 
@@ -545,6 +548,8 @@ pub struct App {
     /// Whether right-clicking the canvas and the palette opens menus. Otherwise
     /// it is for the second color, as dragging always is.
     right_click_menus: bool,
+    right_button: RightButton,
+    borrowed: Option<Borrowed>,
     /// The position on the sprite that the canvas menu is about.
     menu_at: (f64, f64),
     /// Whether the left button counts as the right one until released.
@@ -684,6 +689,8 @@ impl App {
             opening: None,
             picked: None,
             right_click_menus: true,
+            right_button: RightButton::default(),
+            borrowed: None,
             menu_at: (0.0, 0.0),
             ctrl_click: false,
             closing: Vec::new(),
@@ -853,6 +860,9 @@ impl App {
         }
         if let Some(wheel) = eframe::get_value(storage, WHEEL_KEY) {
             self.wheel = wheel;
+        }
+        if let Some(button) = eframe::get_value(storage, RIGHT_BUTTON_KEY) {
+            self.right_button = button;
         }
         if let Some(session) = eframe::get_value(storage, FOLDER_KEY) {
             self.restore_folder(session);
@@ -1731,6 +1741,9 @@ impl App {
                 started = true;
                 self.drag = None;
                 self.start_drag(ui, PointerButton::Secondary, from);
+                if matches!(self.drag, Some(Drag::Pan)) {
+                    self.project.canvas.pan_by(pos - from);
+                }
             } else {
                 // Holding still for long enough counts as dragging too.
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
@@ -1914,7 +1927,15 @@ impl App {
     /// Begins what a button does at a screen position.
     fn start_drag(&mut self, ui: &egui::Ui, button: PointerButton, pos: Pos2) {
         let (space, modifiers) = ui.input(|i| (i.key_down(Key::Space), i.modifiers));
-        let secondary = button == PointerButton::Secondary;
+        let mut secondary = button == PointerButton::Secondary;
+        if secondary && !space {
+            let drag;
+            (secondary, drag) = self.start_right_drag(modifiers);
+            if drag.is_some() {
+                self.drag = drag;
+                return;
+            }
+        }
         let pixel = self.pixel(secondary);
         let cell = self.cell_at(pos);
         self.dip_ink(secondary);
@@ -1925,7 +1946,7 @@ impl App {
         } else if self.brushes.taking {
             let at = self.project.canvas.pixel_at(pos, self.canvas_rect);
             self.drag = Some(Drag::TakeBrush { from: at, to: at, cuts: secondary });
-        } else if let Some(axis) = self.axis_at(pos).filter(|_| !secondary && !modifiers.alt) {
+        } else if let Some(axis) = self.axis_at(pos).filter(|_| button == PointerButton::Primary && !modifiers.alt) {
             self.drag = Some(Drag::Axis(axis));
         } else if let Some(drag) = self.grab_reference(pos) {
             self.drag = Some(drag);
@@ -2024,6 +2045,7 @@ impl App {
             self.drop_slice(&slice);
         }
         self.project.doc.commit();
+        self.give_tool_back();
     }
 
     fn run(&mut self, command: Command, ctx: &egui::Context) {
@@ -2726,6 +2748,7 @@ impl eframe::App for App {
         eframe::set_value(storage, UNDO_KEY, &self.undo_settings);
         eframe::set_value(storage, SHORTCUTS_KEY, self.changed_shortcuts());
         eframe::set_value(storage, WHEEL_KEY, &self.wheel);
+        eframe::set_value(storage, RIGHT_BUTTON_KEY, &self.right_button);
         eframe::set_value(storage, FOLDER_KEY, &self.session());
     }
 

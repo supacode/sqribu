@@ -96,7 +96,7 @@ impl App {
         paints && !self.project.doc.places_tiles()
     }
 
-    fn ink_kind(&self) -> Kind {
+    pub(super) fn ink_kind(&self) -> Kind {
         match self.ink.kind {
             // Its colors would not matter.
             Kind::Shade if self.tool == Tool::Gradient => Kind::Simple,

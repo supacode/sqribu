@@ -40,7 +40,7 @@ impl App {
 
     /// The layer whose artwork is at a position, if clicking there selects it.
     fn layer_to_select(&self, pos: Pos2, modifiers: Modifiers) -> Option<usize> {
-        if self.tool == Tool::Move && !self.auto_select && !modifiers.command {
+        if self.tool == Tool::Move && !self.auto_select && !modifiers.command && self.borrowed.is_none() {
             return None;
         }
         let doc = &self.project.doc;

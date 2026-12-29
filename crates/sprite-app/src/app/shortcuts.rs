@@ -251,8 +251,10 @@ impl App {
         let skipped = usize::from(!sums_up(&ARROWS));
         let shown = if sums_up_all { SELECTION_TOOLS.len() } else { 1 };
         lists.push(("Selection tools", fixed(&SELECTION_TOOLS[skipped.min(shown)..shown])));
-        let wheel: Vec<_> = self.wheel.rows().collect();
-        lists.push(("Mouse", fixed(MOUSE).into_iter().chain(fixed(&wheel)).collect()));
+        let (left, others) = MOUSE.split_at(1);
+        let chosen: Vec<_> = std::iter::once(self.right_button.row()).chain(self.wheel.rows()).collect();
+        let (right, wheel) = chosen.split_at(1);
+        lists.push(("Mouse", [left, right, others, wheel].into_iter().flat_map(fixed).collect()));
         lists.retain(|(_, rows)| !rows.is_empty());
 
         let mut clicked = None;
