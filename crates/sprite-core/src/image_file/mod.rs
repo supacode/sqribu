@@ -8,6 +8,7 @@ mod ico;
 mod jpeg;
 mod jpeg_writer;
 mod pcx;
+mod psd;
 mod qoi;
 mod reader;
 mod tga;
@@ -43,6 +44,8 @@ pub enum ImageFormat {
     Pcx,
     /// Both FLI and FLC.
     Flic,
+    /// Photoshop files, with their layers. Also PSB.
+    Psd,
     /// Can only be written, like CSS.
     Svg,
     Css,
@@ -105,7 +108,7 @@ impl From<PngError> for ImageError {
 type Result<T> = std::result::Result<T, ImageError>;
 
 impl ImageFormat {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Png,
         Self::Gif,
         Self::Jpeg,
@@ -116,6 +119,7 @@ impl ImageFormat {
         Self::Ico,
         Self::Pcx,
         Self::Flic,
+        Self::Psd,
         Self::Svg,
         Self::Css,
     ];
@@ -132,6 +136,7 @@ impl ImageFormat {
             Self::Ico => "ICO",
             Self::Pcx => "PCX",
             Self::Flic => "FLC",
+            Self::Psd => "PSD",
             Self::Svg => "SVG",
             Self::Css => "CSS",
         }
@@ -149,6 +154,7 @@ impl ImageFormat {
             Self::Ico => &["ico"],
             Self::Pcx => &["pcx", "pcc"],
             Self::Flic => &["flc", "fli"],
+            Self::Psd => &["psd", "psb"],
             Self::Svg => &["svg"],
             Self::Css => &["css"],
         }
@@ -168,6 +174,7 @@ impl ImageFormat {
             [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Self::WebP,
             [b'B', b'M', ..] => Self::Bmp,
             [b'q', b'o', b'i', b'f', ..] => Self::Qoi,
+            [b'8', b'B', b'P', b'S', ..] => Self::Psd,
             [0, 0, 1, 0, ..] => Self::Ico,
             [10, 0..=5, 0..=1, 1 | 2 | 4 | 8, ..] => Self::Pcx,
             [_, _, _, _, 0x11 | 0x12, 0xAF, ..] => Self::Flic,
@@ -258,6 +265,11 @@ impl ImageFormat {
             }
             Self::Pcx => pcx::decode(bytes)?.into_sprite(),
             Self::Flic => flic::decode(bytes, most)?,
+            Self::Psd => {
+                let (sprite, missing) = psd::decode(bytes)?;
+                unsupported = missing;
+                sprite
+            }
             Self::Svg | Self::Css => return Err(ImageError::Unknown),
         };
         Ok(Loaded { sprite, unsupported })
