@@ -471,24 +471,17 @@ impl Document {
     }
 
     /// Flips or turns what is selected, or everything on the active layer,
-    /// around its middle. If all of it no longer fits into the sprite it ends up
-    /// selected, so that nothing is lost yet.
+    /// around its middle.
     pub fn transform(&mut self, transform: Transform) {
         self.commit();
         if !self.can_transform(transform) {
             return;
         }
-        let (selected, tile_mode) = (self.selection().is_some(), self.tile_mode);
-        // All of a tilemap is made of tiles. Changing their pixels would change
-        // every place that they are used in.
-        self.tile_mode |= !selected;
-        let cells = match self.selected_cells() {
-            Some(cells) => Some(cells),
-            None => self.painted_cells(),
+        let Some(cells) = self.selected_cells() else {
+            self.transform_cel(transform);
+            return;
         };
-        let turned = cells.as_ref().and_then(|cells| cells.transformed(transform));
-        let (Some(cells), Some(turned)) = (cells, turned) else {
-            self.tile_mode = tile_mode;
+        let Some(turned) = cells.transformed(transform) else {
             return;
         };
         let floating = self.floating().unwrap_or_else(|| self.lift(&cells));
@@ -496,11 +489,28 @@ impl Document {
         let floating = Arc::new(floating.with(content, None));
         let bounds = turned.bounds();
         self.place(floating, &turned.at(self.reachable((bounds.x, bounds.y), bounds)));
-        if !selected && bounds.intersection(self.grid()) == bounds {
-            self.state.selection = None;
-            self.state.floating = None;
-            self.tile_mode = tile_mode;
-        }
+        self.commit();
+    }
+
+    /// The same for all there is on the active layer, even outside of the sprite.
+    /// Some of it ends up inside.
+    fn transform_cel(&mut self, transform: Transform) {
+        let Some((place, content)) = self.active_cel().whole() else {
+            return;
+        };
+        // Changing the pixels of tiles would change every place that they are
+        // used in.
+        let is_tilemap = self.active_tileset().is_some();
+        let content = transform.image(&content, is_tilemap);
+        let size = (self.active_cel().width(), self.active_cel().height());
+        let turned = transform.bounds(place);
+        let corner = (
+            turned.x.clamp(1 - turned.width, size.0 as i32 - 1),
+            turned.y.clamp(1 - turned.height, size.1 as i32 - 1),
+        );
+        self.edit(None, |state| {
+            state.sprite.layers[state.layer].cels[state.frame] = Arc::new(Image::placed(size, corner, &content));
+        });
         self.commit();
     }
 
@@ -781,7 +791,11 @@ mod tests {
         doc.commit();
         let start = doc.active_cel().clone();
         doc.transform(Transform::Clockwise);
-        assert_eq!(doc.selection().unwrap().pixels().count(), 8);
+        assert!(doc.selection().is_none() && doc.active_cel().has_outside());
+        // Not even drawing cuts it off.
+        doc.stamp(0, 0, 1, BLUE);
+        doc.commit();
+        doc.undo();
         doc.transform(Transform::Counterclockwise);
         assert_eq!(doc.active_cel(), &start);
     }

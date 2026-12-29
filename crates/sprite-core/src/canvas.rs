@@ -12,7 +12,8 @@ use std::{
 
 use crate::{
     Bounds, Document, Image, Layer, LayerKind, MAX_SIZE, MAX_TILES, Pixel, Scaling, Selection,
-    SliceKey, Sprite, TRANSPARENT, Tile, Tileset, Transform, scaling, slice::MAX_EXTENT,
+    SliceKey, Sprite, TRANSPARENT, Tile, Tileset, Transform, image::reachable, scaling,
+    slice::MAX_EXTENT,
 };
 
 /// Most pixels a sprite may grow to, over all layers, frames and tiles.
@@ -51,18 +52,26 @@ struct Tiles {
 
 impl Tiles {
     /// Cuts a picture as large as the sprite into tiles.
-    fn cut(&mut self, size: Size, pixel: impl Fn(i32, i32) -> Pixel) -> Result<Image, CanvasError> {
+    fn cut(&mut self, picture: &Image) -> Result<Image, CanvasError> {
         let set = &mut self.new;
         if self.known.is_empty() {
             for (index, tile) in set.tiles.iter().enumerate() {
                 self.known.entry(Arc::clone(tile)).or_insert(index as u16);
             }
         }
+        let grid = set.grid_size(picture.width(), picture.height());
+        let Some(painted) = picture.painted_bounds() else {
+            return Ok(Image::new(grid.0, grid.1));
+        };
         let (width, height) = (set.tile_width as i32, set.tile_height as i32);
-        let grid = set.grid_size(size.0, size.1);
-        let mut cells = Vec::with_capacity(grid.0 as usize * grid.1 as usize);
-        for row in 0..grid.1 as i32 {
-            for column in 0..grid.0 as i32 {
+        let cell = |x: i32, y: i32| (x.div_euclid(width), y.div_euclid(height));
+        let area = Bounds::around(
+            cell(painted.x, painted.y),
+            cell(painted.x + painted.width - 1, painted.y + painted.height - 1),
+        );
+        let mut cells = Vec::with_capacity(area.width as usize * area.height as usize);
+        for row in area.y..area.y + area.height {
+            for column in area.x..area.x + area.width {
                 let bounds = Bounds {
                     x: column * width,
                     y: row * height,
@@ -70,7 +79,8 @@ impl Tiles {
                     height,
                 };
                 let tile = Image::from_fn(bounds, |x, y| {
-                    Some(pixel(x, y)).filter(|p| p[3] != 0).unwrap_or(TRANSPARENT)
+                    let pixel = picture.get_anywhere(x, y);
+                    pixel.filter(|p| p[3] != 0).unwrap_or(TRANSPARENT)
                 });
                 if tile.is_blank() {
                     cells.push(TRANSPARENT);
@@ -89,43 +99,44 @@ impl Tiles {
                 cells.push(Tile { index, ..Tile::EMPTY }.to_pixel());
             }
         }
-        Ok(Image::from_pixels(grid.0, grid.1, cells))
+        let cells = Image::from_pixels(area.width as u32, area.height as u32, cells);
+        Ok(Image::placed(grid, (area.x, area.y), &cells))
     }
 }
 
-/// A pixel of a tilemap, also where its tiles reach past the sprite.
-fn pixel_of(set: &Tileset, cel: &Image, x: i32, y: i32) -> Pixel {
+/// What a tilemap looks like, also where its tiles reach past the sprite.
+pub(crate) fn picture_of(set: &Tileset, cel: &Image, size: Size) -> Image {
+    picture_at((0, 0), set, cel, size)
+}
+
+/// The same with its corner at a pixel of the sprite.
+pub(crate) fn picture_at(corner: (i32, i32), set: &Tileset, cel: &Image, size: Size) -> Image {
     let (width, height) = (set.tile_width as i32, set.tile_height as i32);
-    let cell = cel.get(x.div_euclid(width), y.div_euclid(height));
-    cell.map_or(TRANSPARENT, |cell| {
-        let (x, y) = (x.rem_euclid(width), y.rem_euclid(height));
-        set.pixel(Tile::from_pixel(cell), x as u32, y as u32)
-    })
-}
-
-/// The part of an image within `bounds`, with nothing where it does not reach.
-fn part(image: &Image, bounds: Bounds) -> Image {
-    let whole = Bounds {
-        x: 0,
-        y: 0,
-        width: image.width() as i32,
-        height: image.height() as i32,
+    let area = cel.painted_bounds().map(|cells| {
+        let bounds = Bounds {
+            x: cells.x * width + corner.0,
+            y: cells.y * height + corner.1,
+            width: cells.width * width,
+            height: cells.height * height,
+        };
+        reachable(bounds, size)
+    });
+    let Some(area) = area.filter(|area| !area.is_empty()) else {
+        return Image::new(size.0, size.1);
     };
-    let shared = bounds.intersection(whole);
-    let mut pixels = vec![TRANSPARENT; bounds.width as usize * bounds.height as usize];
-    if !shared.is_empty() {
-        let width = shared.width as usize;
-        for y in shared.y..shared.y + shared.height {
-            let from = (y * whole.width + shared.x) as usize;
-            let to = ((y - bounds.y) * bounds.width + shared.x - bounds.x) as usize;
-            pixels[to..to + width].copy_from_slice(&image.pixels()[from..from + width]);
-        }
-    }
-    Image::from_pixels(bounds.width as u32, bounds.height as u32, pixels)
+    let picture = Image::from_fn(area, |x, y| {
+        let (x, y) = (x - corner.0, y - corner.1);
+        let cell = cel.get_anywhere(x.div_euclid(width), y.div_euclid(height));
+        cell.map_or(TRANSPARENT, |cell| {
+            let (x, y) = (x.rem_euclid(width), y.rem_euclid(height));
+            set.pixel(Tile::from_pixel(cell), x as u32, y as u32)
+        })
+    });
+    Image::placed(size, (area.x, area.y), &picture)
 }
 
 fn has_swapped_axes(cel: &Image) -> bool {
-    cel.pixels().iter().any(|pixel| Tile::from_pixel(*pixel).swap_axes)
+    cel.sheets().flatten().any(|pixel| Tile::from_pixel(*pixel).swap_axes)
 }
 
 /// Whether `offset` keeps the tiles of a tileset where the grid has them.
@@ -202,14 +213,13 @@ impl Sprite {
         from: Option<usize>,
         to: Option<usize>,
     ) -> Result<Arc<Image>, CanvasError> {
-        let (size, whole) = ((self.width, self.height), self.whole());
-        let old = from.map(|index| self.tilesets[index].clone());
-        let pixel = |x, y| match &old {
-            Some(set) => pixel_of(set, cel, x, y),
-            None => cel.get(x, y).unwrap_or(TRANSPARENT),
+        let size = (self.width, self.height);
+        let picture = match from {
+            Some(index) => picture_of(&self.tilesets[index], cel, size),
+            None => cel.clone(),
         };
         let Some(to) = to else {
-            return Ok(Arc::new(Image::from_fn(whole, pixel)));
+            return Ok(Arc::new(picture));
         };
         let set = &self.tilesets[to];
         let mut tiles = Tiles {
@@ -217,7 +227,7 @@ impl Sprite {
             new: set.clone(),
             known: HashMap::new(),
         };
-        let cut = tiles.cut(size, pixel)?;
+        let cut = tiles.cut(&picture)?;
         self.tilesets[to] = tiles.new;
         Ok(Arc::new(cut))
     }
@@ -228,18 +238,30 @@ impl Sprite {
         }
     }
 
+    /// Whether any artwork reaches past the canvas.
+    pub fn has_outside(&self) -> bool {
+        let mut layers = self.layers.iter().filter(|layer| !layer.is_group());
+        layers.any(|layer| layer.cels.iter().any(|cel| cel.has_outside()))
+    }
+
     /// Fails if there would be too much to keep in memory, unless it was more
-    /// before.
-    fn check_size(&self, size: Size, tile_size: impl Fn(&Tileset) -> Size) -> Result<(), CanvasError> {
+    /// before. `stretched` is how many times as large the artwork gets.
+    fn check_size(
+        &self,
+        size: Size,
+        stretched: f64,
+        tile_size: impl Fn(&Tileset) -> Size,
+    ) -> Result<(), CanvasError> {
         let mut seen = HashSet::new();
         let images = self.layers.iter().filter(|l| l.kind == LayerKind::Image);
         let images = images.flat_map(|layer| layer.cels.iter());
-        let count = images.filter(|cel| !cel.is_blank() && seen.insert(Arc::as_ptr(cel))).count();
         let area = |size: Size| u64::from(size.0) * u64::from(size.1);
-        let (mut old, mut new) = (
-            count as u64 * area((self.width, self.height)),
-            count as u64 * area(size),
-        );
+        let (mut old, mut new) = (0, 0);
+        for image in images.filter(|cel| !cel.is_blank() && seen.insert(Arc::as_ptr(cel))) {
+            let outside = image.outside_size();
+            old += area((self.width, self.height)) + outside;
+            new += area(size) + (outside as f64 * stretched) as u64;
+        }
         for set in &self.tilesets {
             let tiles = set.tiles.len() as u64;
             old += tiles * area((set.tile_width, set.tile_height));
@@ -251,18 +273,23 @@ impl Sprite {
         Ok(())
     }
 
-    fn with_canvas(&self, bounds: Bounds) -> Result<Self, CanvasError> {
+    /// With other edges. Artwork outside of them is kept, or `cut` off.
+    fn with_canvas(&self, bounds: Bounds, cut: bool) -> Result<Self, CanvasError> {
         let size = (bounds.width as u32, bounds.height as u32);
-        self.check_size(size, |set| (set.tile_width, set.tile_height))?;
+        self.check_size(size, 1.0, |set| (set.tile_width, set.tile_height))?;
+        let on = |image: &Image, bounds: Bounds| {
+            let image = image.on_canvas(bounds);
+            if cut { image.without_outside() } else { image }
+        };
         let mut new = self.rebuilt(
             size,
             self.tilesets.clone(),
-            |image| part(image, bounds),
+            |image| on(image, bounds),
             |cel, tiles| {
-                let Tiles { old, .. } = tiles;
+                let old = &tiles.old;
                 if !is_aligned(old, (bounds.x, bounds.y)) {
-                    let old = old.clone();
-                    return tiles.cut(size, |x, y| pixel_of(&old, cel, x + bounds.x, y + bounds.y));
+                    let picture = picture_of(old, cel, (self.width, self.height));
+                    return tiles.cut(&on(&picture, bounds));
                 }
                 let grid = old.grid_size(size.0, size.1);
                 let cells = Bounds {
@@ -271,7 +298,7 @@ impl Sprite {
                     width: grid.0 as i32,
                     height: grid.1 as i32,
                 };
-                Ok(part(cel, cells))
+                Ok(on(cel, cells))
             },
         )?;
         new.map_slices(|mut key| {
@@ -302,7 +329,9 @@ impl Sprite {
         }) {
             return Err(CanvasError::TooLarge);
         }
-        self.check_size(size, |set| tile_size(set).0)?;
+        let ratio = |new: u32, old: u32| f64::from(new) / f64::from(old);
+        let stretched = ratio(size.0, old.0) * ratio(size.1, old.1);
+        self.check_size(size, stretched, |set| tile_size(set).0)?;
 
         let picture = |image: &Image, (width, height): Size| match how {
             Scaling::Nearest => scaling::nearest(image, width, height),
@@ -324,6 +353,33 @@ impl Sprite {
             }
             Scaling::Bilinear => scaling::bilinear(image, width, height),
         };
+        // What is outside has to be scaled along with what is inside, or there
+        // would be a seam between them.
+        let picture_and_outside = |image: &Image| {
+            let inside = picture(image, size);
+            if !image.has_outside() {
+                return inside;
+            }
+            let Some((place, whole)) = image.whole() else {
+                return inside;
+            };
+            let target = scaled_bounds(place, old, size);
+            // Only as much as will be kept.
+            let near = reachable(target, size);
+            let source = scaled_bounds(near, size, old).intersection(place);
+            if near.is_empty() || source.is_empty() {
+                return inside;
+            }
+            let target = scaled_bounds(source, old, size);
+            let part = whole.on_canvas(Bounds {
+                x: source.x - place.x,
+                y: source.y - place.y,
+                ..source
+            });
+            let whole = picture(&part, (target.width as u32, target.height as u32));
+            let all = Image::placed(size, (target.x, target.y), &whole);
+            inside.with_outside(&all, |bounds, outside| (bounds, outside.clone()))
+        };
         let tilesets = self.tilesets.iter().map(|set| {
             let (tile_width, tile_height) = tile_size(set).0;
             let tiles = set.tiles.iter();
@@ -338,7 +394,7 @@ impl Sprite {
         let mut new = self.rebuilt(
             size,
             tilesets.collect(),
-            |image| picture(image, size),
+            picture_and_outside,
             |cel, tiles| {
                 let Tiles { old: set, new, .. } = &tiles;
                 let square = |set: &Tileset| set.tile_width == set.tile_height;
@@ -346,9 +402,8 @@ impl Sprite {
                 if tile_size(set).1 && turns {
                     return Ok(cel.clone());
                 }
-                let image = Image::from_fn(self.whole(), |x, y| pixel_of(set, cel, x, y));
-                let image = picture(&image, size);
-                tiles.cut(size, |x, y| image.get(x, y).unwrap_or(TRANSPARENT))
+                let image = picture_and_outside(&picture_of(set, cel, old));
+                tiles.cut(&image)
             },
         )?;
         new.map_slices(|key| scaled_key(key, old, size));
@@ -401,11 +456,8 @@ impl Sprite {
                         tile.to_pixel()
                     }));
                 }
-                let set = set.clone();
-                tiles.cut(size, |x, y| {
-                    let (x, y) = transform.source((x, y), old_size);
-                    pixel_of(&set, cel, x, y)
-                })
+                let picture = picture_of(set, cel, (self.width, self.height));
+                tiles.cut(&transform.image(&picture, false))
             },
         )?;
         new.map_slices(|key| {
@@ -430,8 +482,8 @@ impl Sprite {
         Ok(new)
     }
 
-    /// The smallest bounds around everything there is, on all layers and frames,
-    /// hidden ones too.
+    /// The smallest bounds around everything there is inside of the canvas, on all
+    /// layers and frames, hidden ones too.
     fn content(&self) -> Option<Bounds> {
         let mut seen = HashSet::new();
         let mut found: Option<crate::Region> = None;
@@ -445,8 +497,7 @@ impl Sprite {
                     None => cel.painted_region(),
                     Some(index) => {
                         let set = &self.tilesets[index];
-                        Image::from_fn(self.whole(), |x, y| pixel_of(set, cel, x, y))
-                            .painted_region()
+                        picture_of(set, cel, (self.width, self.height)).painted_region()
                     }
                 };
                 found = match (found, region) {
@@ -455,32 +506,34 @@ impl Sprite {
                 };
             }
         }
-        found.map(|region| Bounds {
-            x: region.x as i32,
-            y: region.y as i32,
-            width: region.width as i32,
-            height: region.height as i32,
-        })
+        found.map(Bounds::from)
     }
+}
+
+/// Where something starts and how long it is, once there are `new` pixels for
+/// `old` ones.
+fn span(start: i32, length: i32, old: u32, new: u32) -> (i32, i32) {
+    let edge = |at: i32| {
+        let (at, old, new) = (i64::from(at), i64::from(old), i64::from(new));
+        let scaled = (2 * at * new + old).div_euclid(2 * old);
+        scaled.clamp((-MAX_EXTENT).into(), MAX_EXTENT.into()) as i32
+    };
+    let first = edge(start);
+    (first, (edge(start + length) - first).max(1))
+}
+
+fn scaled_bounds(bounds: Bounds, old: Size, new: Size) -> Bounds {
+    let (x, width) = span(bounds.x, bounds.width, old.0, new.0);
+    let (y, height) = span(bounds.y, bounds.height, old.1, new.1);
+    Bounds { x, y, width, height }
 }
 
 fn scaled_key(key: SliceKey, old: Size, new: Size) -> SliceKey {
     if key.bounds.is_empty() {
         return key;
     }
-    let edge = |at: i32, old: u32, new: u32| {
-        let (at, old, new) = (i64::from(at), i64::from(old), i64::from(new));
-        let scaled = (2 * at * new + old).div_euclid(2 * old);
-        scaled.clamp((-MAX_EXTENT).into(), MAX_EXTENT.into()) as i32
-    };
-    // Where something starts and how long it is.
-    let span = |start: i32, length: i32, old: u32, new: u32| {
-        let first = edge(start, old, new);
-        (first, (edge(start + length, old, new) - first).max(1))
-    };
     let bounds = key.bounds;
-    let (x, width) = span(bounds.x, bounds.width, old.0, new.0);
-    let (y, height) = span(bounds.y, bounds.height, old.1, new.1);
+    let Bounds { x, y, width, height } = scaled_bounds(bounds, old, new);
     let middle = |start: i32, length: i32, outer: (i32, i32), old: u32, new: u32| {
         let (first, length) = span(start, length, old, new);
         let first = (first - outer.0).clamp(0, outer.1 - 1);
@@ -530,18 +583,28 @@ impl Document {
     }
 
     /// Cuts the canvas down to `bounds`, or extends it to them. The artwork
-    /// stays where it is; what is outside gets lost.
+    /// stays where it is, and what is outside of them is still there.
     pub fn set_canvas(&mut self, bounds: Bounds) -> Result<(), CanvasError> {
+        self.change_canvas(bounds, false)
+    }
+
+    /// The same, but artwork outside of `bounds` gets lost. That can also be done
+    /// without changing the size.
+    pub fn cut_canvas(&mut self, bounds: Bounds) -> Result<(), CanvasError> {
+        self.change_canvas(bounds, true)
+    }
+
+    fn change_canvas(&mut self, bounds: Bounds, cut: bool) -> Result<(), CanvasError> {
         let bounds = Bounds {
             width: bounds.width.clamp(1, MAX_SIZE as i32),
             height: bounds.height.clamp(1, MAX_SIZE as i32),
             ..bounds
         };
         self.commit();
-        if bounds == self.sprite().whole() {
+        if bounds == self.sprite().whole() && !(cut && self.sprite().has_outside()) {
             return Ok(());
         }
-        let sprite = self.sprite().with_canvas(bounds)?;
+        let sprite = self.sprite().with_canvas(bounds, cut)?;
         let selection = self.selection().and_then(|selection| {
             Selection::from_fn(sprite.whole(), |x, y| {
                 selection.contains(x + bounds.x, y + bounds.y)
@@ -577,10 +640,8 @@ impl Document {
     }
 
     pub fn can_trim(&self) -> bool {
-        self.sprite()
-            .layers()
-            .iter()
-            .any(|layer| !layer.is_group() && layer.cels.iter().any(|cel| !cel.is_blank()))
+        let mut layers = self.sprite().layers().iter().filter(|layer| !layer.is_group());
+        layers.any(|layer| layer.cels.iter().any(|cel| cel.has_inside()))
     }
 
     /// Cuts off what is empty around the artwork of all layers and frames.
@@ -732,6 +793,97 @@ mod tests {
                 assert_eq!(picture(&doc), before);
             }
         }
+    }
+
+    #[test]
+    fn artwork_outside_comes_back() {
+        type Change = fn(&mut Document);
+        let changes: [(Change, Change); 7] = [
+            (|_| {}, |_| {}),
+            (|doc| turn(doc, Transform::Clockwise), |doc| turn(doc, Transform::Counterclockwise)),
+            (|doc| turn(doc, Transform::FlipX), |doc| turn(doc, Transform::FlipX)),
+            (|doc| turn(doc, Transform::HalfTurn), |doc| turn(doc, Transform::HalfTurn)),
+            (|doc| scale(doc, 2), |doc| scale(doc, 1)),
+            (Document::convert_to_indexed, Document::convert_to_rgb),
+            // Drawing on it, and taking that back.
+            (|doc| { doc.stamp(1, 1, 1, RED); doc.commit(); }, Document::undo),
+        ];
+        fn turn(doc: &mut Document, transform: Transform) {
+            doc.transform_sprite(transform).unwrap();
+        }
+        fn scale(doc: &mut Document, by: u32) {
+            doc.resize_sprite(4 * by, 4 * by, Scaling::Nearest).unwrap();
+        }
+        for tile in [None, Some((4, 4)), Some((4, 2)), Some((3, 5))] {
+            for corner in [(4, 4), (3, 1)] {
+                for (there, back) in changes {
+                    let mut doc = colorful((12, 8), tile);
+                    let before = picture(&doc);
+                    doc.set_canvas(bounds(corner.0, corner.1, 4, 4)).unwrap();
+                    let cropped = picture(&doc);
+                    there(&mut doc);
+                    check_grids(&doc);
+                    back(&mut doc);
+                    check_grids(&doc);
+                    assert_eq!(picture(&doc), cropped, "{tile:?}");
+                    doc.set_canvas(bounds(-corner.0, -corner.1, 12, 8)).unwrap();
+                    assert_eq!(picture(&doc), before, "{tile:?} from {corner:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn scaling_with_artwork_outside_leaves_no_seam() {
+        for how in Scaling::ALL {
+            let mut doc = Document::new(8, 8);
+            for y in 0..8 {
+                doc.line((0, y), (7, y), 1, RED);
+            }
+            doc.commit();
+            doc.set_canvas(bounds(3, 3, 2, 2)).unwrap();
+            doc.resize_sprite(6, 6, how).unwrap();
+            assert_eq!(doc.active_cel().painted_bounds(), Some(bounds(-9, -9, 24, 24)));
+            assert_eq!(doc.active_cel().painted_anywhere(), 24 * 24, "{how:?}");
+        }
+    }
+
+    #[test]
+    fn cutting_off_what_is_outside() {
+        for tile in [None, Some((4, 4))] {
+            let mut doc = colorful((12, 8), tile);
+            doc.set_canvas(bounds(4, 4, 4, 4)).unwrap();
+            assert!(doc.sprite().has_outside() && doc.can_trim());
+            let cropped = picture(&doc);
+            // Without changing the size.
+            doc.cut_canvas(bounds(0, 0, 4, 4)).unwrap();
+            assert!(!doc.sprite().has_outside());
+            assert_eq!(picture(&doc), cropped);
+            doc.mark_saved();
+            doc.cut_canvas(bounds(0, 0, 4, 4)).unwrap();
+            assert!(!doc.is_modified());
+            doc.undo();
+            assert!(doc.sprite().has_outside());
+            doc.cut_canvas(bounds(-1, 0, 4, 4)).unwrap();
+            doc.set_canvas(bounds(-8, -8, 24, 24)).unwrap();
+            // Nothing but what the canvas had on it, with a column from outside.
+            let left = picture(&doc).painted_region().unwrap();
+            assert_eq!((left.x, left.width, left.height), (8, 4, 4));
+        }
+    }
+
+    #[test]
+    fn only_artwork_inside_counts_for_trimming() {
+        let mut doc = Document::new(8, 8);
+        doc.line((0, 0), (4, 0), 1, RED);
+        doc.commit();
+        doc.set_canvas(bounds(5, 0, 3, 3)).unwrap();
+        assert!(!doc.active_cel().is_blank() && !doc.can_trim());
+        doc.trim().unwrap();
+        assert_eq!(doc.sprite().width(), 3);
+        // Emptying the layer takes all of it away.
+        doc.clear();
+        assert!(doc.active_cel().is_blank());
     }
 
     #[test]

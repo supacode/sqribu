@@ -127,7 +127,7 @@ impl Sprite {
             if image.is_blank() || !images.insert(Arc::as_ptr(image)) {
                 continue;
             }
-            for run in image.pixels().chunk_by(|a, b| a == b) {
+            for run in image.sheets().flat_map(|pixels| pixels.chunk_by(|a, b| a == b)) {
                 let color = self.resolve(run[0]);
                 if color[3] == 0 {
                     continue;

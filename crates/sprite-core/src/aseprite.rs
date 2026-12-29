@@ -7,8 +7,8 @@ use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 
 use crate::{
     BlendMode, Bounds, Color, ColorMode, Direction, Frame, Image, LABEL_COLORS, Layer, LayerKind,
-    MAX_INDEXED, MAX_SIZE, MAX_TILES, Pixel, Region, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Tile, Tileset, cels::Cels, color_mode::index_pixel, slice::MAX_EXTENT,
+    MAX_INDEXED, MAX_SIZE, MAX_TILES, Pixel, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
+    Tile, Tileset, canvas::{picture_at, picture_of}, cels::Cels, color_mode::index_pixel, slice::MAX_EXTENT,
 };
 
 const FILE_MAGIC: u16 = 0xA5E0;
@@ -422,26 +422,31 @@ impl Loader {
         let (width, height) = (usize::from(data.u16()?), usize::from(data.u16()?));
         let size = self.pixel_size();
         let raw = unpack(data.0, width * height, size, kind == 2)?;
-        let mut image = Image::new(self.sprite.width, self.sprite.height);
-        let mut cropped = false;
-        for (i, bytes) in raw.chunks_exact(size).enumerate() {
-            let pixel = self.pixel(bytes, background);
-            if pixel[3] == 0 {
-                continue;
-            }
-            let (column, row) = ((i % width) as i32, (i / width) as i32);
-            match image.index(x + column, y + row) {
-                Some(index) => {
-                    image.replace(index, pixel);
-                }
-                None => cropped = true,
-            }
+        if raw.is_empty() {
+            return Ok(());
         }
-        if cropped {
-            self.note("artwork outside the canvas");
+        let pixels = raw.chunks_exact(size).map(|bytes| {
+            let pixel = self.pixel(bytes, background);
+            if pixel[3] == 0 { TRANSPARENT } else { pixel }
+        });
+        let content = Image::from_pixels(width as u32, height as u32, pixels.collect());
+        self.place_cel(layer, frame, (x, y), &content);
+        Ok(())
+    }
+
+    /// Fills a cel, with the corner of `content` at a pixel or cell.
+    fn place_cel(&mut self, layer: usize, frame: usize, corner: (i32, i32), content: &Image) {
+        let size = match self.sprite.layers[layer].tileset() {
+            Some(tileset) => {
+                self.sprite.tilesets[tileset].grid_size(self.sprite.width, self.sprite.height)
+            }
+            None => (self.sprite.width, self.sprite.height),
+        };
+        let image = Image::placed(size, corner, content);
+        if image.painted_anywhere() != content.painted_anywhere() {
+            self.note("artwork far outside the canvas");
         }
         self.sprite.layers[layer].cels[frame] = Arc::new(image);
-        Ok(())
     }
 
     fn tile_cel(
@@ -497,70 +502,33 @@ impl Loader {
             self.note("tilemaps off the tile grid");
             self.make_image(layer);
         }
-        let as_tiles = self.sprite.layers[layer].kind != LayerKind::Image;
-        let mut image = if as_tiles {
-            Image::clone(&self.blank_grid(tileset))
-        } else {
-            Image::clone(&self.blank)
-        };
-        let mut cropped = false;
+        if tiles.is_empty() {
+            return Ok(());
+        }
+        let cells = tiles.into_iter().map(|tile| if tile == Tile::EMPTY { TRANSPARENT } else { tile.to_pixel() });
+        let cells = Image::from_pixels(width as u32, height as u32, cells.collect());
+        if self.sprite.layers[layer].kind != LayerKind::Image {
+            self.place_cel(layer, frame, (left / tile_width, top / tile_height), &cells);
+            return Ok(());
+        }
         let set = &self.sprite.tilesets[tileset];
-        for (i, tile) in tiles.into_iter().enumerate() {
-            if tile == Tile::EMPTY {
-                continue;
-            }
-            let (column, row) = ((i % width) as i32, (i / width) as i32);
-            if as_tiles {
-                let cell = (left / tile_width + column, top / tile_height + row);
-                match image.index(cell.0, cell.1) {
-                    Some(index) => {
-                        image.replace(index, tile.to_pixel());
-                    }
-                    None => cropped = true,
-                }
-                continue;
-            }
-            let (x, y) = (left + column * tile_width, top + row * tile_height);
-            let (right, bottom) = (self.sprite.width as i32, self.sprite.height as i32);
-            if x >= right || y >= bottom || x + tile_width <= 0 || y + tile_height <= 0 {
-                cropped = true;
-                continue;
-            }
-            for inner_y in 0..tile_height {
-                for inner_x in 0..tile_width {
-                    let pixel = set.pixel(tile, inner_x as u32, inner_y as u32);
-                    if pixel[3] == 0 {
-                        continue;
-                    }
-                    match image.index(x + inner_x, y + inner_y) {
-                        Some(index) => {
-                            image.replace(index, pixel);
-                        }
-                        None => cropped = true,
-                    }
-                }
-            }
-        }
-        if cropped {
-            self.note("artwork outside the canvas");
-        }
-        self.sprite.layers[layer].cels[frame] = Arc::new(image);
+        let picture = picture_at((left, top), set, &cells, (self.sprite.width, self.sprite.height));
+        self.sprite.layers[layer].cels[frame] = Arc::new(picture);
         Ok(())
     }
 
     /// Turns a tilemap into a plain layer that looks the same.
     fn make_image(&mut self, layer: usize) {
-        let (width, height) = (self.sprite.width, self.sprite.height);
+        let Some(tileset) = self.sprite.layers[layer].tileset() else {
+            return;
+        };
+        let size = (self.sprite.width, self.sprite.height);
         for frame in self.sprite.layers[layer].cels.firsts() {
-            let image = if self.sprite.layers[layer].cels[frame].is_blank() {
+            let cel = &self.sprite.layers[layer].cels[frame];
+            let image = if cel.is_blank() {
                 Arc::clone(&self.blank)
             } else {
-                let positions = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
-                let pixels = positions.map(|(x, y)| {
-                    let pixel = self.sprite.pixel_at(layer, frame, x as i32, y as i32);
-                    pixel.unwrap_or(TRANSPARENT)
-                });
-                Arc::new(Image::from_pixels(width, height, pixels.collect()))
+                Arc::new(picture_of(&self.sprite.tilesets[tileset], cel, size))
             };
             self.sprite.layers[layer].cels[frame] = image;
         }
@@ -902,18 +870,12 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
             // them. Those are a single empty pixel, or tile.
             let z_index = layer.cels.z_index(index);
             let matters = opacity != 255 || z_index != 0 || layer.cels.is_linked(index);
-            let empty = Region {
-                x: 0,
-                y: 0,
-                width: 1,
-                height: 1,
-            };
-            let region = cel.painted_region().or(matters.then_some(empty));
-            if let Some(region) = region {
-                let tileset = layer.tileset().map(|i| &sprite.tilesets[i]);
+            let tileset = layer.tileset().map(|i| &sprite.tilesets[i]);
+            let whole = whole_cel(cel, tileset).or_else(|| matters.then(|| ((0, 0), Image::new(1, 1))));
+            if let Some((corner, image)) = whole {
                 let link = (source != index).then_some(source);
-                let place = CelPlace { layer: position, opacity, z_index, link };
-                chunks.push(cel_chunk(place, cel, region, tileset, transparent));
+                let place = CelPlace { layer: position, corner, opacity, z_index, link };
+                chunks.push(cel_chunk(place, &image, tileset, transparent));
             }
         }
         let size: usize = chunks.iter().map(Vec::len).sum();
@@ -1028,9 +990,31 @@ fn put_tiles(out: &mut impl Write, pixels: &[Pixel]) {
     out.write_all(&bytes).expect("writing to memory cannot fail");
 }
 
+/// Everything in a cel that a file can have, and where its corner is in pixels.
+fn whole_cel(cel: &Image, tileset: Option<&Tileset>) -> Option<((i32, i32), Image)> {
+    let unit = tileset.map_or((1, 1), |t| (t.tile_width as i32, t.tile_height as i32));
+    let (place, image) = cel.whole()?;
+    let first = |unit: i32| i32::from(i16::MIN) / unit;
+    let count = |unit: i32| i32::from(i16::MAX) / unit - first(unit) + 1;
+    let known = Bounds {
+        x: first(unit.0),
+        y: first(unit.1),
+        width: count(unit.0),
+        height: count(unit.1),
+    };
+    // Only tiles can be that far away.
+    let part = place.intersection(known);
+    if part.is_empty() {
+        return None;
+    }
+    let image = if part == place { image } else { cel.on_canvas(part).without_outside() };
+    Some(((part.x * unit.0, part.y * unit.1), image))
+}
+
 /// Images are stored in pixels, tilemaps in tiles of their tileset.
 struct CelPlace {
     layer: usize,
+    corner: (i32, i32),
     opacity: u8,
     z_index: i16,
     /// The earlier frame that has the same cel.
@@ -1040,21 +1024,13 @@ struct CelPlace {
 fn cel_chunk(
     place: CelPlace,
     image: &Image,
-    region: Region,
     tileset: Option<&Tileset>,
     transparent: Option<u8>,
 ) -> Vec<u8> {
-    let Region {
-        x,
-        y,
-        width,
-        height,
-    } = region;
-    let (unit_x, unit_y) = tileset.map_or((1, 1), |t| (t.tile_width, t.tile_height));
     let mut body = Vec::new();
     put16(&mut body, place.layer as u16);
-    put16(&mut body, (x * unit_x) as u16);
-    put16(&mut body, (y * unit_y) as u16);
+    body.extend((place.corner.0 as i16).to_le_bytes());
+    body.extend((place.corner.1 as i16).to_le_bytes());
     body.push(place.opacity);
     let kind = match (place.link, tileset) {
         (Some(_), _) => 1,
@@ -1068,8 +1044,8 @@ fn cel_chunk(
         put16(&mut body, source as u16);
         return chunk(CEL, &body);
     }
-    put16(&mut body, width as u16);
-    put16(&mut body, height as u16);
+    put16(&mut body, image.width() as u16);
+    put16(&mut body, image.height() as u16);
     if tileset.is_some() {
         put16(&mut body, 32);
         for mask in [TILE_INDEX, TILE_FLIP_X, TILE_FLIP_Y, TILE_SWAP_AXES] {
@@ -1079,14 +1055,10 @@ fn cel_chunk(
     }
 
     let mut zlib = ZlibEncoder::new(body, Compression::default());
-    let rows = image.pixels().chunks_exact(image.width() as usize);
-    for row in rows.skip(y as usize).take(height as usize) {
-        let row = &row[x as usize..(x + width) as usize];
-        if tileset.is_some() {
-            put_tiles(&mut zlib, row);
-        } else {
-            put_pixels(&mut zlib, row, transparent);
-        }
+    if tileset.is_some() {
+        put_tiles(&mut zlib, image.pixels());
+    } else {
+        put_pixels(&mut zlib, image.pixels(), transparent);
     }
     let body = zlib.finish().expect("writing to memory cannot fail");
     chunk(CEL, &body)
@@ -1214,6 +1186,28 @@ mod tests {
             let loaded = decode_aseprite(&encode_aseprite(&sprite)).unwrap();
             assert_eq!(loaded.sprite, sprite);
             assert!(loaded.unsupported.is_empty(), "{:?}", loaded.unsupported);
+        }
+    }
+
+    #[test]
+    fn artwork_outside_the_canvas_is_kept() {
+        for indexed in [false, true] {
+            let mut doc = Document::from_sprite(if indexed { indexed_sample() } else { sample() });
+            doc.set_canvas(Bounds { x: 8, y: 8, width: 5, height: 3 }).unwrap();
+            let (sprite, outside) = (doc.sprite().clone(), |sprite: &Sprite| {
+                let layers = sprite.layers.iter().filter(|layer| !layer.is_group());
+                layers.filter(|layer| layer.cels.iter().any(|cel| cel.has_outside())).count()
+            });
+            assert_eq!(outside(&sprite), 3);
+            let loaded = decode_aseprite(&encode_aseprite(&sprite)).unwrap();
+            assert_eq!(loaded.sprite, sprite);
+            assert!(loaded.unsupported.is_empty(), "{:?}", loaded.unsupported);
+            let mut doc = Document::from_sprite(loaded.sprite);
+            doc.set_canvas(Bounds { x: -8, y: -8, width: 20, height: 12 }).unwrap();
+            let before = if indexed { indexed_sample() } else { sample() };
+            for frame in 0..3 {
+                assert_eq!(doc.sprite().flatten(frame), before.flatten(frame));
+            }
         }
     }
 
