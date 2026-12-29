@@ -47,6 +47,11 @@ impl Cels {
         size_of_val(&self.cels[..]) + size_of_val(&self.frames[..]) + text
     }
 
+    /// The color, text and properties of each cel.
+    pub(crate) fn all_user_data(&self) -> impl Iterator<Item = &UserData> {
+        self.cels.iter().map(|cel| &cel.user_data)
+    }
+
     pub(crate) fn images(&self) -> impl Iterator<Item = &Arc<Image>> {
         self.cels.iter().map(|cel| &cel.image)
     }

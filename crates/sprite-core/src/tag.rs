@@ -1,4 +1,4 @@
-use crate::{Color, Properties, UserData};
+use crate::{Color, ExtensionData, Properties, UserData};
 
 /// The order a tag's frames play in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -46,18 +46,24 @@ pub struct Tag {
     /// For whatever reads the file, like the properties.
     pub text: String,
     pub properties: Properties,
+    pub extensions: ExtensionData,
 }
 
 impl Tag {
     /// The color, text and properties. There always is a color.
     pub fn user_data(&self) -> UserData {
-        UserData { color: Some(self.color), text: self.text.clone(), properties: self.properties.clone() }
+        UserData {
+            color: Some(self.color),
+            text: self.text.clone(),
+            properties: self.properties.clone(),
+            extensions: self.extensions.clone(),
+        }
     }
 
     /// Without a color, it keeps the one it has.
     pub fn set_user_data(&mut self, data: UserData) {
         self.color = data.color.unwrap_or(self.color);
-        (self.text, self.properties) = (data.text, data.properties);
+        (self.text, self.properties, self.extensions) = (data.text, data.properties, data.extensions);
     }
 
     pub fn contains(&self, frame: usize) -> bool {
@@ -117,6 +123,7 @@ mod tests {
             color: [0; 4],
             text: String::new(),
             properties: Properties::new(),
+            extensions: ExtensionData::default(),
         }
     }
 

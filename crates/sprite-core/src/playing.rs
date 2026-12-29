@@ -310,6 +310,7 @@ mod tests {
                 color: [0; 4],
                 text: String::new(),
                 properties: Vec::new(),
+                extensions: Default::default(),
             });
         }
         doc.sprite().clone()

@@ -2,7 +2,7 @@ use std::{cmp::Reverse, ops::Range, sync::Arc};
 
 use crate::{
     BlendMode, Color, ColorMode, ColorNames, ColorProfile, Grid, Image, Pixel, PixelShape, Region, Slice, TRANSPARENT, Tag, Tile, Tileset, Trial, UserData, Uuid,
-    blend::{blend, scale_u8}, cels::Cels, frame_palettes::FramePalettes, palette,
+    blend::{blend, scale_u8}, cels::Cels, external_files::ExternalFiles, frame_palettes::FramePalettes, palette,
 };
 
 pub const MAX_FRAMES: usize = u16::MAX as usize;
@@ -146,6 +146,7 @@ pub struct Sprite {
     pub(crate) grid: Grid,
     /// See [`crate::SpriteProperties`]. In a box, as few sprites have any.
     pub(crate) user_data: Box<UserData>,
+    pub(crate) external_files: ExternalFiles,
     pub(crate) pixel_shape: PixelShape,
 }
 
@@ -187,6 +188,7 @@ impl Sprite {
             layer_ids: false,
             grid: Grid::default(),
             user_data: Box::default(),
+            external_files: ExternalFiles::default(),
             pixel_shape: PixelShape::default(),
         }
     }
