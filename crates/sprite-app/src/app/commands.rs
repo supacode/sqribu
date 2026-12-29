@@ -50,6 +50,8 @@ pub(super) enum Command {
     RepeatExport,
     /// One of the user's folder, by its place.
     RunScript(usize),
+    /// One that an extension has added, by its place.
+    RunExtension(usize),
     RunScriptFile,
     RunLastScript,
     OpenScriptsFolder,
@@ -695,6 +697,7 @@ impl Command {
             Self::ExportTileset => "Export Tileset…",
             // Menus have the names instead.
             Self::RunScript(_) => "Run Script",
+            Self::RunExtension(_) => "Command of an Extension",
             Self::RunScriptFile => "Run Script File…",
             Self::RunLastScript => "Run Last Script",
             Self::OpenScriptsFolder => "Open Scripts Folder",
@@ -1010,7 +1013,7 @@ impl Command {
             Self::RunLastScript => icon::REPEAT,
             Self::OpenScriptsFolder => icon::FOLDER_OPEN,
             Self::RescanScripts => icon::ARROWS_CLOCKWISE,
-            Self::Extensions => icon::PUZZLE_PIECE,
+            Self::Extensions | Self::RunExtension(_) => icon::PUZZLE_PIECE,
             Self::ToggleConsole => icon::TERMINAL_WINDOW,
             Self::CloseTab => icon::X,
             Self::CloseAllTabs => icon::X_SQUARE,
@@ -1451,6 +1454,7 @@ impl App {
             Command::RepeatExport => self.project.last_export.is_some(),
             Command::DeleteLayout => self.has_named_layout(),
             Command::Extensions => self.has_extensions(),
+            Command::RunExtension(place) => self.extensions.scripted.command(place).is_some_and(|command| command.enabled),
             Command::RunScript(_) | Command::RunLastScript | Command::OpenScriptsFolder | Command::RescanScripts => {
                 self.can_run_on_scripts(command)
             }
@@ -1597,6 +1601,12 @@ impl App {
         entry.shortcut = self.shortcut(command);
         if let Command::RunScript(place) = command {
             entry.label = self.script_files.title(place);
+        }
+        if let Command::RunExtension(place) = command
+            && let Some(added) = self.extensions.scripted.command(place)
+        {
+            entry.label.clone_from(&added.title);
+            entry.checked = added.checked;
         }
         if let Command::UseLook(look) = command {
             entry.label = self.look_name(look);

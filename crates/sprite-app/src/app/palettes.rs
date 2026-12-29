@@ -14,7 +14,7 @@ use sprite_core::{
 };
 
 use super::{
-    ASEPRITE, App, Command, Dialog, Project, dialog_buttons, enter_pressed, has_extension, images, menu::Menu,
+    ASEPRITE, App, Command, Dialog, Project, dialog_buttons, enter_pressed, extensions::Place, has_extension, images, menu::Menu,
     stem, theme,
 };
 use crate::{shown::sprite_color, widgets::{checker, choices, hex_code, small_icon}};
@@ -73,6 +73,7 @@ impl App {
             self.item(menu, Command::SortPalette(order));
         }
         self.item(menu, Command::ReversePalette);
+        self.added_items(menu, Place::Palette);
     }
 
     pub(super) fn choose_palette(&mut self) {

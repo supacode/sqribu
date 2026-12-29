@@ -81,7 +81,7 @@ fn about(ui: &mut Ui, package: &Package) {
 }
 
 /// Returns whether it was clicked, and whether it was turned on or off.
-fn row(ui: &mut Ui, extension: &Extension, selected: bool) -> (bool, bool) {
+fn row(ui: &mut Ui, extension: &Extension, notes: &[String], selected: bool) -> (bool, bool) {
     let package = &extension.package;
     let title = title(package);
     let colors = theme::colors();
@@ -106,7 +106,7 @@ fn row(ui: &mut Ui, extension: &Extension, selected: bool) -> (bool, bool) {
         });
         if selected {
             about(ui, package);
-            for problem in &extension.problems {
+            for problem in extension.problems.iter().chain(notes) {
                 ui.colored_label(colors.error, problem);
             }
             ui.add_space(4.0);
@@ -207,7 +207,7 @@ impl App {
             for extension in &extensions.list {
                 let name = &extension.package.name;
                 let selected = dialog.selected.as_ref().is_some_and(|other| other.eq_ignore_ascii_case(name));
-                let (clicked, switched) = row(ui, extension, selected);
+                let (clicked, switched) = row(ui, extension, extensions.scripted.notes(name), selected);
                 if clicked {
                     dialog.selected = (!selected).then(|| name.clone());
                 }

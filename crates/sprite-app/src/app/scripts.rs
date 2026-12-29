@@ -37,6 +37,7 @@ mod parts;
 mod picture;
 mod pictures;
 mod pixel_color;
+mod plugin;
 mod preferences;
 mod ranges;
 mod saving;
@@ -67,6 +68,7 @@ use eframe::egui::{Context, Id, Ui};
 use mlua::{AnyUserData, Function, HookTriggers, IntoLuaMulti, Lua, LuaOptions, MetaMethod, MultiValue, StdLib, Table, Thread, UserData, UserDataMethods, Value, VmState};
 use sprite_core::{StepGroup, step_name};
 
+pub(super) use plugin::preferences_text;
 use super::{App, Dialog, console::Console};
 use crate::widgets::primary_button;
 
@@ -76,6 +78,8 @@ const SLICE: Duration = Duration::from_millis(80);
 const QUIET: Duration = Duration::from_millis(500);
 /// How many steps Lua makes until the time is looked at.
 const STEPS: u32 = 5_000;
+/// What scripts are told that had to end after a certain time.
+pub(super) const TOO_LONG: &str = "This takes too long.";
 /// How many lines the console keeps, and how many bytes.
 const MOST_LINES: usize = 5_000;
 const MOST_TEXT: usize = 4 << 20;
@@ -115,6 +119,8 @@ struct Signals {
     stop: Cell<bool>,
     /// When it has to let others go on.
     until: Cell<Option<Instant>>,
+    /// When it has to end, if nobody can wait for it.
+    end: Cell<Option<Instant>>,
     /// Whether it does that now.
     on_break: Cell<bool>,
     /// Whether to do so as soon as possible, as something has happened that others
@@ -227,7 +233,12 @@ impl Scripts {
         let Some(path) = path else {
             return self.lua();
         };
-        let script = Some((path, access::hash(source.as_bytes())));
+        self.lua_for(path, access::hash(source.as_bytes()))
+    }
+
+    /// The Lua for a file or a folder with this in it.
+    fn lua_for(&mut self, path: PathBuf, content: String) -> mlua::Result<Lua> {
+        let script = Some((path, content));
         if let Some((_, lua)) = self.own_luas.iter().find(|(owner, _)| owner.script == script) {
             return Ok(lua.clone());
         }
@@ -268,6 +279,11 @@ impl Scripts {
         self.busy.is_some() || !self.asking.is_empty()
     }
 
+    /// Whether there is nothing to go on with.
+    pub(super) fn is_idle(&self) -> bool {
+        !self.is_running() && self.ready.is_empty()
+    }
+
     /// Whether a script is in the middle of something or asks something.
     fn needs_dialog(&self) -> bool {
         // While it waits for a dialog of the app or the clipboard there is nothing to show.
@@ -287,6 +303,11 @@ impl Scripts {
             self.ready.push_front(run);
         }
     }
+}
+
+/// Tells contents apart, also if someone tries to make two that look the same.
+pub(super) fn hash(content: &[u8]) -> String {
+    access::hash(content)
 }
 
 /// The command of the app that scripts know by a name.
@@ -332,6 +353,11 @@ fn new_lua(signals: &Rc<Signals>, owner: access::Owner, has_window: bool) -> mlu
     lua.set_global_hook(HookTriggers::new().every_nth_instruction(STEPS), move |lua, _| {
         if own.stop.get() {
             return Err(mlua::Error::runtime("Stopped"));
+        }
+        if own.end.get().is_some_and(|end| Instant::now() >= end) {
+            // So that nothing catches it.
+            own.stop.set(true);
+            return Err(mlua::Error::runtime(TOO_LONG));
         }
         let tells = own.tells.get();
         if !tells {
@@ -413,6 +439,7 @@ fn new_lua(signals: &Rc<Signals>, owner: access::Owner, has_window: bool) -> mlu
     brushes::install(&lua)?;
     commands::install(&lua, &host)?;
     events::install(&lua, &host)?;
+    plugin::install(&lua, &host)?;
     lua.load(include_str!("scripts/prelude.lua")).set_name("=prelude").call::<()>(&host)?;
     code::install(&lua, &host)?;
     dialogs::install(&lua, &host)?;
@@ -617,7 +644,7 @@ impl App {
         self.follow_script_clipboard(ctx);
         self.follow_sockets(ctx);
         self.end_own_dialog();
-        let is_free = matches!(self.dialog, None | Some(Dialog::Script)) && self.drag.is_none();
+        let is_free = matches!(self.dialog, None | Some(Dialog::Script | Dialog::Extensions(_))) && self.drag.is_none();
         if is_free {
             self.tell_of_user();
         }
@@ -630,7 +657,8 @@ impl App {
                 }
             };
             // Most of those are short, and a dialog for a moment would flicker.
-            let slice = if run.is_script { SLICE } else { QUIET };
+            // Without a dialog nobody can stop it, so the window has to go on.
+            let slice = if run.is_script || self.dialog.is_some() { SLICE } else { QUIET };
             self.go_on(run, Some(slice));
         }
         if self.scripts.busy.is_some() || !self.scripts.ready.is_empty() || !self.scripts.events.is_empty() {

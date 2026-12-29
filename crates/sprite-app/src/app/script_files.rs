@@ -8,7 +8,7 @@ use std::{
 use eframe::egui::Context;
 use egui_phosphor::regular as icon;
 
-use super::{App, Command, files, menu::Menu, open_with::With};
+use super::{App, Command, extensions::Place, files, menu::Menu, open_with::With};
 
 /// How many scripts and how many folders inside of each other are looked at.
 const MOST: usize = 500;
@@ -124,7 +124,9 @@ impl App {
         menu.separator();
         self.item(&mut menu, Command::OpenScriptsFolder);
         self.item(&mut menu, Command::RescanScripts);
+        self.added_items(&mut menu, Place::Scripts);
         menu.separator();
+        self.added_items(&mut menu, Place::Elsewhere);
         self.item(&mut menu, Command::Extensions);
         menu
     }

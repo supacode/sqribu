@@ -7945,6 +7945,80 @@ fn themes_of_extensions_are_chosen_like_light_mode() {
 }
 
 #[test]
+fn scripts_of_extensions_add_commands_to_menus() {
+    let folder = Folder::new("extension-scripts");
+    let installed = folder.0.join("extensions");
+    let package = |version: &str| {
+        format!(
+            r#"{{ "name": "dusk", "displayName": "Dusk Tools", "version": "{version}",
+            "contributes": {{ "scripts": "./main.lua", "keys": [{{ "id": "dusk", "path": "./dusk.xml" }}] }} }}"#
+        )
+    };
+    let script = b"function init(plugin)
+          local on = false
+          plugin.preferences.starts = (plugin.preferences.starts or 0) + 1
+          plugin:newMenuGroup{ id='dusk', title='Dusk', group='sprite_properties' }
+          plugin:newCommand{ id='DuskFrames', title='Three More Frames', group='dusk',
+            onclick=function() for i = 1, 3 do app.sprite:newEmptyFrame() end end,
+            onenabled=function() return app.sprite ~= nil and #app.sprite.frames < 4 end }
+          plugin:newMenuSeparator{ group='dusk' }
+          plugin:newCommand{ id='DuskSwitch', title='Evening Mode', group='dusk', onclick=function() on = not on end, onchecked=function() return on end }
+          plugin:newCommand{ id='DuskLayer', title='Name the Layer', group='layer_popup_properties', onclick=function() app.layer.name = 'Evening' end }
+          for i = 1, 5 do plugin:newCommand{ id='Dusk' .. i, title='Dusk Filter ' .. i, group='edit_fx', onclick=print } end
+          plugin:newCommand{ id='DuskView', title='Dusk View', group='view_controls', onclick=print }
+        end";
+    let shortcuts = br#"<keyboard><commands><key command="DuskLayer" shortcut="Alt+J"/></commands></keyboard>"#;
+    let one = extension(&folder, "dusk-1.aseprite-extension", &package("1"), &[("main.lua", script), ("dusk.xml", shortcuts)]);
+    let two = extension(&folder, "dusk-2.aseprite-extension", &package("2"), &[("main.lua", script), ("dusk.xml", shortcuts)]);
+    let bad = extension(&folder, "bad.aseprite-extension", r#"{ "name": "bad", "contributes": { "scripts": "./main.lua" } }"#, &[("main.lua", b"function init() error('no') end")]);
+    let mut harness = harness();
+    let save = |harness: &mut Harness<'_, Option<App>>, name: &str| {
+        if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+            harness.render().unwrap().save(std::path::Path::new(&folder).join(name)).unwrap();
+        }
+    };
+    harness.state_mut().as_mut().unwrap().use_extensions(installed.clone());
+    // The one that is there at the start is nothing to work on yet.
+    stroke(&mut harness, (4, 6), (4, 6));
+    drop_files(&mut harness, &[bad]);
+    click(&mut harness, "Install");
+    drop_files(&mut harness, &[one]);
+    click(&mut harness, "Install");
+    click(&mut harness, "Done");
+    // The other one works in spite of the first.
+    harness.get_by_label_contains("main.lua:1: no");
+    press(&mut harness, Modifiers::ALT, Key::J);
+    assert!(harness.query_all_by_label_contains("Evening").next().is_some());
+
+    menu(&mut harness, "Sprite", "Dusk");
+    save(&mut harness, "extension-commands.png");
+    click(&mut harness, "Three More Frames");
+    harness.get_by_label("Frame 4 of 4");
+    // The script says that this is enough.
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    harness.run();
+    menu(&mut harness, "Sprite", "Dusk");
+    assert!(harness.get_by_label("Three More Frames").accesskit_node().is_disabled());
+    click(&mut harness, "Evening Mode");
+    menu(&mut harness, "Sprite", "Dusk");
+    assert_eq!(harness.get_by_label("Evening Mode").accesskit_node().toggled(), Some(Toggled::True));
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    // Many have a menu of their own.
+    menu(&mut harness, "Effects", "Extensions");
+    harness.get_by_label("Dusk Filter 5");
+    save(&mut harness, "extension-effects.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    menu(&mut harness, "Layer", "Name the Layer");
+
+    // Another version finds what the one before has remembered.
+    drop_files(&mut harness, &[two]);
+    click(&mut harness, "Update");
+    click(&mut harness, "Done");
+    eframe::App::on_exit(harness.state_mut().as_mut().unwrap());
+    assert_eq!(std::fs::read_to_string(installed.join("dusk/__pref.lua")).unwrap(), "return {starts=2}\n");
+}
+
+#[test]
 fn scripts_print_to_the_console() {
     let mut harness = harness();
     let save = |harness: &mut Harness<'_, Option<App>>, name: &str| {

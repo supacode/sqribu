@@ -60,6 +60,7 @@ fn group(path: &str) -> &'static str {
         "Layer" => "Layers",
         "Frame" => "Animation",
         "Palette" => "Palette",
+        "Extensions" => "File",
         _ => "View",
     })
 }

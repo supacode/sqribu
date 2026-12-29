@@ -176,7 +176,7 @@ pub(super) fn finish_all(folder: &Path) {
 }
 
 /// What an installation has put into a folder.
-fn list(folder: &Path) -> Result<Vec<String>, String> {
+pub(super) fn list(folder: &Path) -> Result<Vec<String>, String> {
     let text = fs::read_to_string(folder.join(INFO));
     let text = text.map_err(|_| "It was put there by hand, and not installed from a file. Take its folder away yourself.".to_owned())?;
     let json = Json::parse(&text).map_err(|problem| format!("The list of its files is damaged. {problem}"))?;

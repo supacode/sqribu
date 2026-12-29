@@ -153,13 +153,22 @@ fn keys(text: &str) -> Option<KeyboardShortcut> {
     refusal(&shortcut).is_none().then_some(shortcut)
 }
 
-/// All shortcuts in a file that mean something here. The others are left out.
-pub(super) fn read_keys(text: &str) -> Result<Vec<ExtraKey>, String> {
+/// A shortcut for a command that is not one of the app. An extension may add it.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct OwnKey {
+    pub(super) name: String,
+    pub(super) keys: KeyboardShortcut,
+    pub(super) removed: bool,
+}
+
+/// All shortcuts in a file that mean something here, and those for commands that may
+/// come from an extension. The others are left out.
+pub(super) fn read_keys(text: &str) -> Result<(Vec<ExtraKey>, Vec<OwnKey>), String> {
     let document = Document::parse(text).map_err(|e| e.to_string())?;
     let is = |node: &Node, name| node.tag_name().name() == name;
     let keyboard = document.descendants().find(|node| is(node, "keyboard")).ok_or("There are no shortcuts in it.")?;
     let system = if cfg!(target_os = "macos") { "mac" } else if cfg!(windows) { "win" } else { "linux" };
-    let mut found = Vec::new();
+    let (mut found, mut own) = (Vec::new(), Vec::new());
     for list in keyboard.children() {
         for key in list.children().filter(|node| is(node, "key")) {
             // Those for certain moments would be there all the time.
@@ -173,13 +182,18 @@ pub(super) fn read_keys(text: &str) -> Result<Vec<ExtraKey>, String> {
                 _ => None,
             };
             let keys = key.attribute(system).or_else(|| key.attribute("shortcut")).and_then(keys);
-            if let Some((command, keys)) = command.zip(keys) {
-                let removed = key.attribute("removed").is_some_and(|value| matches!(value, "true" | "1" | "yes"));
-                found.push(ExtraKey { command, keys, removed });
+            let Some(keys) = keys else {
+                continue;
+            };
+            let removed = key.attribute("removed").is_some_and(|value| matches!(value, "true" | "1" | "yes"));
+            match (command, key.attribute("command")) {
+                (Some(command), _) => found.push(ExtraKey { command, keys, removed }),
+                (None, Some(name)) if command_named(name).is_none() => own.push(OwnKey { name: name.to_owned(), keys, removed }),
+                _ => {}
             }
         }
     }
-    Ok(found)
+    Ok((found, own))
 }
 
 #[cfg(test)]
@@ -228,7 +242,9 @@ mod tests {
             (Command::Undo, with(Modifiers::ALT, Key::U), true),
             (Command::Tool(Tool::Spray), with(Modifiers::NONE, Key::A), false),
         ];
-        let found: Vec<_> = read_keys(text).unwrap().into_iter().map(|key| (key.command, key.keys, key.removed)).collect();
+        let (found, own) = read_keys(text).unwrap();
+        assert_eq!(own, [OwnKey { name: "Nothing".into(), keys: with(Modifiers::NONE, Key::K), removed: false }]);
+        let found: Vec<_> = found.into_iter().map(|key| (key.command, key.keys, key.removed)).collect();
         assert_eq!(found, expected);
         assert!(read_keys("<gui/>").is_err() && read_keys("no").is_err() && read_keys("").is_err());
         // No file can name others, or grow out of all proportion.

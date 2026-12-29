@@ -5,7 +5,7 @@ use std::time::Duration;
 use eframe::egui::{self, Align2, Context, Key, Modifiers, Ui, ViewportCommand, vec2};
 use egui_phosphor::regular as icon;
 
-use super::{App, Command, GAP, menu::Menu, theme};
+use super::{App, Command, GAP, extensions::Place, menu::Menu, theme};
 
 /// How long it says how to get everything back, in seconds.
 const HINT: f64 = 4.0;
@@ -69,6 +69,7 @@ impl App {
         }
         self.check_item(&mut screen, self.shows_only_canvas(), Command::ToggleOnlyCanvas);
         self.item(&mut screen, Command::ToggleOnlyPreview);
+        self.added_items(&mut screen, Place::Screen);
         menu.submenu(icon::FRAME_CORNERS, "Full Screen", screen);
     }
 

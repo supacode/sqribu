@@ -163,6 +163,11 @@ pub(super) struct Events {
 }
 
 impl Events {
+    /// Nobody listens any more in the Lua with this number.
+    pub(super) fn forget_listeners(&mut self, number: u64) {
+        self.listeners.retain(|listener| number_of(&listener.function.weak_lua().upgrade()) != number);
+    }
+
     fn hears(&self, about: About, kind: Kind) -> bool {
         self.listeners.iter().any(|listener| (listener.about, listener.kind) == (about, kind))
     }
