@@ -148,10 +148,17 @@ impl Document {
     /// Turns a layer into the background. It goes to the bottom, and what is
     /// transparent gets the background color.
     pub fn make_background(&mut self, layer: usize) {
+        self.make_background_with(layer, None);
+    }
+
+    /// The same with a palette entry instead of the color, for indexed sprites. That
+    /// can be the transparent one, as it is not transparent there.
+    pub fn make_background_with(&mut self, layer: usize, entry: Option<u8>) {
         if !self.can_make_background(layer) {
             return;
         }
         let color = self.background;
+        let entry = entry.filter(|_| self.sprite().is_indexed());
         self.named("Make Background").edit(None, |state| {
             let sprite = &mut state.sprite;
             let mut background = sprite.layers.remove(layer);
@@ -163,7 +170,13 @@ impl Document {
                     let size = (sprite.width, sprite.height);
                     image = Arc::new(picture_of(&sprite.tilesets[tileset], &image, size));
                 }
-                background.cels[frame] = Arc::new(sprite.image_over(color, &image, opacity));
+                let mut solid = sprite.image_over(color, &image, opacity);
+                if let Some(entry) = entry {
+                    let pixels = std::iter::zip(solid.pixels(), image.pixels());
+                    let pixels = pixels.map(|(pixel, before)| if before[3] == 0 { [entry, 0, 0, 255] } else { *pixel });
+                    solid = Image::from_pixels(solid.width(), solid.height(), pixels.collect());
+                }
+                background.cels[frame] = Arc::new(solid);
             }
             background.kind = LayerKind::Image;
             background.name = NAME.into();

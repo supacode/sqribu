@@ -235,6 +235,7 @@ fn effects() {
     assert_eq!(changed("app.command.ReplaceColor{to=Color{g=255}}"), GREEN);
     assert_eq!(changed("app.command.HueSaturation{hue=120}"), GREEN);
     assert_eq!(changed("app.command.HueSaturation{mode='hsv_add', alpha=-50}"), [255, 0, 0, 127]);
+    assert_eq!(changed("app.command.HueSaturation{value=100}"), [255; 4]);
     assert_eq!(changed("app.command.ColorCurve{curve='0,255,255,0'}"), [0, 255, 255, 255]);
     assert_eq!(changed("app.command.ColorCurve{channels='r', curve={{0,0},{255,10}}}"), [10, 0, 0, 255]);
     assert_eq!(changed("app.command.BrightnessContrast{brightness=-100}")[..3], [0, 0, 0]);
@@ -336,4 +337,28 @@ fn canceling_ends_the_selection() {
     assert!(app.document().selection().is_some());
     done(&mut app, "app.command.Cancel()");
     assert!(app.document().selection().is_none());
+}
+
+#[test]
+fn filling_stops_at_a_grid_that_shows() {
+    let mut app = app();
+    app.project.doc.set_grid(sprite_core::Grid { width: 2, height: 2, ..app.document().sprite().grid() });
+    done(&mut app, "app.preferences.tool('paint_bucket').floodfill.stop_at_grid = 1");
+    let fill = "app.useTool{ tool='paint_bucket', color=Color(0, 255, 0), points={ {5, 3} } }";
+    let greens = |app: &App| app.document().sprite().flatten(0).pixels().iter().filter(|color| **color == GREEN).count();
+    done(&mut app, &format!("app.command.ShowGrid() assert(app.preferences.document(app.sprite).show.grid) {fill}"));
+    assert_eq!(greens(&app), 4);
+    done(&mut app, &format!("app.command.Undo() app.command.ShowGrid() {fill}"));
+    assert!(greens(&app) > 4);
+}
+
+#[test]
+fn a_background_can_have_the_transparent_entry() {
+    let mut app = app();
+    done(&mut app, "app.command.ChangePixelFormat{format='indexed'}");
+    app.secondary = Ink { color: TRANSPARENT, index: Some(0) };
+    done(&mut app, "app.command.BackgroundFromLayer()");
+    let sprite = app.document().sprite();
+    assert!(sprite.is_background(0));
+    assert_eq!(sprite.layers()[0].cel(0).pixels()[0], [0, 0, 0, 255]);
 }

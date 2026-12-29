@@ -535,6 +535,17 @@ pub(super) fn flatten(app: &mut App, params: &Params) -> bool {
     app.try_command(Command::FlattenLayers { visible_only: params.is_on("visibleOnly") })
 }
 
+/// With the palette entry of the secondary color, if it has one.
+pub(super) fn background(app: &mut App, _: &Params) -> bool {
+    let entry = app.secondary.index.and_then(|index| u8::try_from(index).ok());
+    let doc = &mut app.project.doc;
+    let entry = entry.filter(|entry| usize::from(*entry) < doc.sprite().palette().len());
+    let layer = doc.active_layer();
+    let can = doc.can_make_background(layer);
+    doc.make_background_with(layer, entry);
+    can
+}
+
 pub(super) fn layer_from_background(app: &mut App, _: &Params) -> bool {
     let doc = &app.project.doc;
     doc.sprite().is_background(doc.active_layer()) && app.try_command(Command::MakePlain)
@@ -542,7 +553,7 @@ pub(super) fn layer_from_background(app: &mut App, _: &Params) -> bool {
 
 pub(super) fn convert_layer(app: &mut App, params: &Params) -> bool {
     match params.text("to").as_deref() {
-        Some("background") => app.try_command(Command::MakeBackground),
+        Some("background") => background(app, params),
         Some("layer") => app.try_command(Command::MakePlain),
         Some("tilemap") if params.window && params.is_on("ui") => app.try_command(Command::MakeTilemap),
         Some("tilemap") => {
