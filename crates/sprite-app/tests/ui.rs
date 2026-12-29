@@ -1495,6 +1495,35 @@ fn sprites_have_properties() {
 }
 
 #[test]
+fn the_transparent_color_can_be_chosen() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 4), (4, 4));
+    press(&mut harness, Modifiers::COMMAND, Key::P);
+    assert!(harness.query_by_label("Transparent color").is_none());
+    click(&mut harness, "Cancel");
+    convert_to_indexed(&mut harness);
+    let state = |harness: &Harness<'_, Option<App>>| {
+        let sprite = app(harness).document().sprite();
+        (sprite.properties().transparent, sprite.flatten(0))
+    };
+    let (first, look) = state(&harness);
+    assert_eq!(first, Some(0));
+    let color = app(&harness).primary();
+    let index = palette(&harness).iter().position(|other| *other == color).unwrap();
+    press(&mut harness, Modifiers::COMMAND, Key::P);
+    click(&mut harness, &format!("Transparent color {index}"));
+    click(&mut harness, "Apply");
+    assert_eq!(state(&harness), (Some(index as u8), look.clone()));
+    assert_eq!(palette(&harness)[0], color);
+    // Drawing goes on with the same color.
+    stroke(&mut harness, (6, 6), (6, 6));
+    assert_eq!(app(&harness).document().sprite().color_at(0, 6, 6), Some(color));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(state(&harness), (Some(0), look));
+}
+
+#[test]
 fn layers_can_have_ids() {
     let mut harness = harness();
     let id = |harness: &Harness<'_, Option<App>>, layer: usize| app(harness).document().sprite().layers()[layer].id();

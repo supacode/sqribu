@@ -1288,7 +1288,7 @@ mod tests {
         let cels = CelRange::between((0, 1), (tilemap, 2));
         doc.change_cel_user_data(&cels, &UserData::default(), &user_data);
         doc.duplicate_cels(&CelRange::between((0, 1), (0, 1)), true);
-        doc.set_sprite_properties(SpriteProperties { user_data });
+        doc.set_sprite_properties(SpriteProperties { user_data, ..doc.sprite().properties() });
         doc.sprite().clone()
     }
 

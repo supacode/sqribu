@@ -430,7 +430,7 @@ fn capitalized(name: &str) -> String {
 }
 
 /// Gives a field a name for screen readers without showing it.
-fn named(ui: &Ui, response: &egui::Response, label: String) {
+pub(super) fn named(ui: &Ui, response: &egui::Response, label: String) {
     ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(label));
 }
 

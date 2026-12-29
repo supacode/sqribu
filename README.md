@@ -100,7 +100,9 @@ Reloading is an undo step, so nothing that was drawn is lost.
   in the dialog that a click on one opens. Linked cels share theirs. The data of exported
   sprite sheets has all of that, too.
 - **Sprite properties** (Cmd P) has the size and color mode, and a color, a text and custom
-  properties for the sprite as a whole.
+  properties for the sprite as a whole. In an indexed sprite, it is also where to choose the
+  palette entry that means transparent. The artwork keeps its look: what was drawn with that
+  entry goes to another one.
 - **Layer IDs**: "Unique Layer IDs" in the Sprite menu gives every layer an ID that stays
   the same when it is renamed or moved, for programs that read the file. The layer
   properties show it. Copies of layers get their own.
