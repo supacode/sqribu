@@ -1704,6 +1704,86 @@ fn slices_show_with_every_tool_if_wanted() {
 }
 
 #[test]
+fn the_edges_of_artwork_and_selection() {
+    let mut harness = harness();
+    stroke(&mut harness, (6, 6), (12, 9));
+    let away = at(&harness, 25, 25);
+    let corner = |harness: &Harness<'_, Option<App>>, x, y| {
+        at(harness, 0, 0) + (at(harness, 1, 1) - at(harness, 0, 0)) * Vec2::new(x as f32 - 0.5, y as f32 - 0.5)
+    };
+    // Just outside of the left edge, and of the top one.
+    let left = corner(&harness, 6, 8) + Vec2::new(-0.5, 5.5);
+    let top = corner(&harness, 9, 6) + Vec2::new(5.5, -0.5);
+    let toggle = |harness: &mut Harness<'_, Option<App>>, label: &str| {
+        menu(harness, "View", "Show on Canvas");
+        click(harness, label);
+        press(harness, Modifiers::NONE, Key::Escape);
+        harness.event(Event::PointerMoved(away));
+        harness.run();
+    };
+    harness.event(Event::PointerMoved(away));
+    harness.run();
+    let before = colors_at(&mut harness, &[left, top]);
+    toggle(&mut harness, "Edges of the Artwork");
+    let line = colors_at(&mut harness, &[left, top]);
+    assert!(line[0] == line[1] && line[0] != before[0] && line[1] != before[1], "{line:?}");
+    // They follow the artwork, and there are none on an empty layer.
+    stroke(&mut harness, (3, 8), (3, 8));
+    harness.event(Event::PointerMoved(away));
+    harness.run();
+    let wider = corner(&harness, 3, 8) + Vec2::new(-0.5, 5.5);
+    assert_eq!(colors_at(&mut harness, &[wider, left]), [line[0], before[0]]);
+    click(&mut harness, "New layer");
+    assert_ne!(colors_at(&mut harness, &[wider])[0], line[0]);
+    toggle(&mut harness, "Edges of the Artwork");
+
+    // What is selected stays selected without its line.
+    press(&mut harness, Modifiers::NONE, Key::M);
+    stroke(&mut harness, (15, 15), (20, 20));
+    press(&mut harness, Modifiers::NONE, Key::B);
+    let edge: Vec<_> = (0..16).map(|i| corner(&harness, 15, 16) + Vec2::new(0.0, i as f32 + 0.5)).collect();
+    let dashes = |harness: &mut Harness<'_, Option<App>>| {
+        colors_at(harness, &edge).contains(&[255; 3])
+    };
+    assert!(dashes(&mut harness));
+    toggle(&mut harness, "Edges of the Selection");
+    assert!(!dashes(&mut harness));
+    assert_eq!(selected(&harness), Some(((15, 15), (20, 20), 36)));
+}
+
+/// Pixels that are twice as wide as high.
+fn use_wide_pixels(harness: &mut Harness<'_, Option<App>>) {
+    press(harness, Modifiers::COMMAND, Key::P);
+    click(harness, "Double-Wide");
+    click(harness, "Apply");
+}
+
+#[test]
+fn the_edges_go_by_the_shape_of_pixels() {
+    let mut harness = harness();
+    use_wide_pixels(&mut harness);
+    stroke(&mut harness, (6, 6), (12, 9));
+    menu(&mut harness, "View", "Show on Canvas");
+    click(&mut harness, "Edges of the Artwork");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    let pixel = at(&harness, 1, 1) - at(&harness, 0, 0);
+    assert_eq!(pixel.x, 2.0 * pixel.y);
+    let away = at(&harness, 28, 28);
+    harness.event(Event::PointerMoved(away));
+    harness.run();
+    // On the outside of the left, right, upper and lower edge.
+    let half = pixel / 2.0 + Vec2::splat(0.5);
+    let places = [
+        at(&harness, 6, 8) - Vec2::new(half.x, 0.0),
+        at(&harness, 12, 7) + Vec2::new(half.x, 0.0),
+        at(&harness, 9, 6) - Vec2::new(0.0, half.y),
+        at(&harness, 7, 9) + Vec2::new(0.0, half.y),
+    ];
+    let colors = colors_at(&mut harness, &places);
+    assert!(colors[0][2] > 200 && colors.iter().all(|color| *color == colors[0]), "{colors:?}");
+}
+
+#[test]
 fn tags_and_their_playback() {
     let mut harness = harness();
     for _ in 0..3 {

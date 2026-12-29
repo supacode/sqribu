@@ -162,6 +162,9 @@ Reloading is an undo step, so nothing that was drawn is lost.
   on one, and what is moved snaps into place. Spray, fills and the lasso stay free. Double-click with a marquee or
   the lasso to select a cell. While the grid shows, the paint bucket and gradients can stop
   at it, and the Sprite menu trims the canvas to whole cells.
+- **Edges**: View → Show on Canvas has a line around the artwork of the current layer, for
+  seeing how far it goes, also past the canvas. The moving line around what is selected can
+  be hidden there, if it is in the way. It comes back while you select something.
 - **Cels**: below the frames, the timeline shows what each layer has on them. A
   dot is artwork, a small ring is empty. Click one to go there; drag or Shift-click
   to select several, and right-click for what can be done with them.

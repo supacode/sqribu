@@ -306,6 +306,7 @@ impl App {
 
     /// Dashes that move along the edges of what is selected.
     pub(super) fn paint_selection(&mut self, ui: &Ui, painter: &Painter) {
+        let hides = self.hides_selection();
         let trying = match &self.dialog {
             Some(Dialog::ColorRange(dialog)) => dialog.preview(),
             _ => None,
@@ -321,7 +322,7 @@ impl App {
             outline.selection = selection.cloned();
             outline.lines = selection.map_or_else(Vec::new, |selection| selection.outline());
         }
-        let Some(selection) = selection else {
+        let Some(selection) = selection.filter(|_| !hides) else {
             return;
         };
 

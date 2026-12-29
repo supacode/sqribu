@@ -225,6 +225,9 @@ pub(super) enum Command {
     ToggleGrid,
     TogglePixelGrid,
     ToggleSnap,
+    /// Whether there is a line around the artwork of the active cel.
+    ToggleArtworkEdges,
+    ToggleSelectionEdges,
     /// Whether they show with every tool.
     ToggleSlices,
     SelectionAsGrid,
@@ -742,6 +745,8 @@ impl Command {
             Self::ToggleGrid => "Show Grid",
             Self::TogglePixelGrid => "Show Pixel Grid",
             Self::ToggleSnap => "Snap to Grid",
+            Self::ToggleArtworkEdges => "Edges of the Artwork",
+            Self::ToggleSelectionEdges => "Edges of the Selection",
             Self::ToggleSlices => "Slices with Every Tool",
             Self::SelectionAsGrid => "Use Selection as Grid",
             Self::ToggleSection(section) => section.title(),
@@ -912,6 +917,8 @@ impl Command {
             Self::ToggleGrid => icon::HASH_STRAIGHT,
             Self::TogglePixelGrid => icon::GRID_NINE,
             Self::ToggleSnap => icon::MAGNET_STRAIGHT,
+            Self::ToggleArtworkEdges => icon::RECTANGLE_DASHED,
+            Self::ToggleSelectionEdges => icon::SELECTION,
             Self::ToggleSlices => icon::BOUNDING_BOX,
             Self::SelectionAsGrid => icon::SELECTION,
             Self::ToggleSection(section) => section.icon(),

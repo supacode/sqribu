@@ -8,6 +8,7 @@ mod blurring;
 pub mod brand;
 mod brush;
 mod canvas;
+mod cel_area;
 mod cels;
 mod clip;
 mod color_mode;
