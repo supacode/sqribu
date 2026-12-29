@@ -12,8 +12,28 @@ use sprite_core::{Color, Rearranged, TRANSPARENT, colors_from_text, colors_to_te
 use super::{App, Command, Ink, Section, menu::Menu, theme};
 use crate::widgets::{hex_code, icon_button, swatch, toggle_button, trash_button};
 
-/// Between the swatches.
-const GAP: f32 = 4.0;
+/// How large the swatches are. They always fill the width.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) enum SwatchSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+impl SwatchSize {
+    const ALL: [Self; 3] = [Self::Small, Self::Medium, Self::Large];
+
+    /// How many go next to each other, and the room between them.
+    fn columns(self, width: f32) -> (usize, f32) {
+        let (each, fewest, gap) = match self {
+            Self::Small => (17.0, 14, 2.0),
+            Self::Medium => (32.0, 8, 4.0),
+            Self::Large => (46.0, 5, 4.0),
+        };
+        (((width / each) as usize).max(fewest), gap)
+    }
+}
 
 impl App {
     pub(super) fn palette_section(&mut self, ui: &mut egui::Ui) {
@@ -21,14 +41,14 @@ impl App {
         let indexed = self.project.doc.sprite().is_indexed();
         let palette = self.project.doc.sprite().palette().to_vec();
         ui.scope(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::splat(GAP);
             // Swatches fill the width; there are more to a row if there is room.
             let width = ui.available_width();
-            let columns = ((width / 32.0) as usize).max(8);
-            let size = (width - (columns - 1) as f32 * GAP) / columns as f32;
+            let (columns, gap) = self.swatch_size.columns(width);
+            ui.spacing_mut().item_spacing = Vec2::splat(gap);
+            let size = (width - (columns - 1) as f32 * gap) / columns as f32;
             // Rows are as tall as the swatches, not as a button.
             ui.spacing_mut().interact_size.y = size;
-            self.palette_grid(ui, &palette, columns, size);
+            self.palette_grid(ui, &palette, (columns, gap), size);
         });
         if indexed && ink.color[3] != 0 && !palette.contains(&ink.color) {
             ui.colored_label(theme::colors().muted, "Draws in the closest palette color.");
@@ -85,13 +105,13 @@ impl App {
         &mut self,
         ui: &mut egui::Ui,
         palette: &[Color],
-        columns: usize,
+        (columns, gap): (usize, f32),
         size: f32,
     ) {
         let current = *self.edited_ink();
         // One of several equal colours can be meant, but does not have to be.
         let index = current.index.filter(|i| palette.get(*i) == Some(&current.color));
-        let grid = Grid { corner: ui.cursor().min, columns, size, count: palette.len() };
+        let grid = Grid { corner: ui.cursor().min, columns, size, gap, count: palette.len() };
         // With the buttons above.
         self.swatches.area = ui.clip_rect();
         self.swatches.area.min.y -= 40.0;
@@ -143,8 +163,8 @@ impl App {
         // Next to the last one, and below.
         let last = grid.rect(grid.count - 1);
         let clip = ui.clip_rect();
-        let rest = Rect::from_min_max(last.right_top() + vec2(GAP, 0.0), pos2(clip.right(), last.bottom()));
-        let below = Rect::from_min_max(pos2(clip.left(), last.bottom() + GAP), clip.max);
+        let rest = Rect::from_min_max(last.right_top() + vec2(gap, 0.0), pos2(clip.right(), last.bottom()));
+        let below = Rect::from_min_max(pos2(clip.left(), last.bottom() + gap), clip.max);
         for (place, area) in [rest, below].into_iter().enumerate() {
             if !area.is_positive() {
                 continue;
@@ -165,7 +185,7 @@ impl App {
     fn paint_selected(&self, ui: &egui::Ui, grid: &Grid) {
         let color = if self.swatches.has_keys { theme::ACCENT } else { theme::colors().muted };
         for place in &self.swatches.selected {
-            ui.painter().rect_filled(grid.rect(*place).expand(GAP / 2.0), 0.0, color);
+            ui.painter().rect_filled(grid.rect(*place).expand(grid.gap / 2.0), 0.0, color);
         }
     }
 
@@ -233,7 +253,7 @@ impl App {
         let Some(pos) = ui.input(|i| i.pointer.interact_pos()) else {
             return;
         };
-        scroll_at_ends(ui, pos);
+        scroll_at_ends(ui, grid, pos);
         let (from, place) = (*from, grid.place_at(pos));
         let mut selected = before.clone();
         if place < grid.count {
@@ -266,7 +286,7 @@ impl App {
         let Some(pos) = ui.input(|i| i.pointer.interact_pos()) else {
             return;
         };
-        scroll_at_ends(ui, pos);
+        scroll_at_ends(ui, grid, pos);
         let modifiers = ui.input(|i| i.modifiers);
         let copy = modifiers.alt || modifiers.command || modifiers.ctrl;
         let room = !copy || self.project.doc.can_add_palette_color();
@@ -500,6 +520,14 @@ impl App {
         menu
     }
 
+    pub(super) fn swatch_size_menu(&self) -> Menu {
+        let mut menu = Menu::default();
+        for size in SwatchSize::ALL {
+            self.check_item(&mut menu, self.swatch_size == size, Command::SwatchSize(size));
+        }
+        menu
+    }
+
     /// For the selected colors.
     fn swatches_menu(&self, menu: &mut Menu) {
         let count = self.swatches.selected.len();
@@ -517,11 +545,13 @@ impl App {
 }
 
 /// Goes on to colors that are not in view while something is dragged to them.
-fn scroll_at_ends(ui: &egui::Ui, pos: Pos2) {
+fn scroll_at_ends(ui: &egui::Ui, grid: &Grid, pos: Pos2) {
     const END: f32 = 16.0;
     let clip = ui.clip_rect();
     let near = |edge: f32| clip.x_range().contains(pos.x) && (pos.y - edge).abs() < END;
-    let scroll = f32::from(near(clip.top())) - f32::from(near(clip.bottom()));
+    let above = near(clip.top()) && grid.corner.y < clip.top();
+    let below = near(clip.bottom()) && grid.rect(grid.count - 1).bottom() > clip.bottom();
+    let scroll = f32::from(above) - f32::from(below);
     if scroll != 0.0 {
         let speed = 400.0 * ui.input(|i| i.stable_dt.min(0.1));
         ui.scroll_with_delta(vec2(0.0, scroll * speed));
@@ -539,30 +569,32 @@ struct Grid {
     corner: Pos2,
     columns: usize,
     size: f32,
+    /// Between the swatches.
+    gap: f32,
     count: usize,
 }
 
 impl Grid {
     fn rect(&self, place: usize) -> Rect {
         let at = vec2((place % self.columns) as f32, (place / self.columns) as f32);
-        Rect::from_min_size(self.corner + at * (self.size + GAP), Vec2::splat(self.size))
+        Rect::from_min_size(self.corner + at * (self.size + self.gap), Vec2::splat(self.size))
     }
 
     /// The closest place to a position. It may be one after the last color.
     fn place_at(&self, pos: Pos2) -> usize {
-        let at = (pos - self.corner + Vec2::splat(GAP / 2.0)) / (self.size + GAP);
+        let at = (pos - self.corner + Vec2::splat(self.gap / 2.0)) / (self.size + self.gap);
         (at.y.max(0.0) as usize) * self.columns + (at.x.max(0.0) as usize).min(self.columns - 1)
     }
 
     /// The color that something at a position would go in front of, which may be
     /// one after the last, and the line to show there.
     fn gap_at(&self, pos: Pos2) -> (usize, Rect) {
-        let at = (pos - self.corner + Vec2::splat(GAP / 2.0)) / (self.size + GAP);
+        let at = (pos - self.corner + Vec2::splat(self.gap / 2.0)) / (self.size + self.gap);
         let row = (at.y.max(0.0) as usize).min((self.count - 1) / self.columns);
         let across = (at.x.round().max(0.0) as usize).min(self.columns);
         let place = (row * self.columns + across).min(self.count);
-        let left = self.corner + vec2((place - row * self.columns) as f32, row as f32) * (self.size + GAP);
-        let line = Rect::from_min_size(left - vec2(GAP / 2.0 + 1.0, 1.0), vec2(2.0, self.size + 2.0));
+        let left = self.corner + vec2((place - row * self.columns) as f32, row as f32) * (self.size + self.gap);
+        let line = Rect::from_min_size(left - vec2(self.gap / 2.0 + 1.0, 1.0), vec2(2.0, self.size + 2.0));
         (place, line)
     }
 }

@@ -331,6 +331,7 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Gradients**: "Make Gradient" in the right-click menu of several selected colors changes
   those between the first and the last one in even steps, and "Make Hue Gradient" goes
   through the hues. With only two selected, it is all colors between them.
+- **Swatch size**: small, medium or large, with "Swatch Size" in the Palette menu.
 - **Number of colors**: "Number of Colors" in the Palette menu adds black at the end of the
   palette or removes the last colors.
 - **Frames as images** (File → Export): export the current frame as PNG, BMP, TGA or QOI, with
