@@ -85,6 +85,7 @@ impl App {
             Tool::Pencil
                 | Tool::Eraser
                 | Tool::Blur
+                | Tool::Jumble
                 | Tool::Line
                 | Tool::Curve
                 | Tool::Contour

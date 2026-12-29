@@ -1,4 +1,3 @@
-mod blur;
 mod brushes;
 mod cels;
 mod commands;
@@ -20,6 +19,7 @@ mod layers;
 mod layout;
 mod menu;
 mod menus;
+mod mixing;
 mod moving;
 mod neighbors;
 mod onion;
@@ -86,6 +86,7 @@ use dimming::Dimming;
 use dock::Dock;
 use dynamics::Dynamics;
 use inks::InkSettings;
+use mixing::Strengths;
 use moving::ShiftDrag;
 use select::{EdgeSettings, MoveDrag, SelectDrag};
 use shapes::{Held, RADIUS_WIDTH, ShapeDrag, shape_hint};
@@ -145,6 +146,7 @@ pub enum Tool {
     Fill,
     Gradient,
     Blur,
+    Jumble,
     Eyedropper,
     Marquee,
     EllipseMarquee,
@@ -156,7 +158,7 @@ pub enum Tool {
 }
 
 impl Tool {
-    const ALL: [(Self, &str); 22] = [
+    const ALL: [(Self, &str); 23] = [
         (Self::Pencil, icon::PENCIL_SIMPLE),
         (Self::Spray, icon::SPRAY_BOTTLE),
         (Self::Eraser, icon::ERASER),
@@ -171,6 +173,7 @@ impl Tool {
         (Self::Fill, icon::PAINT_BUCKET),
         (Self::Gradient, icon::GRADIENT),
         (Self::Blur, icon::DROP),
+        (Self::Jumble, icon::SHUFFLE),
         (Self::Eyedropper, icon::EYEDROPPER),
         (Self::Marquee, icon::SELECTION),
         (Self::EllipseMarquee, icon::CIRCLE_DASHED),
@@ -202,6 +205,7 @@ impl Tool {
             Self::Fill => "Fill",
             Self::Gradient => "Gradient",
             Self::Blur => "Blur",
+            Self::Jumble => "Jumble",
             Self::Eyedropper => "Eyedropper",
             Self::Marquee => "Marquee",
             Self::EllipseMarquee => "Oval Marquee",
@@ -228,20 +232,28 @@ impl Tool {
         matches!(self, Self::FilledRectangle | Self::FilledEllipse)
     }
 
-    /// The same shape filled, or with an outline. The two share a key.
+    /// The same shape filled, or with an outline, or a similar tool. The two share
+    /// a key.
     fn counterpart(self) -> Option<Self> {
         match self {
             Self::Rectangle => Some(Self::FilledRectangle),
             Self::FilledRectangle => Some(Self::Rectangle),
             Self::Ellipse => Some(Self::FilledEllipse),
             Self::FilledEllipse => Some(Self::Ellipse),
+            Self::Blur => Some(Self::Jumble),
+            Self::Jumble => Some(Self::Blur),
             _ => None,
         }
     }
 
+    /// Whether it changes pixels by what is around them, without any color.
+    fn mixes(self) -> bool {
+        matches!(self, Self::Blur | Self::Jumble)
+    }
+
     /// Whether the brush follows the pointer.
     fn is_freehand(self) -> bool {
-        matches!(self, Self::Pencil | Self::Eraser | Self::Blur)
+        matches!(self, Self::Pencil | Self::Eraser) || self.mixes()
     }
 
     /// Whether it selects pixels, which needs Alt for something else.
@@ -456,8 +468,7 @@ pub struct App {
     dock: Dock,
     ink: InkSettings,
     spray: SpraySettings,
-    /// In percent.
-    blur_strength: u8,
+    strengths: Strengths,
     /// What selecting does with the selection there is.
     combine: Combine,
     edge: EdgeSettings,
@@ -546,7 +557,7 @@ impl App {
             dock: Dock::default(),
             ink: InkSettings::default(),
             spray: SpraySettings::default(),
-            blur_strength: 100,
+            strengths: Strengths::default(),
             combine: Combine::Replace,
             edge: EdgeSettings::default(),
             tolerance: 0,
@@ -949,7 +960,7 @@ impl App {
             ) => return self.selection_options(ui),
             (Tool::Fill, _) => return self.fill_options(ui),
             (Tool::Gradient, _) => return self.gradient_options(ui),
-            (Tool::Blur, _) => return self.blur_options(ui),
+            (Tool::Blur | Tool::Jumble, _) => return self.mixing_options(ui),
             (Tool::Eyedropper, _) => return self.eyedropper_options(ui),
             (Tool::Move, _) => return self.move_options(ui),
             (Tool::Slice, _) => "Drag to make a slice, or to move and resize one",
@@ -960,7 +971,7 @@ impl App {
     /// Whether the current tool draws with the brush.
     fn uses_brush(&self) -> bool {
         match self.tool {
-            Tool::Pencil | Tool::Spray | Tool::Eraser | Tool::Blur | Tool::Line | Tool::Curve => true,
+            Tool::Pencil | Tool::Spray | Tool::Eraser | Tool::Blur | Tool::Jumble | Tool::Line | Tool::Curve => true,
             Tool::Rectangle | Tool::Ellipse => true,
             Tool::Contour | Tool::Polygon => !self.fill_polygons,
             _ => false,
@@ -1061,7 +1072,7 @@ impl App {
         let next = match self.tool {
             Tool::Spray => 270.0,
             Tool::Pencil | Tool::Eraser => 266.0,
-            Tool::Blur => 380.0,
+            Tool::Blur | Tool::Jumble => 380.0,
             Tool::Contour => 114.0,
             Tool::Rectangle => 144.0 + RADIUS_WIDTH,
             _ => 76.0,
@@ -1387,7 +1398,7 @@ impl App {
                 // Alt turns a shape that is being drawn.
                 let shaping = matches!(self.drag, Some(Drag::Shape(_)));
                 let picking = self.tool == Tool::Eyedropper || (alt_picks && modifiers.alt && !shaping);
-                let useless = matches!(self.tool, Tool::Gradient | Tool::Blur) && self.project.doc.places_tiles();
+                let useless = (self.tool == Tool::Gradient || self.tool.mixes()) && self.project.doc.places_tiles();
                 if self.brushes.taking {
                     ui.set_cursor_icon(egui::CursorIcon::Crosshair);
                     self.paint_taking(&painter, pixel);
@@ -1420,7 +1431,7 @@ impl App {
                         let bounds = Bounds { x, y, width, height };
                         Selection::rect(bounds).map_or_else(Vec::new, |cell| cell.outline())
                     } else if self.uses_brush() {
-                        if self.custom_brush().is_some() && self.drag.is_none() && !matches!(self.tool, Tool::Eraser | Tool::Blur) {
+                        if self.custom_brush().is_some() && self.drag.is_none() && self.tool != Tool::Eraser && !self.tool.mixes() {
                             self.paint_picture(&painter, cell);
                         }
                         let dab = match self.drag {
@@ -1626,7 +1637,7 @@ impl App {
         if self.tool == Tool::Eraser && doc.sprite().is_background(doc.active_layer()) {
             return color32(doc.background_color());
         }
-        if matches!(self.tool, Tool::Eraser | Tool::Blur) || doc.places_tiles() || self.has_own_colors(secondary) {
+        if self.tool == Tool::Eraser || self.tool.mixes() || doc.places_tiles() || self.has_own_colors(secondary) {
             egui::Color32::from_white_alpha(90)
         } else {
             let color = doc.sprite().resolve(self.pixel(secondary));

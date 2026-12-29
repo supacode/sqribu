@@ -129,8 +129,10 @@ impl Document {
         if self.picture().is_some() {
             self.stamp(x, y, size, paint.pixels[1]);
         } else {
-            let parts = self.brush_parts(dab.at, size);
-            self.paint_parts(&parts, dab.mix, paint);
+            if self.jumble_at(dab.at) {
+                let parts = self.brush_parts(dab.at, size);
+                self.paint_parts(&parts, dab.mix, paint);
+            }
         }
         self.brush.angle = usual;
     }

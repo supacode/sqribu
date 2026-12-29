@@ -1797,6 +1797,33 @@ fn blurring_mixes_with_what_is_around() {
 }
 
 #[test]
+fn jumbling_moves_pixels_around() {
+    let mut harness = harness();
+    let pixels = |harness: &Harness<'_, Option<App>>| app(harness).document().active_cel().pixels().to_vec();
+    stroke(&mut harness, (4, 8), (20, 8));
+    let before = pixels(&harness);
+    // It shares a key with the blur tool.
+    press(&mut harness, Modifiers::NONE, Key::R);
+    press(&mut harness, Modifiers::NONE, Key::R);
+    assert_eq!(app(&harness).tool(), Tool::Jumble);
+    for _ in 0..5 {
+        press(&mut harness, Modifiers::NONE, Key::CloseBracket);
+    }
+    stroke(&mut harness, (6, 8), (18, 8));
+    let after = pixels(&harness);
+    assert_ne!(after, before);
+    let color = app(&harness).primary();
+    assert!(after.iter().all(|pixel| [color, TRANSPARENT].contains(pixel)));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(pixels(&harness), before);
+
+    // The key brings back the one used last.
+    press(&mut harness, Modifiers::NONE, Key::B);
+    press(&mut harness, Modifiers::NONE, Key::R);
+    assert_eq!(app(&harness).tool(), Tool::Jumble);
+}
+
+#[test]
 fn inks_change_what_drawing_does() {
     let mut harness = harness();
     let pixel = |harness: &Harness<'_, Option<App>>, x, y| {
@@ -4056,6 +4083,10 @@ fn screenshots() {
     }
     stroke(&mut harness, (8, 7), (20, 11));
     save(&mut harness, "blur.png");
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::NONE, Key::R);
+    stroke(&mut harness, (8, 7), (20, 11));
+    save(&mut harness, "jumble.png");
     press(&mut harness, Modifiers::COMMAND, Key::Z);
     for _ in 0..7 {
         press(&mut harness, Modifiers::NONE, Key::OpenBracket);
