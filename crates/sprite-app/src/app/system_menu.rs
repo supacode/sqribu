@@ -373,6 +373,7 @@ fn key_equivalent(shortcut: KeyboardShortcut) -> Option<(String, NSEventModifier
         Key::F2 => "\u{F705}".to_owned(),
         Key::F3 => "\u{F706}".to_owned(),
         Key::F7 => "\u{F70A}".to_owned(),
+        Key::F8 => "\u{F70B}".to_owned(),
         Key::F9 => "\u{F70C}".to_owned(),
         Key::F10 => "\u{F70D}".to_owned(),
         Key::F11 => "\u{F70E}".to_owned(),

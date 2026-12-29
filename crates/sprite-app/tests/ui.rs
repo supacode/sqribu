@@ -4668,6 +4668,96 @@ fn showing_only_the_canvas() {
 }
 
 #[test]
+fn showing_only_the_preview() {
+    let mut harness = harness();
+    for x in [2, 4] {
+        press(&mut harness, Modifiers::ALT, Key::B);
+        stroke(&mut harness, (x, 2), (x, 20));
+    }
+    let shown = |harness: &Harness<'_, Option<App>>| {
+        (app(harness).document().active_frame(), app(harness).preview_frame())
+    };
+    let before = app(&harness).preview_rect().unwrap();
+    press(&mut harness, Modifiers::NONE, Key::F8);
+    assert!(app(&harness).shows_only_preview());
+    for label in ["File", "Pencil", "Layer 1", "Zoom In", "Play preview"] {
+        assert!(harness.query_by_label(label).is_none(), "{label}");
+    }
+    let rect = app(&harness).preview_rect().unwrap();
+    let screen = harness.ctx.content_rect();
+    assert!(screen.contains_rect(rect) && rect.height() > 0.7 * screen.height());
+    // It has nothing on top, not even next to the pointer.
+    let place = rect.min + Vec2::new(4.5, 10.5) * rect.width() / 32.0;
+    harness.event(Event::PointerMoved(place + Vec2::new(3.0, 6.0)));
+    harness.run();
+    let red = app(&harness).primary();
+    assert_eq!(colors_at(&mut harness, &[place])[0], red[..3]);
+
+    // Going through the frames, zooming and playing work. Nothing else does.
+    press(&mut harness, Modifiers::NONE, Key::ArrowLeft);
+    assert_eq!(shown(&harness), (1, 1));
+    press(&mut harness, Modifiers::COMMAND, Key::Minus);
+    assert!(app(&harness).preview_rect().unwrap().width() < rect.width());
+    press(&mut harness, Modifiers::COMMAND, Key::Num0);
+    assert_eq!(app(&harness).preview_rect().unwrap(), rect);
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    press(&mut harness, Modifiers::NONE, Key::E);
+    assert_eq!(app(&harness).tool(), Tool::Pencil);
+    assert_eq!(app(&harness).document().sprite().color_at(1, 2, 10), Some(red));
+    harness.key_press(Key::Enter);
+    let mut seen = Vec::new();
+    for _ in 0..40 {
+        harness.step();
+        assert_eq!(shown(&harness).0, 1);
+        seen.push(shown(&harness).1);
+    }
+    assert!((0..3).all(|frame| seen.contains(&frame)));
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(shown(&harness), (1, 1));
+
+    // Dragging looks elsewhere. A click goes back to how everything was.
+    button(&mut harness, place, true);
+    harness.event(Event::PointerMoved(place + Vec2::new(40.0, 0.0)));
+    harness.run();
+    button(&mut harness, place + Vec2::new(40.0, 0.0), false);
+    assert_eq!(app(&harness).preview_rect().unwrap().min, rect.min + Vec2::new(40.0, 0.0));
+    button(&mut harness, place, true);
+    button(&mut harness, place, false);
+    assert!(!app(&harness).shows_only_preview());
+    assert_eq!(app(&harness).preview_rect().unwrap(), before);
+    harness.get_by_label("Layer 1");
+    for key in [Key::Escape, Key::F8] {
+        press(&mut harness, Modifiers::NONE, Key::F8);
+        assert!(app(&harness).shows_only_preview());
+        press(&mut harness, Modifiers::NONE, key);
+        assert!(!app(&harness).shows_only_preview());
+    }
+
+    // Pixels have their shape there, too.
+    use_wide_pixels(&mut harness);
+    press(&mut harness, Modifiers::NONE, Key::F8);
+    let rect = app(&harness).preview_rect().unwrap();
+    assert_eq!(rect.width(), 2.0 * rect.height());
+    let place = |x: f32| rect.min + Vec2::new(x, 10.5) * rect.size() / 32.0;
+    let colors = colors_at(&mut harness, &[place(2.1), place(2.9), place(1.9), place(3.1)]);
+    assert_eq!(colors.iter().map(|color| *color == red[..3]).collect::<Vec<_>>(), [true, true, false, false]);
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+
+    // What plays on the canvas goes on.
+    harness.key_press(Key::Enter);
+    harness.step();
+    harness.key_press(Key::F8);
+    harness.step();
+    harness.step();
+    assert!(app(&harness).shows_only_preview() && app(&harness).preview_is_playing());
+    harness.key_press(Key::Escape);
+    harness.step();
+    harness.step();
+    assert!(app(&harness).is_playing() && !app(&harness).preview_is_playing());
+}
+
+#[test]
 fn full_screen_from_the_menu() {
     let mut harness = harness();
     harness.get_by_label("View").click();

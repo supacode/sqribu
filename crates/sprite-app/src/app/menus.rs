@@ -657,6 +657,7 @@ impl App {
         let mut playback = Menu::default();
         self.preview_playback_menu(&mut playback);
         menu.submenu(icon::SLIDERS_HORIZONTAL, "Playback", playback);
+        self.item(menu, Command::ToggleOnlyPreview);
         menu.separator();
         for command in [
             Command::ZoomPreview { closer: true },

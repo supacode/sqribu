@@ -4,14 +4,16 @@
 use std::time::Duration;
 
 use eframe::egui::{
-    Align, Color32, Context, CursorIcon, Event, Layout, MouseWheelUnit, PointerButton, Pos2, Rect, Response, Sense, Stroke,
-    StrokeKind, Ui, Vec2, WidgetInfo, accesskit::Role, pos2,
+    Align, Color32, Context, CursorIcon, Event, Key, Layout, Modifiers, MouseWheelUnit, PointerButton, Pos2, Rect, Response, Sense, Stroke,
+    StrokeKind, Ui, Vec2, WidgetInfo, accesskit::Role,
 };
 use egui_phosphor::regular as icon;
 use serde::{Deserialize, Serialize};
+use sprite_core::Tiled;
 
 use super::{
     App, Command,
+    commands::pressed_commands,
     layout::Section,
     menu::Menu,
     playback::{Playback, PlaybackSettings, SPEEDS},
@@ -56,6 +58,9 @@ struct View {
 #[derive(Default)]
 pub(super) struct Viewer {
     view: Option<View>,
+    /// What to go back to when it no longer covers the window: the view, and
+    /// whether it was playing.
+    before: Option<(Option<View>, bool)>,
     /// Where it was last, and the sprite in there.
     space: Option<(Rect, Rect)>,
     playback: Option<Playback>,
@@ -283,10 +288,16 @@ impl App {
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::CLICK | Sense::DRAG);
         response.widget_info(|| WidgetInfo::labeled(Role::Image, true, "Preview of the sprite"));
         self.context_menu(&response, Self::preview_menu);
-        let painter = ui.painter().with_clip_rect(rect);
         self.move_preview(ui, &response);
+        self.paint_preview(ui, rect, rect.shrink(4.0), Tiled::default());
+        let border = Stroke::new(3.0, theme::colors().panel);
+        ui.painter().rect_stroke(rect, theme::RADIUS, border, StrokeKind::Outside);
+    }
 
-        let fitting = self.project.canvas.preview_rect(rect.shrink(4.0));
+    /// Until something else is looked at, the sprite fits in `room`.
+    fn paint_preview(&mut self, ui: &Ui, rect: Rect, room: Rect, tiled: Tiled) {
+        let painter = ui.painter().with_clip_rect(rect);
+        let fitting = self.project.canvas.preview_rect(room);
         let (sprite, frame) = (self.project.doc.sprite(), self.preview_frame());
         let size = self.sprite_shape();
         let target = self.project.viewer.view.map_or(fitting, |view| view.place(rect, size));
@@ -297,19 +308,110 @@ impl App {
         let corner = if board.zooms { target.min } else { rect.min };
         self.project.canvas.paint_board(&painter, rect, corner, board);
         let scale = zoom * painter.pixels_per_point();
-        if frame == self.project.doc.active_frame() {
+        let texture = if frame == self.project.doc.active_frame() {
             // That picture is there anyway, and is always up to date.
             self.project.canvas.prepare(ui.ctx(), sprite, frame, scale);
-            self.project.canvas.paint_sprite(&painter, target);
+            self.project.canvas.picture(scale)
         } else {
             let busy = ui.input(|i| i.pointer.any_down());
             let film = &mut self.project.viewer.film;
-            let texture = film.frame(ui.ctx(), sprite, frame, scale, self.display.smooth, busy);
-            let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-            painter.image(texture, target, whole, Color32::WHITE);
+            film.frame(ui.ctx(), sprite, frame, scale, self.display.smooth, busy)
+        };
+        let mut area = target;
+        if tiled.x {
+            (area.min.x, area.max.x) = (rect.min.x, rect.max.x);
         }
-        let border = Stroke::new(3.0, theme::colors().panel);
-        ui.painter().rect_stroke(rect, theme::RADIUS, border, StrokeKind::Outside);
+        if tiled.y {
+            (area.min.y, area.max.y) = (rect.min.y, rect.max.y);
+        }
+        let position = |pos: Pos2| ((pos - target.min) / target.size()).to_pos2();
+        let part = Rect::from_min_max(position(area.min), position(area.max));
+        painter.image(texture, area, part, Color32::WHITE);
+    }
+
+    pub fn shows_only_preview(&self) -> bool {
+        self.project.viewer.before.is_some()
+    }
+
+    /// Has the preview cover the whole window, or puts everything back.
+    pub(super) fn toggle_only_preview(&mut self, ctx: &Context) {
+        ctx.request_repaint();
+        let playing = self.preview_is_playing();
+        let viewer = &mut self.project.viewer;
+        if let Some((view, was_playing)) = viewer.before.take() {
+            viewer.view = view;
+            if !was_playing {
+                viewer.playback = None;
+            }
+            return;
+        }
+        viewer.before = Some((viewer.view.take(), playing));
+        // What plays goes on.
+        if self.is_playing() && !playing {
+            self.play_preview(ctx);
+        }
+    }
+
+    /// The preview instead of everything else. `chosen` is from a menu of the
+    /// system. Returns a command that needs the rest.
+    pub(super) fn only_preview(&mut self, ui: &mut Ui, chosen: Option<Command>) -> Option<Command> {
+        let ctx = ui.ctx().clone();
+        let mut left = None;
+        if let Some(command) = chosen {
+            left = self.run_on_preview(command, &ctx);
+        }
+        for command in pressed_commands(&ctx) {
+            // A key for something that cannot be seen now does nothing.
+            left = left.or(self.run_on_preview(command, &ctx).filter(|command| *command == Command::Quit));
+        }
+        let closes = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+
+        self.redraw(&ctx);
+        self.advance_preview(&ctx);
+        let rect = ui.max_rect();
+        let response = ui.allocate_rect(rect, Sense::CLICK | Sense::DRAG);
+        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, "Only the preview, Escape goes back"));
+        self.move_preview(ui, &response);
+        self.paint_preview(ui, rect, rect, self.project.doc.tiled());
+        ui.set_cursor_icon(CursorIcon::None);
+        let clicked = response.clicked() || response.secondary_clicked();
+        if self.shows_only_preview() && (closes || clicked || left.is_some()) {
+            self.toggle_only_preview(&ctx);
+        }
+        left
+    }
+
+    /// Does what makes sense with only the preview there. Returns anything else.
+    fn run_on_preview(&mut self, command: Command, ctx: &Context) -> Option<Command> {
+        let command = match command {
+            Command::Play | Command::PlayOnce => Command::PlayPreview,
+            Command::ZoomIn => Command::ZoomPreview { closer: true },
+            Command::ZoomOut => Command::ZoomPreview { closer: false },
+            Command::Fit => Command::FitPreview,
+            command => command,
+        };
+        match command {
+            Command::PreviousFrame | Command::NextFrame | Command::FirstFrame | Command::LastFrame => {
+                self.project.viewer.playback = None;
+            }
+            Command::PlayPreview if !self.can_run(command) => return None,
+            // Without the section, which may be hidden.
+            Command::PlayPreview if self.preview_is_playing() => {
+                self.project.viewer.playback = None;
+                return None;
+            }
+            Command::PlayPreview => {
+                self.play_preview(ctx);
+                return None;
+            }
+            Command::ZoomPreview { .. }
+            | Command::FitPreview
+            | Command::ToggleFullScreen
+            | Command::ToggleOnlyPreview => {}
+            _ => return Some(command),
+        }
+        self.run(command, ctx);
+        None
     }
 
     /// Zooming and panning, like on the canvas.

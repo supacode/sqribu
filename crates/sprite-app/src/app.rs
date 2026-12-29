@@ -782,6 +782,15 @@ impl App {
         self.take_drops(&ctx);
         self.follow_file_keys(&ctx, popup_open);
         let mut command = self.system_choice();
+        if self.shows_only_preview() {
+            if self.dialog.is_none() {
+                self.command = self.only_preview(ui, command);
+                self.update_title(&ctx);
+                self.update_system_menu();
+                return;
+            }
+            self.toggle_only_preview(&ctx);
+        }
         if self.dialog.is_none() && command.is_none() {
             if self.brushes.taking && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
                 self.brushes.taking = false;
@@ -2228,6 +2237,7 @@ impl App {
             Command::FitPreview => self.fit_preview(),
             Command::ToggleFullScreen => self.toggle_full_screen(ctx),
             Command::ToggleOnlyCanvas => self.toggle_only_canvas(ctx),
+            Command::ToggleOnlyPreview => self.toggle_only_preview(ctx),
             Command::ToggleTimeline => {
                 self.show_timeline(!self.layout.is_open(Section::Timeline));
             }
