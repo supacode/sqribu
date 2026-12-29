@@ -12,7 +12,7 @@ Sprites are saved as `.aseprite`, so they open in Aseprite too. PNG, BMP, TGA
 and QOI files can be opened, and saved as long as they have one layer and one frame.
 GIF, JPEG, WebP, ICO and PCX files can only be opened, so saving asks for a new file.
 Animated GIF and WebP files keep their frames and durations. Any frame can be exported
-as an image, and all of them as a sprite sheet or an animated GIF.
+as an image, and all of them as a sprite sheet or an animated GIF or WebP.
 
 Images with a palette, such as indexed PNG files, open as indexed sprites. Indexed sprites
 are saved with their palette as PNG, or as BMP and TGA. BMP can't have transparent
@@ -451,8 +451,8 @@ often they are made, and turns them off.
 - **Swatch size**: small, medium or large, with "Swatch Size" in the Palette menu.
 - **Number of colors**: "Number of Colors" in the Palette menu adds black at the end of the
   palette or removes the last colors.
-- **Frames as images** (File → Export): export the current frame as PNG, JPEG, BMP, TGA or QOI,
-  with everything visible or a single layer. It can be enlarged up to 20 times, or reduced to
+- **Frames as images** (File → Export): export the current frame as PNG, JPEG, WebP, BMP, TGA or
+  QOI, with everything visible or a single layer. It can be enlarged up to 20 times, or reduced to
   a half or less. Indexed sprites keep their palette where the format allows it, and the
   dialog says so where it does not. JPEG has a quality to choose, and a color for what is
   transparent.
@@ -460,10 +460,11 @@ often they are made, and turns them off.
   own, in the same formats and sizes. Their names follow a pattern such as
   `{title}_{tag}_{frame01}`. If some of the files are there already, Sprite says how many and
   asks before it replaces them.
-- **Animated GIFs** (File → Export): export all frames or a tag, everything visible or
+- **Animated GIF and WebP** (File → Export): export all frames or a tag, everything visible or
   a single layer, in any direction and enlarged up to 20 times. Up to 255 colors
   are kept exactly; with more, each frame gets its own. Pixels of a GIF are either
   opaque or fully transparent, so choose a background for artwork with faint colors.
+  WebP has all colors and opacities, exactly or, if you switch "Lossless" off, in smaller files.
 - **Sprite sheets** (File → Export): as a strip, in rows or columns, or packed tightly,
   with borders, spacing, trimming, extruded edges and merged duplicates. JSON data
   in the format of Aseprite can go next to the image, with tags, layers and slices.
@@ -722,7 +723,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Snap to the grid                  | Shift S                                   |
 | Select a cell of the grid         | Double-click with a marquee or lasso      |
 | Export sprite sheet / frame       | Cmd E / Cmd Shift E                       |
-| Export animated GIF               | Cmd Alt E                                 |
+| Export animated GIF or WebP       | Cmd Alt E                                 |
 | Repeat the last export            | Cmd Shift X                               |
 | Find and run any command          | Ctrl Space                                |
 | All shortcuts                     | Cmd / or F1                               |

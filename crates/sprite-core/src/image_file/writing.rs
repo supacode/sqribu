@@ -1,8 +1,8 @@
 //! Writing pictures for other programs, in more formats than sprites can be saved
 //! in, as something may get lost.
 
-use super::{ImageError, ImageFormat, Result, jpeg_writer};
-use crate::{BlendMode, Color, ColorMode, Image, Sprite, blend::blend};
+use super::{ImageError, ImageFormat, Result, jpeg_writer, webp_writer};
+use crate::{BlendMode, Color, ColorMode, Image, PixelShape, Sprite, StillScale, blend::blend, scaling::nearest, still::too_large};
 
 /// What some formats leave a choice about. Each one only looks at what it knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -10,20 +10,23 @@ pub struct WriteOptions {
     /// What goes behind the artwork where nothing can be transparent. Its opacity
     /// does not matter.
     pub background: Color,
-    /// How much a JPEG looks like the original, from 1 to 100.
+    /// How much a JPEG looks like the original, or a WebP that is not lossless.
+    /// From 1 to 100.
     pub quality: u8,
+    /// Whether a WebP has the exact colors.
+    pub lossless: bool,
 }
 
 impl Default for WriteOptions {
     fn default() -> Self {
-        Self { background: [255; 4], quality: 90 }
+        Self { background: [255; 4], quality: 90, lossless: true }
     }
 }
 
 impl ImageFormat {
     /// Whether single pictures can be exported in it.
     pub fn can_export(self) -> bool {
-        self.can_write() || matches!(self, Self::Jpeg)
+        self.can_write() || matches!(self, Self::Jpeg | Self::WebP)
     }
 
     /// Whether its files have no transparent pixels, so that they need a
@@ -53,8 +56,72 @@ impl ImageFormat {
                 let solid = on_background(&image, options.background);
                 Ok(jpeg_writer::encode(solid.pixels(), solid.width(), solid.height(), options.quality))
             }
+            Self::WebP => webp_writer::encode(&image, options),
             _ => self.encode(&Sprite::from_image(image)),
         }
+    }
+}
+
+/// How to export several frames as one file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AnimationOptions {
+    /// Whether it starts over at the end, for ever.
+    pub loops: bool,
+    /// How many pixels wide and high each pixel becomes.
+    pub scale: u32,
+    /// What the enlarged pixels look like.
+    pub shape: PixelShape,
+    pub write: WriteOptions,
+}
+
+impl Default for AnimationOptions {
+    fn default() -> Self {
+        Self { loops: true, scale: 1, shape: PixelShape::Square, write: WriteOptions::default() }
+    }
+}
+
+/// An animation on its way into a file.
+pub(super) struct Animated<'a> {
+    sprite: &'a Sprite,
+    order: &'a [usize],
+    /// That of every frame, once it is enlarged.
+    pub(super) size: (u32, u32),
+    pub(super) loops: bool,
+    pub(super) options: WriteOptions,
+}
+
+impl Animated<'_> {
+    /// Every frame as it looks, with its duration in milliseconds.
+    pub(super) fn frames(&self) -> impl Iterator<Item = (Image, u16)> {
+        self.order.iter().map(|frame| {
+            let mut image = self.sprite.flatten(*frame);
+            if (image.width(), image.height()) != self.size {
+                image = nearest(&image, self.size.0, self.size.1);
+            }
+            (image, self.sprite.frames[*frame].duration_ms)
+        })
+    }
+}
+
+impl ImageFormat {
+    /// Whether [`Self::export_animation`] can write it. For GIF, see
+    /// [`crate::encode_gif`].
+    pub fn can_export_animation(self) -> bool {
+        matches!(self, Self::WebP)
+    }
+
+    /// Writes the given frames in that order.
+    pub fn export_animation(self, sprite: &Sprite, order: &[usize], options: &AnimationOptions) -> Result<Vec<u8>> {
+        if !self.can_export_animation() {
+            return Err(ImageError::CannotWrite(self));
+        }
+        if order.is_empty() {
+            return Err(ImageError::Other("There are no frames to write.".into()));
+        }
+        let AnimationOptions { loops, scale, shape, write } = *options;
+        let size = StillScale::Times(scale).shaped_size((sprite.width, sprite.height), shape).ok_or_else(too_large)?;
+        let animated = Animated { sprite, order, size, loops, options: write };
+        webp_writer::encode_animation(&animated)
     }
 }
 

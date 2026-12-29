@@ -244,7 +244,7 @@ mod tests {
     fn searching_by_words() {
         let app = App::new(&egui::Context::default());
         assert_eq!(found(&app, "  SAVE as")[0], "Save As…");
-        assert_eq!(found(&app, "gif"), ["Export Animated GIF…"]);
+        assert_eq!(found(&app, "gif"), ["Export Animated GIF or WebP…"]);
         // The menu counts too, and so does the middle of a word.
         assert_eq!(found(&app, "canvas edges"), ["Edges of the Artwork", "Edges of the Selection"]);
         assert!(found(&app, "imeli").contains(&"Timeline".to_owned()));

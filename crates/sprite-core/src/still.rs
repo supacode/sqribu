@@ -46,7 +46,8 @@ impl StillScale {
         fits.then_some((width as u32, height as u32))
     }
 
-    fn shaped_size(self, (width, height): (u32, u32), shape: PixelShape) -> Option<(u32, u32)> {
+    /// The same with pixels of some shape, that become square ones.
+    pub(crate) fn shaped_size(self, (width, height): (u32, u32), shape: PixelShape) -> Option<(u32, u32)> {
         let (across, down) = shape.size();
         self.size((width * across, height * down))
     }
@@ -62,7 +63,7 @@ impl StillScale {
     }
 }
 
-fn too_large() -> ImageError {
+pub(crate) fn too_large() -> ImageError {
     ImageError::Other("The image gets too large.".into())
 }
 

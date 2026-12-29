@@ -660,7 +660,7 @@ impl Command {
             Self::SaveAs => "Save As…",
             Self::ExportFrame => "Export Frame…",
             Self::ExportFrames => "Export Frames as Images…",
-            Self::ExportGif => "Export Animated GIF…",
+            Self::ExportGif => "Export Animated GIF or WebP…",
             Self::ExportSheet => "Export Sprite Sheet…",
             Self::RepeatExport => "Repeat Last Export",
             Self::ExportTileset => "Export Tileset…",

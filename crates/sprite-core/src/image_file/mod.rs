@@ -11,6 +11,7 @@ mod qoi;
 mod reader;
 mod tga;
 mod webp;
+mod webp_writer;
 mod writing;
 
 use std::{fmt, sync::Arc};
@@ -20,7 +21,7 @@ use crate::{
     cels::Cels, color_mode::index_pixel, encode_png, png_io,
 };
 
-pub use writing::WriteOptions;
+pub use writing::{AnimationOptions, WriteOptions};
 pub(crate) use writing::on_background;
 
 /// Most pixels of all frames together.

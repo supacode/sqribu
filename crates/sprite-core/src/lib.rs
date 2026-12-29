@@ -109,7 +109,7 @@ pub use grid::Grid;
 pub use guides::{Alignment, Distance, alignments, distances};
 pub use hue::{Harmony, HueModel, HueWheel};
 pub use image::{Color, Image, MAX_SIZE, Pixel, Region, TRANSPARENT};
-pub use image_file::{ImageError, ImageFormat, WriteOptions, decode_image, decode_still};
+pub use image_file::{AnimationOptions, ImageError, ImageFormat, WriteOptions, decode_image, decode_still};
 pub use importing::{CellOrder, ImportError, SheetCells};
 pub use ink::Ink;
 pub use mask_file::{MaskError, decode_mask, encode_mask};
