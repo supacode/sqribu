@@ -6,10 +6,10 @@ use eframe::egui::{
     self, Align, Align2, CursorIcon, FontId, Layout, Modifiers, Painter, Pos2, Rect, Stroke, StrokeKind, Ui,
     Vec2, pos2, vec2,
 };
-use sprite_core::{Bounds, Region, Slice, SliceKey, Sprite};
+use sprite_core::{Bounds, Region, Slice, SliceGrab, SliceKey, Sprite};
 
-use super::{App, Command, PNG, Section, Tool, export::{Export, file_safe}, theme};
-use crate::widgets::{color32, divider, numbers, trash_button};
+use super::{App, Command, PNG, Section, Tool, export::{Export, file_safe}, theme, tool_hint};
+use crate::widgets::{check_box, color32, divider, numbers, trash_button};
 
 /// How far from a handle the pointer may be, in points.
 const REACH: f32 = 7.0;
@@ -36,6 +36,8 @@ pub(super) struct SliceDrag {
     others: Vec<(usize, SliceKey)>,
     /// The one to select if it was only a click.
     clicked: Option<usize>,
+    /// If the artwork goes along too.
+    art: Option<Box<SliceGrab>>,
 }
 
 /// The part of a slice that can be exported.
@@ -210,7 +212,20 @@ impl App {
         let slice = found.map(|(index, key, _)| (index, key));
         let others = self.selected_slice_keys().into_iter();
         let others = others.filter(|(index, key)| !key.bounds.is_empty() && Some(*index) != slice.map(|(index, _)| index));
-        SliceDrag { grab, start, slice, others: others.collect(), clicked }
+        let others = others.collect();
+        let art = if self.move_slice_art && slice.is_some() && matches!(grab, Grab::Move) {
+            self.project.doc.grab_slices(&self.selected_slices(), &self.selected_layers()).map(Box::new)
+        } else {
+            None
+        };
+        SliceDrag { grab, start, slice, others, clicked, art }
+    }
+
+    pub(super) fn slice_options(&mut self, ui: &mut Ui) {
+        check_box(ui, &mut self.move_slice_art, "Move artwork")
+            .on_hover_text("Dragging a slice takes along what the selected layers have there");
+        ui.add_space(8.0);
+        tool_hint(ui, "Drag to make a slice, or to move and resize one. Shift selects several");
     }
 
     /// When the button is let go of.
@@ -254,6 +269,9 @@ impl App {
             let to = grid.closest((edge.0 + delta.0, edge.1 + delta.1));
             (to.0 - edge.0, to.1 - edge.1)
         });
+        if let Some(art) = &mut drag.art {
+            return self.project.doc.move_slices(art, delta);
+        }
         let changed = |(index, before): (usize, SliceKey)| {
             let bounds = match drag.grab {
                 Grab::Create => new,
@@ -433,7 +451,7 @@ impl App {
         let (width, height) = (key.bounds.width, key.bounds.height);
 
         let mut nine = key.center.is_some();
-        crate::widgets::check_box(ui, &mut nine, "9-slice")
+        check_box(ui, &mut nine, "9-slice")
             .on_hover_text("Marks the middle part that stretches");
         key.center = nine.then(|| key.center.unwrap_or(middle(key.bounds)));
         if let Some(center) = &mut key.center {
@@ -449,7 +467,7 @@ impl App {
         }
 
         let mut pivot = key.pivot.is_some();
-        crate::widgets::check_box(ui, &mut pivot, "Pivot")
+        check_box(ui, &mut pivot, "Pivot")
             .on_hover_text("Marks the point it turns around or stands on");
         key.pivot = pivot.then(|| key.pivot.unwrap_or((width / 2, height / 2)));
         if let Some((x, y)) = &mut key.pivot {

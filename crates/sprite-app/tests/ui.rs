@@ -3471,6 +3471,40 @@ fn several_slices_are_selected_and_changed_together() {
 }
 
 #[test]
+fn slices_take_the_artwork_along_if_wanted() {
+    let mut harness = harness();
+    stroke(&mut harness, (1, 5), (1, 5));
+    let color = app(&harness).primary();
+    let pixel = |harness: &Harness<'_, Option<App>>, x| app(harness).document().active_cel().get(x, 5);
+    three_slices(&mut harness);
+    stroke(&mut harness, (1, 6), (1, 16));
+    assert_eq!(pixel(&harness, 1), Some(color));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+
+    click(&mut harness, "Move artwork");
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    stroke(&mut harness, (1, 6), (4, 6));
+    assert_eq!(slice_corners(&harness, 0), [(3, 4), (11, 4), (19, 4)]);
+    assert_eq!([1, 4].map(|x| pixel(&harness, x)), [Some(TRANSPARENT), Some(color)]);
+    // Both are one step.
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(slice_corners(&harness, 0), [(0, 4), (8, 4), (16, 4)]);
+    assert_eq!([1, 4].map(|x| pixel(&harness, x)), [Some(color), Some(TRANSPARENT)]);
+    // A locked layer stays as it is, but the slices can be moved.
+    press(&mut harness, Modifiers::SHIFT, Key::L);
+    stroke(&mut harness, (1, 6), (4, 6));
+    assert_eq!((slice_corners(&harness, 0)[0], pixel(&harness, 1)), ((3, 4), Some(color)));
+
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut second = self::harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    press(&mut second, Modifiers::NONE, Key::S);
+    let option = second.get_by_role_and_label(Role::CheckBox, "Move artwork");
+    assert_eq!(option.accesskit_node().toggled(), Some(Toggled::True));
+}
+
+#[test]
 fn swatch_menu_and_swatches_for_the_right_button() {
     let mut harness = harness();
     let color = app(&harness).primary();

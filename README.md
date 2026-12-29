@@ -454,7 +454,8 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Slices** are drawn, moved and resized with the slice tool. They can have a
   9-slice center and a pivot, and can change during the animation. Select several with
   Shift on the canvas, with Shift or Cmd in the list, or all with Cmd A. They are then moved,
-  resized, copied and deleted together, and get the same settings.
+  resized, copied and deleted together, and get the same settings. With "Move artwork" on,
+  next to the tool, dragging a slice takes along what the selected layers have there.
   View → Show on Canvas has them show with all other tools, too.
 - **Indexed color** (Sprite menu) makes pixels refer to palette entries, so with
   the palette's pencil button on, changing a color changes the artwork. Converting
