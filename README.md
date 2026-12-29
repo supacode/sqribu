@@ -10,8 +10,8 @@ lines, curves, rectangles, ellipses, contours, polygons, gradients, blur, jumble
 
 Sprites are saved as `.aseprite`, so they open in Aseprite too. PNG, BMP, TGA
 and QOI files can be opened, and saved as long as they have one layer and one frame.
-GIF files can only be opened, so saving asks for a new file.
-Animated ones keep their frames and durations. Any frame, or all
+GIF, JPEG, WebP, ICO and PCX files can only be opened, so saving asks for a new file.
+Animated GIF and WebP files keep their frames and durations. Any frame, or all
 of them as a sprite sheet, can be exported as PNG.
 
 Images with a palette, such as indexed PNG files, open as indexed sprites. Indexed sprites

@@ -244,7 +244,7 @@ mod tests {
         }
         for file in [
             "hero.aseprite", "notes.txt", "Colors.GPL", ".hidden.png", "enemies/bats/bat.png",
-            "enemies/slime.ASE", "code/src/main.rs", ".git/icon.png", "walk.GIF",
+            "enemies/slime.ASE", "code/src/main.rs", ".git/icon.png", "walk.GIF", "photo.jpeg",
         ] {
             fs::write(folder.join(file), "x").unwrap();
         }
@@ -253,12 +253,12 @@ mod tests {
             shown.into_iter().map(|i| listing.items[i].name.as_str()).collect()
         };
         let mut open = HashSet::new();
-        assert_eq!(names(listing.visible(&open, "")), ["enemies", "new", "Colors.GPL", "hero.aseprite", "walk.GIF"]);
+        assert_eq!(names(listing.visible(&open, "")), ["enemies", "new", "Colors.GPL", "hero.aseprite", "photo.jpeg", "walk.GIF"]);
         open.insert(folder.join("enemies"));
-        let all = ["enemies", "bats", "slime.ASE", "new", "Colors.GPL", "hero.aseprite", "walk.GIF"];
+        let all = ["enemies", "bats", "slime.ASE", "new", "Colors.GPL", "hero.aseprite", "photo.jpeg", "walk.GIF"];
         assert_eq!(names(listing.visible(&open, "")), all);
         // One from the folder to the two in it, and to the end of the list.
-        assert_eq!(listing.lines(&listing.visible(&open, "")), [0b11, 0b11, 0b1, 0b1, 0b1, 0b1, 0]);
+        assert_eq!(listing.lines(&listing.visible(&open, "")), [0b11, 0b11, 0b1, 0b1, 0b1, 0b1, 0b1, 0]);
         // The line at depth 1 goes on past what is deeper.
         let deep = listing.lines(&listing.visible(&open, "enem"));
         assert_eq!(deep, [0b10, 0b110, 0b10, 0]);

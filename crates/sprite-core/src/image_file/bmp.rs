@@ -1,4 +1,4 @@
-//! Windows bitmaps.
+//! Windows bitmaps, also those inside of icons.
 
 use super::{ImageError, Numbers, Picture, Result, checked, fix_opacity, reader::Reader};
 use crate::{Color, Image, TRANSPARENT};
@@ -50,9 +50,10 @@ struct Header {
     palette: Vec<Color>,
 }
 
-/// The header with all that comes before the pixels. `room` is how much there is
-/// before the pixels, if that is known.
-fn header(data: &mut Reader<'_>, room: Option<usize>) -> Result<Header> {
+/// The header with all that comes before the pixels. In icons the height is that
+/// of the picture and its mask together. `room` is how much there is before the
+/// pixels, if that is known.
+fn header(data: &mut Reader<'_>, icon: bool, room: Option<usize>) -> Result<Header> {
     let before = data.rest().len();
     let length = data.u32()?;
     let mut header = Reader::new(data.take((length as usize).checked_sub(4).ok_or(ImageError::Damaged)?)?);
@@ -83,7 +84,8 @@ fn header(data: &mut Reader<'_>, room: Option<usize>) -> Result<Header> {
         masks = Some([rgb[0], rgb[1], rgb[2], alpha]);
     }
 
-    let size = checked(width, height.unsigned_abs())?;
+    let rows = if icon { height.unsigned_abs() / 2 } else { height.unsigned_abs() };
+    let size = checked(width, rows)?;
     let fits = match compression {
         PLAIN => matches!(bits, 1 | 2 | 4 | 8 | 16 | 24 | 32),
         RUNS_OF_8 => bits == 8,
@@ -114,7 +116,8 @@ fn row_length(width: u32, bits: u16) -> usize {
     (width as usize * usize::from(bits)).div_ceil(32) * 4
 }
 
-/// Rows of numbers with some bits each, from top to bottom.
+/// Rows of numbers with some bits each, from top to bottom. Leaves `data` at
+/// what comes after them.
 fn numbers(data: &mut Reader<'_>, (width, height): (u32, u32), bits: u16, from_top: bool) -> Result<Vec<u32>> {
     let length = row_length(width, bits);
     let used = (width as usize * usize::from(bits)).div_ceil(8);
@@ -224,11 +227,37 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Picture> {
     data.take(10)?;
     let start = data.u32()? as usize;
     let room = start.checked_sub(FILE_HEADER).filter(|room| *room > 0);
-    let header = header(&mut data, room)?;
+    let header = header(&mut data, false, room)?;
     if room.is_some() {
         data = Reader::at(bytes, start)?;
     }
     pixels(&mut data, &header)
+}
+
+/// A picture in an icon. It has no header for a file, and ends with a mask of
+/// what is transparent.
+pub(super) fn decode_icon(bytes: &[u8]) -> Result<Picture> {
+    let mut data = Reader::new(bytes);
+    let header = header(&mut data, true, None)?;
+    let start = data.clone();
+    let picture = pixels(&mut data, &header)?;
+    // With real opacity, the mask does not count.
+    if header.bits == 32 && numbers(&mut start.clone(), header.size, 32, true)?.iter().any(|pixel| pixel >> 24 != 0) {
+        return Ok(picture);
+    }
+    // Some programs write a mask that is too short, and expect it to be ignored.
+    let Ok(mask) = numbers(&mut data, header.size, 1, header.from_top) else {
+        return Ok(picture);
+    };
+    let cut = |image: &Image| {
+        let pixels = image.pixels().iter().zip(&mask);
+        let pixels = pixels.map(|(pixel, masked)| if *masked == 1 { TRANSPARENT } else { *pixel });
+        Image::from_pixels(image.width(), image.height(), pixels.collect())
+    };
+    Ok(match picture {
+        Picture::Colors(image) => Picture::Colors(cut(&image)),
+        Picture::Indexed { image, palette, clear } => Picture::Indexed { image: cut(&image), palette, clear },
+    })
 }
 
 /// Both headers. The palette and the pixels come after them.

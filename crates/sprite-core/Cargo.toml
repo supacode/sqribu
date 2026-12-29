@@ -9,4 +9,7 @@ publish.workspace = true
 png = "0.18"
 flate2 = "1.1"
 getrandom = "0.4"
+# For reading only. Both are pure Rust.
+image-webp = "0.2"
 weezl = "0.1"
+zune-jpeg = "0.5"

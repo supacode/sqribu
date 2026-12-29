@@ -3,9 +3,13 @@
 
 mod bmp;
 mod gif;
+mod ico;
+mod jpeg;
+mod pcx;
 mod qoi;
 mod reader;
 mod tga;
+mod webp;
 
 use std::{fmt, sync::Arc};
 
@@ -21,9 +25,14 @@ const MAX_PIXELS: u64 = 1 << 27;
 pub enum ImageFormat {
     Png,
     Gif,
+    Jpeg,
+    WebP,
     Bmp,
     Tga,
     Qoi,
+    /// Of the pictures in there, the largest one counts.
+    Ico,
+    Pcx,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -84,15 +93,29 @@ impl From<PngError> for ImageError {
 type Result<T> = std::result::Result<T, ImageError>;
 
 impl ImageFormat {
-    pub const ALL: [Self; 5] = [Self::Png, Self::Gif, Self::Bmp, Self::Tga, Self::Qoi];
+    pub const ALL: [Self; 9] = [
+        Self::Png,
+        Self::Gif,
+        Self::Jpeg,
+        Self::WebP,
+        Self::Bmp,
+        Self::Tga,
+        Self::Qoi,
+        Self::Ico,
+        Self::Pcx,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Png => "PNG",
             Self::Gif => "GIF",
+            Self::Jpeg => "JPEG",
+            Self::WebP => "WebP",
             Self::Bmp => "BMP",
             Self::Tga => "TGA",
             Self::Qoi => "QOI",
+            Self::Ico => "ICO",
+            Self::Pcx => "PCX",
         }
     }
 
@@ -100,9 +123,13 @@ impl ImageFormat {
         match self {
             Self::Png => &["png"],
             Self::Gif => &["gif"],
+            Self::Jpeg => &["jpg", "jpeg"],
+            Self::WebP => &["webp"],
             Self::Bmp => &["bmp"],
             Self::Tga => &["tga"],
             Self::Qoi => &["qoi"],
+            Self::Ico => &["ico"],
+            Self::Pcx => &["pcx", "pcc"],
         }
     }
 
@@ -116,8 +143,12 @@ impl ImageFormat {
         Some(match bytes {
             [0x89, b'P', b'N', b'G', ..] => Self::Png,
             [b'G', b'I', b'F', b'8', ..] => Self::Gif,
+            [0xFF, 0xD8, 0xFF, ..] => Self::Jpeg,
+            [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Self::WebP,
             [b'B', b'M', ..] => Self::Bmp,
             [b'q', b'o', b'i', b'f', ..] => Self::Qoi,
+            [0, 0, 1, 0, ..] => Self::Ico,
+            [10, 0..=5, 0..=1, 1 | 2 | 4 | 8, ..] => Self::Pcx,
             _ => return None,
         })
     }
@@ -186,9 +217,13 @@ impl ImageFormat {
                 picture.into_sprite()
             }
             Self::Gif => gif::decode(bytes, most)?,
+            Self::WebP => webp::decode(bytes, most)?,
+            Self::Jpeg => jpeg::decode(bytes)?.into_sprite(),
             Self::Bmp => bmp::decode(bytes)?.into_sprite(),
             Self::Tga => tga::decode(bytes)?.into_sprite(),
             Self::Qoi => qoi::decode(bytes)?.into_sprite(),
+            Self::Ico => ico::decode(bytes)?.into_sprite(),
+            Self::Pcx => pcx::decode(bytes)?.into_sprite(),
         };
         Ok(Loaded { sprite, unsupported })
     }
