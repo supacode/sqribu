@@ -233,9 +233,12 @@ pub fn set_light(ctx: &egui::Context, light: bool) {
     });
 }
 
+/// The font of the interface.
+pub const INTER: &[u8] = include_bytes!("../assets/fonts/Inter.ttf");
+
 fn install_fonts(ctx: &egui::Context) {
     let inter = |weight: f32| {
-        let data = FontData::from_static(include_bytes!("../assets/fonts/Inter.ttf"));
+        let data = FontData::from_static(INTER);
         Arc::new(data.tweak(FontTweak {
             coords: VariationCoords::new([(b"wght", weight), (b"opsz", 14.0)]),
             ..Default::default()

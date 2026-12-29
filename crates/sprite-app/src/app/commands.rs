@@ -306,6 +306,7 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::Tool(Tool::Fill), &[key(Key::G)]),
             (Command::Tool(Tool::Gradient), &[shift(Key::G)]),
             (Command::Tool(Tool::Blur), &[key(Key::R)]),
+            (Command::Tool(Tool::Text), &[key(Key::T)]),
             (Command::Tool(Tool::Eyedropper), &[key(Key::I)]),
             (Command::Tool(Tool::Marquee), &[key(Key::M)]),
             (Command::Tool(Tool::EllipseMarquee), &[shift(Key::M)]),
@@ -1007,7 +1008,9 @@ impl App {
         let sprite = doc.sprite();
         match command {
             Command::CloseFolder => self.files.folder().is_some(),
-            Command::Undo => doc.can_undo() || self.project.corners.is_some(),
+            Command::Undo => {
+                doc.can_undo() || self.project.corners.is_some() || self.project.typing.is_some()
+            }
             Command::Redo => doc.can_redo(),
             Command::Copy => doc.has_artwork(),
             Command::Cut | Command::Clear => doc.can_clear(),

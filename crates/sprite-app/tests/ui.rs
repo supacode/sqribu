@@ -1823,6 +1823,187 @@ fn jumbling_moves_pixels_around() {
     assert_eq!(app(&harness).tool(), Tool::Jumble);
 }
 
+/// Types as if with the keyboard.
+fn write(harness: &mut Harness<'_, Option<App>>, text: &str) {
+    harness.event(Event::Text(text.into()));
+    harness.run();
+}
+
+#[test]
+fn text_is_typed_on_the_canvas() {
+    let mut harness = harness();
+    let color = app(&harness).primary();
+    press(&mut harness, Modifiers::NONE, Key::T);
+    assert_eq!(app(&harness).tool(), Tool::Text);
+    stroke(&mut harness, (3, 4), (3, 4));
+    assert!(colored(&harness).is_empty());
+    write(&mut harness, "l");
+    let one = colored(&harness);
+    assert!(!one.is_empty());
+    // Keys do not choose tools meanwhile.
+    press(&mut harness, Modifiers::NONE, Key::B);
+    write(&mut harness, "b");
+    assert_eq!(app(&harness).tool(), Tool::Text);
+    let two = colored(&harness);
+    assert!(two.len() > one.len());
+    let cel = app(&harness).document().active_cel();
+    assert!(two.iter().all(|(x, y)| cel.get(*x, *y) == Some(color)));
+    press(&mut harness, Modifiers::NONE, Key::Backspace);
+    assert_eq!(colored(&harness), one);
+    // The clipboard is for the text too.
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    write(&mut harness, "lb");
+    assert_eq!(colored(&harness), two);
+
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(colored(&harness), two);
+    // All of it is one step, and keys choose tools again.
+    press(&mut harness, Modifiers::NONE, Key::B);
+    assert_eq!(app(&harness).tool(), Tool::Pencil);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert!(colored(&harness).is_empty());
+    assert!(!app(&harness).document().is_modified());
+
+    // Escape leaves nothing behind.
+    press(&mut harness, Modifiers::NONE, Key::T);
+    stroke(&mut harness, (3, 4), (3, 4));
+    write(&mut harness, "l");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    assert!(colored(&harness).is_empty());
+    assert!(!app(&harness).document().can_undo());
+}
+
+#[test]
+fn text_changes_until_it_is_finished() {
+    let mut harness = harness();
+    press(&mut harness, Modifiers::NONE, Key::T);
+    stroke(&mut harness, (6, 4), (6, 4));
+    write(&mut harness, "l");
+    let plain = colored(&harness);
+    type_into(&mut harness, Role::SpinButton, "Text size", "18");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    let large = colored(&harness);
+    assert!(large.len() > plain.len());
+    // Enter there was only for the number. Typing goes on.
+    write(&mut harness, "l");
+    assert!(colored(&harness).len() > large.len());
+    press(&mut harness, Modifiers::NONE, Key::Backspace);
+    press(&mut harness, Modifiers::COMMAND, Key::B);
+    assert!(colored(&harness).len() > large.len());
+    click(&mut harness, "Bold");
+    assert_eq!(colored(&harness), large);
+
+    // An outline goes around, in the right color with both.
+    let (left, right) = (app(&harness).primary(), app(&harness).document().background_color());
+    let count = |harness: &Harness<'_, Option<App>>, color| {
+        app(harness).document().active_cel().pixels().iter().filter(|pixel| **pixel == color).count()
+    };
+    click(&mut harness, "Outline");
+    assert!(large.iter().all(|at| !colored(&harness).contains(at)));
+    let around = count(&harness, left);
+    click(&mut harness, "Both");
+    assert_eq!((count(&harness, left), count(&harness, right)), (large.len(), around));
+    // The one in the bar at the top, as there is a tool with that name.
+    let fills: Vec<_> = harness.get_all_by_label("Fill").map(|fill| fill.rect().center()).collect();
+    let fill = fills.into_iter().min_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+    drag_to(&mut harness, fill, fill);
+    click(&mut harness, "Smooth edges");
+    let cel = app(&harness).document().active_cel();
+    assert!(cel.pixels().iter().any(|pixel| (1..255).contains(&pixel[3])));
+    click(&mut harness, "Smooth edges");
+    assert_eq!(colored(&harness), large);
+
+    // It can be grabbed next to the letters.
+    let edge = at(&harness, 6, 4) - Vec2::new(12.0, 0.0);
+    let by = at(&harness, 9, 6) - at(&harness, 6, 4);
+    drag_to(&mut harness, edge, edge + by);
+    let moved: Vec<_> = large.iter().map(|(x, y)| (x + 3, y + 2)).collect();
+    let after = colored(&harness);
+    assert!(!after.is_empty() && after.iter().all(|at| moved.contains(at)));
+    // A click further away finishes, without beginning another one.
+    stroke(&mut harness, (30, 1), (30, 1));
+    write(&mut harness, "l");
+    assert_eq!(colored(&harness), after);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert!(colored(&harness).is_empty());
+}
+
+#[test]
+fn the_caret_goes_where_it_is_clicked() {
+    let mut harness = harness();
+    press(&mut harness, Modifiers::NONE, Key::T);
+    stroke(&mut harness, (1, 1), (1, 1));
+    write(&mut harness, "ll");
+    let both = colored(&harness);
+    press(&mut harness, Modifiers::SHIFT, Key::Enter);
+    write(&mut harness, "l");
+    let three = colored(&harness);
+    assert!(three.len() > both.len());
+    assert!(three.iter().map(|(_, y)| y).max() > both.iter().map(|(_, y)| y).max());
+    // Before everything.
+    stroke(&mut harness, (1, 5), (1, 5));
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    let one = colored(&harness);
+    assert_eq!(one.len() * 2, both.len());
+    // Dragging selects.
+    stroke(&mut harness, (1, 5), (4, 5));
+    write(&mut harness, " ");
+    assert!(colored(&harness).is_empty());
+}
+
+#[test]
+fn text_ends_when_something_else_is_done() {
+    let mut harness = harness();
+    let begin = |harness: &mut Harness<'_, Option<App>>| {
+        press(harness, Modifiers::NONE, Key::T);
+        stroke(harness, (3, 4), (3, 4));
+        write(harness, "l");
+        assert!(!colored(harness).is_empty());
+    };
+    // Undoing takes back the text, not what was done before.
+    stroke(&mut harness, (20, 25), (25, 25));
+    begin(&mut harness);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(colored(&harness).len(), 6);
+    // Another tool, or another layer.
+    begin(&mut harness);
+    click(&mut harness, "Pencil");
+    write(&mut harness, "l");
+    let after = colored(&harness);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(colored(&harness).len(), 6);
+    begin(&mut harness);
+    click(&mut harness, "New layer");
+    write(&mut harness, "l");
+    assert!(colored(&harness).is_empty());
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(colored(&harness), after);
+}
+
+#[test]
+fn fonts_can_be_looked_for() {
+    let mut harness = harness();
+    press(&mut harness, Modifiers::NONE, Key::T);
+    stroke(&mut harness, (3, 4), (3, 4));
+    write(&mut harness, "l");
+    let before = colored(&harness);
+    harness.get_by_role_and_label(Role::ComboBox, "Font").click();
+    harness.run();
+    write(&mut harness, "no font is called this");
+    assert!(harness.query_by_label("No font has that name.").is_some());
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    write(&mut harness, "inter");
+    harness.get_by_role_and_label(Role::Button, "Inter").click();
+    harness.run();
+    assert!(harness.query_by_label("Find a font").is_none());
+    // Typing goes on afterwards.
+    assert_eq!(colored(&harness), before);
+    write(&mut harness, "l");
+    assert!(colored(&harness).len() > before.len());
+}
+
 #[test]
 fn inks_change_what_drawing_does() {
     let mut harness = harness();
@@ -4088,6 +4269,23 @@ fn screenshots() {
     stroke(&mut harness, (8, 7), (20, 11));
     save(&mut harness, "jumble.png");
     press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::NONE, Key::T);
+    stroke(&mut harness, (2, 2), (2, 2));
+    write(&mut harness, "Agy");
+    press(&mut harness, Modifiers::SHIFT, Key::Enter);
+    write(&mut harness, "abc");
+    press(&mut harness, Modifiers::SHIFT, Key::ArrowLeft);
+    save(&mut harness, "text.png");
+    click(&mut harness, "Both");
+    click(&mut harness, "Smooth edges");
+    save(&mut harness, "text-both.png");
+    harness.get_by_role_and_label(Role::ComboBox, "Font").click();
+    harness.run_steps(12);
+    save(&mut harness, "text-fonts.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    click(&mut harness, "Fill");
+    click(&mut harness, "Smooth edges");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
     for _ in 0..7 {
         press(&mut harness, Modifiers::NONE, Key::OpenBracket);
     }

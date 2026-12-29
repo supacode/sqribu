@@ -184,6 +184,8 @@ pub struct Document {
     pub(crate) inking: Inking,
     symmetry: Symmetry,
     tiled: Tiled,
+    /// Whether the changes of the stroke are a sketch.
+    pub(crate) sketching: bool,
     /// Size of the tileset before the current stroke started adding to it.
     pub(crate) old_tiles: usize,
     undo: Vec<Edit>,
@@ -233,6 +235,7 @@ impl Document {
             inking: Inking::default(),
             symmetry: Symmetry::default(),
             tiled: Tiled::default(),
+            sketching: false,
             old_tiles: 0,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -1291,6 +1294,7 @@ impl Document {
 
     /// Closes the current edit, making it one undo step.
     pub fn commit(&mut self) {
+        self.sketching = false;
         self.tip = None;
         self.painting = None;
         self.inking.finish();

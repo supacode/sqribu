@@ -26,7 +26,7 @@ impl App {
     /// Whether dragging from a position moves artwork. With a selection tool,
     /// what is selected comes first.
     fn moves_artwork(&self, pos: Pos2, modifiers: Modifiers) -> bool {
-        if modifiers.alt || self.brushes.taking || self.project.corners.is_some() {
+        if modifiers.alt || self.brushes.taking || self.project.corners.is_some() || self.project.typing.is_some() {
             return false;
         }
         if self.tool == Tool::Move {

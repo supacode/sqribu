@@ -43,6 +43,7 @@ mod selection;
 mod shape;
 mod shift;
 mod sheet;
+mod sketch;
 mod slice;
 mod sprite;
 mod steady;
