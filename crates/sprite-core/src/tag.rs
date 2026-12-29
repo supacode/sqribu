@@ -1,4 +1,4 @@
-use crate::{Color, ExtensionData, Properties, UserData};
+use crate::{Color, ExtensionData, Key, Properties, UserData};
 
 /// The order a tag's frames play in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -47,6 +47,7 @@ pub struct Tag {
     pub text: String,
     pub properties: Properties,
     pub extensions: ExtensionData,
+    pub key: Key,
 }
 
 impl Tag {
@@ -124,6 +125,7 @@ mod tests {
             text: String::new(),
             properties: Properties::new(),
             extensions: ExtensionData::default(),
+            key: Key::default(),
         }
     }
 

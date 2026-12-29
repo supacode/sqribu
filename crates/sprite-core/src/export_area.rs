@@ -155,6 +155,7 @@ mod tests {
             text: String::new(),
             properties: Default::default(),
             extensions: Default::default(),
+            key: Default::default(),
             keys,
         };
         sprite.slices = vec![
@@ -202,6 +203,7 @@ mod tests {
             text: String::new(),
             properties: Default::default(),
             extensions: Default::default(),
+            key: Default::default(),
             keys: vec![key(0, 0), key(2, 3)],
         }];
         let part = sprite.area_alone(ExportArea::Slice(0)).unwrap();

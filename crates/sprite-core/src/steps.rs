@@ -123,6 +123,13 @@ impl Steps {
         }
     }
 
+    /// The step that led to the present state.
+    pub(crate) fn rename_last(&mut self, name: &'static str) {
+        if let Some(step) = self.all.last_mut().filter(|step| step.id == self.now) {
+            step.name = name;
+        }
+    }
+
     /// Takes the last step out, which has to be the one that led to the present
     /// state.
     pub(crate) fn take_last(&mut self) -> Option<Step> {

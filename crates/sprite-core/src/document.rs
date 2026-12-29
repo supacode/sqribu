@@ -880,6 +880,7 @@ impl Document {
             // Adding the layer belongs to the same undo step.
             Self::insert(&mut self.state, kind, "Tilemap");
             self.state.sprite.settle_layer_ids();
+            self.state.sprite.settle_keys();
         } else {
             self.add(kind, "Tilemap");
         }
@@ -1027,6 +1028,7 @@ impl Document {
             text: String::new(),
             properties: Default::default(),
             extensions: Default::default(),
+            key: Default::default(),
         }
     }
 
@@ -1075,6 +1077,7 @@ impl Document {
                 center: None,
                 pivot: None,
             }],
+            key: Default::default(),
         };
         self.commit();
         self.named("New Slice").edit(Some(Merge::Slice(index)), |state| {
@@ -1220,6 +1223,7 @@ impl Document {
             self.state.sprite.settle_background(self.background, &known);
             self.state.sprite.settle_solid_index(&holes);
             self.state.sprite.settle_layer_ids();
+            self.state.sprite.settle_keys();
         }
         if merge.is_none() {
             self.drop_old_steps();
@@ -1255,7 +1259,7 @@ impl Document {
     }
 
     /// `plain` is what it is called if there is no better name.
-    fn push(&mut self, edit: Edit, plain: &'static str) {
+    pub(crate) fn push(&mut self, edit: Edit, plain: &'static str) {
         if !self.branching {
             self.drop_undone();
         }
@@ -1314,7 +1318,7 @@ impl Document {
         }
     }
 
-    fn apply_edit(&mut self, mut edit: Edit, backwards: bool) -> Edit {
+    pub(crate) fn apply_edit(&mut self, mut edit: Edit, backwards: bool) -> Edit {
         match &mut edit {
             Edit::Selection {
                 selection,
@@ -1550,6 +1554,7 @@ pub(crate) fn new_layer(sprite: &Sprite, kind: LayerKind, name: &str, level: u16
         user_data: UserData::default(),
         // Those that need one get it at the end of the edit.
         id: None,
+        key: Default::default(),
     }
 }
 

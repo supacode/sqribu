@@ -5,7 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use crate::{Area, CanvasError, Document, Image, MAX_FRAMES, Sprite, UserData, document::Merge};
+use crate::{Area, CanvasError, Document, Image, Key, MAX_FRAMES, Sprite, UserData, document::Merge};
 
 #[derive(Clone, Debug)]
 struct Cel {
@@ -14,11 +14,17 @@ struct Cel {
     /// Where it is, on reference layers.
     area: Area,
     user_data: UserData,
+    key: Key,
 }
 
 impl Cel {
     fn new(image: Arc<Image>, opacity: u8) -> Self {
-        Self { image, opacity, area: Area::default(), user_data: UserData::default() }
+        Self { image, opacity, area: Area::default(), user_data: UserData::default(), key: Key::new() }
+    }
+
+    /// One that is the same, but not the very same.
+    fn copy(&self) -> Self {
+        Self { key: Key::new(), ..self.clone() }
     }
 }
 
@@ -59,7 +65,7 @@ impl Cels {
     /// The same image on every frame, but not linked.
     pub(crate) fn new(image: Arc<Image>, count: usize) -> Self {
         Self {
-            cels: vec![Cel::new(image, 255); count],
+            cels: (0..count).map(|_| Cel::new(Arc::clone(&image), 255)).collect(),
             frames: (0..count).map(|cel| Place { cel, z_index: 0 }).collect(),
         }
     }
@@ -74,6 +80,14 @@ impl Cels {
     pub(crate) fn frame_count(&self) -> usize {
         assert_eq!(self.firsts().len(), self.cels.len());
         self.frames.len()
+    }
+
+    pub(crate) fn key(&self, frame: usize) -> Key {
+        self.cels[self.frames[frame].cel].key
+    }
+
+    pub(crate) fn renew_keys(&mut self) {
+        self.cels.iter_mut().for_each(|cel| cel.key = Key::new());
     }
 
     pub(crate) fn opacity(&self, frame: usize) -> u8 {
@@ -156,7 +170,7 @@ impl Cels {
 
     /// Gives a frame a cel of its own that is like the one of `source`.
     fn set_copy(&mut self, frame: usize, source: usize) {
-        self.replace(frame, self.cels[self.frames[source].cel].clone());
+        self.replace(frame, self.cels[self.frames[source].cel].copy());
     }
 
     /// Has a frame look just like `source`, with the same cel.
@@ -185,7 +199,7 @@ impl Cels {
     pub(crate) fn insert_copy(&mut self, frame: usize, source: usize) {
         let Place { cel, z_index } = self.frames[source];
         self.frames.insert(frame, Place { cel: self.cels.len(), z_index });
-        self.cels.push(self.cels[cel].clone());
+        self.cels.push(self.cels[cel].copy());
     }
 
     /// Inserts a frame linked to `source`.
@@ -217,7 +231,7 @@ impl Cels {
             let Place { mut cel, z_index } = self.frames[*frame];
             if !shared {
                 cel = *copies[cel].get_or_insert_with(|| {
-                    self.cels.push(self.cels[cel].clone());
+                    self.cels.push(self.cels[cel].copy());
                     self.cels.len() - 1
                 });
             }
@@ -292,7 +306,7 @@ impl Cels {
                 cel
             } else {
                 *copies[cel].get_or_insert_with(|| {
-                    self.cels.push(source.cels[cel].clone());
+                    self.cels.push(source.cels[cel].copy());
                     self.cels.len() - 1
                 })
             };
@@ -333,7 +347,7 @@ impl Cels {
                     let place = if parts[cel].is_empty() {
                         cel
                     } else {
-                        self.cels.push(self.cels[cel].clone());
+                        self.cels.push(self.cels[cel].copy());
                         self.cels.len() - 1
                     };
                     self.cels[place].image = image;

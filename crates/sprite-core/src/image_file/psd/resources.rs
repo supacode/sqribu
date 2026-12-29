@@ -118,6 +118,7 @@ fn read_slices(mut data: Reader) -> Result<Vec<Slice>> {
             properties: Properties::default(),
             extensions: Default::default(),
             keys: vec![SliceKey { frame: 0, bounds, center: None, pivot: None }],
+            key: Default::default(),
         });
     }
     Ok(slices)

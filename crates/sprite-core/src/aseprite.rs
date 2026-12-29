@@ -440,6 +440,7 @@ impl Loader {
             background,
             user_data: UserData::default(),
             id: id.map(Uuid),
+            key: Default::default(),
         });
         Ok(())
     }
@@ -710,6 +711,7 @@ impl Loader {
                 text: String::new(),
                 properties: Default::default(),
                 extensions: Default::default(),
+                key: Default::default(),
             });
         }
         Ok(())
@@ -757,6 +759,7 @@ impl Loader {
                 properties: Default::default(),
                 extensions: Default::default(),
                 keys,
+                key: Default::default(),
             });
         }
         Ok(())

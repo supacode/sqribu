@@ -1,4 +1,4 @@
-use crate::{Color, ExtensionData, Properties, UserData};
+use crate::{Color, ExtensionData, Key, Properties, UserData};
 
 /// Furthest a slice may reach from the sprite's corner, so sums cannot overflow.
 pub(crate) const MAX_EXTENT: i32 = 1 << 20;
@@ -77,6 +77,7 @@ pub struct Slice {
     pub extensions: ExtensionData,
     /// Sorted by frame. Never empty.
     pub(crate) keys: Vec<SliceKey>,
+    pub key: Key,
 }
 
 impl Slice {
@@ -178,6 +179,7 @@ mod tests {
             properties: Properties::new(),
             extensions: ExtensionData::default(),
             keys: frames.iter().map(key).collect(),
+            key: Key::default(),
         }
     }
 
