@@ -6,11 +6,12 @@ use crate::{
     BlendMode, Color, Document, Pixel, Sprite, TRANSPARENT,
     blend::blend,
     document::State,
+    jumbling::Jumbling,
 };
 
 /// What drawing does to a pixel. Tiles are always replaced.
 ///
-/// All of them go by what was there before the stroke, so going over something
+/// All but jumbling go by what was there before the stroke, so going over something
 /// twice without letting go does not change it further.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Ink {
@@ -32,6 +33,9 @@ pub enum Ink {
     /// Mixes it with the pixels around it instead of using the color that is
     /// drawn with. Tiles stay.
     Blur { strength: u8 },
+    /// Moves the pixels around it there at random, again at every place that
+    /// the stroke goes to. Tiles stay.
+    Jumble { strength: u8 },
 }
 
 /// What there was when a stroke began, and what became of it.
@@ -42,6 +46,9 @@ pub(crate) struct Inking {
     /// For pixels and what was drawn on them. Finding the closest color of a
     /// palette takes long.
     known: HashMap<(Pixel, Pixel), Pixel>,
+    pub(crate) jumbling: Jumbling,
+    /// How often anything was jumbled, which makes each time different.
+    pub(crate) steps: u64,
 }
 
 impl Inking {
@@ -49,6 +56,7 @@ impl Inking {
     pub(crate) fn finish(&mut self) {
         self.before = None;
         self.known.clear();
+        self.jumbling = Jumbling::default();
     }
 }
 
@@ -112,6 +120,9 @@ impl Document {
         if let Ink::Blur { strength } = self.inking.ink {
             return self.blur(x, y, strength);
         }
+        if let Ink::Jumble { strength } = self.inking.ink {
+            return self.jumbled(x, y, strength);
+        }
         if !self.mixes(pixel) {
             return Some(pixel);
         }
@@ -157,8 +168,10 @@ impl Document {
     /// Goes on with a stroke even though part of it has just been committed.
     pub(crate) fn keep_inking<T>(&mut self, change: impl FnOnce(&mut Self) -> T) -> T {
         let before = self.inking.before.take();
+        let jumbling = std::mem::take(&mut self.inking.jumbling);
         let result = change(self);
         self.inking.before = before;
+        self.inking.jumbling = jumbling;
         result
     }
 }
@@ -166,7 +179,7 @@ impl Document {
 impl Ink {
     /// Whether it matters which color is drawn with.
     pub(crate) fn uses_color(&self) -> bool {
-        !matches!(self, Self::Shade { .. } | Self::Blur { .. })
+        !matches!(self, Self::Shade { .. } | Self::Blur { .. } | Self::Jumble { .. })
     }
 
     fn apply(&self, sprite: &Sprite, before: Pixel, pixel: Pixel) -> Pixel {
@@ -174,7 +187,7 @@ impl Ink {
         let after = match self {
             Self::Copy => return pixel,
             // Not without what is around it.
-            Self::Blur { .. } => return before,
+            Self::Blur { .. } | Self::Jumble { .. } => return before,
             Self::Simple => blend(under, color, 255, BlendMode::Normal),
             Self::Compose { opacity } => blend(under, color, *opacity, BlendMode::Normal),
             Self::Replace { color } => {

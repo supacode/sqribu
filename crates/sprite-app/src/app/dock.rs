@@ -21,7 +21,7 @@ const GROUPS: [&[Tool]; 12] = [
     &[Tool::Ellipse, Tool::FilledEllipse],
     &[Tool::Contour, Tool::Polygon],
     &[Tool::Fill, Tool::Gradient],
-    &[Tool::Blur],
+    &[Tool::Blur, Tool::Jumble],
     &[Tool::Eyedropper],
     &[
         Tool::Marquee,
@@ -63,7 +63,7 @@ impl Dock {
 
 impl App {
     /// What the key of a tool stands for. Those that come outlined and filled
-    /// have the same one: it brings back the last one used, and pressing it again
+    /// have the same one, and so do blur and jumble: it brings back the last one used, and pressing it again
     /// switches to the other.
     pub(super) fn tool_for_key(&self, tool: Tool) -> Tool {
         let Some(other) = tool.counterpart() else {

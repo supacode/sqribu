@@ -91,7 +91,8 @@ impl App {
     /// Whether the ink makes a difference to the current tool.
     fn uses_ink(&self) -> bool {
         let paints = !self.tool.selects()
-            && !matches!(self.tool, Tool::Eraser | Tool::Blur | Tool::Eyedropper | Tool::Slice | Tool::Move);
+            && !self.tool.mixes()
+            && !matches!(self.tool, Tool::Eraser | Tool::Eyedropper | Tool::Slice | Tool::Move);
         paints && !self.project.doc.places_tiles()
     }
 
@@ -118,7 +119,8 @@ impl App {
             _ if self.replaces_color(secondary) => {
                 Ink::Replace { color: self.project.doc.sprite().resolve(self.pixel(false)) }
             }
-            _ if self.tool == Tool::Blur => Ink::Blur { strength: part(self.blur_strength) },
+            _ if self.tool == Tool::Blur => Ink::Blur { strength: part(self.strengths.blur) },
+            _ if self.tool == Tool::Jumble => Ink::Jumble { strength: part(self.strengths.jumble) },
             Kind::Simple => Ink::Simple,
             Kind::Compose => Ink::Compose { opacity },
             Kind::Copy => Ink::Copy,

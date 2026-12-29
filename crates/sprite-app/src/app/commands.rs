@@ -1091,7 +1091,7 @@ impl App {
     /// The same as text. Empty if there is none.
     pub(super) fn hint(&self, ctx: &egui::Context, command: Command) -> String {
         let command = match command {
-            Command::Tool(tool) if tool.is_filled() => {
+            Command::Tool(tool) if tool.is_filled() || tool == Tool::Jumble => {
                 Command::Tool(tool.counterpart().unwrap_or(tool))
             }
             _ => command,

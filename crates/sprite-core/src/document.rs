@@ -450,6 +450,9 @@ impl Document {
     /// Puts the brush at (`x`, `y`), clipped to the sprite and the selection.
     /// The ink says what happens to the pixels.
     pub fn stamp(&mut self, x: i32, y: i32, size: i32, pixel: Pixel) {
+        if !self.jumble_at((x, y)) {
+            return;
+        }
         if self.picture().is_some() {
             return self.stamp_picture((x, y), pixel);
         }

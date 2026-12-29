@@ -23,6 +23,7 @@ mod gradient;
 mod grid;
 mod image;
 mod ink;
+mod jumbling;
 mod layers;
 mod matrix;
 mod merging;
