@@ -53,7 +53,7 @@ impl App {
                 true
             }
             Command::PlayPreview => self.preview_is_playing(),
-            Command::RenameLayer | Command::RenameSlice | Command::EditPaletteColor(_) | Command::ResetLayout => false,
+            Command::RenameLayer | Command::RenameSlice | Command::EditPaletteColor(_) | Command::ResetLayout | Command::UseLayout(_) | Command::MirrorLayout => false,
             _ => return false,
         };
         self.only_canvas = None;

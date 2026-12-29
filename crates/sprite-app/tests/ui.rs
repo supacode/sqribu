@@ -446,8 +446,61 @@ fn sections_move_and_hide() {
     menu_check(&mut harness, "Preview");
     assert!(section(&harness, "Preview").is_some());
 
-    menu(&mut harness, "View", "Reset Layout");
+    layout_menu(&mut harness, "Reset Layout");
     assert!(section(&harness, "Layers").unwrap().x > 900.0);
+}
+
+/// Chooses from the menu for layouts.
+fn layout_menu(harness: &mut Harness<'_, Option<App>>, label: &str) {
+    menu(harness, "View", "Layouts");
+    entry(harness, label);
+}
+
+#[test]
+fn layouts_have_names_and_can_be_mirrored() {
+    let mut harness = harness();
+    let x = |harness: &Harness<'_, Option<App>>| section(harness, "Layers").map(|pos| pos.x);
+    let before = x(&harness);
+    layout_menu(&mut harness, "Mirror Layout");
+    assert!(x(&harness) < Some(300.0) && section(&harness, "Palette").unwrap().x > 900.0);
+    layout_menu(&mut harness, "Save Layout");
+    type_into(&mut harness, Role::TextInput, "Name", "Other way");
+    click(&mut harness, "Save");
+    let mirrored = x(&harness);
+    layout_menu(&mut harness, "Reset Layout");
+    assert_eq!(x(&harness), before);
+    layout_menu(&mut harness, "Other way");
+    assert_eq!(x(&harness), mirrored);
+
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut harness = self::harness();
+    harness.state_mut().as_mut().unwrap().restore(&storage);
+    harness.run();
+    // Changes only count once they are saved, which starts with the same name.
+    click(&mut harness, "Layers options");
+    click(&mut harness, "Hide Layers");
+    assert_eq!(x(&harness), None);
+    layout_menu(&mut harness, "Other way");
+    assert_eq!(x(&harness), mirrored);
+    menu_check(&mut harness, "Timeline");
+    layout_menu(&mut harness, "Save Layout");
+    harness.get_by_label("Replaces your layout with that name.");
+    click(&mut harness, "Save");
+    layout_menu(&mut harness, "Reset Layout");
+    assert!(section(&harness, "Timeline").is_none());
+    layout_menu(&mut harness, "Other way");
+    assert!(section(&harness, "Timeline").is_some());
+
+    layout_menu(&mut harness, "Delete Layout");
+    click(&mut harness, "Delete");
+    assert_eq!(x(&harness), mirrored);
+    menu(&mut harness, "View", "Layouts");
+    assert!(harness.query_by_label_contains("Other way").is_none());
+    assert!(harness.get_by_label_contains("Delete Layout").accesskit_node().is_disabled());
+    if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+        harness.render().unwrap().save(std::path::Path::new(&folder).join("layouts.png")).unwrap();
+    }
 }
 
 #[test]
@@ -9233,7 +9286,7 @@ fn screenshots() {
     save(&mut harness, "moving.png");
     button(&mut harness, to, false);
     save(&mut harness, "moved.png");
-    menu(&mut harness, "View", "Reset Layout");
+    layout_menu(&mut harness, "Reset Layout");
     harness.get_by_role_and_label(Role::Button, "View").click();
     harness.run();
     harness.get_by_role_and_label(Role::CheckBox, "Slices").hover();
@@ -9506,22 +9559,22 @@ fn a_folder_shows_and_opens_its_files() {
 fn resetting_the_layout_keeps_an_open_folder_in_view() {
     let folder = art_folder("reset");
     let mut harness = harness();
-    menu(&mut harness, "View", "Reset Layout");
+    layout_menu(&mut harness, "Reset Layout");
     assert!(section(&harness, "Files").is_none());
 
     open_folder(&mut harness, &folder);
     let before = section(&harness, "Files");
-    menu(&mut harness, "View", "Reset Layout");
+    layout_menu(&mut harness, "Reset Layout");
     assert_eq!(section(&harness, "Files"), before);
     assert!(files(&harness).contains(&"hero.aseprite".to_owned()));
     // Also if it was hidden.
     menu_check(&mut harness, "Files");
     assert!(section(&harness, "Files").is_none());
-    menu(&mut harness, "View", "Reset Layout");
+    layout_menu(&mut harness, "Reset Layout");
     assert_eq!(section(&harness, "Files"), before);
 
     menu(&mut harness, "File", "Close Folder");
-    menu(&mut harness, "View", "Reset Layout");
+    layout_menu(&mut harness, "Reset Layout");
     assert!(section(&harness, "Files").is_none());
     std::fs::remove_dir_all(&folder).unwrap();
 }

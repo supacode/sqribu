@@ -231,7 +231,7 @@ impl App {
         self.check_item(menu, self.dimming.on, Command::ToggleDimming);
         self.check_item(menu, self.onion.on, Command::ToggleOnionSkin);
         self.check_item(menu, theme::is_light(), Command::ToggleLightMode);
-        self.item(menu, Command::ResetLayout);
+        menu.submenu(icon::LAYOUT, "Layouts", self.layout_menu());
     }
 
     /// Opens the system menu that was asked for, and returns what was chosen

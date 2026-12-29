@@ -119,7 +119,7 @@ use handles::{HandleDrag, Turning};
 use references::ReferenceDrag;
 use keymap::Keymap;
 use layers::Rename;
-use layout::{Layout, Moving, Resizing, Section};
+use layout::{Layout, Layouts, Moving, Resizing, Section};
 use menus::Opening;
 use onion::Onion;
 use timeline_clipboard::TimelineClipboard;
@@ -180,6 +180,8 @@ const PNG: &[&str] = &["png"];
 
 /// Where the arrangement of the sections is kept between runs.
 const LAYOUT_KEY: &str = "sections";
+/// The same for those with a name.
+const LAYOUTS_KEY: &str = "layouts";
 /// Whether light mode is on.
 const LIGHT_KEY: &str = "light mode";
 /// Whether right-clicking the canvas and the palette opens menus.
@@ -428,6 +430,10 @@ enum Dialog {
     Numbered(Numbered),
     /// The name for the palette.
     SavePreset(String),
+    /// The name for the layout.
+    SaveLayout(String),
+    /// The current one.
+    DeleteLayout,
     /// How many colors to use at most.
     PaletteFromSprite(usize),
     /// How many colors the palette is to have.
@@ -556,6 +562,7 @@ pub struct App {
     moves_without_asking: bool,
     recent: Recent,
     layout: Layout,
+    layouts: Layouts,
     moving: Option<Moving>,
     /// The gutter being dragged.
     resizing: Option<Resizing>,
@@ -714,6 +721,7 @@ impl App {
             moves_without_asking: false,
             recent: Recent::default(),
             layout: Layout::default(),
+            layouts: Layouts::default(),
             moving: None,
             resizing: None,
             tool_section: Section::Color,
@@ -812,6 +820,9 @@ impl App {
         let layout: Option<Layout> = eframe::get_value(storage, LAYOUT_KEY);
         if let Some(layout) = layout.map(Layout::updated).filter(Layout::is_complete) {
             self.layout = layout;
+        }
+        if let Some(layouts) = eframe::get_value::<Layouts>(storage, LAYOUTS_KEY) {
+            self.layouts = layouts.updated();
         }
         if let Some(light) = eframe::get_value(storage, LIGHT_KEY) {
             theme::set_light(&self.ctx, light);
@@ -2458,11 +2469,11 @@ impl App {
             Command::ToggleSection(section) => {
                 self.layout.set_open(section, !self.layout.is_open(section));
             }
-            Command::ResetLayout => {
-                self.layout = Layout::default();
-                // It is hidden there, as there may be nothing to show.
-                self.layout.set_open(Section::Files, self.files.folder().is_some());
-            }
+            Command::UseLayout(_)
+            | Command::SaveLayout
+            | Command::DeleteLayout
+            | Command::MirrorLayout
+            | Command::ResetLayout => self.change_layout(command),
             Command::ToggleLightMode => theme::set_light(ctx, !theme::is_light()),
             Command::Shortcuts => self.dialog = Some(Dialog::Shortcuts(self.open_shortcuts())),
             Command::RunByName => self.search_commands(),
@@ -2663,6 +2674,8 @@ impl App {
                     Dialog::ImportSheet(import) => self.import_dialog(ui, import),
                     Dialog::Numbered(images) => self.numbered_dialog(ui, images),
                     Dialog::SavePreset(name) => self.save_preset_dialog(ui, name),
+                    Dialog::SaveLayout(name) => self.save_layout_dialog(ui, name),
+                    Dialog::DeleteLayout => self.delete_layout_dialog(ui),
                     Dialog::PaletteFromSprite(limit) => self.palette_from_sprite_dialog(ui, limit),
                     Dialog::PaletteSize(count) => self.palette_size_dialog(ui, count),
                     Dialog::ReshapeSelection(reshape) => self.reshape_dialog(ui, *reshape),
@@ -2784,6 +2797,7 @@ impl eframe::App for App {
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, LAYOUT_KEY, &self.layout);
+        eframe::set_value(storage, LAYOUTS_KEY, &self.layouts);
         eframe::set_value(storage, SLICE_ART_KEY, &self.move_slice_art);
         eframe::set_value(storage, LIGHT_KEY, &theme::is_light());
         eframe::set_value(storage, RIGHT_CLICK_KEY, &self.right_click_menus);

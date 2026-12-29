@@ -105,6 +105,7 @@ fn is_about_one_thing(command: Command) -> bool {
         Command::OpenRecent(_)
             | Command::OpenRecentFolder(_)
             | Command::GoToStep(_)
+            | Command::UseLayout(_)
             | Command::SelectLayer(_)
             | Command::GoToFrame(_)
             | Command::EditTag(_)
