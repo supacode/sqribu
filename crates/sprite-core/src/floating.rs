@@ -13,7 +13,7 @@ use crate::{
     BlendMode, Bounds, CelRange, Color, Document, Image, MAX_TILES, Pixel, Selection, Sprite, TRANSPARENT, Tile, Transform,
     blend::blend,
     document::{Merge, State},
-    placement::Placed, tile_drawing::TileBase, wrapping,
+    placement::Placed, tile_drawing::TileBase, tile_matching::TileFinder, wrapping,
 };
 
 /// What was lifted or pasted, and the picture without it.
@@ -69,7 +69,7 @@ impl Default for Opaque {
 
 type Change = (i32, i32, Pixel);
 /// The tiles of each tileset, by what they look like.
-type Known = HashMap<usize, HashMap<Arc<Image>, usize>>;
+type Known = HashMap<usize, TileFinder>;
 
 impl Floating {
     /// The same pictures with other parts above them.
@@ -271,10 +271,7 @@ impl Sprite {
                 cell.push((x % width, y % height, *pixel));
             }
         }
-        let known = known.entry(tileset).or_insert_with(|| {
-            let tiles = set.tiles.iter().enumerate().rev();
-            tiles.map(|(index, tile)| (Arc::clone(tile), index)).collect()
-        });
+        let known = known.entry(tileset).or_insert_with(|| TileFinder::new(set));
         let mut cel = Image::clone(&self.layers[part.layer].cels[part.frame]);
         let mut added = Vec::new();
         for (cell, changes) in cells {
@@ -286,18 +283,18 @@ impl Sprite {
             if look == before {
                 continue;
             }
-            let look = Arc::new(look);
             let next = set.tiles.len() + added.len();
-            let index = match known.get(&look) {
-                Some(index) => *index,
+            let tile = match known.find(set, &look) {
+                Some(tile) => tile,
                 None if next >= MAX_TILES => return None,
                 None => {
-                    added.push(Arc::clone(&look));
-                    known.insert(look, next);
-                    next
+                    let look = Arc::new(look);
+                    known.add(&look, next);
+                    added.push(look);
+                    Tile { index: next as u16, ..Tile::EMPTY }
                 }
             };
-            cel.replace(cell, Tile { index: index as u16, ..Tile::EMPTY }.to_pixel());
+            cel.replace(cell, tile.to_pixel());
         }
         self.tilesets[tileset].tiles.extend(added);
         self.layers[part.layer].cels[part.frame] = Arc::new(cel);

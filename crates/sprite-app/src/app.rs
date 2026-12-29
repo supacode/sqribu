@@ -76,7 +76,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{
-    Bounds, Brush, Channels, Clip, Color, Combine, Dab, Document, Effect, FillOptions, MAX_BRUSH, MAX_INDEXED, Paint, PickSource, Picking, Pixel, Reshape, Selection, Shape, TRANSPARENT, Tag, Tile, TilesetMode, brand::APP_NAME,
+    Bounds, Brush, Channels, Clip, Color, Combine, Dab, Document, Effect, FillOptions, MAX_BRUSH, MAX_INDEXED, Paint, PickSource, Picking, Pixel, Reshape, Selection, Shape, TRANSPARENT, Tag, Tile, TileFlips, TilesetMode, brand::APP_NAME,
 };
 
 use crate::{
@@ -393,6 +393,7 @@ enum Dialog {
         tileset: Option<usize>,
         width: u32,
         height: u32,
+        flips: TileFlips,
     },
     /// A tag and its position, or `None` for a new one.
     Tag {
@@ -2503,7 +2504,8 @@ impl App {
                         tileset,
                         width,
                         height,
-                    } => self.tilemap_dialog(ui, *convert, tileset, width, height),
+                        flips,
+                    } => self.tilemap_dialog(ui, *convert, tileset, width, height, flips),
                     Dialog::Tag { index, tag, notes } => self.tag_dialog(ui, *index, tag, notes),
                     Dialog::GoToFrame(field) => self.go_to_frame_dialog(ui, field),
                     Dialog::UserData(data) => self.user_data_dialog(ui, data),

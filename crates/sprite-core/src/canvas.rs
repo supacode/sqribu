@@ -13,7 +13,7 @@ use std::{
 use crate::{
     Area, Bounds, Document, Image, Layer, LayerKind, MAX_SIZE, MAX_TILES, Pixel, Scaling, Selection,
     SliceKey, Sprite, TRANSPARENT, Tile, Tileset, Transform, image::reachable, scaling,
-    slice::MAX_EXTENT,
+    slice::MAX_EXTENT, tile_matching::TileFinder,
 };
 
 /// Most pixels a sprite may grow to, over all layers, frames and tiles.
@@ -52,18 +52,14 @@ struct Tiles {
     old: Tileset,
     new: Tileset,
     /// Where to find each picture, once that matters.
-    known: HashMap<Arc<Image>, u16>,
+    known: Option<TileFinder>,
 }
 
 impl Tiles {
     /// Cuts a picture as large as the sprite into tiles.
     fn cut(&mut self, picture: &Image) -> Result<Image, CanvasError> {
         let set = &mut self.new;
-        if self.known.is_empty() {
-            for (index, tile) in set.tiles.iter().enumerate() {
-                self.known.entry(Arc::clone(tile)).or_insert(index as u16);
-            }
-        }
+        let known = self.known.get_or_insert_with(|| TileFinder::new(set));
         let grid = set.grid_size(picture.width(), picture.height());
         let Some(painted) = picture.painted_bounds() else {
             return Ok(Image::new(grid.0, grid.1));
@@ -91,17 +87,17 @@ impl Tiles {
                     cells.push(TRANSPARENT);
                     continue;
                 }
-                let index = match self.known.get(&tile) {
-                    Some(index) => *index,
+                let found = match known.find(set, &tile) {
+                    Some(found) => found,
                     None if set.tiles.len() >= MAX_TILES => return Err(CanvasError::TooManyTiles),
                     None => {
-                        let (tile, index) = (Arc::new(tile), set.tiles.len() as u16);
-                        set.tiles.push(Arc::clone(&tile));
-                        self.known.insert(tile, index);
-                        index
+                        let (tile, index) = (Arc::new(tile), set.tiles.len());
+                        known.add(&tile, index);
+                        set.tiles.push(tile);
+                        Tile { index: index as u16, ..Tile::EMPTY }
                     }
                 };
-                cells.push(Tile { index, ..Tile::EMPTY }.to_pixel());
+                cells.push(found.to_pixel());
             }
         }
         let cells = Image::from_pixels(area.width as u32, area.height as u32, cells);
@@ -173,7 +169,7 @@ impl Sprite {
             .map(|(old, new)| Tiles {
                 old: old.clone(),
                 new,
-                known: HashMap::new(),
+                known: None,
             })
             .collect();
         let mut done: HashMap<(Option<usize>, *const Image), Arc<Image>> = HashMap::new();
@@ -230,7 +226,7 @@ impl Sprite {
         let mut tiles = Tiles {
             old: set.clone(),
             new: set.clone(),
-            known: HashMap::new(),
+            known: None,
         };
         let cut = tiles.cut(&picture)?;
         self.tilesets[to] = tiles.new;
@@ -256,7 +252,7 @@ impl Sprite {
         let mut tiles = to.map(|to| Tiles {
             old: self.tilesets[to].clone(),
             new: self.tilesets[to].clone(),
-            known: HashMap::new(),
+            known: None,
         });
         let mut done: HashMap<*const Image, Arc<Image>> = HashMap::new();
         let mut cels = before.clone();

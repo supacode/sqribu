@@ -8,7 +8,7 @@ use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 use crate::{
     Area, BlendMode, Bounds, Color, ColorMode, Direction, Frame, Grid, Image, LABEL_COLORS, Layer, LayerKind,
     MAX_INDEXED, MAX_SIZE, MAX_TILES, Pixel, PixelShape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Tile, Tileset, UserData, Uuid, canvas::{picture_at, picture_of}, cels::Cels, color_mode::index_pixel, slice::MAX_EXTENT,
+    Tile, TileFlips, Tileset, UserData, Uuid, canvas::{picture_at, picture_of}, cels::Cels, color_mode::index_pixel, slice::MAX_EXTENT,
 };
 
 mod user_data;
@@ -619,7 +619,7 @@ impl Loader {
         let zero_is_empty = flags & 4 != 0;
         let mut tileset = Tileset {
             base_index,
-            match_flips: flags & (8 | 16 | 32),
+            flips: TileFlips { x: flags & 8 != 0, y: flags & 16 != 0, diagonal: flags & 32 != 0 },
             ..Tileset::new(name, width, height)
         };
         if flags & 1 != 0 {
@@ -1189,7 +1189,9 @@ fn tileset_chunk(id: usize, tileset: &Tileset, transparent: Option<u8>) -> Vec<u
     let mut body = Vec::new();
     put32(&mut body, id as u32);
     // The tiles are in this file, and tile 0 is the empty one.
-    put32(&mut body, 2 | 4 | tileset.match_flips);
+    let TileFlips { x, y, diagonal } = tileset.flips;
+    let flips = u32::from(x) << 3 | u32::from(y) << 4 | u32::from(diagonal) << 5;
+    put32(&mut body, 2 | 4 | flips);
     put32(&mut body, tileset.tiles.len() as u32);
     put16(&mut body, tileset.tile_width as u16);
     put16(&mut body, tileset.tile_height as u16);

@@ -2,10 +2,10 @@
 
 use eframe::egui::{DragValue, TextEdit, Ui, vec2};
 use egui_phosphor::regular as icon;
-use sprite_core::{TilesetMode, TilesetProperties};
+use sprite_core::{TileFlips, TilesetMode, TilesetProperties};
 
 use super::{App, Command, Dialog, dialog_buttons, enter_pressed, menu::Menu, theme};
-use crate::widgets::icon_button;
+use crate::widgets::{check_box, icon_button};
 
 pub(super) struct TilesetDialog {
     tileset: usize,
@@ -77,6 +77,9 @@ impl App {
         let label = ui.colored_label(theme::colors().muted, "Number of the first tile").id;
         let field = DragValue::new(&mut properties.first_number).speed(0.1);
         ui.add_sized(vec2(120.0, 32.0), field).labelled_by(label);
+        ui.add_space(4.0);
+        let set = &self.project.doc.sprite().tilesets()[dialog.tileset];
+        flip_boxes(ui, &mut properties.flips, set.tile_width() == set.tile_height());
         ui.add_space(12.0);
         let (confirm, cancel) = dialog_buttons(ui, "Apply", enter);
         if confirm {
@@ -84,4 +87,18 @@ impl App {
         }
         confirm || cancel
     }
+}
+
+/// Which flipped tiles count as the same one.
+pub(super) fn flip_boxes(ui: &mut Ui, flips: &mut TileFlips, square: bool) {
+    let hint = "Drawing and converting use a flipped tile instead of adding one that is its mirror image";
+    ui.colored_label(theme::colors().muted, "Reuse tiles flipped").on_hover_text(hint);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 14.0;
+        check_box(ui, &mut flips.x, "Left / right");
+        check_box(ui, &mut flips.y, "Up / down");
+        ui.add_enabled_ui(square, |ui| {
+            check_box(ui, &mut flips.diagonal, "Diagonally").on_disabled_hover_text("Only for square tiles");
+        });
+    });
 }

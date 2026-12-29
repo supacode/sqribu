@@ -6,7 +6,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 
-use sprite_core::{BlendMode, LayerKind};
+use sprite_core::{BlendMode, LayerKind, TileFlips};
 
 use super::{App, Command, Dialog, Reorder, Section, menu::Menu, theme, user_data::paint_label};
 use crate::widgets::{icon_button, paint_icon, slider, small_icon, trash_button};
@@ -177,6 +177,7 @@ impl App {
             tileset: None,
             width: 16.min(self.project.doc.sprite().width()),
             height: 16.min(self.project.doc.sprite().height()),
+            flips: TileFlips::default(),
         });
     }
 

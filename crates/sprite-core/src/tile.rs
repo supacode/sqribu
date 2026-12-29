@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::{Bounds, Image, Pixel, TRANSPARENT};
+use crate::{Bounds, Image, Pixel, TRANSPARENT, TileFlips};
 
 /// Most tiles one tileset can hold, the empty one included.
 pub const MAX_TILES: usize = 1 << 16;
@@ -60,9 +60,8 @@ pub struct Tileset {
     pub(crate) tiles: Vec<Arc<Image>>,
     /// The number shown for the first tile after the empty one.
     pub(crate) base_index: i16,
-    /// An Aseprite setting that means nothing here but survives a save: which
-    /// flipped copies it looks for.
-    pub(crate) match_flips: u32,
+    /// Which flipped copies to do without.
+    pub(crate) flips: TileFlips,
 }
 
 impl Tileset {
@@ -73,7 +72,7 @@ impl Tileset {
             tile_height,
             tiles: vec![Arc::new(Image::new(tile_width, tile_height))],
             base_index: 1,
-            match_flips: 0,
+            flips: TileFlips::default(),
         }
     }
 
