@@ -6,6 +6,7 @@ mod converting;
 mod copies;
 mod corners;
 mod dimming;
+mod display;
 mod dock;
 mod dropping;
 mod dynamics;
@@ -95,6 +96,7 @@ use effects::{EffectDialog, EffectKind};
 use resize::{CanvasSize, SpriteSize};
 use corners::CORNERS_HINT;
 use dimming::Dimming;
+use display::Display;
 use dock::Dock;
 use dynamics::Dynamics;
 use inks::InkSettings;
@@ -131,6 +133,7 @@ const ONION_KEY: &str = "onion skin";
 const PLAYBACK_KEY: &str = "playback";
 const DIMMING_KEY: &str = "dim other layers";
 const GRID_KEY: &str = "grid";
+const DISPLAY_KEY: &str = "display";
 const PICKER_KEY: &str = "color picker";
 /// The palettes that the user has kept.
 const PRESETS_KEY: &str = "palette presets";
@@ -492,6 +495,7 @@ pub struct App {
     onion: Onion,
     playback: PlaybackSettings,
     dimming: Dimming,
+    display: Display,
     grid_view: GridView,
     /// Whether shapes with any number of corners are filled, instead of outlined.
     fill_polygons: bool,
@@ -593,6 +597,7 @@ impl App {
             onion: Onion::default(),
             playback: PlaybackSettings::default(),
             dimming: Dimming::default(),
+            display: Display::default(),
             grid_view: GridView::default(),
             fill_polygons: true,
             dock: Dock::default(),
@@ -653,6 +658,9 @@ impl App {
         }
         if let Some(grid) = eframe::get_value(storage, GRID_KEY) {
             self.grid_view = grid;
+        }
+        if let Some(display) = eframe::get_value(storage, DISPLAY_KEY) {
+            self.display = display;
         }
         if let Some(view) = eframe::get_value(storage, PICKER_KEY) {
             self.picker.view = view;
@@ -1454,7 +1462,7 @@ impl App {
         painter.rect_filled(rect, 0.0, theme::colors().canvas);
         let (pixels, lines) = (self.pixel_lines(), self.grid_lines());
         self.project.canvas.paint(&painter, rect, pixels, lines, self.project.doc.tiled());
-        if self.tool == Tool::Slice {
+        if self.tool == Tool::Slice || self.display.slices {
             self.paint_slices(&painter);
         }
         self.paint_symmetry(&painter);
@@ -2190,6 +2198,7 @@ impl App {
             Command::ToggleTiled { across } => self.toggle_tiled(across),
             Command::ToggleGrid => self.grid_view.grid.on = !self.grid_view.grid.on,
             Command::TogglePixelGrid => self.grid_view.pixels.on = !self.grid_view.pixels.on,
+            Command::ToggleSlices => self.display.slices = !self.display.slices,
             Command::ToggleSnap => self.grid_view.snap = !self.grid_view.snap,
             Command::SelectionAsGrid => self.use_selection_as_grid(),
             Command::ToggleMirror(axis) => self.toggle_mirror(axis),
@@ -2525,6 +2534,7 @@ impl eframe::App for App {
         eframe::set_value(storage, PLAYBACK_KEY, &self.playback);
         eframe::set_value(storage, DIMMING_KEY, &self.dimming);
         eframe::set_value(storage, GRID_KEY, &self.grid_view);
+        eframe::set_value(storage, DISPLAY_KEY, &self.display);
         eframe::set_value(storage, PICKER_KEY, &self.picker.view);
         eframe::set_value(storage, TEXT_KEY, &self.text.settings);
         eframe::set_value(storage, CONVERSION_KEY, &self.conversion);

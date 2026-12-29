@@ -203,6 +203,7 @@ impl App {
         self.check_item(menu, tiled.x, Command::ToggleTiled { across: true });
         self.check_item(menu, tiled.y, Command::ToggleTiled { across: false });
         menu.submenu(icon::HASH_STRAIGHT, "Grid and Snapping", self.grid_menu());
+        self.show_menu_items(menu);
         menu.separator();
         self.check_item(menu, self.dimming.on, Command::ToggleDimming);
         self.check_item(menu, self.onion.on, Command::ToggleOnionSkin);
