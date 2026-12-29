@@ -107,6 +107,10 @@ Reloading is an undo step, so nothing that was drawn is lost.
   only what is connected. Behind the button next to that: going through corners,
   and looking at all visible layers, for coloring below or above line art. Filling
   stays inside the selection.
+- **Picking colors**: with the eyedropper, the bar above has what a click takes: the
+  color with or without its opacity, only the opacity, a gray as light as the color, or the
+  closest color in the palette. The rest stays as it was. That goes for Alt with other
+  tools and for the menu of the canvas, too.
 - **Gradients** (Shift G): drag from where the left color should be to where the
   right one should be; with the right button it is the other way around. They are
   linear, or radial within an ellipse; Shift gives even angles and circles. They
