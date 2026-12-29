@@ -191,7 +191,10 @@ pub(super) fn color_mode(app: &mut App, params: &Params) -> bool {
                     None | Some("bayer8x8") => DitherMatrix::bayer(8),
                     Some("bayer4x4") => DitherMatrix::bayer(4),
                     Some("bayer2x2") => DitherMatrix::bayer(2),
-                    Some(file) => read_pattern(file.as_ref())?,
+                    Some(name) => match app.extensions.matrix(name) {
+                        Some(matrix) => matrix.clone(),
+                        None => read_pattern(name.as_ref())?,
+                    },
                 })
             };
             let dithering = match params.text("dithering").as_deref() {

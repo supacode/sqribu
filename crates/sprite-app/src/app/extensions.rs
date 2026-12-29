@@ -2,6 +2,7 @@
 //! more. They come as zip files.
 
 mod installing;
+mod keys;
 mod package;
 mod window;
 
@@ -11,9 +12,17 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{App, Dialog, has_extension};
+use sprite_core::{Color, ColorNames, DitherMatrix};
+
+use super::{
+    App, Dialog,
+    dither_patterns::{OwnPattern, read_pattern},
+    has_extension,
+    keymap::ExtraKey,
+    palettes::read_palette,
+};
 use installing::Offer;
-use package::Package;
+use package::{Kind, Package, Part};
 pub(super) use window::ExtensionsDialog;
 
 const PACKAGE: &str = "package.json";
@@ -29,6 +38,24 @@ pub(super) struct Extension {
     folder: PathBuf,
     pub(super) package: Package,
     pub(super) on: bool,
+    /// What of it can't be used, and why.
+    problems: Vec<String>,
+}
+
+/// A palette of an extension.
+pub(super) struct GivenPalette {
+    pub(super) id: String,
+    /// The name of the extension.
+    pub(super) from: String,
+    pub(super) colors: Vec<Color>,
+    pub(super) names: ColorNames,
+}
+
+/// A pattern of an extension to mix colors by.
+struct GivenMatrix {
+    id: String,
+    name: String,
+    matrix: DitherMatrix,
 }
 
 #[derive(Default)]
@@ -41,6 +68,8 @@ pub(super) struct Extensions {
     broken: Vec<(String, String)>,
     /// The names of those that are turned off. They can be gone for a while.
     pub(super) off: BTreeSet<String>,
+    palettes: Vec<GivenPalette>,
+    matrices: Vec<GivenMatrix>,
 }
 
 impl Extensions {
@@ -72,11 +101,70 @@ impl Extensions {
                 }
                 Ok(package) => {
                     let on = !self.off.contains(&package.name);
-                    self.list.push(Extension { folder, package, on });
+                    self.list.push(Extension { folder, package, on, problems: Vec::new() });
                 }
                 Err(problem) => self.broken.push((name, problem)),
             }
         }
+    }
+
+    /// Reads the palettes and patterns of those that are on. Returns their shortcuts.
+    fn read_parts(&mut self) -> Vec<ExtraKey> {
+        self.palettes.clear();
+        self.matrices.clear();
+        let mut shortcuts = Vec::new();
+        for extension in &mut self.list {
+            let Extension { folder, package, on, problems } = extension;
+            problems.clear();
+            let mut say = |part: &Part, problem: String| problems.push(format!("{}: {problem}", part.name));
+            if !*on {
+                continue;
+            }
+            for part in package.parts(Kind::Palettes) {
+                match small(&folder.join(&part.path)).and_then(|path| read_palette(&path)) {
+                    Ok((colors, names)) => {
+                        self.palettes.push(GivenPalette { id: part.id.clone(), from: package.title.clone(), colors, names });
+                    }
+                    Err(problem) => say(part, problem),
+                }
+            }
+            for part in package.parts(Kind::Matrices) {
+                match small(&folder.join(&part.path)).and_then(|path| read_pattern(&path)) {
+                    Ok(matrix) => self.matrices.push(GivenMatrix { id: part.id.clone(), name: part.name.clone(), matrix }),
+                    Err(problem) => say(part, problem),
+                }
+            }
+            for part in package.parts(Kind::Keys) {
+                let text = small(&folder.join(&part.path)).and_then(|path| fs::read_to_string(path).map_err(|e| e.to_string()));
+                match text.and_then(|text| keys::read_keys(&text)) {
+                    Ok(found) => shortcuts.extend(found),
+                    Err(problem) => say(part, problem),
+                }
+            }
+        }
+        shortcuts
+    }
+
+    pub(super) fn palettes(&self) -> &[GivenPalette] {
+        &self.palettes
+    }
+
+    pub(super) fn matrix(&self, id: &str) -> Option<&DitherMatrix> {
+        self.matrices.iter().find(|given| given.id == id).map(|given| &given.matrix)
+    }
+
+    /// The patterns by their names.
+    pub(super) fn patterns(&self) -> Vec<OwnPattern> {
+        self.matrices.iter().map(|given| OwnPattern::new(&given.name, given.matrix.clone())).collect()
+    }
+}
+
+/// Files that are read at every start may not be too large for that.
+fn small(path: &Path) -> Result<PathBuf, String> {
+    const MOST: u64 = 4 << 20;
+    match fs::metadata(path).map_err(|e| e.to_string())?.len() {
+        0..=MOST => Ok(path.to_owned()),
+        _ => Err(format!("It is larger than {} MB.", MOST >> 20)),
     }
 }
 
@@ -86,6 +174,13 @@ impl App {
         installing::finish_all(&folder);
         self.extensions.folder = Some(folder);
         self.extensions.look();
+        self.use_extension_parts();
+    }
+
+    /// Has the app use what the extensions bring along that are on.
+    fn use_extension_parts(&mut self) {
+        let shortcuts = self.extensions.read_parts();
+        self.use_extra_keys(shortcuts);
     }
 
     pub(super) fn has_extensions(&self) -> bool {
@@ -104,6 +199,7 @@ impl App {
         } else {
             self.extensions.off.insert(name);
         }
+        self.use_extension_parts();
     }
 
     /// Installs what was offered, in place of the version that is there. It is turned
@@ -117,6 +213,7 @@ impl App {
             self.extensions.off.remove(name);
         }
         self.extensions.look();
+        self.use_extension_parts();
         done
     }
 
@@ -129,6 +226,7 @@ impl App {
             self.extensions.off.remove(name);
         }
         self.extensions.look();
+        self.use_extension_parts();
         done
     }
 

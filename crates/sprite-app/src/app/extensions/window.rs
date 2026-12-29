@@ -106,6 +106,9 @@ fn row(ui: &mut Ui, extension: &Extension, selected: bool) -> (bool, bool) {
         });
         if selected {
             about(ui, package);
+            for problem in &extension.problems {
+                ui.colored_label(colors.error, problem);
+            }
             ui.add_space(4.0);
         }
         (clicked.inner, on != extension.on)

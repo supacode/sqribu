@@ -7832,6 +7832,64 @@ fn extensions_are_installed_turned_off_and_removed() {
 }
 
 #[test]
+fn extensions_bring_palettes_patterns_and_shortcuts() {
+    let folder = Folder::new("extension-parts");
+    let package = r#"{ "name": "dusk", "displayName": "Dusk Tools", "contributes": {
+        "palettes": [{ "id": "Late Dusk", "path": "./dusk.hex" }, { "id": "Lost", "path": "./lost.hex" }],
+        "ditheringMatrices": [{ "id": "dusk-dots", "name": "Dusk Dots", "path": "./dots.png" }],
+        "keys": [{ "id": "dusk", "path": "./dusk.xml" }] } }"#;
+    let gray = |value: u8| [value, value, value, 255];
+    let dots = sprite_core::Image::from_pixels(2, 1, vec![gray(0), gray(200)]);
+    let shortcuts = br#"<keyboard><commands><key command="InvertMask" shortcut="Alt+J"/></commands><tools><key tool="spray" shortcut="B"/></tools></keyboard>"#;
+    let files: &[(&str, &[u8])] = &[("dusk.hex", b"102030\nff8040\n"), ("dots.png", &sprite_core::encode_png(&dots).unwrap()), ("dusk.xml", shortcuts)];
+    let file = extension(&folder, "dusk.aseprite-extension", package, files);
+    let mut harness = harness();
+    harness.state_mut().as_mut().unwrap().use_extensions(folder.0.join("extensions"));
+    drop_files(&mut harness, &[file]);
+    click(&mut harness, "Install");
+    // One of the palettes is not there.
+    harness.get_by_label_contains("Lost: ");
+    click(&mut harness, "Done");
+
+    let save = |harness: &mut Harness<'_, Option<App>>, name: &str| {
+        if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+            harness.render().unwrap().save(std::path::Path::new(&folder).join(name)).unwrap();
+        }
+    };
+    menu(&mut harness, "Palette", "Palette Presets");
+    save(&mut harness, "extension-palettes.png");
+    click(&mut harness, "Late Dusk palette");
+    click(&mut harness, "Use Palette");
+    assert_eq!(palette(&harness), [[0x10, 0x20, 0x30, 0xff], [0xff, 0x80, 0x40, 0xff]]);
+    menu(&mut harness, "Palette", "Palette Presets");
+    click(&mut harness, "PICO-8 palette");
+    click(&mut harness, "Use Palette");
+    assert_eq!(palette(&harness), preset("PICO-8"));
+
+    stroke(&mut harness, (3, 3), (9, 9));
+    press(&mut harness, Modifiers::NONE, Key::B);
+    assert_eq!(app(&harness).tool(), Tool::Spray);
+    menu(&mut harness, "Sprite", "Convert to Indexed");
+    click(&mut harness, "Add missing colors to the palette");
+    click(&mut harness, "Pattern");
+    assert!(harness.query_by_label("Dusk Dots, 2 × 1").is_none());
+    click(&mut harness, "Dusk Dots");
+    harness.get_by_label("Dusk Dots, 2 × 1");
+    save(&mut harness, "extension-patterns.png");
+    click(&mut harness, "Cancel");
+
+    // Without it, everything is as before.
+    menu(&mut harness, "File", "Scripts");
+    entry(&mut harness, "Extensions…");
+    click(&mut harness, "Use Dusk Tools");
+    click(&mut harness, "Done");
+    press(&mut harness, Modifiers::NONE, Key::B);
+    assert_eq!(app(&harness).tool(), Tool::Pencil);
+    menu(&mut harness, "Palette", "Palette Presets");
+    assert!(harness.query_by_label("Late Dusk palette").is_none());
+}
+
+#[test]
 fn scripts_print_to_the_console() {
     let mut harness = harness();
     let save = |harness: &mut Harness<'_, Option<App>>, name: &str| {
