@@ -196,6 +196,7 @@ impl App {
         if !matches!(mode, ColorMode::Indexed { .. }) {
             self.item(menu, Command::ConvertToIndexed);
         }
+        menu.submenu(icon::PALETTE, "Closest Colors", self.matching_menu());
         self.check_item(menu, self.project.doc.sprite().has_layer_ids(), Command::ToggleLayerIds);
         menu.separator();
         self.item(menu, Command::Tilesets);

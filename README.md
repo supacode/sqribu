@@ -566,8 +566,11 @@ often they are made, and turns them off.
   that off, pixels take the closest color. Dithering makes up for missing colors: with a
   pattern of 2 × 2, 4 × 4 or 8 × 8 pixels or from an image of your own, or by diffusion, as
   strong as you like. "Old Pattern" mixes fewer colors, so more areas stay plain. The
-  canvas shows the result while you choose. What counts as close can be settled too: RGB
-  as the eye weighs it, plain RGB, amounts of light, or CIELAB.
+  canvas shows the result while you choose.
+- **Closest colors**: what counts as close is settled in that dialog, or with "Closest Colors"
+  in the Sprite menu: RGB as the eye weighs it, plain RGB, amounts of light, CIEXYZ or CIELAB.
+  It counts wherever colors go to a palette: when converting, drawing, pasting, using
+  effects or another palette. "Treat Similar Colors Alike" compares them with fewer bits.
 
 ## Command line
 
