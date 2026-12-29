@@ -72,7 +72,6 @@ use handles::{HandleDrag, Turning};
 use references::ReferenceDrag;
 use layers::Rename;
 use layout::{Layout, Moving, Resizing, Section};
-use menu::Menu;
 use menus::Opening;
 use onion::Onion;
 use outside::{Known, Outside};
@@ -813,28 +812,22 @@ impl App {
         });
     }
 
-    fn zoom_menu(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
-        let zoom = (self.project.canvas.zoom() * 100.0).round();
-        let mut menu = Menu::default();
-        self.zoom_items(&mut menu);
-        ui.scope(|ui| {
-            ui.visuals_mut().widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
-            let caret = egui::RichText::new(icon::CARET_DOWN).font(theme::icons(12.0));
-            let label = (format!("{zoom}%"), caret);
-            if self.has_system_menus() {
-                let button = ui.button(label);
-                if button.clicked() {
-                    let at = button.rect.left_bottom() + vec2(0.0, 4.0);
-                    self.open_system_menu(Opening::Commands(menu), Some(at));
-                }
-                return;
+    /// Zooming out and in around how large the sprite is shown, and fitting it.
+    /// Goes from right to left.
+    fn zoom_buttons(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
+        let mut button = |ui: &mut egui::Ui, action: Command| {
+            let hint = self.hint(ui.ctx(), action);
+            if icon_button(ui, action.icon(), action.label(), &hint, true).clicked() {
+                *command = Some(action);
             }
-            ui.menu_button(label, |ui| {
-                if let Some(chosen) = menu.show(ui) {
-                    *command = Some(chosen);
-                }
-            });
-        });
+        };
+        button(ui, Command::Fit);
+        button(ui, Command::ZoomIn);
+        let zoom = (self.project.canvas.zoom() * 100.0).round();
+        let text = egui::RichText::new(format!("{zoom}%")).size(12.0).color(theme::colors().text);
+        // Always as wide, so that the buttons stay under the pointer.
+        ui.add_sized(vec2(44.0, 30.0), egui::Label::new(text));
+        button(ui, Command::ZoomOut);
     }
 
     /// What stays in place around the sections: the settings of the tool above
@@ -1117,7 +1110,7 @@ impl App {
             .layout(egui::Layout::right_to_left(Align::Center));
         ui.scope_builder(buttons, |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            self.zoom_menu(ui, command);
+            self.zoom_buttons(ui, command);
             let open = self.layout.is_open(Section::Timeline);
             let hint = self.hint(ui.ctx(), Command::ToggleTimeline);
             if toggle_button(ui, icon::FILM_STRIP, "Timeline", &hint, open, true).clicked() {

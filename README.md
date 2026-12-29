@@ -42,7 +42,7 @@ Reloading is an undo step, so nothing that was drawn is lost.
   settings of the current one in the bar above the canvas and the sections. The
   palette is on the left, with the color chosen from it, or the tiles, below. What the
   sprite consists of is on the right (layers or slices, and the preview). Time runs below the canvas. The line at the bottom has the
-  size, the position of the pointer, the frame and the zoom.
+  size, the position of the pointer, the frame and buttons for the zoom.
 - **Sections**: drag a section by its title. The highlight shows where it will
   go: the middle of another section or its titles to stack them as tabs, near an
   edge to put it next to that one, or the edge of the window to span all of it.
