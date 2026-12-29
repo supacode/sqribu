@@ -14,8 +14,11 @@ const PAN: f32 = 40.0;
 const STEP: f32 = 24.0;
 /// How much a step changes an opacity, in percent.
 const FADE: i32 = 5;
+/// The same when dragging.
+const FINE_FADE: i32 = 1;
 /// How much a step changes a hue, in degrees.
 const TURN: f64 = 10.0;
+const FINE_TURN: f64 = 2.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum WheelAction {
@@ -45,7 +48,7 @@ pub(super) enum WheelAction {
 }
 
 impl WheelAction {
-    const ALL: [Self; 22] = [
+    pub(super) const ALL: [Self; 22] = [
         Self::Zoom,
         Self::PanVertically,
         Self::PanHorizontally,
@@ -70,7 +73,7 @@ impl WheelAction {
         Self::Nothing,
     ];
 
-    fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             Self::Nothing => "Nothing",
             Self::Zoom => "Zoom",
@@ -97,8 +100,17 @@ impl WheelAction {
         }
     }
 
+    pub(super) fn pans(self) -> bool {
+        matches!(self, Self::PanVertically | Self::PanHorizontally)
+    }
+
+    /// Whether turning the wheel down goes to the next one of a list.
+    pub(super) fn goes_through_list(self) -> bool {
+        matches!(self, Self::LeftColor | Self::RightColor | Self::SameTools | Self::OtherTools | Self::Ink)
+    }
+
     /// The part of the left color that it changes.
-    fn part(self) -> Option<Part> {
+    pub(super) fn part(self) -> Option<Part> {
         match self {
             Self::Hue => Some(Part::Hue),
             Self::Saturation => Some(Part::Saturation),
@@ -111,7 +123,7 @@ impl WheelAction {
     }
 }
 
-const COMBINATIONS: usize = 8;
+pub(super) const COMBINATIONS: usize = 8;
 
 /// The keys of each combination, see [`combination`].
 const KEYS: [&str; COMBINATIONS] = if cfg!(target_os = "macos") {
@@ -138,7 +150,7 @@ const KEYS: [&str; COMBINATIONS] = if cfg!(target_os = "macos") {
     ]
 };
 
-fn combination(modifiers: Modifiers) -> usize {
+pub(super) fn combination(modifiers: Modifiers) -> usize {
     let command = modifiers.command || modifiers.ctrl || modifiers.mac_cmd;
     usize::from(modifiers.shift) + 2 * usize::from(command) + 4 * usize::from(modifiers.alt)
 }
@@ -174,7 +186,7 @@ impl App {
     /// Follows a wheel, or two fingers on a trackpad.
     pub(super) fn turn_wheel(&mut self, unit: MouseWheelUnit, delta: Vec2, modifiers: Modifiers, anchor: Pos2) {
         let action = self.wheel.0[combination(modifiers)];
-        let pans = matches!(action, WheelAction::PanVertically | WheelAction::PanHorizontally);
+        let pans = action.pans();
         if unit == MouseWheelUnit::Point {
             if modifiers.is_none() || pans {
                 self.project.canvas.pan_by(delta);
@@ -214,8 +226,20 @@ impl App {
     }
 
     fn wheel_step(&mut self, action: WheelAction, up: bool, anchor: Pos2) {
+        self.change_value(action, up, anchor, (FADE, TURN));
+    }
+
+    /// The same in smaller steps, if there are any.
+    pub(super) fn fine_step(&mut self, action: WheelAction, up: bool, anchor: Pos2) {
+        self.change_value(action, up, anchor, (FINE_FADE, FINE_TURN));
+    }
+
+    /// Changes something by a step, which has a size in percent and in degrees.
+    fn change_value(&mut self, action: WheelAction, up: bool, anchor: Pos2, (fade, turn): (i32, f64)) {
+        let fade = if up { fade } else { -fade };
         if let Some(part) = action.part() {
-            return self.step_color_part(part, up);
+            let share = if part == Part::Hue { turn.copysign(fade.into()) / 360.0 } else { f64::from(fade) / 100.0 };
+            return self.change_color_part(part, share);
         }
         let command = match action {
             WheelAction::Nothing | WheelAction::PanVertically | WheelAction::PanHorizontally => return,
@@ -225,7 +249,7 @@ impl App {
             WheelAction::LayerOpacity | WheelAction::CelOpacity => {
                 // Not in the middle of a stroke.
                 if self.drag.is_none() {
-                    self.step_opacity(up, action == WheelAction::CelOpacity);
+                    self.step_opacity(fade, action == WheelAction::CelOpacity);
                 }
                 return;
             }
@@ -236,7 +260,7 @@ impl App {
                 return;
             }
             WheelAction::Ink => return self.step_ink(!up),
-            WheelAction::InkOpacity => return self.change_ink_opacity(if up { FADE } else { -FADE }),
+            WheelAction::InkOpacity => return self.change_ink_opacity(fade),
             WheelAction::BrushSize if up => Command::LargerBrush,
             WheelAction::BrushSize => Command::SmallerBrush,
             WheelAction::BrushAngle => Command::TurnBrush { clockwise: !up },
@@ -280,24 +304,23 @@ impl App {
     }
 
     /// Changes a part of the left color.
-    fn step_color_part(&mut self, part: Part, up: bool) {
+    fn change_color_part(&mut self, part: Part, by: f64) {
         if self.project.doc.places_tiles() {
             return;
         }
-        let by = if part == Part::Hue { TURN / 360.0 } else { f64::from(FADE) / 100.0 };
         let mut color = self.primary.color;
-        self.picker.change_part(&mut color, part, if up { by } else { -by });
+        self.picker.change_part(&mut color, part, by);
         if color != self.primary.color {
             self.use_color(color, false);
         }
     }
 
-    fn step_opacity(&mut self, up: bool, cel: bool) {
+    fn step_opacity(&mut self, by: i32, cel: bool) {
         let doc = &self.project.doc;
         let layer = &doc.sprite().layers()[doc.active_layer()];
         let opacity = if cel { layer.cel_opacity(doc.active_frame()) } else { layer.opacity };
         let percent = (i32::from(opacity) * 100 + 127) / 255;
-        let next = (percent + if up { FADE } else { -FADE }).clamp(0, 100);
+        let next = (percent + by).clamp(0, 100);
         let next = ((next * 255 + 50) / 100) as u8;
         if cel {
             let cels = self.selected_cels();

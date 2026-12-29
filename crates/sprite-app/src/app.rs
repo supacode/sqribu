@@ -83,6 +83,7 @@ mod timeline;
 mod timeline_clipboard;
 mod timeline_settings;
 mod user_data;
+mod value_drag;
 mod view_tools;
 mod viewer;
 mod wheel;
@@ -139,6 +140,7 @@ use corners::CORNERS_HINT;
 use dimming::Dimming;
 use display::Display;
 use viewer::ViewerSettings;
+use value_drag::{DragSettings, ValueDrag};
 use view_tools::ZoomDrag;
 use wheel::WheelSettings;
 use dock::Dock;
@@ -219,6 +221,7 @@ const SHORTCUTS_KEY: &str = "shortcuts";
 const WHEEL_KEY: &str = "mouse wheel";
 const SCALE_KEY: &str = "interface size";
 const RIGHT_BUTTON_KEY: &str = "right mouse button";
+const VALUE_DRAGS_KEY: &str = "value drags";
 /// The open folder and its tabs.
 const FOLDER_KEY: &str = "folder";
 
@@ -510,6 +513,8 @@ enum Drag {
     },
     /// One of the lines that drawing is mirrored at.
     Axis(Axis),
+    /// Changing the size of the brush, or something else.
+    Value(ValueDrag),
 }
 
 /// A shape being drawn by going around it. It is always closed, and drawn anew
@@ -693,6 +698,7 @@ pub struct App {
     /// The one that the size of the window was last adapted to.
     scale_of_window: f32,
     wheel: WheelSettings,
+    value_drags: DragSettings,
     /// What two fingers have moved since the last step.
     wheel_rest: f32,
     quitting: bool,
@@ -809,6 +815,7 @@ impl App {
             scale: scale::Scale::default(),
             scale_of_window: 1.0,
             wheel: WheelSettings::default(),
+            value_drags: DragSettings::default(),
             wheel_rest: 0.0,
             quitting: false,
             title: String::new(),
@@ -914,6 +921,9 @@ impl App {
         }
         if let Some(wheel) = eframe::get_value(storage, WHEEL_KEY) {
             self.wheel = wheel;
+        }
+        if let Some(drags) = eframe::get_value(storage, VALUE_DRAGS_KEY) {
+            self.value_drags = drags;
         }
         if let Some(button) = eframe::get_value(storage, RIGHT_BUTTON_KEY) {
             self.right_button = button;
@@ -1611,6 +1621,7 @@ impl App {
         self.paint_reference_handles(&painter);
         self.paint_corners(ui, &painter, hovered);
         self.paint_text(ui, &painter);
+        self.paint_value_drag(ui, &painter);
 
         self.hover = None;
         let pointer = ui.input(|i| i.pointer.hover_pos());
@@ -1620,8 +1631,12 @@ impl App {
                 Some(_) => None,
                 None => self.axis_at(pos).filter(|_| !tool_wanted),
             };
+            let (space, held) = ui.input(|i| (i.key_down(Key::Space), i.modifiers));
+            let changes = self.value_drag_cursor(held).filter(|_| !space);
             if matches!(self.drag, Some(Drag::Pan)) {
                 ui.set_cursor_icon(egui::CursorIcon::Grabbing);
+            } else if let Some(cursor) = changes {
+                ui.set_cursor_icon(cursor);
             } else if let Some(cursor) = self.view_cursor(ui.input(|i| i.modifiers)) {
                 ui.set_cursor_icon(cursor);
                 self.hover = self.pixel_on_sprite(pos);
@@ -1892,6 +1907,7 @@ impl App {
             Some(Drag::Slice(slice)) => self.drag_slice(slice, position),
             Some(Drag::TakeBrush { to, .. }) => *to = position,
             Some(Drag::Axis(axis)) => self.drag_axis(*axis, pos),
+            Some(Drag::Value(value)) => self.drag_value(value, pos),
             None | Some(Drag::Undecided(_)) => {}
         }
         self.drag = drag;
@@ -2005,6 +2021,12 @@ impl App {
             (secondary, drag) = self.start_right_drag(modifiers);
             if drag.is_some() {
                 self.drag = drag;
+                return;
+            }
+        }
+        if button == PointerButton::Primary && !space {
+            self.drag = self.start_value_drag(pos, modifiers);
+            if self.drag.is_some() {
                 return;
             }
         }
@@ -2829,6 +2851,7 @@ impl eframe::App for App {
         eframe::set_value(storage, SHORTCUTS_KEY, self.changed_shortcuts());
         eframe::set_value(storage, SCALE_KEY, &self.scale);
         eframe::set_value(storage, WHEEL_KEY, &self.wheel);
+        eframe::set_value(storage, VALUE_DRAGS_KEY, &self.value_drags);
         eframe::set_value(storage, RIGHT_BUTTON_KEY, &self.right_button);
         eframe::set_value(storage, FOLDER_KEY, &self.session());
     }

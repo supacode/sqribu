@@ -8290,6 +8290,78 @@ fn the_wheel_does_what_was_chosen() {
     assert!(zoom(&harness) > before);
 }
 
+/// Drags on the canvas from its middle while keys are held. Leaves the button down
+/// and returns where.
+fn hold_and_drag(harness: &mut Harness<'_, Option<App>>, modifiers: Modifiers, by: Vec2) -> Pos2 {
+    let from = at(harness, 16, 16);
+    harness.event(Event::ModifiersChanged(modifiers));
+    harness.event(Event::PointerMoved(from));
+    harness.event(Event::PointerButton { pos: from, button: PointerButton::Primary, pressed: true, modifiers });
+    harness.run();
+    harness.event(Event::PointerMoved(from + by));
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    harness.run();
+    from + by
+}
+
+#[test]
+fn dragging_with_keys_changes_values() {
+    let mut harness = harness();
+    let pictures = std::env::var_os("SPRITE_SCREENSHOTS");
+    let picture = |harness: &mut Harness<'_, Option<App>>, name: &str| {
+        if let Some(folder) = &pictures {
+            harness.render().unwrap().save(std::path::Path::new(folder).join(name)).unwrap();
+        }
+    };
+    let keys = Modifiers::ALT | Modifiers::COMMAND;
+    let color = app(&harness).primary();
+    let size = |harness: &Harness<'_, Option<App>>| harness.get_by_role_and_label(Role::SpinButton, "Size").value();
+    assert_eq!(size(&harness).as_deref(), Some("1 px"));
+    let end = hold_and_drag(&mut harness, keys, Vec2::new(42.0, 5.0));
+    assert!(harness.query_by_label("Brush size: 11").is_some());
+    picture(&mut harness, "drag-value.png");
+    button(&mut harness, end, false);
+    assert!(harness.query_by_label("Brush size: 11").is_none());
+    assert_eq!(size(&harness).as_deref(), Some("11 px"));
+    // Nothing was drawn or picked.
+    assert!(!app(&harness).document().is_modified());
+    assert_eq!(app(&harness).primary(), color);
+
+    menu(&mut harness, "File", "Settings…");
+    click(&mut harness, "Dragging");
+    picture(&mut harness, "drag-settings.png");
+    choose(&mut harness, "Shift, up or down");
+    click(&mut harness, "Layer opacity");
+    click(&mut harness, "Done");
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut harness = self::harness();
+    harness.state_mut().as_mut().unwrap().restore(&storage);
+    harness.run();
+    let opacity = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().layers()[0].opacity;
+    for by in [20.0, 60.0] {
+        let end = hold_and_drag(&mut harness, Modifiers::SHIFT, Vec2::new(0.0, by));
+        button(&mut harness, end, false);
+    }
+    assert_eq!(opacity(&harness), 153);
+    // Each drag is one step.
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(opacity(&harness), 230);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(opacity(&harness), 255);
+    assert!(!app(&harness).document().can_undo());
+
+    menu(&mut harness, "File", "Settings…");
+    click(&mut harness, "Dragging");
+    click(&mut harness, "Reset Dragging");
+    click(&mut harness, "Done");
+    if pictures.is_some() {
+        menu(&mut harness, "View", "Light Mode");
+        hold_and_drag(&mut harness, keys, Vec2::new(42.0, 0.0));
+        picture(&mut harness, "drag-value-light.png");
+    }
+}
+
 #[test]
 fn the_memory_for_undo_can_be_limited() {
     let mut harness = harness();

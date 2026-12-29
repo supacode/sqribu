@@ -199,6 +199,10 @@ often they are made, and turns them off.
   its opacity, the angle of the brush, the tool, the ink and how strong it is, or the
   hue, saturation, brightness and opacity of the left color. Two fingers on a trackpad pan
   as long as no key is held.
+- **Change values by dragging**: hold Alt and Cmd and drag sideways on the canvas to change
+  the size of the brush. It shows the new size, and the brush where the drag began. File →
+  Settings → Dragging has all that the wheel can change, for any of the keys, and another
+  value for dragging up or down.
 - **Undo history**: the clock next to the undo buttons, or File → Undo History, shows the
   steps by name. Click one to go back or forward to it; those that are undone stay in
   the list until something else is changed. A disk marks what the file has. All steps are kept,
@@ -661,7 +665,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Slice                             | S                                         |
 | Paint with the left / right color | Left / right drag, X swaps them           |
 | Open a menu                       | Right-click, also Ctrl-click on macOS     |
-| Brush size                        | `[` and `]`                               |
+| Brush size                        | `[` and `]`, Alt Cmd drag                 |
 | Turn a square or line brush       | Alt `[` and Alt `]`                       |
 | New brush from the sprite         | Cmd B                                     |
 | Use a saved brush                 | Alt 1 to 9                                |
