@@ -16,7 +16,7 @@ const SIZE_PRESETS: [u32; 5] = [16, 32, 64, 128, 256];
 const WIDTH: f32 = 420.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-enum Mode {
+pub(super) enum Mode {
     #[default]
     Rgb,
     Gray,
@@ -39,8 +39,8 @@ enum Background {
 #[serde(default)]
 pub(super) struct NewSettings {
     /// That of the last one, if there was any.
-    size: Option<[u32; 2]>,
-    mode: Mode,
+    pub(super) size: Option<[u32; 2]>,
+    pub(super) mode: Mode,
     background: Background,
     pixels: ShapeChoice,
 }

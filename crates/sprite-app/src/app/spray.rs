@@ -14,9 +14,9 @@ const DROPS: f32 = 8.0;
 const MAX_TIME: f32 = 0.1;
 
 pub(super) struct SpraySettings {
-    radius: i32,
+    pub(super) radius: i32,
     /// In percent.
-    rate: u32,
+    pub(super) rate: u32,
     spray: Spray,
 }
 

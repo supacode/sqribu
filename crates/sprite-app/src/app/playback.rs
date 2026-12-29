@@ -25,7 +25,7 @@ pub(super) struct PlaybackSettings {
     /// say.
     pub(super) inner_tags: bool,
     /// Whether stopping goes back to where it was started.
-    returns: bool,
+    pub(super) returns: bool,
 }
 
 impl Default for PlaybackSettings {

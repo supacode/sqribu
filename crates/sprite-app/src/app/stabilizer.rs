@@ -13,9 +13,9 @@ use crate::widgets::{slider, switch_row, toggle_button};
 const LONGEST: f64 = 0.5;
 
 pub(super) struct Stabilizer {
-    on: bool,
+    pub(super) on: bool,
     /// In percent.
-    strength: i32,
+    pub(super) strength: i32,
     /// In pixels of the sprite, so that the view can move meanwhile.
     steady: Steady,
 }

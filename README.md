@@ -661,6 +661,14 @@ Scripts in Lua work on the sprite and on Sprite itself.
   Point(9, 9) } }` draws as the tool does, with symmetry and the selection. The ink, the opacity, the
   layer and the frame and more can be given too. The tools of the user stay as they are. Brushes are
   round, square, lines or images, and `app.tool` and `app.brush` are what the user draws with.
+- **Preferences**: `app.preferences.tool("pencil").brush.size`, `app.preferences.document(app.sprite)`
+  for a sprite, `app.preferences.document()` for all of them, and sections such as
+  `app.preferences.color_bar.fg_color` are the settings of the app, to read and to change. What the app
+  has no setting for keeps what a script puts there until the app ends.
+- **The view**: `app.editor.zoom` and `app.editor.scroll` are what the canvas shows, and
+  `app.editor.spritePos` the pixel under the pointer. `app.editor:askPoint{ title="Center?",
+  onclick=function(ev) print(ev.point) end }` has the user click a point; Esc cancels that.
+  `app.window` has the size of the window.
 
 The names and constants are the ones that many scripts for pixel art use already, so those
 often run as they are.

@@ -18,8 +18,8 @@ const SWATCH: f32 = 22.0;
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub(super) struct Lines {
     pub(super) on: bool,
-    color: Color,
-    percent: u8,
+    pub(super) color: Color,
+    pub(super) percent: u8,
 }
 
 impl Lines {

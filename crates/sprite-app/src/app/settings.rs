@@ -10,8 +10,8 @@ use crate::widgets::{choices, primary_button, stepper, switch_row};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct UndoSettings {
-    limited: bool,
-    megabytes: usize,
+    pub(super) limited: bool,
+    pub(super) megabytes: usize,
     /// Whether steps that were undone stay when something new is done.
     pub(super) branches: bool,
 }

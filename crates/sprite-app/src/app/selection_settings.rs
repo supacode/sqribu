@@ -14,7 +14,7 @@ use crate::widgets::{icon_button, switch_row};
 #[serde(default)]
 pub(super) struct SelectionSettings {
     /// Whether what is empty covers what is below, too.
-    opaque: bool,
+    pub(super) opaque: bool,
     /// The same for the color of the background, on that.
     opaque_background: bool,
     /// Whether dragging the dashes themselves leaves the artwork alone.

@@ -13,23 +13,23 @@ use crate::widgets::{
     color32, divider, icon_button, slider, stepper, switch_row, toggle_button,
 };
 
-const MAX_FRAMES: usize = 8;
+pub(super) const MAX_FRAMES: usize = 8;
 
 /// The settings, in a form that is kept between runs.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Onion {
     pub(super) on: bool,
-    before: usize,
-    after: usize,
-    percent: u8,
+    pub(super) before: usize,
+    pub(super) after: usize,
+    pub(super) percent: u8,
     /// How much fainter each frame further away is, in percent.
     fade: u8,
-    tint: bool,
-    only_layer: bool,
-    in_front: bool,
+    pub(super) tint: bool,
+    pub(super) only_layer: bool,
+    pub(super) in_front: bool,
     /// Whether the frames at the other end of a loop show at its ends.
-    looped: bool,
+    pub(super) looped: bool,
 }
 
 impl Default for Onion {

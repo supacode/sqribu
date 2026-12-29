@@ -30,9 +30,9 @@ const IN_SIGHT: f32 = 16.0;
 /// How the preview plays, in a form that is kept between runs.
 #[derive(Clone, Copy, Default, Serialize, Deserialize)]
 pub(super) struct ViewerSettings {
-    playback: PlaybackSettings,
+    pub(super) playback: PlaybackSettings,
     /// Whether it stops at the end.
-    once: bool,
+    pub(super) once: bool,
 }
 
 /// One of the settings, to be changed.

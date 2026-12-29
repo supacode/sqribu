@@ -174,22 +174,6 @@ impl UserData for Dimensions {
     }
 }
 
-/// The window of the app.
-pub(super) struct AppWindow;
-
-impl UserData for AppWindow {
-    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
-        fields.add_meta_field("__name", "Window");
-        for (name, place) in [("width", 0), ("height", 1)] {
-            fields.add_field_method_get(name, move |_, _| host::with(|app| Ok(app.ctx.content_rect().size()[place] as i32)));
-        }
-    }
-
-    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        super::lenient(methods);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

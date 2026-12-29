@@ -87,6 +87,12 @@ impl Sprite {
     pub fn grid(&self) -> Grid {
         self.grid
     }
+
+    /// A sprite that starts with that grid.
+    pub fn with_grid(mut self, grid: Grid) -> Self {
+        self.grid = grid.checked();
+        self
+    }
 }
 
 impl Document {
