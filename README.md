@@ -318,6 +318,8 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Sprite sheets** (File menu): as a strip, in rows or columns, or packed tightly,
   with borders, spacing, trimming, extruded edges and merged duplicates. JSON data
   in the format of Aseprite can go next to the image, with tags, layers and slices.
+  Frames and tags are named there by patterns such as `{title}_{tag}`. Trimming can go by
+  whole cells of the grid.
   It replaces an existing file only if that is sheet data too. Both dialogs show
   what you get, and keep their settings while the sprite is open.
 - **Copy and paste** work between sprites and with other apps. Without a
