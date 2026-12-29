@@ -17,6 +17,10 @@ on anything but layers, and so on) open as a copy, which protects the original.
 
 File → Open Recent has the last files and folders.
 
+When another program changes the file of an open sprite, Sprite asks whether to reload it
+once you return to the window or go to its tab, and before saving over such changes.
+Reloading is an undo step, so nothing that was drawn is lost.
+
 ## Working with it
 
 - **Tabs**: every sprite opens in its own tab, with its own undo history. Drag

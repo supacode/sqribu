@@ -238,6 +238,7 @@ impl App {
         let in_front = ctx.input(|i| i.focused);
         if in_front && !std::mem::replace(&mut self.files.in_front, in_front) {
             self.read_folder();
+            self.looked_outside = None;
         }
         self.files.in_front = in_front;
         self.files.thumbs.update(ctx);

@@ -214,9 +214,7 @@ impl Document {
             region: Some(sprite.full_region()),
             all_frames: true,
         };
-        // The topmost layer that can be drawn on.
-        let layer = sprite.layers.iter().rposition(Layer::is_artwork);
-        let layer = layer.unwrap_or(sprite.layers.len() - 1);
+        let layer = first_layer(&sprite);
         Self {
             state: State {
                 sprite,
@@ -1399,6 +1397,40 @@ impl Document {
         self.commit();
         self.saved_at = Some(self.undo.len());
     }
+
+    /// For when the file no longer holds any state that was here.
+    pub fn mark_unsaved(&mut self) {
+        self.commit();
+        self.saved_at = None;
+    }
+
+    /// Goes on with what the file holds now, as one undo step. The active layer
+    /// and frame stay if there still are such.
+    pub fn replace_sprite(&mut self, sprite: Sprite) {
+        self.commit();
+        let layer = self.state.layer;
+        let same = |sprite: &Sprite| sprite.layers.get(layer).map(|l| (l.name.clone(), l.is_artwork()));
+        let kept = same(&sprite).is_some() && same(&sprite) == same(&self.state.sprite);
+        let state = State {
+            layer: if kept { layer } else { first_layer(&sprite) },
+            frame: self.state.frame.min(sprite.frames.len() - 1),
+            selection: None,
+            floating: None,
+            sprite,
+        };
+        let old = std::mem::replace(&mut self.state, state);
+        self.push(Edit::Structure(Box::new(old)));
+        self.solo = None;
+        self.last_selection = None;
+        self.everything_changed();
+        self.mark_saved();
+    }
+}
+
+/// The topmost layer that can be drawn on.
+fn first_layer(sprite: &Sprite) -> usize {
+    let layer = sprite.layers.iter().rposition(Layer::is_artwork);
+    layer.unwrap_or(sprite.layers.len() - 1)
 }
 
 /// Whether a stroke steps sideways in the middle of three points.
@@ -1984,6 +2016,30 @@ mod tests {
         doc.undo();
         doc.stamp(1, 1, 1, BLUE);
         doc.commit();
+        assert!(doc.is_modified());
+    }
+
+    #[test]
+    fn replacing_the_sprite_is_one_step() {
+        let mut doc = Document::new(4, 4);
+        doc.add_layer();
+        doc.add_frame(false);
+        doc.select_layer(0);
+        doc.stamp(0, 0, 1, RED);
+        let before = doc.sprite().clone();
+        doc.replace_sprite(Sprite::new(6, 6));
+        assert!(doc.sprite() == &Sprite::new(6, 6) && !doc.is_modified());
+        assert_eq!((doc.active_layer(), doc.active_frame()), (0, 0));
+        doc.undo();
+        assert!(doc.sprite() == &before && doc.is_modified());
+        assert_eq!((doc.active_layer(), doc.active_frame()), (0, 1));
+        doc.redo();
+        assert!(!doc.is_modified());
+
+        // What the file holds now was never here.
+        doc.mark_unsaved();
+        assert!(doc.is_modified());
+        doc.undo();
         assert!(doc.is_modified());
     }
 
