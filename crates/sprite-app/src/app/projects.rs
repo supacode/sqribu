@@ -24,7 +24,8 @@ use super::{
     outside::Known,
     select::Outline,
     tiles::Atlas,
-    timeline::{Playback, Thumbnails},
+    playback::Playback,
+    timeline::Thumbnails,
 };
 use crate::{
     canvas::Canvas,

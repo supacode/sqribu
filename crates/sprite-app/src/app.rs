@@ -25,6 +25,7 @@ mod neighbors;
 mod onion;
 mod outside;
 mod palettes;
+mod playback;
 mod projects;
 mod recent;
 mod references;
@@ -78,6 +79,7 @@ use menus::Opening;
 use onion::Onion;
 use outside::{Known, Outside};
 use palettes::{OwnPreset, PaletteChoice};
+use playback::PlaybackSettings;
 use projects::{Preview, Project};
 use recent::Recent;
 use effects::{EffectDialog, EffectKind};
@@ -118,6 +120,7 @@ const LIGHT_KEY: &str = "light mode";
 /// Whether right-clicking the canvas and the palette opens menus.
 const RIGHT_CLICK_KEY: &str = "right-click menus";
 const ONION_KEY: &str = "onion skin";
+const PLAYBACK_KEY: &str = "playback";
 const DIMMING_KEY: &str = "dim other layers";
 const GRID_KEY: &str = "grid";
 const PICKER_KEY: &str = "color picker";
@@ -471,6 +474,7 @@ pub struct App {
     /// Whether the move tool goes to the layer that is clicked.
     auto_select: bool,
     onion: Onion,
+    playback: PlaybackSettings,
     dimming: Dimming,
     grid_view: GridView,
     /// Whether shapes with any number of corners are filled, instead of outlined.
@@ -564,6 +568,7 @@ impl App {
             used_effects: Vec::new(),
             auto_select: false,
             onion: Onion::default(),
+            playback: PlaybackSettings::default(),
             dimming: Dimming::default(),
             grid_view: GridView::default(),
             fill_polygons: true,
@@ -612,6 +617,9 @@ impl App {
         }
         if let Some(onion) = eframe::get_value(storage, ONION_KEY) {
             self.onion = onion;
+        }
+        if let Some(playback) = eframe::get_value(storage, PLAYBACK_KEY) {
+            self.playback = playback;
         }
         if let Some(dimming) = eframe::get_value(storage, DIMMING_KEY) {
             self.dimming = dimming;
@@ -2109,7 +2117,12 @@ impl App {
             Command::FlipTileY => self.project.tile.flip_y ^= true,
             Command::SwapTileAxes => self.project.tile.swap_axes ^= true,
             Command::DeleteTile => self.delete_tile(),
-            Command::Play => self.toggle_playback(ctx),
+            Command::Play => self.toggle_playback(ctx, false),
+            Command::PlayOnce => self.toggle_playback(ctx, true),
+            Command::PlaybackSpeed(_)
+            | Command::TogglePlayAllFrames
+            | Command::TogglePlayInnerTags
+            | Command::ToggleReturnOnStop => self.set_up_playback(command),
             Command::ToggleTimeline => {
                 self.show_timeline(!self.layout.is_open(Section::Timeline));
             }
@@ -2482,6 +2495,7 @@ impl eframe::App for App {
         eframe::set_value(storage, LIGHT_KEY, &theme::is_light());
         eframe::set_value(storage, RIGHT_CLICK_KEY, &self.right_click_menus);
         eframe::set_value(storage, ONION_KEY, &self.onion);
+        eframe::set_value(storage, PLAYBACK_KEY, &self.playback);
         eframe::set_value(storage, DIMMING_KEY, &self.dimming);
         eframe::set_value(storage, GRID_KEY, &self.grid_view);
         eframe::set_value(storage, PICKER_KEY, &self.picker.view);

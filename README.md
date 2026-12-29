@@ -282,8 +282,12 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Copy and paste** work between sprites and with other apps. Without a
   selection, everything on the layer is copied. What you paste can be dragged
   into place right away.
-- **Tags** name a run of frames. Playing starts with the shortest tag around the
-  current frame and loops it. Click a tag above the frames to change it.
+- **Tags** name a run of frames. Click a tag above the frames to change it. Playing
+  loops the shortest tag around the current frame that repeats forever, or else all
+  frames. Tags on the way play in their own direction and as often as they say.
+- **Playback**: the arrow next to the play button has the speed, from a quarter to
+  three times, and can ignore the tags or go back to the starting frame on stop. Shift
+  Enter plays once and stops at the end.
 - **Slices** are drawn, moved and resized with the slice tool. They can have a
   9-slice center and a pivot, and can change during the animation.
 - **Indexed color** (Sprite menu) makes pixels refer to palette entries, so with
@@ -385,7 +389,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | New tag                           | Alt T                                     |
 | Previous / next frame             | Left / Right                              |
 | First / last frame                | Home / End                                |
-| Play / pause                      | Enter                                     |
+| Play / pause, play once           | Enter, Shift Enter                        |
 | Flip the tile to place            | Shift H / Shift V                         |
 | Show / hide timeline              | Cmd T                                     |
 | Onion skin                        | F3                                        |

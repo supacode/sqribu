@@ -1,6 +1,4 @@
-//! The frame strip and playback.
-
-use std::time::Duration;
+//! The frame strip.
 
 use eframe::egui::{
     self, Align, Align2, Color32, ColorImage, Context, FontId, Layout, PointerButton, Rect, Sense, Stroke,
@@ -18,16 +16,6 @@ const TILE_GAP: f32 = 6.0;
 const MIN_ROWS: f32 = 2.0;
 /// Longest side of a thumbnail texture, in pixels.
 const THUMBNAIL: u32 = 64;
-
-#[derive(Clone, Copy)]
-pub(super) struct Playback {
-    /// When the current frame came up.
-    since: f64,
-    /// The tag being looped, instead of the whole sprite.
-    tag: Option<usize>,
-    /// Which way it is going, within a tag.
-    forward: bool,
-}
 
 /// One small texture per frame.
 #[derive(Default)]
@@ -75,73 +63,6 @@ fn thumbnail(sprite: &Sprite, frame: usize) -> ColorImage {
 }
 
 impl App {
-    pub(super) fn toggle_playback(&mut self, ctx: &Context) {
-        let sprite = self.project.doc.sprite();
-        if self.project.playback.is_some() || sprite.frames().len() < 2 {
-            self.project.playback = None;
-            return;
-        }
-        // Loops the shortest tag the frame is in.
-        let frame = self.project.doc.active_frame();
-        let tags = sprite.tags().iter().enumerate();
-        let tag = tags
-            .filter(|(_, tag)| tag.contains(frame) && tag.from < tag.to)
-            .min_by_key(|(_, tag)| tag.to - tag.from);
-        self.project.playback = Some(Playback {
-            since: ctx.input(|i| i.time),
-            tag: tag.map(|(index, _)| index),
-            forward: tag.is_none_or(|(_, tag)| tag.direction.starts_forward()),
-        });
-    }
-
-    /// Steps to the frame that should be showing by now.
-    pub(super) fn advance_playback(&mut self, ctx: &Context) {
-        let Some(Playback {
-            mut since,
-            tag,
-            mut forward,
-        }) = self.project.playback
-        else {
-            return;
-        };
-        let count = self.project.doc.sprite().frames().len();
-        if count < 2 {
-            self.project.playback = None;
-            return;
-        }
-        let now = ctx.input(|i| i.time);
-        // After a long stall, carry on instead of racing to catch up.
-        if now - since > 2.0 {
-            since = now;
-        }
-        let mut frame = self.project.doc.active_frame();
-        let mut duration = self.seconds(frame);
-        while now - since >= duration {
-            since += duration;
-            // The tag may have been removed meanwhile.
-            frame = match tag.and_then(|index| self.project.doc.sprite().tags().get(index)) {
-                Some(tag) => tag.next_frame(frame, &mut forward),
-                None => (frame + 1) % count,
-            };
-            duration = self.seconds(frame);
-        }
-        if frame != self.project.doc.active_frame() {
-            self.project.doc.select_frame(frame);
-            self.project.scroll_to_frame = true;
-        }
-        self.project.playback = Some(Playback {
-            since,
-            tag,
-            forward,
-        });
-        let wait = (since + duration - now).max(0.0);
-        ctx.request_repaint_after(Duration::from_secs_f64(wait));
-    }
-
-    fn seconds(&self, frame: usize) -> f64 {
-        f64::from(self.project.doc.sprite().frames()[frame].duration_ms) / 1000.0
-    }
-
     /// Selects the next or previous frame, wrapping around.
     pub(super) fn step_frame(&mut self, forward: bool) {
         self.project.playback = None;
@@ -171,7 +92,7 @@ impl App {
         let count = self.project.doc.sprite().frames().len();
         let several = count > 1;
         // Side by side if there is room for both groups of buttons.
-        let wide = ui.available_width() > 364.0;
+        let wide = ui.available_width() > 396.0;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             let hint = self.hint(ui.ctx(), Command::PreviousFrame);
@@ -184,9 +105,13 @@ impl App {
                 (icon::PLAY, "Play")
             };
             let hint = self.hint(ui.ctx(), Command::Play);
-            if icon_button(ui, icon, label, &hint, several).clicked() {
-                self.toggle_playback(ui.ctx());
+            let play = icon_button(ui, icon, label, &hint, several);
+            if play.clicked() {
+                self.toggle_playback(ui.ctx(), false);
             }
+            self.context_menu(&play, Self::playback_menu);
+            let settings = icon_button(ui, icon::CARET_DOWN, "Playback settings", "", true);
+            self.button_menu(&settings, Self::playback_menu);
             let hint = self.hint(ui.ctx(), Command::NextFrame);
             if icon_button(ui, icon::CARET_RIGHT, "Next frame", &hint, several).clicked() {
                 self.step_frame(true);

@@ -2,7 +2,7 @@
 
 use eframe::egui::{
     ColorImage, Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, TouchPhase, Vec2,
-    accesskit::Role,
+    accesskit::{Role, Toggled},
 };
 use egui_kittest::{
     Harness,
@@ -1387,6 +1387,109 @@ fn tags_and_their_playback() {
     click(&mut harness, "Tag Walk");
     click(&mut harness, "Delete tag");
     assert!(app(&harness).document().sprite().tags().is_empty());
+}
+
+/// The frames that show while it plays for a while, each time it changes.
+fn watch(harness: &mut Harness<'_, Option<App>>, steps: usize) -> Vec<usize> {
+    let mut seen = vec![app(harness).document().active_frame()];
+    for _ in 0..steps {
+        harness.step();
+        let frame = app(harness).document().active_frame();
+        if seen.last() != Some(&frame) {
+            seen.push(frame);
+        }
+    }
+    seen
+}
+
+/// Chooses something from the menu next to the play button.
+fn set_up_playback(harness: &mut Harness<'_, Option<App>>, label: &str) {
+    harness.get_by_label("Playback settings").click();
+    harness.step();
+    harness.step();
+    harness.get_by_role_and_label(Role::CheckBox, label).click();
+    harness.step();
+    harness.step();
+}
+
+#[test]
+fn playing_once_and_at_other_speeds() {
+    let mut harness = harness();
+    for _ in 0..3 {
+        press(&mut harness, Modifiers::ALT, Key::N);
+    }
+    press(&mut harness, Modifiers::NONE, Key::ArrowLeft);
+    let frame = |harness: &Harness<'_, Option<App>>| app(harness).document().active_frame();
+    let once = |harness: &mut Harness<'_, Option<App>>, steps| {
+        harness.key_press_modifiers(Modifiers::SHIFT, Key::Enter);
+        harness.step();
+        assert!(app(harness).is_playing());
+        watch(harness, steps)
+    };
+    // From the beginning, and it stays at the end.
+    assert_eq!(once(&mut harness, 40), [0, 1, 2, 3]);
+    assert!(!app(&harness).is_playing());
+
+    press(&mut harness, Modifiers::NONE, Key::ArrowLeft);
+    set_up_playback(&mut harness, "Return to Starting Frame on Stop");
+    set_up_playback(&mut harness, "2× Speed");
+    assert_eq!(once(&mut harness, 20), [0, 1, 2, 3, 2]);
+    assert!(!app(&harness).is_playing());
+    set_up_playback(&mut harness, "0.25× Speed");
+    harness.key_press(Key::Enter);
+    assert_eq!(watch(&mut harness, 30), [2, 3]);
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(frame(&harness), 2);
+
+    // The next run has the same settings.
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut second = self::harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    press(&mut second, Modifiers::ALT, Key::N);
+    click(&mut second, "Playback settings");
+    let on = |label| second.get_by_role_and_label(Role::CheckBox, label).accesskit_node().toggled();
+    assert_eq!(on("0.25× Speed"), Some(Toggled::True));
+    assert_eq!(on("Normal Speed"), Some(Toggled::False));
+    assert_eq!(on("Return to Starting Frame on Stop"), Some(Toggled::True));
+}
+
+#[test]
+fn repeats_of_tags_count_during_playback() {
+    let mut harness = harness();
+    for _ in 0..2 {
+        press(&mut harness, Modifiers::ALT, Key::N);
+    }
+    click(&mut harness, "New tag");
+    type_into(&mut harness, Role::TextInput, "Name", "Blink");
+    type_into(&mut harness, Role::SpinButton, "From frame", "2");
+    type_into(&mut harness, Role::SpinButton, "Repeat", "2");
+    choose(&mut harness, "Direction");
+    click(&mut harness, "Reverse");
+    click(&mut harness, "Create");
+    let tag = app(&harness).document().sprite().tags()[0].clone();
+    assert_eq!((tag.from, tag.to, tag.repeat), (1, 2, 2));
+
+    set_up_playback(&mut harness, "3× Speed");
+    press(&mut harness, Modifiers::NONE, Key::Home);
+    harness.key_press(Key::Enter);
+    let seen = watch(&mut harness, 40);
+    assert!(seen.starts_with(&[0, 2, 1, 2, 1, 0, 2]), "{seen:?}");
+    // Settings work right away.
+    set_up_playback(&mut harness, "Ignore Tags and Loop All Frames");
+    assert!(app(&harness).is_playing());
+    let seen = watch(&mut harness, 40);
+    assert!(seen.windows(2).all(|pair| pair[1] == (pair[0] + 1) % 3), "{seen:?}");
+    set_up_playback(&mut harness, "Ignore Tags and Loop All Frames");
+    set_up_playback(&mut harness, "Follow Tags Inside and Repeats");
+    harness.key_press(Key::Enter);
+    harness.run();
+    // Now the tag loops, whatever it says.
+    press(&mut harness, Modifiers::NONE, Key::End);
+    harness.key_press(Key::Enter);
+    let seen = watch(&mut harness, 40);
+    assert!(seen.starts_with(&[2, 1, 2, 1, 2, 1, 2]), "{seen:?}");
 }
 
 #[test]
@@ -4570,6 +4673,9 @@ fn screenshots() {
     harness.event(Event::ModifiersChanged(Modifiers::NONE));
     click(&mut harness, "Onion skin settings");
     save(&mut harness, "onion-settings.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    click(&mut harness, "Playback settings");
+    save(&mut harness, "playback.png");
     press(&mut harness, Modifiers::NONE, Key::Escape);
     press(&mut harness, Modifiers::NONE, Key::F3);
     press(&mut harness, Modifiers::ALT, Key::C);
