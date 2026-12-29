@@ -192,7 +192,7 @@ impl App {
     }
 
     /// Puts what is selected before the color at a place.
-    fn place_colors(&mut self, before: usize, copy: bool) {
+    pub(super) fn place_colors(&mut self, before: usize, copy: bool) {
         if copy {
             let sprite = self.project.doc.sprite();
             let places = self.selected_colors().into_iter().filter(|place| !sprite.is_transparent_index(*place));

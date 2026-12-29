@@ -652,6 +652,11 @@ Scripts in Lua work on the sprite and on Sprite itself.
   ones. It can be copied, cleared, moved and resized.
 - **One line of Lua**: type it after a `@` in Run Command (Ctrl Space), such as
   `@app.sprite.width`.
+- **Commands**: `app.command.SpriteSize{ ui=false, width=64, height=64 }` does what the menus do,
+  with the names and parameters that scripts have for it. With `ui=true` the dialog opens with
+  those settings, and the script goes on once it is closed. A command returns whether it could do
+  anything, and `app.command.Undo.enabled` says that before. Without a window nothing is asked:
+  what needs a file name does nothing without one.
 
 The names and constants are the ones that many scripts for pixel art use already, so those
 often run as they are.

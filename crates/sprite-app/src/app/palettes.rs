@@ -145,7 +145,7 @@ impl App {
         }
     }
 
-    fn use_palette(&mut self, colors: &[Color], names: &ColorNames, keep_positions: bool) {
+    pub(super) fn use_palette(&mut self, colors: &[Color], names: &ColorNames, keep_positions: bool) {
         self.project.doc.set_named_palette(colors, names, keep_positions);
         self.palette_moved();
     }
@@ -293,17 +293,31 @@ impl App {
         // Without a name there would be nothing to choose it by.
         let save = save && !trimmed.is_empty();
         if save {
-            let preset = OwnPreset {
-                name: trimmed.to_owned(),
-                colors: self.project.doc.sprite().palette().to_vec(),
-                names: listed(self.project.doc.sprite().color_names()),
-            };
-            match existing {
-                Some(index) => self.presets[index] = preset,
-                None => self.presets.push(preset),
-            }
+            self.keep_preset(trimmed.to_owned());
         }
         save || cancel
+    }
+
+    /// Keeps the palette, in place of one that has the same name.
+    pub(super) fn keep_preset(&mut self, name: String) {
+        let sprite = self.project.doc.sprite();
+        let preset = OwnPreset { name, colors: sprite.palette().to_vec(), names: listed(sprite.color_names()) };
+        match self.presets.iter().position(|own| own.name == preset.name) {
+            Some(index) => self.presets[index] = preset,
+            None => self.presets.push(preset),
+        }
+    }
+
+    /// One of the presets by its name, or the default palette.
+    pub(super) fn preset(&self, name: &str) -> Option<(Vec<Color>, ColorNames)> {
+        if let Some(own) = self.presets.iter().find(|own| own.name == name) {
+            return Some((own.colors.clone(), own.names.iter().cloned().collect()));
+        }
+        if name == "default" {
+            return Some((self.default_palette.clone(), ColorNames::default()));
+        }
+        let preset = PRESETS.iter().find(|preset| preset.name.eq_ignore_ascii_case(name))?;
+        Some((preset.colors.to_vec(), preset.color_names()))
     }
 
     pub(super) fn save_preset(&mut self) {
@@ -443,6 +457,17 @@ pub(super) fn write_palette(path: &Path, colors: &[Color], names: &ColorNames) -
         return Err(format!("The name has to end in one of {}.", known.join(", ")));
     };
     std::fs::write(path, bytes).map_err(|e| e.to_string())
+}
+
+/// Has colors for an indexed sprite, where one has to be transparent, keep their
+/// places. No pixel uses that one.
+pub(crate) fn keep_places(sprite: &sprite_core::Sprite, colors: &mut [Color]) {
+    if let sprite_core::ColorMode::Indexed { transparent } = sprite.color_mode()
+        && colors.iter().all(|color| color[3] != 0)
+        && let Some(color) = colors.get_mut(usize::from(transparent))
+    {
+        color[3] = 0;
+    }
 }
 
 pub(crate) fn read_palette(path: &Path) -> Result<(Vec<Color>, ColorNames), String> {

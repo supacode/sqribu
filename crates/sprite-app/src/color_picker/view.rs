@@ -56,7 +56,27 @@ pub struct View {
     pub(super) harmony: usize,
 }
 
+/// A way to choose colors, for scripts.
+pub enum Selector {
+    Square,
+    Spectrum,
+    Wheel { paint: bool },
+    Normals,
+}
+
 impl View {
+    pub fn select(&mut self, selector: Selector) {
+        self.mode = match selector {
+            Selector::Square => Mode::Square,
+            Selector::Spectrum => Mode::Spectrum,
+            Selector::Wheel { paint } => {
+                self.paint = paint;
+                Mode::Wheel
+            }
+            Selector::Normals => Mode::Normals,
+        };
+    }
+
     pub(super) fn wheel(&self) -> HueWheel {
         if self.paint { HueWheel::Ryb } else { HueWheel::Rgb }
     }

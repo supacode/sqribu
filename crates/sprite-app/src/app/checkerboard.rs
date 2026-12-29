@@ -69,6 +69,13 @@ impl App {
         self.display.preview.at(scale, theme::colors().checker)
     }
 
+    /// Exchanges the two colors on the canvas.
+    pub(super) fn swap_checkerboard(&mut self) {
+        let board = &mut self.display.canvas;
+        let [one, other] = board.colors(theme::colors().canvas_checker);
+        board.colors[usize::from(theme::is_light())] = Some([other, one]);
+    }
+
     /// Everything shows right away.
     pub(super) fn checkerboard_dialog(&mut self, ui: &mut Ui, dialog: &mut CheckerboardDialog) -> bool {
         let enter = enter_pressed(ui.ctx());

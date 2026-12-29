@@ -3,6 +3,7 @@
 
 mod changing;
 mod choosing;
+pub(crate) mod from_scripts;
 mod job;
 mod listing;
 mod naming;

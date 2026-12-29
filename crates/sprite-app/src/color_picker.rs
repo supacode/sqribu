@@ -17,6 +17,7 @@ use sprite_core::Color;
 
 pub use parts::Part;
 use shade::{Shade, from_hsv};
+pub use view::Selector;
 use view::{Mode, View};
 
 use crate::{

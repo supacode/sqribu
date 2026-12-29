@@ -154,7 +154,7 @@ impl App {
         self.open_effect(kind, effect, [true, true, true, alpha], palette);
     }
 
-    fn open_effect(&mut self, kind: EffectKind, effect: Effect, channels: Channels, palette: bool) {
+    pub(super) fn open_effect(&mut self, kind: EffectKind, effect: Effect, channels: Channels, palette: bool) {
         self.dialog = Some(Dialog::Effect(Box::new(EffectDialog {
             kind,
             effect,

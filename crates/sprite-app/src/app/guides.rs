@@ -56,7 +56,7 @@ impl App {
         others
     }
 
-    fn whole_canvas(&self) -> Bounds {
+    pub(super) fn whole_canvas(&self) -> Bounds {
         let sprite = self.project.doc.sprite();
         Bounds { x: 0, y: 0, width: sprite.width() as i32, height: sprite.height() as i32 }
     }

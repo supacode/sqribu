@@ -1,5 +1,6 @@
 //! The sprite document model. Knows nothing about windows or UI.
 
+mod adding;
 mod along_slice;
 mod around;
 mod arranging;
@@ -56,6 +57,7 @@ mod matching;
 mod math;
 mod loop_section;
 mod matrix;
+mod matrix_names;
 mod memory;
 mod merging;
 mod numbered;
@@ -73,6 +75,7 @@ mod placement;
 mod playing;
 mod png_io;
 mod progress;
+mod quantizing;
 mod quiet_notes;
 mod reference;
 mod scaling;
@@ -108,6 +111,7 @@ mod user_data;
 mod uuid;
 mod wrapping;
 
+pub use adding::{LayerPlace, NewLayer};
 pub use around::{Directions, MAX_DESPECKLE};
 pub use arranging::CopiedTiles;
 pub use aseprite::{AsepriteError, Loaded, decode_aseprite, encode_aseprite, is_aseprite};

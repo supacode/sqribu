@@ -122,6 +122,18 @@ impl App {
         alone || animate || cancel
     }
 
+    /// Opens a file with all images that go on from it, without asking.
+    pub(super) fn open_series(&mut self, path: PathBuf) {
+        let files = series_of(&path).filter(|_| self.tab_of(&path).is_none());
+        let Some(files) = files else {
+            return self.open(path);
+        };
+        let to = files[files.len() - 1].0;
+        let mut images = Numbered { chosen: vec![path], files, from: 0, to, duration: 100 };
+        images.from = images.own_number();
+        if images.from == to { self.open(images.chosen.remove(0)) } else { self.open_animation(&images) }
+    }
+
     fn open_animation(&mut self, images: &Numbered) {
         let mut series = ImageSeries::default();
         let mut has_profile = false;

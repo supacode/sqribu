@@ -103,7 +103,7 @@ pub(super) struct Files {
     /// To be selected once they are in the list.
     arriving: Vec<PathBuf>,
     /// Whether keys such as those to copy and undo are for the files.
-    has_keys: bool,
+    pub(super) has_keys: bool,
     /// Where the section is.
     area: Rect,
     /// To be pasted.

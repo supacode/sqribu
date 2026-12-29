@@ -107,7 +107,7 @@ impl Effect {
                         change(l, lightness),
                     ];
                     let [r, g, b] = from_hue(new, *model);
-                    [r, g, b, (f64::from(a) * alpha).round().clamp(0.0, 255.0) as u8]
+                    [r, g, b, (f64::from(a) * alpha).clamp(0.0, 255.0) as u8]
                 })
             }
             Self::Curve(curve) => {
