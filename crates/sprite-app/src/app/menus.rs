@@ -87,9 +87,12 @@ impl App {
         self.item(menu, Command::Save);
         self.item(menu, Command::SaveAs);
         menu.separator();
-        self.item(menu, Command::ExportFrame);
-        self.item(menu, Command::ExportGif);
-        self.item(menu, Command::ExportSheet);
+        let mut export = Menu::default();
+        self.item(&mut export, Command::ExportFrame);
+        self.item(&mut export, Command::ExportFrames);
+        self.item(&mut export, Command::ExportGif);
+        self.item(&mut export, Command::ExportSheet);
+        menu.submenu(icon::EXPORT, "Export", export);
         menu.separator();
         self.item(menu, Command::CloseTab);
         self.item(menu, Command::CloseAllTabs);
