@@ -20,6 +20,7 @@ mod dynamics;
 mod effect;
 mod figure;
 mod filling;
+mod floating;
 mod freeform;
 mod gif;
 mod gradient;

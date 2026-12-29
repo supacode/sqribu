@@ -6,7 +6,7 @@ use eframe::egui::{
     self, Align2, Color32, CursorIcon, Modifiers, Painter, Pos2, Rect, Response, Stroke, StrokeKind, Ui, Vec2, vec2,
 };
 use egui_phosphor::regular as icon;
-use sprite_core::{MAX_SIZE, Placement, Scaling};
+use sprite_core::{CelRange, MAX_SIZE, Placement, Scaling};
 
 use super::{App, Dialog, Drag, theme};
 use crate::widgets::toggle_button;
@@ -39,8 +39,8 @@ pub(super) struct HandleDrag {
     /// Where it was grabbed, in pixels of the sprite.
     from: (f64, f64),
     start: Placement,
-    /// The layer and frame it is about.
-    cel: (usize, usize),
+    /// The layers and frames it is about.
+    cels: CelRange,
 }
 
 /// How to scale and turn, for all sprites.
@@ -137,19 +137,18 @@ impl App {
     }
 
     pub(super) fn grab_handle(&self, pos: Pos2) -> Option<Drag> {
-        let doc = &self.project.doc;
         Some(Drag::Handle(HandleDrag {
             part: self.part_at(pos)?,
             from: self.project.canvas.position_at(pos, self.canvas_rect),
-            start: doc.placement()?,
-            cel: (doc.active_layer(), doc.active_frame()),
+            start: self.project.doc.placement()?,
+            cels: self.selected_cels(),
         }))
     }
 
     pub(super) fn drag_handle(&mut self, drag: &HandleDrag, pos: Pos2, modifiers: Modifiers) {
         let doc = &self.project.doc;
         // A key may have gone to another frame meanwhile.
-        if drag.cel != (doc.active_layer(), doc.active_frame()) {
+        if drag.cels != self.selected_cels() {
             return;
         }
         let (start, from) = (&drag.start, drag.from);

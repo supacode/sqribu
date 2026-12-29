@@ -811,6 +811,7 @@ impl App {
         // Sampled first: the click that closes a menu must not also paint.
         let popup_open = egui::Popup::is_any_open(&ctx);
         self.project.doc.set_background_color(self.secondary.color);
+        self.project.doc.set_chosen_cels(self.selected_cels());
 
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
             // Asking about unsaved changes may lead to closing after all.
@@ -843,6 +844,7 @@ impl App {
                 self.project.doc.cancel_shift();
                 self.drag = None;
             }
+            self.cancel_moving(&ctx);
             if self.files.is_dragging() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
                 self.files.end_drag();
             }
@@ -1906,6 +1908,7 @@ impl App {
         if self.type_before(command) || self.bring_back_for(command) {
             return;
         }
+        self.project.doc.set_chosen_cels(self.selected_cels());
         if !command.is_instant() {
             self.end_drag();
             self.rename = None;
@@ -2311,6 +2314,8 @@ impl App {
 
     /// Saves to `path`, or asks where if `None`. Returns whether it was saved.
     pub fn save(&mut self, path: Option<PathBuf>) -> bool {
+        // What is still being moved may not be on all frames yet.
+        self.project.doc.commit();
         let sprite = self.project.doc.sprite();
         // A PNG that has gained layers or frames needs a new home, and so does
         // everything from a file that can only be read.

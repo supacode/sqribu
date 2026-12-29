@@ -108,13 +108,7 @@ impl Document {
         self.tile_mode |= tiles.is_some();
         // The same kind of edit as placing it, so that it is one undo step.
         self.edit(Some(Merge::Float), |state| Self::insert(state, kind, name));
-        let floating = self.float_above(&self.state, content);
-        self.place(Arc::clone(&floating), &cells);
-        let (size, corner) = ((self.active_cel().width(), self.active_cel().height()), cells.bounds());
-        let whole = Image::placed(size, (corner.x, corner.y), &floating.content);
-        if whole.has_outside() {
-            self.state.sprite.layers[self.state.layer].cels[self.state.frame] = Arc::new(whole);
-        }
+        self.place(self.float_above(content), &cells);
         self.commit();
     }
 }

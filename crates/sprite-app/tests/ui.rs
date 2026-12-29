@@ -4349,6 +4349,59 @@ fn scaling_and_turning_what_is_selected() {
 }
 
 #[test]
+fn moving_what_is_selected_in_several_cels() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 4), (4, 4));
+    press(&mut harness, Modifiers::ALT, Key::N);
+    stroke(&mut harness, (4, 4), (4, 4));
+    let where_painted = |harness: &Harness<'_, Option<App>>| -> Vec<Vec<usize>> {
+        let layer = &app(harness).document().sprite().layers()[0];
+        let painted = |frame| {
+            let pixels = layer.cel(frame).pixels().iter().enumerate();
+            pixels.filter(|(_, pixel)| pixel[3] != 0).map(|(at, _)| at).collect()
+        };
+        (0..2).map(painted).collect()
+    };
+    let one = |x: usize, y: usize| vec![vec![y * 32 + x]; 2];
+    assert_eq!(where_painted(&harness), one(4, 4));
+    press(&mut harness, Modifiers::NONE, Key::M);
+    stroke(&mut harness, (3, 3), (5, 5));
+    let (from, to) = (cel(&harness, "Layer 1", 1), cel(&harness, "Layer 1", 2));
+    drag_to(&mut harness, from, to);
+
+    stroke(&mut harness, (4, 4), (10, 6));
+    assert_eq!(where_painted(&harness), one(10, 6));
+    press(&mut harness, Modifiers::NONE, Key::ArrowLeft);
+    assert_eq!(where_painted(&harness), one(9, 6));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(where_painted(&harness), one(10, 6));
+
+    // Escape puts it back, also after going out of sight.
+    let (from, to) = (at(&harness, 10, 6), at(&harness, 31, 31));
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(to));
+    harness.run();
+    assert_ne!(where_painted(&harness), one(10, 6));
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    button(&mut harness, to, false);
+    assert_eq!(where_painted(&harness), one(10, 6));
+    assert_eq!(selected(&harness), Some(((9, 5), (11, 7), 9)));
+
+    // Cutting only takes what the copy has, and Delete all of it.
+    harness.event(Event::Cut);
+    harness.run();
+    assert_eq!(where_painted(&harness), [vec![6 * 32 + 10], vec![]]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert_eq!(where_painted(&harness), [vec![], vec![]]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    // On another frame it is only about that one.
+    press(&mut harness, Modifiers::NONE, Key::Home);
+    stroke(&mut harness, (10, 6), (4, 4));
+    assert_eq!(where_painted(&harness), [vec![4 * 32 + 4], vec![6 * 32 + 10]]);
+}
+
+#[test]
 fn moving_cels_in_the_timeline() {
     let mut harness = harness();
     stroke(&mut harness, (4, 4), (4, 4));

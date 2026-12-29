@@ -4,7 +4,7 @@
 //! changed. So nothing gets worse on the way, and going back gives back the same
 //! picture.
 
-use std::{f64::consts::PI, sync::Arc};
+use std::{collections::HashMap, f64::consts::PI, sync::Arc};
 
 use crate::{
     Document, Image, MAX_SIZE, Pixel, Scaling, Selection, TRANSPARENT,
@@ -149,8 +149,9 @@ fn rotate((x, y): (f64, f64), angle: f64) -> (f64, f64) {
 
 /// What was selected at first.
 pub(crate) struct Original {
-    content: Image,
-    /// Which pixels of that were selected, from 0, 0 on.
+    /// The pixels of each cel, and where they start, seen from the corner.
+    parts: Vec<(Arc<Image>, (i32, i32))>,
+    /// Which pixels were selected, from 0, 0 on.
     shape: Selection,
 }
 
@@ -163,17 +164,42 @@ pub(crate) struct Placed {
     how: Scaling,
 }
 
-/// An enlarged original, for [`Scaling::RotSprite`].
+/// Enlarged parts of an original, for [`Scaling::RotSprite`].
 pub(crate) struct Enlarged {
     original: Arc<Original>,
-    image: Image,
+    images: HashMap<usize, Image>,
 }
 
 impl Original {
-    /// The pixels as they look somewhere else. `large` is an enlarged copy to
-    /// take them from instead. `None` if nothing is left.
-    fn placed(&self, at: &Placement, large: Option<&Image>) -> Option<(Selection, Image)> {
-        let corners = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].map(|c| at.point(c));
+    /// Its size without any scaling.
+    fn size(&self) -> (f64, f64) {
+        let bounds = self.shape.bounds();
+        (bounds.width.into(), bounds.height.into())
+    }
+
+    /// Whether nothing has to be made up, as for right angles without scaling.
+    fn is_exact(&self, at: &Placement) -> bool {
+        let straight = (at.angle / (PI / 2.0)).fract().abs();
+        straight.min(1.0 - straight) < 1e-6 && (at.width.abs(), at.height.abs()) == self.size()
+    }
+
+    /// An enlarged copy of a part, if that is needed.
+    fn enlarged(&self, part: usize, at: &Placement, how: Scaling) -> Option<Image> {
+        let needed = how == Scaling::RotSprite && !self.is_exact(at);
+        needed.then(|| scaling::enlarged(&self.parts[part].0, MAX_STEP / 4))
+    }
+
+    /// The pixels of a part as they look somewhere else, and which of them are
+    /// selected. `large` is an enlarged copy to take them from instead. `None` if
+    /// nothing is left.
+    fn placed(&self, part: usize, at: &Placement, large: Option<&Image>) -> Option<(Selection, Image)> {
+        let (content, offset) = &self.parts[part];
+        let size = self.size();
+        let own = content.bounds_at(*offset).union(self.shape.bounds());
+        let side = |at: i32, size: f64| f64::from(at) / size - 0.5;
+        let (left, right) = (side(own.x, size.0), side(own.x + own.width, size.0));
+        let (top, bottom) = (side(own.y, size.1), side(own.y + own.height, size.1));
+        let corners = [(left, top), (right, top), (right, bottom), (left, bottom)].map(|c| at.point(c));
         let least = |side: fn((f64, f64)) -> f64| corners.map(side).into_iter().fold(f64::MAX, f64::min);
         let most = |side: fn((f64, f64)) -> f64| corners.map(side).into_iter().fold(f64::MIN, f64::max);
         let (left, top) = (least(|c| c.0).floor() as i32, least(|c| c.1).floor() as i32);
@@ -185,9 +211,9 @@ impl Original {
             height: bottom - top,
         };
 
-        let old = (f64::from(self.content.width()), f64::from(self.content.height()));
-        let from = large.unwrap_or(&self.content);
-        let from_size = (f64::from(from.width()), f64::from(from.height()));
+        let from = large.unwrap_or(content);
+        let scale = f64::from(from.width()) / f64::from(content.width());
+        let start = (f64::from(offset.0), f64::from(offset.1));
         // A middle right between two pixels has to go to the same side
         // everywhere, so this must not depend on rounding errors.
         let index = |position: f64| (position + 1e-6).floor() as i32;
@@ -197,10 +223,10 @@ impl Original {
             let y = f64::from(y) + 0.5 - at.center.1;
             for x in left..right {
                 let x = f64::from(x) + 0.5 - at.center.0;
-                let across = (x * cos + y * sin) / at.width + 0.5;
-                let down = (y * cos - x * sin) / at.height + 0.5;
-                let selected = self.shape.contains(index(across * old.0), index(down * old.1));
-                let pixel = from.get(index(across * from_size.0), index(down * from_size.1));
+                let across = ((x * cos + y * sin) / at.width + 0.5) * size.0;
+                let down = ((y * cos - x * sin) / at.height + 0.5) * size.1;
+                let selected = self.shape.contains(index(across), index(down));
+                let pixel = from.get(index((across - start.0) * scale), index((down - start.1) * scale));
                 let pixel: Pixel = pixel.unwrap_or(TRANSPARENT);
                 // Smoothing may go a little beyond the shape.
                 found.push((selected || pixel[3] != 0, pixel));
@@ -210,6 +236,24 @@ impl Original {
         let selection = Selection::from_fn(area, |x, y| at(x, y).0)?;
         let content = Image::from_fn(selection.bounds(), |x, y| at(x, y).1);
         Some((selection, content))
+    }
+
+    /// The same without which pixels are selected, but with where it starts.
+    /// `None` if there is nothing to see anyway.
+    fn look(&self, part: usize, at: &Placement, large: Option<&Image>) -> Option<(Image, (i32, i32))> {
+        if self.parts[part].0.is_blank() {
+            return None;
+        }
+        let (selection, content) = self.placed(part, at, large)?;
+        Some((content, (selection.bounds().x, selection.bounds().y)))
+    }
+}
+
+impl Placed {
+    /// What a part looks like, seen from the corner of the selection.
+    pub(crate) fn look(&self, part: usize) -> Option<(Image, (i32, i32))> {
+        let large = self.original.enlarged(part, &self.placement, self.how);
+        self.original.look(part, &self.placement, large.as_ref())
     }
 }
 
@@ -251,41 +295,40 @@ impl Document {
         let floating = self.floating().unwrap_or_else(|| self.lift(&selection));
         let original = known.map_or_else(
             || {
+                let parts = floating.parts.iter().map(|part| (Arc::clone(&part.content), part.offset));
                 Arc::new(Original {
-                    content: floating.content.clone(),
+                    parts: parts.collect(),
                     shape: selection.at((0, 0)),
                 })
             },
             |placed| placed.original,
         );
-        // Without scaling, right angles are exact.
-        let straight = (to.angle / (PI / 2.0)).fract().abs();
-        let exact = straight.min(1.0 - straight) < 1e-6
-            && to.width.abs() == f64::from(original.content.width())
-            && to.height.abs() == f64::from(original.content.height());
-        if how == Scaling::RotSprite && !exact {
-            let same = |large: &&Enlarged| Arc::ptr_eq(&large.original, &original);
-            if self.enlarged.as_ref().filter(same).is_none() {
-                self.enlarged = Some(Enlarged {
-                    original: Arc::clone(&original),
-                    image: scaling::enlarged(&original.content, MAX_STEP / 4),
-                });
+        let kept = self.enlarged.take().filter(|large| Arc::ptr_eq(&large.original, &original));
+        let mut images = kept.map_or_else(HashMap::new, |large| large.images);
+        for (index, part) in floating.parts.iter().enumerate() {
+            if !images.contains_key(&index)
+                && floating.is_live(part)
+                && let Some(image) = original.enlarged(index, &to, how)
+            {
+                images.insert(index, image);
             }
         }
-        let large = self.enlarged.as_ref().filter(|_| how == Scaling::RotSprite && !exact);
-        let Some((selection, content)) = original.placed(&to, large.map(|large| &large.image)) else {
-            return;
-        };
-        let bounds = selection.bounds();
-        if bounds.intersection(self.grid()).is_empty() {
-            return;
+        let uses_large = how == Scaling::RotSprite && !original.is_exact(&to);
+        let large = |part: usize| images.get(&part).filter(|_| uses_large);
+        let found = original.placed(0, &to, large(0));
+        let found = found.filter(|(selection, _)| !selection.bounds().intersection(self.grid()).is_empty());
+        if let Some((selection, content)) = found {
+            let bounds = selection.bounds();
+            let placement = to.moved((-bounds.x).into(), (-bounds.y).into());
+            let placed = Placed {
+                original: Arc::clone(&original),
+                placement,
+                how,
+            };
+            let look = |part: usize| original.look(part, &placement, large(part));
+            self.place(Arc::new(floating.placed(content, placed, look)), &selection);
         }
-        let placed = Placed {
-            original,
-            placement: to.moved((-bounds.x).into(), (-bounds.y).into()),
-            how,
-        };
-        self.place(Arc::new(floating.with(content, Some(placed))), &selection);
+        self.enlarged = Some(Enlarged { original, images });
     }
 }
 

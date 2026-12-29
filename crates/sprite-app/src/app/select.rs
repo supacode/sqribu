@@ -3,11 +3,11 @@
 use std::{sync::Arc, time::Duration};
 
 use eframe::egui::{
-    self, Color32, ColorImage, CursorIcon, Modifiers, Painter, PointerButton, Pos2, Stroke, Ui, ViewportCommand,
+    self, Color32, ColorImage, CursorIcon, Key, Modifiers, Painter, PointerButton, Pos2, Stroke, Ui, ViewportCommand,
     pos2, vec2,
 };
 use egui_phosphor::regular as icon;
-use sprite_core::{Bounds, Clip, Color, Combine, Image, MAX_RESHAPE, MAX_SIZE, Reshape, Selection, Shape};
+use sprite_core::{Bounds, CelRange, Clip, Color, Combine, Image, MAX_RESHAPE, MAX_SIZE, Reshape, Selection, Shape};
 
 use super::{App, Command, Dialog, Drag, Tool, corners::CORNERS_HINT, dialog_buttons, enter_pressed, moving::straight, theme};
 use crate::widgets::{choices, color32, toggle_button, tolerance_field};
@@ -50,8 +50,8 @@ pub(super) struct MoveDrag {
     from: (i32, i32),
     /// Where the selection was.
     corner: (i32, i32),
-    /// The layer and frame it is about.
-    cel: (usize, usize),
+    /// The layers and frames it is about.
+    cels: CelRange,
     moved: bool,
     /// Whether a copy is to be moved, until there is one.
     copies: bool,
@@ -113,7 +113,7 @@ impl App {
             return Some(Drag::Move(MoveDrag {
                 from,
                 corner,
-                cel: (doc.active_layer(), doc.active_frame()),
+                cels: self.selected_cels(),
                 moved: false,
                 copies: modifiers.command,
             }));
@@ -215,12 +215,12 @@ impl App {
     }
 
     pub(super) fn drag_selected(&mut self, drag: &mut MoveDrag, cell: (i32, i32), even: bool) {
-        let grid = self.snap_grid();
-        let doc = &mut self.project.doc;
         // A key may have gone to another frame meanwhile.
-        if drag.cel != (doc.active_layer(), doc.active_frame()) {
+        if drag.cels != self.selected_cels() {
             return;
         }
+        let grid = self.snap_grid();
+        let doc = &mut self.project.doc;
         drag.moved |= cell != drag.from;
         if drag.moved {
             let by = (cell.0 - drag.from.0, cell.1 - drag.from.1);
@@ -232,6 +232,15 @@ impl App {
             } else {
                 doc.move_selected(corner);
             }
+        }
+    }
+
+    /// Escape puts back what is being moved, scaled or turned.
+    pub(super) fn cancel_moving(&mut self, ctx: &egui::Context) {
+        let moving = matches!(self.drag, Some(Drag::Move(_) | Drag::Handle(_)));
+        if moving && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            self.project.doc.cancel_move();
+            self.drag = None;
         }
     }
 
@@ -400,8 +409,9 @@ impl App {
     }
 
     pub(super) fn cut(&mut self) {
-        self.copy();
-        self.project.doc.clear();
+        if let Some(clip) = self.project.doc.cut() {
+            self.keep_clip(clip);
+        }
     }
 
     /// Asks the system for what is on the clipboard. [`Self::paste`] comes
