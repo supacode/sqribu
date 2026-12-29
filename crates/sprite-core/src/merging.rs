@@ -183,7 +183,7 @@ impl Document {
         part.layers[start].blend = BlendMode::Normal;
         let merged = Layer {
             kind: LayerKind::Image,
-            level: sprite.layers[topmost].level,
+            level: if lowest.background { 0 } else { sprite.layers[topmost].level },
             visible: true,
             locked: false,
             opacity: 255,
@@ -364,6 +364,21 @@ fn only_selected(image: &Image, selection: &Selection) -> Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_background_never_gets_into_a_group() {
+        let mut doc = Document::new(2, 1);
+        doc.make_background(0);
+        doc.add_layer();
+        doc.stamp(0, 0, 1, [200, 40, 30, 255]);
+        doc.commit();
+        doc.group_layers(&[1]);
+        doc.merge_layers(&[0, 1]);
+        let layers = doc.sprite().layers();
+        assert!(layers[0].background && layers[0].level == 0);
+        assert_eq!(layers[0].cel(0).pixels(), [[200, 40, 30, 255], [0, 0, 0, 255]]);
+    }
+
     use crate::{Color, Tile};
 
     const RED: Color = [200, 40, 30, 255];
