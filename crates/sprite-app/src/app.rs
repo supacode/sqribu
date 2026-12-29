@@ -2271,7 +2271,8 @@ impl App {
     /// Saves to `path`, or asks where if `None`. Returns whether it was saved.
     pub fn save(&mut self, path: Option<PathBuf>) -> bool {
         let sprite = self.project.doc.sprite();
-        // A PNG that has gained layers or frames needs a new home.
+        // A PNG that has gained layers or frames needs a new home, and so does
+        // everything from a file that can only be read.
         let path = path.filter(|path| images::fits(sprite, path));
         let path = path.or_else(|| {
             let mut name = self.project.file_name();

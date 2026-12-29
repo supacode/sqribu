@@ -1,16 +1,23 @@
 //! Pictures in files of other programs: what they open as, and which sprites
 //! they can hold.
 
+mod gif;
+mod reader;
+
 use std::{fmt, sync::Arc};
 
 use crate::{
-    Color, ColorMode, Frame, Image, Loaded, MAX_INDEXED, MAX_SIZE, Pixel, PngError, Sprite, TRANSPARENT,
+    Color, ColorMode, Frame, Image, Loaded, MAX_FRAMES, MAX_INDEXED, MAX_SIZE, Pixel, PngError, Sprite, TRANSPARENT,
     cels::Cels, color_mode::index_pixel, encode_png, png_io,
 };
+
+/// Most pixels of all frames together.
+const MAX_PIXELS: u64 = 1 << 27;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageFormat {
     Png,
+    Gif,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -19,11 +26,14 @@ pub enum ImageError {
     Unknown,
     /// The file is something else than its name says.
     Unreadable(ImageFormat),
+    Damaged,
     TooLarge { width: u32, height: u32 },
+    TooLong,
     /// What the decoder says about it.
     Other(String),
     /// Something in the sprite would get lost.
     CannotHold(ImageFormat),
+    CannotWrite(ImageFormat),
 }
 
 impl fmt::Display for ImageError {
@@ -31,13 +41,20 @@ impl fmt::Display for ImageError {
         match self {
             Self::Unknown => f.write_str("This is not a sprite or an image that can be opened."),
             Self::Unreadable(format) => write!(f, "This is not a readable {} file.", format.name()),
+            Self::Damaged => f.write_str("The file is damaged or cut off."),
             Self::TooLarge { width, height } => {
                 write!(f, "The image is {width}×{height}; the limit is {MAX_SIZE}×{MAX_SIZE}.")
             }
+            Self::TooLong => f.write_str("The animation is too large to be opened."),
             Self::Other(error) => f.write_str(error),
             Self::CannotHold(format) => write!(
                 f,
                 "{} can't hold everything in this sprite. Save as .aseprite, or use Export.",
+                format.name()
+            ),
+            Self::CannotWrite(format) => write!(
+                f,
+                "{} files can be opened, but not saved. Save as .aseprite, or use Export.",
                 format.name()
             ),
         }
@@ -58,17 +75,19 @@ impl From<PngError> for ImageError {
 type Result<T> = std::result::Result<T, ImageError>;
 
 impl ImageFormat {
-    pub const ALL: [Self; 1] = [Self::Png];
+    pub const ALL: [Self; 2] = [Self::Png, Self::Gif];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Png => "PNG",
+            Self::Gif => "GIF",
         }
     }
 
     pub fn extensions(self) -> &'static [&'static str] {
         match self {
             Self::Png => &["png"],
+            Self::Gif => &["gif"],
         }
     }
 
@@ -81,19 +100,28 @@ impl ImageFormat {
     fn recognize(bytes: &[u8]) -> Option<Self> {
         Some(match bytes {
             [0x89, b'P', b'N', b'G', ..] => Self::Png,
+            [b'G', b'I', b'F', b'8', ..] => Self::Gif,
             _ => return None,
         })
     }
 
+    /// Whether sprites can be saved in it.
+    pub fn can_write(self) -> bool {
+        self == Self::Png
+    }
+
     /// Whether nothing of the artwork would get lost by saving in it.
     pub fn can_hold(self, sprite: &Sprite) -> bool {
-        if !sprite.is_flat() {
+        if !self.can_write() || !sprite.is_flat() {
             return false;
         }
         !sprite.is_indexed() || sprite.palette.len() <= MAX_INDEXED
     }
 
     pub fn encode(self, sprite: &Sprite) -> Result<Vec<u8>> {
+        if !self.can_write() {
+            return Err(ImageError::CannotWrite(self));
+        }
         if !self.can_hold(sprite) {
             return Err(ImageError::CannotHold(self));
         }
@@ -103,7 +131,8 @@ impl ImageFormat {
         Ok(encode_png(&sprite.flatten(0))?)
     }
 
-    fn decode(self, bytes: &[u8]) -> Result<Loaded> {
+    /// Reads up to `most` frames.
+    fn decode(self, bytes: &[u8], most: usize) -> Result<Loaded> {
         let mut unsupported = Vec::new();
         let sprite = match self {
             Self::Png => {
@@ -113,6 +142,7 @@ impl ImageFormat {
                 }
                 picture.into_sprite()
             }
+            Self::Gif => gif::decode(bytes, most)?,
         };
         Ok(Loaded { sprite, unsupported })
     }
@@ -130,12 +160,23 @@ fn format_of(bytes: &[u8], extension: &str) -> Result<ImageFormat> {
 /// Reads an image of any format, whatever its extension says.
 pub fn decode_image(bytes: &[u8], extension: &str) -> Result<(ImageFormat, Loaded)> {
     let format = format_of(bytes, extension)?;
-    Ok((format, format.decode(bytes)?))
+    Ok((format, format.decode(bytes, MAX_FRAMES)?))
 }
 
 /// The same, but only the first frame.
 pub fn decode_still(bytes: &[u8], extension: &str) -> Result<Sprite> {
-    Ok(format_of(bytes, extension)?.decode(bytes)?.sprite)
+    Ok(format_of(bytes, extension)?.decode(bytes, 1)?.sprite)
+}
+
+/// The size of an image, unless that is more than a sprite can have.
+fn checked(width: u32, height: u32) -> Result<(u32, u32)> {
+    if width == 0 || height == 0 {
+        return Err(ImageError::Damaged);
+    }
+    if width > MAX_SIZE || height > MAX_SIZE {
+        return Err(ImageError::TooLarge { width, height });
+    }
+    Ok((width, height))
 }
 
 /// A picture as it is in a file.

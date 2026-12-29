@@ -33,7 +33,12 @@ pub(super) fn decode(path: &Path, bytes: &[u8]) -> Result<(Sprite, Vec<&'static 
         let loaded = decode_aseprite(bytes).map_err(|e| e.to_string())?;
         return Ok((loaded.sprite, loaded.unsupported));
     }
-    let (_, Loaded { sprite, unsupported }) = decode_image(bytes, extension(path)).map_err(|e| e.to_string())?;
+    let (found, Loaded { sprite, mut unsupported }) =
+        decode_image(bytes, extension(path)).map_err(|e| e.to_string())?;
+    // The name would allow to save over it in another format.
+    if !found.can_write() && format(path).is_none_or(ImageFormat::can_write) {
+        unsupported.push("a format that is not the one in its name");
+    }
     Ok((sprite, unsupported))
 }
 
@@ -74,7 +79,7 @@ mod tests {
     fn only_some_files_can_be_saved_over() {
         let mut doc = Document::new(4, 4);
         let fit = |doc: &Document| {
-            let names = ["a.png", "a.aseprite", "a"];
+            let names = ["a.png", "a.gif", "a.aseprite", "a"];
             names.into_iter().filter(|name| fits(doc.sprite(), Path::new(name))).collect::<Vec<_>>()
         };
         assert_eq!(fit(&doc), ["a.png", "a.aseprite", "a"]);
@@ -82,7 +87,7 @@ mod tests {
         doc.add_layer();
         assert_eq!(fit(&doc), ["a.aseprite", "a"]);
         assert_eq!(formats_for(doc.sprite()).count(), 0);
-        assert!(encode(doc.sprite(), Path::new("a.png")).is_err());
-        assert!(is_sprite(Path::new("x/hero.PNG")) && !is_sprite(Path::new("notes.txt")));
+        assert!(encode(doc.sprite(), Path::new("a.gif")).is_err());
+        assert!(is_sprite(Path::new("x/walk.GIF")) && !is_sprite(Path::new("notes.txt")));
     }
 }
