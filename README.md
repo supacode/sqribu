@@ -130,7 +130,10 @@ Reloading is an undo step, so nothing that was drawn is lost.
   Normal Layer" does the opposite.
 - **Tilesets**: "Tileset Properties…" has the name of the tileset and the number of its
   first tile. A tileset can also reuse its tiles flipped, so that drawing and converting
-  add none that are only the mirror image of another one.
+  add none that are only the mirror image of another one. Several layers can share a
+  tileset. "Duplicate Tileset for This Layer" gives one of them its own. "Tilesets…" in the
+  Sprite menu lists all of them, to change, copy and delete. When a tileset is deleted, its
+  layers become normal ones that look the same.
 - **Tiles** in the Tileset section are selected like the colors of the palette: by dragging
   over them, or with Cmd or Shift when clicking. Cmd X, C and V work with them, also between
   tilesets and sprites, and Delete removes them. A picture from elsewhere is cut into tiles.

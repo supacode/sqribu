@@ -181,6 +181,7 @@ impl App {
         self.item(menu, if indexed { Command::ConvertToRgb } else { Command::ConvertToIndexed });
         self.check_item(menu, self.project.doc.sprite().has_layer_ids(), Command::ToggleLayerIds);
         menu.separator();
+        self.item(menu, Command::Tilesets);
         self.item(menu, Command::SpriteProperties);
     }
 

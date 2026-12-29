@@ -1,11 +1,14 @@
 //! What there is to do with whole tilesets, and how drawing changes them.
 
-use eframe::egui::{DragValue, TextEdit, Ui, vec2};
+use eframe::egui::{Button, DragValue, Label, RichText, ScrollArea, TextEdit, Ui, vec2};
 use egui_phosphor::regular as icon;
 use sprite_core::{TileFlips, TilesetMode, TilesetProperties};
 
 use super::{App, Command, Dialog, dialog_buttons, enter_pressed, menu::Menu, theme};
 use crate::widgets::{check_box, icon_button};
+
+/// How tall the list of tilesets gets before it scrolls.
+const LIST_HEIGHT: f32 = 360.0;
 
 pub(super) struct TilesetDialog {
     tileset: usize,
@@ -56,14 +59,95 @@ impl App {
         self.add_selected_tiles_menu(menu);
         self.item(menu, Command::TilesetProperties);
         self.item(menu, Command::ExportTileset);
+        menu.separator();
+        self.item(menu, Command::DuplicateTileset);
+        self.item(menu, Command::DeleteTileset);
+        self.item(menu, Command::Tilesets);
     }
 
-    pub(super) fn edit_tileset(&mut self) {
-        if let Some(tileset) = self.project.doc.active_tileset() {
-            self.project.playback = None;
-            let properties = self.project.doc.sprite().tilesets()[tileset].properties();
-            self.dialog = Some(Dialog::Tileset(Box::new(TilesetDialog { tileset, properties })));
+    /// Does something with the tileset of the active layer.
+    pub(super) fn run_on_tileset(&mut self, command: Command) {
+        let doc = &mut self.project.doc;
+        let Some(tileset) = doc.active_tileset() else {
+            return;
+        };
+        match command {
+            Command::DuplicateTileset => doc.duplicate_tileset(tileset, Some(doc.active_layer())),
+            Command::DeleteTileset => self.delete_tileset(tileset),
+            _ => self.edit_tileset(tileset),
         }
+    }
+
+    fn delete_tileset(&mut self, tileset: usize) {
+        if let Err(error) = self.project.doc.remove_tileset(tileset) {
+            self.message(error.to_string());
+        }
+    }
+
+    fn edit_tileset(&mut self, tileset: usize) {
+        self.project.playback = None;
+        let properties = self.project.doc.sprite().tilesets()[tileset].properties();
+        self.dialog = Some(Dialog::Tileset(Box::new(TilesetDialog { tileset, properties })));
+    }
+
+    /// All there are, with the layers that use them.
+    pub(super) fn tilesets_dialog(&mut self, ui: &mut Ui) -> bool {
+        let enter = enter_pressed(ui.ctx());
+        ui.heading("Tilesets");
+        ui.add_space(8.0);
+        let mut wanted = None;
+        let list = ScrollArea::vertical().auto_shrink([false, true]).max_height(LIST_HEIGHT);
+        list.show(ui, |ui| {
+            let doc = &self.project.doc;
+            let sprite = doc.sprite();
+            for (index, set) in sprite.tilesets().iter().enumerate() {
+                let layers = doc.layers_with(index);
+                let names: Vec<&str> = layers.iter().map(|layer| sprite.layers()[*layer].name.as_str()).collect();
+                let used = if names.is_empty() { "Not used".to_owned() } else { format!("For {}", names.join(", ")) };
+                let count = match set.tiles().len() - 1 {
+                    1 => "1 tile".to_owned(),
+                    count => format!("{count} tiles"),
+                };
+                let facts = format!("{} × {} px, {count}", set.tile_width(), set.tile_height());
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    let width = ui.available_width() - 3.0 * 32.0;
+                    ui.vertical(|ui| {
+                        ui.set_width(width);
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        ui.add(Label::new(&set.name).truncate());
+                        for text in [facts, used] {
+                            ui.add(Label::new(RichText::new(text).color(theme::colors().muted)).truncate());
+                        }
+                    });
+                    let name = &set.name;
+                    let free = doc.can_remove_tileset(index);
+                    for (icon, label, enabled) in [
+                        (icon::SLIDERS_HORIZONTAL, format!("Properties of {name}"), true),
+                        (icon::COPY_SIMPLE, format!("Duplicate {name}"), true),
+                        (icon::TRASH, format!("Delete {name}"), free),
+                    ] {
+                        let hint = match (icon == icon::TRASH, free) {
+                            (true, true) if !layers.is_empty() => "Its layers become normal ones that look the same",
+                            (true, false) => "A layer with it is locked",
+                            _ => "",
+                        };
+                        if icon_button(ui, icon, &label, hint, enabled).clicked() {
+                            wanted = Some((index, icon));
+                        }
+                    }
+                });
+                ui.add_space(8.0);
+            }
+        });
+        match wanted {
+            Some((index, icon::TRASH)) => self.delete_tileset(index),
+            Some((index, icon::COPY_SIMPLE)) => self.project.doc.duplicate_tileset(index, None),
+            Some((index, _)) => self.edit_tileset(index),
+            None => {}
+        }
+        ui.add_space(4.0);
+        ui.add_sized(vec2(ui.available_width(), 34.0), Button::new("Done")).clicked() || enter
     }
 
     pub(super) fn tileset_dialog(&mut self, ui: &mut Ui, dialog: &mut TilesetDialog) -> bool {

@@ -2281,7 +2281,7 @@ mod tests {
                     continue;
                 }
             }
-            match random(65) {
+            match random(66) {
                 // More of them would only take longer.
                 6 | 7 | 48..=52 if doc.sprite().frames.len() > 16 => doc.remove_frame(),
                 0 => doc.add_layer(),
@@ -2425,6 +2425,14 @@ mod tests {
                     doc.add_tilemap_with(None, NewTileset { tile_width, tile_height, flips });
                 }
                 18 => doc.add_tilemap(Some(0), 2, 2),
+                65 if !doc.sprite().tilesets.is_empty() => {
+                    let tileset = random(doc.sprite().tilesets.len());
+                    if random(2) == 0 {
+                        doc.duplicate_tileset(tileset, Some(doc.active_layer()));
+                    } else {
+                        doc.remove_tileset(tileset).unwrap();
+                    }
+                }
                 19 => doc.set_layer_blend(layer, BlendMode::ALL[random(19)]),
                 20 => {
                     if let Some(tileset) = doc.active_tileset() {

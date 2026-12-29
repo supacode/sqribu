@@ -264,6 +264,10 @@ pub(super) enum Command {
     /// What drawing pixels does to the tiles.
     TilesetMode(TilesetMode),
     TilesetProperties,
+    DuplicateTileset,
+    DeleteTileset,
+    /// All of them, whether they are used or not.
+    Tilesets,
 
     ZoomIn,
     ZoomOut,
@@ -874,6 +878,9 @@ impl Command {
             Self::SelectTiles { used: false } => "Select Unused Tiles",
             Self::TilesetMode(mode) => tilesets::mode_name(mode),
             Self::TilesetProperties => "Tileset Properties…",
+            Self::DuplicateTileset => "Duplicate Tileset for This Layer",
+            Self::DeleteTileset => "Delete Tileset",
+            Self::Tilesets => "Tilesets…",
             Self::ZoomIn => "Zoom In",
             Self::ZoomOut => "Zoom Out",
             Self::Fit => "Fit to Window",
@@ -1078,13 +1085,16 @@ impl Command {
             Self::SwapTileAxes => icon::SWAP,
             Self::TilesetMode(mode) => tilesets::mode_icon(mode),
             Self::TilesetProperties => icon::SLIDERS_HORIZONTAL,
+            Self::DuplicateTileset => icon::COPY_SIMPLE,
+            Self::Tilesets => icon::GRID_FOUR,
             Self::DeletePaletteColor(_)
             | Self::DeleteColors
             | Self::DeleteLayer
             | Self::DeleteFrame
             | Self::DeleteTag(_)
             | Self::DeleteSlice
-            | Self::DeleteTiles => icon::TRASH,
+            | Self::DeleteTiles
+            | Self::DeleteTileset => icon::TRASH,
             Self::ZoomIn => icon::MAGNIFYING_GLASS_PLUS,
             Self::ZoomOut => icon::MAGNIFYING_GLASS_MINUS,
             Self::Fit => icon::CORNERS_OUT,
@@ -1401,6 +1411,9 @@ impl App {
             Command::PasteTiles => self.has_room_for_tiles(),
             Command::SelectTiles { .. } => doc.active_tileset().is_some_and(|i| sprite.tilesets()[i].tiles().len() > 1),
             Command::TilesetMode(_) | Command::TilesetProperties => doc.active_tileset().is_some(),
+            Command::DuplicateTileset => doc.active_tileset().is_some() && !sprite.is_locked(doc.active_layer()),
+            Command::DeleteTileset => doc.active_tileset().is_some_and(|tileset| doc.can_remove_tileset(tileset)),
+            Command::Tilesets => !sprite.tilesets().is_empty(),
             Command::SwapTileAxes => {
                 let square = doc.active_tileset().is_some_and(|i| {
                     let tileset = &sprite.tilesets()[i];

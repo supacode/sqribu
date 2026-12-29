@@ -1676,6 +1676,36 @@ fn tiles_on_the_clipboard() {
 }
 
 #[test]
+fn duplicating_and_deleting_tilesets() {
+    let mut harness = harness();
+    let colors = tiles_to_arrange(&mut harness, 3);
+    let picture = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().flatten(0);
+    let shown = picture(&harness);
+    let used = |harness: &Harness<'_, Option<App>>| -> Vec<Option<usize>> {
+        app(harness).document().sprite().layers().iter().map(|layer| layer.tileset()).collect()
+    };
+    press(&mut harness, Modifiers::COMMAND, Key::J);
+    assert_eq!(used(&harness), [None, Some(0), Some(0)]);
+    click(&mut harness, "Tileset menu");
+    entry(&mut harness, "Duplicate Tileset");
+    assert_eq!(used(&harness), [None, Some(0), Some(1)]);
+    harness.get_by_label("Tileset 1 copy");
+
+    menu(&mut harness, "Sprite", "Tilesets…");
+    harness.get_by_label("For Tilemap 1");
+    click(&mut harness, "Duplicate Tileset 1");
+    harness.get_by_label("Not used");
+    click(&mut harness, "Delete Tileset 1");
+    click(&mut harness, "Done");
+    assert_eq!((used(&harness), picture(&harness)), (vec![None, None, Some(0)], shown.clone()));
+    click(&mut harness, "Tileset menu");
+    entry(&mut harness, "Delete Tileset");
+    assert_eq!((used(&harness), picture(&harness)), (vec![None; 3], shown));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(tile_colors(&harness), colors);
+}
+
+#[test]
 fn exporting_a_tileset() {
     let folder = Folder::new("tileset");
     let mut harness = harness();
