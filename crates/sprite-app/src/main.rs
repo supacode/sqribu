@@ -4,7 +4,7 @@
 use std::{io, path::PathBuf, process::ExitCode};
 
 use eframe::egui;
-use sprite_app::{App, cli};
+use sprite_app::{App, SMALLEST, cli};
 use sprite_core::brand::{APP_NAME, APP_SLUG};
 
 fn main() -> ExitCode {
@@ -46,7 +46,7 @@ fn show_window(files: Vec<PathBuf>) -> eframe::Result {
     let mut viewport = egui::ViewportBuilder::default()
         .with_app_id(APP_SLUG)
         .with_inner_size([1240.0, 800.0])
-        .with_min_inner_size([860.0, 640.0]);
+        .with_min_inner_size(SMALLEST);
     if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")) {
         viewport = viewport.with_icon(icon);
     }
