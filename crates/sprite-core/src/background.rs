@@ -149,7 +149,7 @@ impl Document {
             return;
         }
         let color = self.background;
-        self.edit(None, |state| {
+        self.named("Make Background").edit(None, |state| {
             let sprite = &mut state.sprite;
             let mut background = sprite.layers.remove(layer);
             let tileset = background.tileset();
@@ -177,7 +177,7 @@ impl Document {
         if !self.sprite().has_background() || self.sprite().is_locked(0) {
             return;
         }
-        self.edit(None, |state| {
+        self.named("Layer from Background").edit(None, |state| {
             let layers = &state.sprite.layers;
             let name = unused_name("Layer", 1, |name| layers.iter().any(|layer| layer.name == name));
             let layer = &mut state.sprite.layers[0];

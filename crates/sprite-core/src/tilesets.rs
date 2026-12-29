@@ -50,7 +50,7 @@ impl Document {
         let layer = layer.filter(|layer| sprite.layers[*layer].tileset() == Some(tileset) && !sprite.is_locked(*layer));
         let mut copy = sprite.tilesets[tileset].clone();
         copy.name = copy_name(&copy.name, |name| sprite.tilesets.iter().any(|set| set.name == name));
-        self.edit(None, |state| {
+        self.named("Duplicate Tileset").edit(None, |state| {
             let sprite = &mut state.sprite;
             if let Some(layer) = layer {
                 sprite.layers[layer].kind = LayerKind::Tilemap { tileset: sprite.tilesets.len() };
@@ -75,13 +75,13 @@ impl Document {
             sprite.convert_layer(layer, None)?;
         }
         sprite.drop_tilesets(vec![tileset]);
-        self.edit(None, |state| state.sprite = sprite);
+        self.named("Delete Tileset").edit(None, |state| state.sprite = sprite);
         Ok(())
     }
 
     pub fn set_tileset_properties(&mut self, tileset: usize, new: TilesetProperties) {
         if self.sprite().tilesets()[tileset].properties() != new {
-            self.edit(None, |state| {
+            self.named("Tileset Properties").edit(None, |state| {
                 let set = &mut state.sprite.tilesets[tileset];
                 let TilesetProperties { name, first_number, flips, user_data } = new;
                 (set.name, set.base_index, set.flips, set.user_data) = (name, first_number, flips, user_data);

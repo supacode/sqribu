@@ -59,7 +59,7 @@ impl Document {
     pub fn set_layer_ids(&mut self, on: bool) {
         if self.sprite().layer_ids != on {
             // New ones are made for all layers without one.
-            self.edit(None, |state| {
+            self.named("Layer IDs").edit(None, |state| {
                 state.sprite.layer_ids = on;
                 state.sprite.layers.iter_mut().for_each(|layer| layer.id = None);
             });

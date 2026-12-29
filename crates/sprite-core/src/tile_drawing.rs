@@ -266,7 +266,9 @@ impl Document {
             return false;
         };
         if base.is_none() {
+            let name = self.name.take();
             self.commit();
+            self.name = name;
             self.tile_base = TileBase::of(&self.state, self.tileset_mode).map(Arc::new);
         }
         self.edit(Some(Merge::Tiles), |state| state.put_into_tile(&spot, after));

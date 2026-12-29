@@ -198,7 +198,7 @@ impl Document {
     /// Puts a layer where the topmost of some others is, instead of them.
     fn replace_layers(&mut self, gone: &[bool], place: usize, layer: Layer) {
         let below = gone[..place].iter().filter(|gone| !**gone).count();
-        self.edit(None, |state| {
+        self.or_named("Merge Layers").edit(None, |state| {
             state.sprite.drop_layers(gone);
             state.sprite.layers.insert(below, layer);
             state.layer = below;
@@ -340,7 +340,7 @@ impl Document {
             }
             changed.push((*layer, cels));
         }
-        self.edit(None, |state| {
+        self.or_named("Selection to New Layer").edit(None, |state| {
             for (layer, cels) in changed {
                 state.sprite.layers[layer].cels = cels;
             }

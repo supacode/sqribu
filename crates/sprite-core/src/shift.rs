@@ -129,7 +129,7 @@ impl Document {
             self.cancel_shift();
             return by;
         }
-        self.edit(Some(Merge::Shift), |state| {
+        self.or_named("Move").edit(Some(Merge::Shift), |state| {
             for cel in &shift.cels {
                 let cels = &mut state.sprite.layers[cel.layer].cels;
                 if let Some(area) = cel.area {

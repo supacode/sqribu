@@ -235,7 +235,7 @@ impl Document {
         (1..sprite.frames.len()).for_each(|frame| layer.cels.link(frame, 0));
         layer.cels.set_area(0, area);
         let place = usize::from(sprite.has_background());
-        self.edit(None, |state| {
+        self.named("New Reference").edit(None, |state| {
             state.sprite.layers.insert(place, layer);
             state.layer = place;
         });
@@ -253,7 +253,7 @@ impl Document {
     /// are one undo step until the next commit.
     pub fn set_reference_area(&mut self, area: Area) {
         if self.reference_area().is_some_and(|before| before != area) {
-            self.edit(Some(Merge::Reference), |state| {
+            self.named("Move Reference").edit(Some(Merge::Reference), |state| {
                 state.sprite.layers[state.layer].cels.set_area(state.frame, area);
             });
         }

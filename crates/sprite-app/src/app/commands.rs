@@ -298,6 +298,8 @@ pub(super) enum Command {
     ToggleTileNumbers,
     SelectionAsGrid,
     ToggleSection(Section),
+    /// Undoes or redoes until so many steps are left.
+    GoToStep(usize),
     ResetLayout,
     ToggleLightMode,
     Shortcuts,
@@ -908,6 +910,7 @@ impl Command {
             Self::ToggleSlices => "Slices with Every Tool",
             Self::ToggleTileNumbers => "Tile Numbers",
             Self::SelectionAsGrid => "Use Selection as Grid",
+            Self::GoToStep(_) => "Go to Step",
             Self::ToggleSection(section) => section.title(),
             Self::ResetLayout => "Reset Layout",
             Self::ToggleLightMode => "Light Mode",
@@ -1123,6 +1126,7 @@ impl Command {
             Self::ToggleSlices => icon::BOUNDING_BOX,
             Self::ToggleTileNumbers => icon::HASH,
             Self::SelectionAsGrid => icon::SELECTION,
+            Self::GoToStep(_) => icon::CLOCK_COUNTER_CLOCKWISE,
             Self::ToggleSection(section) => section.icon(),
             Self::ResetLayout => icon::LAYOUT,
             Self::ToggleLightMode => icon::SUN,
@@ -1331,6 +1335,7 @@ impl App {
             }
             Command::Redo => doc.can_redo(),
             Command::Copy | Command::Cut if self.as_part_command(command) != command => true,
+            Command::GoToStep(step) => step <= doc.step_count(),
             Command::Copy => doc.has_artwork(),
             Command::Cut => doc.can_draw() && doc.has_artwork(),
             Command::Clear => doc.can_clear(),

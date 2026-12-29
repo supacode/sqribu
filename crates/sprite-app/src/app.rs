@@ -22,6 +22,7 @@ mod freehand;
 mod gradient;
 mod grid;
 mod handles;
+mod history;
 mod images;
 mod import;
 mod inks;
@@ -880,6 +881,7 @@ impl App {
         self.project.doc.set_chosen_cels(self.selected_cels());
         self.project.doc.set_opaque(self.selection_settings.opaque());
         self.project.doc.set_tileset_mode(self.tileset_mode);
+        self.settle_step_name();
 
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
             // Asking about unsaved changes may lead to closing after all.
@@ -1038,10 +1040,11 @@ impl App {
     }
 
     fn undo_buttons(&self, ui: &mut egui::Ui, command: &mut Option<Command>) {
-        for value in [Command::Undo, Command::Redo] {
+        for value in [Command::Undo, Command::Redo, Command::ToggleSection(Section::History)] {
             let hint = self.hint(ui.ctx(), value);
             let enabled = self.can_run(value);
-            if icon_button(ui, value.icon(), value.label(), &hint, enabled).clicked() {
+            let label = if matches!(value, Command::ToggleSection(_)) { "Undo history" } else { value.label() };
+            if icon_button(ui, value.icon(), label, &hint, enabled).clicked() {
                 *command = Some(value);
             }
         }
@@ -1873,6 +1876,7 @@ impl App {
         let cell = self.cell_at(pos);
         self.dip_ink(secondary);
         self.start_steady(pos);
+        self.name_steps_after_drag();
         if button == PointerButton::Middle || space {
             self.drag = Some(Drag::Pan);
         } else if self.brushes.taking {
@@ -1949,6 +1953,7 @@ impl App {
                 self.project.doc.commit();
             }
         }
+        self.name_steps_after_drag();
     }
 
     /// Takes the colour, or tile, at a position on the sprite.
@@ -1991,6 +1996,7 @@ impl App {
             self.end_drag();
             self.rename = None;
         }
+        self.name_steps_after(command);
         let center = self.canvas_rect.center();
         let layer = self.project.doc.active_layer();
         let layers = self.selected_layers();
@@ -2027,6 +2033,7 @@ impl App {
             Command::Undo if self.project.corners.is_some() => self.remove_corner(),
             Command::Undo => self.project.doc.undo(),
             Command::Redo => self.project.doc.redo(),
+            Command::GoToStep(step) => self.project.doc.go_to_step(step),
             Command::Cut => self.cut(),
             Command::Copy => self.copy(),
             Command::CopyMerged => self.copy_merged(),

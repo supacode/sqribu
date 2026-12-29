@@ -91,7 +91,7 @@ impl Document {
             return;
         }
         let within = self.sprite().with_contents(&tops);
-        self.edit(None, |state| {
+        self.named("Group Layers").edit(None, |state| {
             let sprite = &mut state.sprite;
             let level = sprite.layers[topmost].level;
             let group = new_layer(sprite, LayerKind::Group, "Group", level);
@@ -125,7 +125,7 @@ impl Document {
             return Vec::new();
         }
         let mut copies = Vec::new();
-        self.edit(None, |state| {
+        self.named("Duplicate Layer").edit(None, |state| {
             let mut active = None;
             for original in tops {
                 // As far up as there are copies below.
@@ -164,7 +164,7 @@ impl Document {
         let gone = self.sprite().with_contents(layers);
         let first = gone.iter().position(|gone| *gone);
         if let Some(first) = first.filter(|_| gone.contains(&false)) {
-            self.edit(None, |state| {
+            self.named("Delete Layer").edit(None, |state| {
                 state.sprite.drop_layers(&gone);
                 state.layer = first.saturating_sub(1);
             });
@@ -203,7 +203,7 @@ impl Document {
         if tops.is_empty() || (stay && tops.iter().all(|top| sprite.layers[*top].level == level)) {
             return moved;
         }
-        self.edit(Some(Merge::LayerOrder), |state| {
+        self.named("Move Layer").edit(Some(Merge::LayerOrder), |state| {
             raise(&mut state.sprite, &tops, level);
             let (inside, mut others) = split(std::mem::take(&mut state.sprite.layers), &within);
             others.splice(to..to, inside);
@@ -222,6 +222,7 @@ impl Document {
 
     /// Changes something about each layer, unless it is that way already.
     pub(crate) fn change_layers(&mut self, layers: &[usize], merge: Option<Merge>, change: impl Fn(&mut Layer)) {
+        let name = self.name.take().unwrap_or("Layer Properties");
         let differs = |layer: &usize| {
             let old = &self.sprite().layers[*layer];
             let mut new = old.clone();
@@ -229,7 +230,7 @@ impl Document {
             new != *old
         };
         if layers.iter().any(differs) {
-            self.edit(merge, |state| {
+            self.named(name).edit(merge, |state| {
                 layers.iter().for_each(|layer| change(&mut state.sprite.layers[*layer]));
             });
         }
@@ -237,7 +238,7 @@ impl Document {
 
     /// Only their own switches, not those of the groups around them.
     pub fn set_layers_visible(&mut self, layers: &[usize], visible: bool) {
-        self.change_layers(layers, None, |layer| layer.visible = visible);
+        self.named("Show or Hide Layer").change_layers(layers, None, |layer| layer.visible = visible);
     }
 
     pub fn toggle_layer_visible(&mut self, layer: usize) {
@@ -245,7 +246,7 @@ impl Document {
     }
 
     pub fn set_layers_locked(&mut self, layers: &[usize], locked: bool) {
-        self.change_layers(layers, None, |layer| layer.locked = locked);
+        self.named("Lock or Unlock Layer").change_layers(layers, None, |layer| layer.locked = locked);
     }
 
     pub fn toggle_layer_locked(&mut self, layer: usize) {
@@ -254,7 +255,7 @@ impl Document {
 
     /// Whether new frames get links to what a layer has, instead of copies.
     pub fn set_layers_continuous(&mut self, layers: &[usize], continuous: bool) {
-        self.change_layers(layers, None, |layer| layer.continuous = continuous && !layer.is_group());
+        self.named("Continuous Layer").change_layers(layers, None, |layer| layer.continuous = continuous && !layer.is_group());
     }
 
     pub fn toggle_layer_continuous(&mut self, layer: usize) {
@@ -268,7 +269,7 @@ impl Document {
             // While dragging a slider, it is the same as before.
             let first = layers.first().copied().unwrap_or(first);
             let groups = layers.iter().any(|layer| self.sprite().layers[*layer].is_group());
-            self.edit(Some(Merge::Opacity(first)), |state| {
+            self.named("Layer Opacity").edit(Some(Merge::Opacity(first)), |state| {
                 layers.iter().for_each(|layer| state.sprite.layers[*layer].opacity = opacity);
                 state.sprite.blend_groups |= groups;
             });
@@ -283,7 +284,7 @@ impl Document {
         let layers = &self.sprite().without_background(layers);
         if layers.iter().any(|layer| self.sprite().layers[*layer].blend != blend) {
             let groups = layers.iter().any(|layer| self.sprite().layers[*layer].is_group());
-            self.edit(None, |state| {
+            self.named("Blend Mode").edit(None, |state| {
                 layers.iter().for_each(|layer| state.sprite.layers[*layer].blend = blend);
                 state.sprite.blend_groups |= groups;
             });
@@ -328,7 +329,7 @@ impl Document {
             }
         };
         if shown != now {
-            self.edit(None, |state| {
+            self.named("Show Layers").edit(None, |state| {
                 for (layer, shown) in state.sprite.layers.iter_mut().zip(shown) {
                     layer.visible = shown;
                 }
