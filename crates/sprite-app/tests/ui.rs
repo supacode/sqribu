@@ -3845,6 +3845,41 @@ fn clicking_artwork_selects_its_layer() {
 }
 
 #[test]
+fn the_selected_layer_flashes() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 4), (6, 4));
+    press(&mut harness, Modifiers::SHIFT, Key::N);
+    stroke(&mut harness, (20, 20), (20, 20));
+    let spots = [at(&harness, 5, 4), at(&harness, 20, 20), at(&harness, 10, 10)];
+    let away = at(&harness, 30, 1);
+    harness.event(Event::PointerMoved(away));
+    harness.run();
+    let usual = colors_at(&mut harness, &spots);
+    let go = |harness: &mut Harness<'_, Option<App>>, key: Key| {
+        harness.key_press(key);
+        harness.run_steps(2);
+        colors_at(harness, &spots)
+    };
+    // Only if it is turned on.
+    assert_eq!(go(&mut harness, Key::ArrowDown), usual);
+    menu(&mut harness, "View", "Show on Canvas");
+    click(&mut harness, "Flash Selected Layer");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    harness.event(Event::PointerMoved(away));
+    harness.run();
+    let flashing = go(&mut harness, Key::ArrowUp);
+    assert!(flashing[1] != usual[1] && flashing[0] == usual[0] && flashing[2] == usual[2], "{flashing:?}");
+    let flashing = go(&mut harness, Key::ArrowDown);
+    assert!(flashing[0] != usual[0] && flashing[1] == usual[1], "{flashing:?}");
+    shot(&mut harness, "flash.png");
+    // Not for long, and not for the one that is selected already.
+    harness.run();
+    assert_eq!(colors_at(&mut harness, &spots), usual);
+    let flashing = go(&mut harness, Key::ArrowDown);
+    assert_eq!(flashing, usual);
+}
+
+#[test]
 fn the_stabilizer_pulls_strokes_behind_the_pointer() {
     let mut harness = harness();
     let last = |harness: &Harness<'_, Option<App>>| {

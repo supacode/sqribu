@@ -73,7 +73,7 @@ impl App {
         self.project.playback = None;
         let clicked = self.layer_to_select(pos, modifiers);
         if let Some(layer) = self.layer_to_move(pos, modifiers) {
-            self.project.doc.select_layer(layer);
+            self.go_to_layer(layer);
         }
         let from = self.project.canvas.pixel_at(pos, self.canvas_rect);
         let range = self.selected_cels();

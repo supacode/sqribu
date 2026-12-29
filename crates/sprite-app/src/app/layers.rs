@@ -166,7 +166,7 @@ impl App {
             rows.find(|row| *row < active)
         };
         if let Some(next) = next {
-            self.project.doc.select_layer(next);
+            self.go_to_layer(next);
         }
     }
 
@@ -326,7 +326,7 @@ impl App {
             }
         }
         if anywhere.secondary_clicked() && !selected {
-            self.project.doc.select_layer(index);
+            self.go_to_layer(index);
         }
         self.context_menu(&anywhere, Self::layer_menu);
         if !note.is_empty() && self.reorder.is_none() {

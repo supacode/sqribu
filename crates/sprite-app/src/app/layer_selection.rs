@@ -55,9 +55,18 @@ impl App {
         self.selected_layers().into_iter().any(|layer| on(&layers[layer]))
     }
 
+    /// Selects another layer, and points it out if that is wanted.
+    pub(super) fn go_to_layer(&mut self, layer: usize) {
+        let before = self.project.doc.active_layer();
+        self.project.doc.select_layer(layer);
+        if self.project.doc.active_layer() != before {
+            self.flash_layer();
+        }
+    }
+
     /// Selects layers, one of which becomes active.
     pub(super) fn select_layers(&mut self, mut layers: Vec<usize>, from: usize, active: usize) {
-        self.project.doc.select_layer(active);
+        self.go_to_layer(active);
         self.project.cels = None;
         self.project.frames = None;
         layers.sort_unstable();

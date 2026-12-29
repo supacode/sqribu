@@ -67,6 +67,7 @@ pub(super) struct Project {
     /// Until it is kept open.
     pub(super) preview: Option<Preview>,
     pub(super) canvas: Canvas,
+    pub(super) flash: Option<super::flash::Flash>,
     pub(super) cel_pictures: super::cel_pictures::CelPictures,
     pub(super) thumbnails: Thumbnails,
     /// The tile that gets placed on tilemaps.
@@ -120,6 +121,7 @@ impl Project {
             name,
             placeholder: false,
             preview: None,
+            flash: None,
             cel_pictures: Default::default(),
             thumbnails: Thumbnails::default(),
             tile: Tile::EMPTY,

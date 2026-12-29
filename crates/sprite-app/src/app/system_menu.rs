@@ -499,6 +499,7 @@ fn symbol(icon: &str) -> &'static str {
         icon::COPY_SIMPLE => "plus.square.on.square",
         icon::CARDS => "square.on.square",
         icon::FLASHLIGHT => "flashlight.on.fill",
+        icon::LIGHTNING => "bolt",
         icon::SQUARE_SPLIT_HORIZONTAL => "square.split.2x1",
         icon::SQUARE_SPLIT_VERTICAL => "square.split.1x2",
         icon::DOTS_THREE_OUTLINE => "rectangle.split.3x1",

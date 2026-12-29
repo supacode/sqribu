@@ -115,8 +115,8 @@ impl App {
     /// Selects everything from `from` to `to`, which becomes the active cel.
     fn select_cels(&mut self, from: (usize, usize), to: (usize, usize)) {
         self.project.playback = None;
-        self.project.doc.select_layer(to.0);
         self.project.doc.select_frame(to.1);
+        self.go_to_layer(to.0);
         let range = CelRange::between(from, to);
         self.project.cels = Some(CelSelection { range, from, to });
         self.project.layers = None;
@@ -296,7 +296,7 @@ impl App {
             .with_clip_rect(text.intersect(ui.clip_rect()))
             .text(text.left_center(), Align2::LEFT_CENTER, name, font, color);
         if anywhere.secondary_clicked() && !selected {
-            self.project.doc.select_layer(index);
+            self.go_to_layer(index);
         }
         self.context_menu(&anywhere, Self::layer_menu);
     }

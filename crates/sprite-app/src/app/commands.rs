@@ -271,6 +271,7 @@ pub(super) enum Command {
     ToggleSnap,
     /// Whether pixels are mixed when zoomed out.
     ToggleSmooth,
+    ToggleFlash,
     /// How it looks behind the sprite.
     Checkerboard,
     /// Whether there is a line around the artwork of the active cel.
@@ -870,6 +871,7 @@ impl Command {
             Self::TogglePixelGrid => "Show Pixel Grid",
             Self::ToggleSnap => "Snap to Grid",
             Self::ToggleSmooth => "Smooth When Zoomed Out",
+            Self::ToggleFlash => "Flash Selected Layer",
             Self::Checkerboard => "Checkerboard…",
             Self::ToggleArtworkEdges => "Edges of the Artwork",
             Self::ToggleSelectionEdges => "Edges of the Selection",
@@ -1078,6 +1080,7 @@ impl Command {
             Self::TogglePixelGrid => icon::GRID_NINE,
             Self::ToggleSnap => icon::MAGNET_STRAIGHT,
             Self::ToggleSmooth => icon::CIRCLE_HALF,
+            Self::ToggleFlash => icon::LIGHTNING,
             Self::Checkerboard => icon::CHECKERBOARD,
             Self::ToggleArtworkEdges => icon::RECTANGLE_DASHED,
             Self::ToggleSelectionEdges => icon::SELECTION,
