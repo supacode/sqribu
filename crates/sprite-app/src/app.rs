@@ -77,6 +77,7 @@ mod slices;
 mod spray;
 mod sprite_properties;
 mod stabilizer;
+mod start_page;
 mod status;
 mod swatches;
 mod symmetry;
@@ -231,6 +232,7 @@ const NEW_KEY: &str = "new sprite";
 const BACKUPS_KEY: &str = "backups";
 const UNDO_KEY: &str = "undo";
 const COLORS_KEY: &str = "color profiles";
+const START_PAGE_KEY: &str = "start page";
 const SHORTCUTS_KEY: &str = "shortcuts";
 const WHEEL_KEY: &str = "mouse wheel";
 const SCALE_KEY: &str = "interface size";
@@ -589,6 +591,7 @@ pub struct App {
     moves_without_asking: bool,
     recent: Recent,
     other_apps: open_with::OtherApps,
+    start_page: start_page::StartPage,
     layout: Layout,
     layouts: Layouts,
     moving: Option<Moving>,
@@ -758,6 +761,7 @@ impl App {
             moves_without_asking: false,
             recent: Recent::default(),
             other_apps: Default::default(),
+            start_page: Default::default(),
             layout: Layout::default(),
             layouts: Layouts::default(),
             moving: None,
@@ -953,6 +957,9 @@ impl App {
         }
         if let Some(settings) = eframe::get_value(storage, COLORS_KEY) {
             self.use_color_settings(settings);
+        }
+        if let Some(on) = eframe::get_value(storage, START_PAGE_KEY) {
+            self.start_page.on = on;
         }
         if let Some(changes) = eframe::get_value(storage, SHORTCUTS_KEY) {
             self.restore_shortcuts(changes);
@@ -1634,7 +1641,7 @@ impl App {
         });
         // Rounds the corners by covering them.
         let mut corners = egui::CornerRadius::same(theme::CARD_RADIUS);
-        if self.position == 0 && self.project.views.selected() == 0 {
+        if self.position == 0 && self.project.views.selected() == 0 && !self.shows_start_page() {
             corners.nw = 0;
         }
         let width = theme::GUTTER / 2.0;
@@ -1646,6 +1653,9 @@ impl App {
     }
 
     fn canvas_area(&mut self, ui: &mut egui::Ui, popup_open: bool) {
+        if self.shows_start_page() {
+            return self.start_page(ui);
+        }
         self.canvas_space = ui.available_rect_before_wrap();
         let rect = self.choose_view(ui, popup_open);
         self.canvas_rect = rect;
@@ -2939,7 +2949,11 @@ impl App {
 
     fn update_title(&mut self, ctx: &egui::Context) {
         let marker = if self.project.doc.is_modified() { "• " } else { "" };
-        let title = format!("{marker}{} — {APP_NAME}", self.project.file_name());
+        let title = if self.shows_start_page() {
+            APP_NAME.to_owned()
+        } else {
+            format!("{marker}{} — {APP_NAME}", self.project.file_name())
+        };
         if title != self.title {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.title = title;
@@ -2993,6 +3007,7 @@ impl eframe::App for App {
         eframe::set_value(storage, BACKUPS_KEY, &self.backups.settings);
         eframe::set_value(storage, UNDO_KEY, &self.undo_settings);
         eframe::set_value(storage, COLORS_KEY, &self.colors);
+        eframe::set_value(storage, START_PAGE_KEY, &self.start_page.on);
         eframe::set_value(storage, SHORTCUTS_KEY, self.changed_shortcuts());
         eframe::set_value(storage, SCALE_KEY, &self.scale);
         eframe::set_value(storage, FONT_KEY, &self.interface_font);

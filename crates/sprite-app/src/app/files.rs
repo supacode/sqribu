@@ -35,6 +35,7 @@ mod changes;
 mod choosing;
 mod colors;
 mod listing;
+mod pictures;
 mod thumbs;
 mod trash;
 pub(super) use colors::FolderColors;
@@ -87,6 +88,8 @@ pub(super) struct Files {
     listing: Option<Result<Listing, String>>,
     reading: Option<Reading>,
     thumbs: Thumbs,
+    /// The files on the start page.
+    looked: pictures::Looked,
     rename: Option<Rename>,
     /// Something just made, to be named as soon as it is in the list.
     made: Option<PathBuf>,
@@ -122,6 +125,7 @@ impl Default for Files {
             listing: None,
             reading: None,
             thumbs: Thumbs::default(),
+            looked: Default::default(),
             rename: None,
             made: None,
             in_front: true,
@@ -350,6 +354,7 @@ impl App {
             self.read_folder();
             self.looked_outside = None;
             self.other_apps.forget();
+            self.files.looked.forget();
         }
         self.files.in_front = in_front;
         self.files.thumbs.update(ctx);
@@ -904,11 +909,11 @@ impl App {
     }
 
     fn paint_thumb(&mut self, ui: &Ui, rect: Rect, item: &Item) {
-        let painter = ui.painter();
+        let (painter, side) = (ui.painter(), rect.width());
         match self.files.thumbs.get(ui.ctx(), item) {
             Some(Thumb::Picture(texture)) => {
                 let size = texture.resolution_vec2();
-                let size = size * (THUMB / size.max_elem());
+                let size = size * (side / size.max_elem());
                 let rect = Rect::from_center_size(rect.center(), size);
                 checker(painter, rect, 4.0);
                 let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
@@ -916,7 +921,7 @@ impl App {
             }
             Some(Thumb::Palette(colors)) => {
                 let across = (colors.len() as f32).sqrt().ceil().max(1.0);
-                let size = THUMB / across;
+                let size = side / across;
                 for (index, color) in colors.iter().enumerate() {
                     let index = index as f32;
                     let place = vec2(index % across, (index / across).floor());

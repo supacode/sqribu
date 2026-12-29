@@ -11273,6 +11273,93 @@ fn recent_files_and_folders_are_in_the_menu() {
 }
 
 #[test]
+fn a_start_page_is_there_while_nothing_is_open() {
+    let folder = art_folder("start-page");
+    let backups = Folder::new("start-page-backups");
+    left_backups(&backups);
+    let mut harness = harness();
+    // Without being asked for, there is a sprite to draw on.
+    assert!(!app(&harness).shows_start_page() && harness.query_by_label("Open File…").is_none());
+    harness.state_mut().as_mut().unwrap().use_start_page();
+    harness.run();
+    assert!(app(&harness).shows_start_page() && tabs(&harness).is_empty());
+    harness.get_by_label_contains("you open are listed here");
+    shot(&mut harness, "start-page-empty.png");
+    // It has no sprite to draw on.
+    harness.drag_at(eframe::egui::pos2(600.0, 480.0));
+    harness.drop_at(eframe::egui::pos2(640.0, 480.0));
+    harness.run();
+    assert!(app(&harness).shows_start_page());
+
+    click(&mut harness, "New Sprite…");
+    click(&mut harness, "Create");
+    assert!(!app(&harness).shows_start_page() && tabs(&harness).len() == 1);
+    press(&mut harness, Modifiers::COMMAND, Key::W);
+    assert!(app(&harness).shows_start_page());
+    // A second view needs the sprite, even if that is still empty.
+    menu(&mut harness, "View", "Show on Canvas");
+    click(&mut harness, "Duplicate View");
+    assert!(!app(&harness).shows_start_page() && tabs(&harness).len() == 2);
+    press(&mut harness, Modifiers::COMMAND, Key::W);
+    assert!(app(&harness).shows_start_page());
+    // What was closed can come back.
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::T);
+    assert!(!app(&harness).shows_start_page());
+    press(&mut harness, Modifiers::COMMAND, Key::W);
+
+    harness.state_mut().as_mut().unwrap().open_folder(folder.clone());
+    for file in ["hero.aseprite", "enemies/bat.aseprite"] {
+        harness.state_mut().as_mut().unwrap().open(folder.join(file));
+        harness.run();
+        press(&mut harness, Modifiers::COMMAND, Key::W);
+    }
+    menu(&mut harness, "File", "Close Folder");
+    shot(&mut harness, "start-page.png");
+    harness.get_by_role_and_label(Role::Button, "bat.aseprite").click();
+    harness.run();
+    assert_eq!(tabs(&harness), ["bat.aseprite"]);
+    press(&mut harness, Modifiers::COMMAND, Key::W);
+    let name = folder.file_name().unwrap().to_str().unwrap();
+    harness.get_by_role_and_label(Role::Button, name).click();
+    harness.run();
+    assert_eq!(app(&harness).folder(), Some(folder.as_path()));
+    menu(&mut harness, "File", "Close Folder");
+
+    // One that is gone says so and leaves the list.
+    std::fs::remove_file(folder.join("hero.aseprite")).unwrap();
+    harness.get_by_role_and_label(Role::Button, "hero.aseprite").click();
+    harness.run();
+    click(&mut harness, "OK");
+    assert!(harness.query_by_role_and_label(Role::Button, "hero.aseprite").is_none());
+
+    // Unsaved work that was put off.
+    assert!(harness.query_by_label("Recover Unsaved Work…").is_none());
+    harness.state_mut().as_mut().unwrap().use_backups(backups.0.clone());
+    harness.run();
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    shot(&mut harness, "start-page-recovery.png");
+    click(&mut harness, "Recover Unsaved Work…");
+    harness.get_by_label("Recover unsaved work?");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+
+    // It can be turned off, also for the next run.
+    menu(&mut harness, "File", "Settings…");
+    click(&mut harness, "Start page");
+    shot(&mut harness, "start-page-settings.png");
+    click(&mut harness, "Done");
+    assert!(!app(&harness).shows_start_page() && tabs(&harness).len() == 1);
+    let mut settings = Settings::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut settings);
+    let mut next = App::new(&harness.ctx);
+    next.restore(&settings);
+    next.use_start_page();
+    *harness.state_mut() = Some(next);
+    harness.run();
+    assert!(!app(&harness).shows_start_page());
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn files_can_be_opened_with_other_programs() {
     // Tests have none, and nothing to start them with.
     let folder = art_folder("open-with");

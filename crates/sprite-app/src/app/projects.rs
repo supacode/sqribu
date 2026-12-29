@@ -635,7 +635,8 @@ impl App {
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     let mut rects = Vec::new();
-                    for index in 0..self.project_count() {
+                    let count = if self.shows_start_page() { 0 } else { self.project_count() };
+                    for index in 0..count {
                         // The views of a sprite stay together.
                         let views = 0..self.project_at(index).views.count();
                         let tabs = views.map(|view| self.tab(ui, index, view, &mut action));
