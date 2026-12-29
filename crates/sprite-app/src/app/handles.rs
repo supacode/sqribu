@@ -8,7 +8,7 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 use sprite_core::{MAX_SIZE, Placement, Scaling};
 
-use super::{App, Drag, theme};
+use super::{App, Dialog, Drag, theme};
 use crate::widgets::toggle_button;
 
 const SIZE: f32 = 8.0;
@@ -193,7 +193,9 @@ impl App {
             }
             self.project.pivot_for = selection.cloned();
         }
-        let Some(placement) = self.handled_box() else {
+        // They are around the selection there is, not the one being tried.
+        let trying = matches!(self.dialog, Some(Dialog::ColorRange(_)));
+        let Some(placement) = self.handled_box().filter(|_| !trying) else {
             return;
         };
         if placement.angle != 0.0 {
