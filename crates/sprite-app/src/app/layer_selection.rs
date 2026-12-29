@@ -80,6 +80,12 @@ impl App {
     /// Selects layers by pressing and clicking on one of them in a list.
     pub(super) fn click_layer(&mut self, ui: &Ui, response: &Response, layer: usize) {
         let (pressed, modifiers) = ui.input(|i| (i.pointer.primary_pressed(), i.modifiers));
+        if modifiers.command && modifiers.alt {
+            if response.clicked() {
+                self.select_artwork(&[layer], modifiers.shift);
+            }
+            return;
+        }
         let selected = self.selected_layers();
         let extends = modifiers.shift || modifiers.command;
         if response.clicked() && !extends {

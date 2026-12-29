@@ -2,6 +2,7 @@ mod brushes;
 mod cels;
 mod color_range;
 mod commands;
+mod copies;
 mod corners;
 mod dimming;
 mod dock;
@@ -1938,6 +1939,7 @@ impl App {
                 self.dialog = Some(Dialog::ReshapeSelection(reshape));
             }
             Command::SelectColorRange => self.start_color_range(),
+            Command::SelectArtwork => self.select_artwork(&layers, false),
             Command::Nudge { x, y } => {
                 self.project.playback = None;
                 if self.tool == Tool::Move {
