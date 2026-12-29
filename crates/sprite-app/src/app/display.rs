@@ -5,7 +5,7 @@ use egui_phosphor::regular as icon;
 use serde::{Deserialize, Serialize};
 use sprite_core::{Area, Tile};
 
-use super::{App, Command, Dialog, Drag, brush_preview::BrushPreview, checkerboard::Board, cursor::Cursor, menu::Menu, theme};
+use super::{App, Command, Dialog, Drag, brush_preview::BrushPreview, checkerboard::Board, cursor::Cursor, menu::Menu, second_view::ViewSide, theme};
 
 /// The font size of the numbers on tiles.
 const NUMBER_SIZE: f32 = 11.0;
@@ -77,6 +77,10 @@ impl App {
         show.separator();
         self.check_item(&mut show, self.display.smooth, Command::ToggleSmooth);
         self.item(&mut show, Command::Checkerboard);
+        show.separator();
+        for side in [ViewSide::Beside, ViewSide::Below] {
+            self.check_item(&mut show, self.has_second_view(side), Command::ToggleSecondView(side));
+        }
         menu.submenu(icon::EYE, "Show on Canvas", show);
     }
 

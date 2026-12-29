@@ -252,6 +252,11 @@ often they are made, and turns them off.
 - **Full screen** and showing **only the canvas** are in View → Full Screen. The second hides
   all sections, bars and tools, and the shortcuts still work. Escape or Cmd F brings
   everything back.
+- **Second view**: View → Show on Canvas has two entries for a second view of the same
+  sprite, beside the first one or below it. Each has its own position and zoom, so you can
+  draw on a detail and see all of it. Everything works in both, and what you do in one shows in
+  the other. The blue line on top marks the one that the zoom buttons are about. Drag the
+  line between them, or double-click it for equal halves. Choose the entry again to close it.
 - **Only the preview**: F8 fills the window with the sprite and nothing else, or the screen
   together with full screen. Enter plays it, the arrow keys go through the frames, and it
   zooms and pans like the canvas. A click or Escape goes back.

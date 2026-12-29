@@ -39,7 +39,7 @@ impl App {
             return;
         }
         let painter = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::unique("drop hint")));
-        let rect = self.canvas_rect.shrink(4.0);
+        let rect = self.canvas_space.shrink(4.0);
         painter.rect_stroke(rect, theme::RADIUS, Stroke::new(2.0, theme::ACCENT), StrokeKind::Inside);
         let text = painter.layout_no_wrap("Drop to open".to_owned(), theme::semibold(13.0), theme::ON_ACCENT);
         let label = Align2::CENTER_CENTER.anchor_size(rect.center(), text.size());

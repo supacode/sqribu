@@ -98,7 +98,7 @@ impl App {
             self.dock.held = None;
         }
 
-        let area = self.canvas_rect;
+        let area = self.canvas_space;
         let in_row = GROUPS.len().div_ceil(self.dock_rows());
         let mut buttons = [Rect::NOTHING; GROUPS.len()];
         let dock = egui::Area::new(Id::unique("dock"))
@@ -181,7 +181,7 @@ impl App {
     /// All tools of a group, with the middle of the lower edge at a position.
     /// Returns what it covers.
     fn strip(&mut self, ui: &Ui, group: usize, at: Pos2, released: Option<Pos2>) -> Rect {
-        let area = self.canvas_rect;
+        let area = self.canvas_space;
         let half = dock_length(GROUPS[group].len()) / 2.0 + GAP;
         let x = at.x.min(area.right() - half).max(area.left() + half);
         let held = self.dock.held.is_some();
@@ -217,7 +217,7 @@ impl App {
     fn dock_rows(&self) -> usize {
         let fits = |rows: &usize| {
             let width = dock_length(GROUPS.len().div_ceil(*rows));
-            width <= self.canvas_rect.width() - 2.0 * GAP
+            width <= self.canvas_space.width() - 2.0 * GAP
         };
         (1..GROUPS.len()).find(fits).unwrap_or(GROUPS.len())
     }

@@ -96,7 +96,7 @@ impl App {
             bar.min[across] = track.center()[across] - BAR / 2.0;
             bar.max[across] = bar.min[across] + BAR;
 
-            let response = ui.interact(track, Id::unique(name), Sense::click_and_drag());
+            let response = ui.interact(track, Id::unique((name, self.is_in_second_view())), Sense::click_and_drag());
             response.widget_info(|| WidgetInfo::labeled(Role::ScrollBar, true, name));
             let all = along.all();
             let step = (all[1] - all[0] - (along.view[1] - along.view[0])) / (length - size).max(1.0);
