@@ -44,7 +44,7 @@ mod neighbors;
 pub(crate) mod numbered;
 mod onion;
 mod outside;
-mod palettes;
+pub(crate) mod palettes;
 mod picks;
 mod playback;
 mod projects;

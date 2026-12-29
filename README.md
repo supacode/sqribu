@@ -556,6 +556,15 @@ sprite --help                      # all options
   sprite -b --list-tags hero.aseprite foe.aseprite --trim --sheet-pack --sheet all.png --data all.json
   ```
 
+- **Changing**: `--scale` and `--shrink-to` resize all files that are open by then,
+  `--palette` gives the last one the palette in a file, and `--color-mode` converts them to
+  `rgb` or `indexed`, dithered as `--dithering-algorithm` and `--dithering-matrix` before it
+  say. `--crop` and `--trim` cut off what is saved, but do not change the open sprite.
+
+  ```sh
+  sprite -b hero.png --palette db32.gpl --dithering-algorithm ordered --color-mode indexed --save-as hero.aseprite
+  ```
+
 - Files that are there are replaced, but those that were opened only if you give exactly
   their name, or `--overwrite` before that.
 - The exit code is 0 if all went well, 1 if something failed and 2 for options that make no

@@ -1,14 +1,135 @@
 //! Options that change the open sprites.
 
-use sprite_core::{MAX_SIZE, Scaling};
+use std::path::Path;
 
-use super::{Failure, job::{Done, Job, Opened, failure}};
+use sprite_core::{ColorMode, Conversion, Dithering, MAX_INDEXED, MAX_SIZE, Scaling};
+
+use super::{Failure, job::{Done, Job, Opened, failure}, options::Flag, values::{choice, numbers}};
+use crate::app::palettes::read_palette;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Algorithm {
+    Closest,
+    Ordered,
+    Diffusion,
+}
+
+/// How to convert to a palette.
+#[derive(Clone, Copy)]
+pub(super) struct Colors {
+    pub(super) algorithm: Algorithm,
+    /// How wide the pattern is for ordered dithering.
+    pub(super) matrix: u32,
+}
+
+impl Default for Colors {
+    fn default() -> Self {
+        Self { algorithm: Algorithm::Closest, matrix: 8 }
+    }
+}
+
+impl Colors {
+    pub(super) fn algorithm(value: &str) -> Done<Algorithm> {
+        let names = [
+            ("none", Algorithm::Closest),
+            ("ordered", Algorithm::Ordered),
+            ("error-diffusion", Algorithm::Diffusion),
+        ];
+        choice(Flag::DitheringAlgorithm, value, &names)
+    }
+
+    pub(super) fn matrix(value: &str) -> Done<u32> {
+        choice(Flag::DitheringMatrix, value, &[("bayer2x2", 2), ("bayer4x4", 4), ("bayer8x8", 8)])
+    }
+
+    fn dithering(self) -> Dithering {
+        match self.algorithm {
+            Algorithm::Closest => Dithering::None,
+            Algorithm::Ordered => Dithering::Ordered(self.matrix),
+            Algorithm::Diffusion => Dithering::Diffusion(100),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Mode {
+    Rgb,
+    Grayscale,
+    Indexed,
+}
 
 impl Job<'_> {
     pub(super) fn scale(&mut self, value: &str) -> Done {
         let factor = value.parse::<f64>().ok().filter(|factor| *factor > 0.0 && factor.is_finite());
         let factor = factor.ok_or_else(|| Failure::Usage(format!("--scale needs a number above 0, not “{value}”.")))?;
         self.all("scale")?.iter_mut().try_for_each(|open| open.resize(factor))
+    }
+
+    /// Keeps the proportions. Those that are small enough stay as they are.
+    pub(super) fn shrink_to(&mut self, value: &str) -> Done {
+        let [width, height] = numbers::<u32, 2>(Flag::ShrinkTo, value)?;
+        if width.min(height) < 1 {
+            return Err(Failure::Usage("--shrink-to needs a width and height above 0.".into()));
+        }
+        for open in self.all("shrink-to")? {
+            let sprite = open.doc.sprite();
+            let factor = |most: u32, side: u32| f64::from(most) / f64::from(side);
+            let factor = factor(width, sprite.width()).min(factor(height, sprite.height()));
+            if factor < 1.0 {
+                open.resize(factor)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Entries keep their places, so pixels of indexed sprites get other colors.
+    pub(super) fn use_palette(&mut self, value: &str) -> Done {
+        let open = self.all("palette")?.last_mut().expect("there is an open file");
+        let mut colors = read_palette(Path::new(value)).map_err(|e| failure(format!("Could not open {value}: {e}")))?;
+        let count = colors.len();
+        colors.truncate(MAX_INDEXED);
+        if colors.is_empty() {
+            return Err(failure(format!("{value} has no colors.")));
+        }
+        if let ColorMode::Indexed { transparent } = open.doc.sprite().color_mode()
+            && colors.iter().all(|color| color[3] != 0)
+            && let Some(color) = colors.get_mut(usize::from(transparent))
+        {
+            // Entries after it would move up otherwise. No pixel uses this one.
+            color[3] = 0;
+        }
+        open.doc.set_palette(&colors, true);
+        open.has_palette = true;
+        if count > MAX_INDEXED {
+            self.note(&format!("{value} has {count} colors. The first {MAX_INDEXED} were used."));
+        }
+        Ok(())
+    }
+
+    pub(super) fn color_mode(&mut self, value: &str) -> Done {
+        let modes = [("rgb", Mode::Rgb), ("indexed", Mode::Indexed), ("grayscale", Mode::Grayscale)];
+        let mode = choice(Flag::ColorMode, value, &modes)?;
+        let dithering = self.settings.colors.dithering();
+        for open in self.all("color-mode")? {
+            match mode {
+                Mode::Rgb => open.doc.convert_to_rgb(),
+                Mode::Grayscale => {
+                    return Err(Failure::Usage("--color-mode grayscale is not supported. Use rgb or indexed.".into()));
+                }
+                Mode::Indexed if open.doc.sprite().color_mode() == ColorMode::Rgb => {
+                    // An image has only the palette that everything starts with.
+                    if !open.has_palette {
+                        open.doc.palette_from_artwork(MAX_INDEXED);
+                    }
+                    let how = Conversion { dithering, add_colors: false, ..Conversion::default() };
+                    open.doc.convert_to_indexed_with(&how);
+                    open.has_palette = true;
+                }
+                Mode::Indexed => {}
+            }
+        }
+        self.used_settings(|flag| matches!(flag, Flag::DitheringAlgorithm | Flag::DitheringMatrix));
+        Ok(())
     }
 }
 
@@ -20,11 +141,97 @@ impl Opened {
 
     fn resize(&mut self, factor: f64) -> Done {
         let sprite = self.doc.sprite();
-        let side = |side: u32| (f64::from(side) * factor).max(1.0);
+        // Not less than what it is meant to be because of the last digits.
+        let side = |side: u32| (f64::from(side) * factor + 1e-6).max(1.0);
         let (width, height) = (side(sprite.width()), side(sprite.height()));
-        if width.max(height) > f64::from(MAX_SIZE) {
+        if width.max(height) >= f64::from(MAX_SIZE + 1) {
             return Err(self.failed(&format!("Sprites can't be larger than {MAX_SIZE} × {MAX_SIZE} pixels.")));
         }
         self.doc.resize_sprite(width as u32, height as u32, Scaling::Nearest).map_err(|e| self.failed(&e))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::cli::{Next, testing::{BLUE, Folder, RED, walk}};
+    use sprite_core::{Color, Document};
+
+    const BLACK: Color = [0, 0, 0, 255];
+    const WHITE: Color = [255, 255, 255, 255];
+
+    #[test]
+    fn shrinking() {
+        let folder = Folder::new("shrinking");
+        folder.add_image("wide.png", (30, 10), RED);
+        folder.add_image("small.png", (5, 5), RED);
+        folder.batch("@wide.png @small.png --shrink-to 10,8 --save-as @out/{title}.png");
+        assert_eq!((folder.size("out/wide.png"), folder.size("out/small.png")), ((10, 3), (5, 5)));
+        // Rounding does not make it miss the size.
+        folder.add_image("odd.png", (49, 49), RED);
+        folder.batch("@odd.png --shrink-to 21,21 --save-as @out/odd.png");
+        assert_eq!(folder.size("out/odd.png"), (21, 21));
+    }
+
+    #[test]
+    fn palettes_and_color_modes() {
+        let folder = Folder::new("colors");
+        std::fs::write(folder.path("two.hex"), "000000\nffffff\n").unwrap();
+        folder.add_image("gray.png", (8, 8), [128, 128, 128, 255]);
+        let colors = |name: &str| {
+            let sprite = folder.read(name);
+            assert!(sprite.is_indexed());
+            let mut colors: Vec<Color> = sprite.flatten(0).pixels().to_vec();
+            colors.sort_unstable();
+            colors.dedup();
+            colors
+        };
+        // Without a palette, an image has the colors it needs.
+        folder.batch("@gray.png --color-mode indexed --save-as @a.aseprite");
+        assert_eq!(colors("a.aseprite"), [[128, 128, 128, 255]]);
+        folder.batch("@gray.png --palette @two.hex --color-mode=indexed --save-as @b.aseprite");
+        assert_eq!(colors("b.aseprite").len(), 1);
+        for dithering in ["ordered --dithering-matrix bayer4x4", "ordered", "error-diffusion"] {
+            folder.batch(&format!("@gray.png --palette @two.hex --dithering-algorithm {dithering} --color-mode indexed --save-as @c.aseprite"));
+            assert_eq!(colors("c.aseprite"), [BLACK, WHITE], "{dithering}");
+        }
+        folder.batch("@c.aseprite --color-mode rgb --save-as @d.aseprite");
+        assert!(!folder.read("d.aseprite").is_indexed());
+        assert!(!folder.batch("@c.aseprite --color-mode indexed --sheet @s.png").is_empty());
+    }
+
+    #[test]
+    fn another_palette_for_an_indexed_sprite() {
+        let folder = Folder::new("palette");
+        let mut doc = Document::new(2, 1);
+        doc.stamp(0, 0, 1, RED);
+        doc.commit();
+        doc.set_palette(&[RED], false);
+        doc.convert_to_indexed();
+        folder.add("a.aseprite", &doc);
+        let index = doc.sprite().palette().iter().position(|color| *color == RED).unwrap();
+        let lines: String = (0..=index).map(|i| if i == index { "0000ff\n" } else { "00ff00\n" }).collect();
+        std::fs::write(folder.path("other.hex"), lines).unwrap();
+        folder.batch("@a.aseprite --palette @other.hex --save-as @b.png");
+        assert_eq!(folder.read("b.png").flatten(0).get(0, 0), Some(BLUE));
+    }
+
+    #[test]
+    fn mistakes() {
+        let folder = Folder::new("color-mistakes");
+        folder.add("walk.aseprite", &walk());
+        for (options, code, error) in [
+            ("--color-mode grayscale", 2, "--color-mode grayscale is not supported."),
+            ("--color-mode cmyk", 2, "--color-mode can be rgb, indexed, grayscale, but not"),
+            ("--dithering-algorithm old", 2, "--dithering-algorithm can be none, ordered, error-diffusion, but not “old”."),
+            ("--dithering-matrix @a.png", 2, "--dithering-matrix can be"),
+            ("--shrink-to 5", 2, "--shrink-to needs 2 numbers"),
+            ("--shrink-to 0,5", 2, "--shrink-to needs a width and height above 0."),
+            ("--palette @none.gpl", 1, "Could not open @none.gpl: "),
+        ] {
+            let (next, _, err) = folder.run(&format!("-b @walk.aseprite {options}"));
+            assert!(next == Next::Exit(code) && err.contains(error), "{err}");
+        }
+        let (_, _, err) = folder.run("-b @walk.aseprite --color-mode indexed --dithering-algorithm ordered --save-as @a.gif");
+        assert!(err.contains("--dithering-algorithm changed nothing"), "{err}");
     }
 }

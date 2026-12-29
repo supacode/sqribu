@@ -7,9 +7,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use sprite_core::{Document, ImageSeries, Sprite};
+use sprite_core::{Bounds, Document, ImageSeries, Sprite, is_aseprite};
 
-use super::{Failure, options::{Argument, Flag}, sheets::SheetSettings};
+use super::{Failure, options::{Argument, Flag}, sheets::SheetSettings, changing::Colors};
 use crate::app::{images, numbered};
 
 pub(super) type Done<T = ()> = Result<T, Failure>;
@@ -25,6 +25,8 @@ pub(super) fn failure(text: impl Into<String>) -> Failure {
 pub(super) struct Opened {
     pub(super) path: PathBuf,
     pub(super) doc: Document,
+    /// Whether its palette was chosen, rather than just being there.
+    pub(super) has_palette: bool,
 }
 
 /// What the options so far say about the files and images that come next.
@@ -34,12 +36,14 @@ pub(super) struct Settings {
     pub(super) ignore_empty: bool,
     pub(super) one_frame: bool,
     pub(super) overwrite: bool,
+    pub(super) crop: Option<Bounds>,
     pub(super) trim: bool,
     pub(super) trim_sprite: bool,
     pub(super) trim_by_grid: bool,
     pub(super) split_layers: bool,
     pub(super) split_tags: bool,
     pub(super) export_tileset: bool,
+    pub(super) colors: Colors,
 }
 
 pub(super) struct Job<'a> {
@@ -53,7 +57,7 @@ pub(super) struct Job<'a> {
     pub(super) exporting: bool,
     pub(super) sheet: SheetSettings,
     /// Options that were not needed for anything yet.
-    waiting: Vec<&'static str>,
+    waiting: Vec<Flag>,
     verbose: bool,
 }
 
@@ -86,7 +90,8 @@ impl<'a> Job<'a> {
             }
         }
         self.finish_sheet()?;
-        for name in std::mem::take(&mut self.waiting) {
+        for flag in std::mem::take(&mut self.waiting) {
+            let name = flag.name();
             self.note(&format!("--{name} changed nothing, as it has to come before what it is for."));
         }
         Ok(())
@@ -98,6 +103,12 @@ impl<'a> Job<'a> {
             Flag::Help | Flag::Version | Flag::Batch | Flag::Verbose => return Ok(()),
             Flag::SaveAs => return self.save_as(value),
             Flag::Scale => return self.scale(value),
+            Flag::ShrinkTo => return self.shrink_to(value),
+            Flag::Palette => return self.use_palette(value),
+            Flag::ColorMode => return self.color_mode(value),
+            Flag::DitheringAlgorithm => settings.colors.algorithm = Colors::algorithm(value)?,
+            Flag::DitheringMatrix => settings.colors.matrix = Colors::matrix(value)?,
+            Flag::Crop => settings.crop = Some(super::saving::cropped_to(value)?),
             Flag::FilenameFormat => settings.pattern = Some(value.to_owned()),
             Flag::SplitLayers => settings.split_layers = true,
             Flag::SplitTags => settings.split_tags = true,
@@ -116,8 +127,9 @@ impl<'a> Job<'a> {
         }
         // Sheets look at the others when everything is done.
         let is_before_files = matches!(flag, Flag::SplitLayers | Flag::SplitTags | Flag::ExportTileset | Flag::OneFrame);
-        if is_before_files || !self.exporting {
-            self.waiting.push(flag.name());
+        let not_for_sheets = matches!(flag, Flag::Crop | Flag::DitheringAlgorithm | Flag::DitheringMatrix);
+        if is_before_files || not_for_sheets || !self.exporting {
+            self.waiting.push(flag);
         }
         Ok(())
     }
@@ -137,9 +149,9 @@ impl<'a> Job<'a> {
         }
     }
 
-    /// The options so far had something to do.
-    pub(super) fn used_settings(&mut self) {
-        self.waiting.clear();
+    /// These options had something to do.
+    pub(super) fn used_settings(&mut self, used: impl Fn(Flag) -> bool) {
+        self.waiting.retain(|flag| !used(*flag));
     }
 
     /// All open sprites, for an option that changes them.
@@ -156,7 +168,7 @@ impl<'a> Job<'a> {
             return Ok(());
         }
         let failed = |path: &Path, error: String| failure(format!("Could not open {}: {error}", path.display()));
-        let mut sprite = None;
+        let (mut sprite, mut has_palette) = (None, false);
         if !self.settings.one_frame {
             sprite = self.read_series(path)?;
         }
@@ -170,13 +182,14 @@ impl<'a> Job<'a> {
                     self.note(&format!("{} has something that can't be kept: {missing}.", path.display()));
                 }
                 self.sources.extend(real(path));
+                has_palette = is_aseprite(&bytes) || sprite.is_indexed();
                 sprite
             }
         };
         let sprite = if self.settings.one_frame { sprite.with_frames(&[0]) } else { sprite };
         let (width, height, frames) = (sprite.width(), sprite.height(), sprite.frames().len());
         self.say(&format!("Opened {}: {width} × {height}, frames: {frames}", path.display()));
-        self.opened.push(Opened { path: path.to_owned(), doc: Document::from_sprite(sprite) });
+        self.opened.push(Opened { path: path.to_owned(), doc: Document::from_sprite(sprite), has_palette });
         if self.exporting {
             self.add_to_sheet();
         }

@@ -1,8 +1,14 @@
 //! Taking a part of an animation out of a sprite.
 
-use crate::{SliceKey, Sprite, Tag};
+use crate::{Bounds, Region, SliceKey, Sprite, Tag};
 
 impl Sprite {
+    /// The smallest bounds around all that can be seen, over all frames.
+    pub fn shown_content(&self) -> Option<Bounds> {
+        let frames = (0..self.frames.len()).filter_map(|frame| self.flatten(frame).painted_region());
+        frames.reduce(Region::union).map(Bounds::from)
+    }
+
     /// Only some frames, in any order and as often as they are given. Linked cels
     /// stay linked. If the frames follow each other here, tags are cut down to
     /// them, and otherwise dropped. There has to be at least one frame.
