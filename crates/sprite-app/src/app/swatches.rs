@@ -7,7 +7,7 @@ use egui_phosphor::regular as icon;
 use sprite_core::{Color, Rearranged, TRANSPARENT, colors_from_text, colors_to_text};
 
 use super::{App, Command, Ink, Section, menu::Menu, picks::{Grid, Picks}, theme};
-use crate::widgets::{hex_code, icon_button, swatch, toggle_button, trash_button};
+use crate::widgets::{hex_code, icon_button, labelled_swatch, toggle_button, trash_button};
 
 /// How large the swatches are. They always fill the width.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -126,9 +126,12 @@ impl App {
                     let selected = index.map_or(*color == current.color, |i| i == position);
                     let transparent = self.project.doc.sprite().is_transparent_index(position);
                     let color = if transparent { TRANSPARENT } else { *color };
-                    let response = swatch(ui, color, size, selected, Sense::click_and_drag());
+                    let label = match self.project.doc.sprite().color_names().get(position) {
+                        Some(name) => format!("{name}, {}", hex_code(color)),
+                        None => hex_code(color),
+                    };
+                    let response = labelled_swatch(ui, color, size, selected, Sense::click_and_drag(), &label);
                     let chosen = self.swatches.picks.selected.contains(&position);
-                    let label = hex_code(color);
                     response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected || chosen, &label));
                     if response.clicked() {
                         clicked = Some(position);
@@ -395,6 +398,7 @@ impl App {
         for by_hue in [false, true] {
             self.item(menu, Command::ColorGradient { by_hue });
         }
+        self.item(menu, Command::NameColor(None));
         menu.separator();
         let label = if count > 1 { format!("Delete {count} Colors") } else { "Delete Color".to_owned() };
         self.item_as(menu, &label, Command::DeleteColors);

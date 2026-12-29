@@ -349,6 +349,17 @@ pub fn primary_button_sized(ui: &mut Ui, label: &str, size: Vec2) -> Response {
 }
 
 pub fn swatch(ui: &mut Ui, color: Color, size: f32, selected: bool, sense: Sense) -> Response {
+    labelled_swatch(ui, color, size, selected, sense, &hex_code(color))
+}
+
+pub fn labelled_swatch(
+    ui: &mut Ui,
+    color: Color,
+    size: f32,
+    selected: bool,
+    sense: Sense,
+    label: &str,
+) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), sense);
     if color[3] == 0 {
         checker(ui.painter(), rect.shrink(1.0), size / 4.0);
@@ -365,9 +376,8 @@ pub fn swatch(ui: &mut Ui, color: Color, size: f32, selected: bool, sense: Sense
         ui.painter()
             .rect_stroke(rect, 4.0, ring, StrokeKind::Inside);
     }
-    let hex = hex_code(color);
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &hex));
-    response.on_hover_text(hex)
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label));
+    response.on_hover_text(label)
 }
 
 /// What a color is called.

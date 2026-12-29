@@ -115,7 +115,7 @@ fn start(ctx: Context) -> (Sender<Job>, Receiver<Done>) {
 
 fn make(path: &Path, kind: Kind) -> Option<Made> {
     if kind == Kind::Palette {
-        let mut colors = read_palette(path).ok()?;
+        let (mut colors, _) = read_palette(path).ok()?;
         colors.truncate(COLORS);
         return Some(Made::Palette(colors));
     }

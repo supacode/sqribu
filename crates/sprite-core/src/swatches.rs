@@ -64,6 +64,7 @@ impl Sprite {
                 self.map_own_pixels(|pixel| if pixel[3] == 0 { pixel } else { pixels[usize::from(pixel[0])] });
             }
         }
+        self.color_names = old.color_names.moved(|place| places.get(place).copied().flatten());
         self.former_colors = None;
         if old.former_colors.is_some() {
             let former = |(color, before): &(Color, Option<usize>)| before.map_or(*color, |i| old.former_color(i));

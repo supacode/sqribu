@@ -3,7 +3,7 @@
 use std::{cmp::Reverse, collections::{HashMap, HashSet}, sync::Arc};
 
 use crate::{
-    Color, ColorMode, Document, MAX_INDEXED, Pixel, Sprite, TRANSPARENT, color_mode::index_pixel,
+    Color, ColorMode, ColorNames, Document, MAX_INDEXED, Pixel, Sprite, TRANSPARENT, color_mode::index_pixel,
 };
 
 /// What to sort a palette by.
@@ -69,13 +69,14 @@ impl Sprite {
     pub fn with_palette(mut self, colors: &[Color]) -> Self {
         if !self.is_indexed() && !colors.is_empty() {
             self.palette = colors.into();
+            self.color_names = ColorNames::default();
         }
         self
     }
 
     /// Exchanges the palette. In an indexed sprite, pixels either keep their
     /// position in it, as far as there still is one, or take the closest colour.
-    fn replace_palette(&mut self, colors: &[Color], keep_positions: bool) {
+    pub(crate) fn replace_palette(&mut self, colors: &[Color], keep_positions: bool) {
         let mut palette = colors.to_vec();
         let ColorMode::Indexed { transparent } = self.color_mode else {
             palette.truncate(MAX_INDEXED);
@@ -196,14 +197,10 @@ pub(crate) fn reduced(colors: Vec<(Color, u64)>, limit: usize) -> Vec<Color> {
 
 impl Document {
     /// Exchanges the palette, up to 256 colours. In an indexed sprite, pixels
-    /// take the closest new colour, or the one at the same position.
+    /// take the closest new colour, or the one at the same position. Names go with
+    /// the old one.
     pub fn set_palette(&mut self, colors: &[Color], keep_positions: bool) {
-        self.commit();
-        let mut sprite = self.sprite().clone();
-        if colors.iter().any(|color| color[3] != 0) {
-            sprite.replace_palette(colors, keep_positions);
-        }
-        self.change_palette(sprite);
+        self.set_named_palette(colors, &ColorNames::default(), keep_positions);
     }
 
     pub fn sort_palette(&mut self, by: PaletteOrder) {
@@ -236,7 +233,8 @@ impl Document {
         self.commit();
         let most = MAX_INDEXED - usize::from(self.sprite().is_indexed());
         let colors = reduced(self.sprite().color_counts(), limit.clamp(1, most));
-        self.set_palette(&colors, false);
+        let names = self.sprite().color_names.follow(&self.sprite().palette, &colors);
+        self.set_named_palette(&colors, &names, false);
     }
 
     pub(crate) fn change_palette(&mut self, sprite: Sprite) {

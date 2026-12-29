@@ -6,7 +6,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use crate::{
-    Bounds, Color, ColorMode, Document, Image, Pixel, Selection, Sprite, TRANSPARENT, Tile, Transform,
+    Bounds, Color, ColorMode, ColorNames, Document, Image, Pixel, Selection, Sprite, TRANSPARENT, Tile, Transform,
     document::Merge,
 };
 
@@ -41,8 +41,8 @@ pub struct Clip {
     /// The palette entries, from an indexed sprite.
     pub(crate) indexed: Option<Image>,
     pub(crate) tiles: Option<TileClip>,
-    /// The palette of the sprite that it is from, and how that uses it.
-    pub(crate) origin: Option<(Arc<[Color]>, ColorMode)>,
+    /// The palette of the sprite that it is from, its names, and how that uses it.
+    pub(crate) origin: Option<(Arc<[Color]>, ColorNames, ColorMode)>,
     /// Whether to paste it where it was.
     pub(crate) placed: bool,
 }
@@ -77,7 +77,7 @@ impl Clip {
         let colors = pixels.map(|pixel| sprite.resolve(pixel));
         Self {
             indexed: sprite.is_indexed().then_some(pixels),
-            origin: Some((Arc::clone(&sprite.palette), sprite.color_mode())),
+            origin: Some((Arc::clone(&sprite.palette), sprite.color_names.clone(), sprite.color_mode())),
             ..Self::from_image(colors)
         }
     }
@@ -507,7 +507,7 @@ impl Document {
             colors: pixels.map(|pixel| sprite.resolve(pixel)),
             indexed: sprite.is_indexed().then_some(pixels),
             tiles,
-            origin: Some((Arc::clone(&sprite.palette), sprite.color_mode())),
+            origin: Some((Arc::clone(&sprite.palette), sprite.color_names.clone(), sprite.color_mode())),
             placed: true,
         })
     }

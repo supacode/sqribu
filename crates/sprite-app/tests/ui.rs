@@ -3874,6 +3874,51 @@ fn swatch_menu_and_swatches_for_the_right_button() {
 }
 
 #[test]
+fn palette_colors_have_names() {
+    let mut harness = harness();
+    let [r, g, b, _] = app(&harness).primary();
+    let label = format!("#{r:02X}{g:02X}{b:02X}");
+    let names = |harness: &Harness<'_, Option<App>>| {
+        let names = app(harness).document().sprite().color_names().iter();
+        names.map(|(_, name)| name.to_owned()).collect::<Vec<_>>()
+    };
+    right_click_on(&mut harness, &label);
+    entry(&mut harness, "Name Color…");
+    type_into(&mut harness, Role::TextInput, "Name", "Skin");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(names(&harness), ["Skin"]);
+    // It shows when pointing at it.
+    let named = format!("Skin, {label}");
+    harness.get_by_role_and_label(Role::Button, &named).hover();
+    harness.run_steps(40);
+    assert!(harness.query_all_by_label(&named).count() > 1);
+    assert!(harness.query_by_label(&label).is_none());
+
+    // Files have it, and so have presets.
+    let folder = std::env::temp_dir().join(format!("sprite-ui-color-names-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("named.gpl");
+    harness.state_mut().as_mut().unwrap().save_palette(path.clone());
+    menu(&mut harness, "Palette", "Save as Preset");
+    type_into(&mut harness, Role::TextInput, "Name", "Mine");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    right_click_on(&mut harness, &named);
+    entry(&mut harness, "Name Color…");
+    type_into(&mut harness, Role::TextInput, "Name", " ");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert!(names(&harness).is_empty());
+    harness.state_mut().as_mut().unwrap().load_palette(&path);
+    harness.run();
+    assert_eq!(names(&harness), ["Skin"]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    menu(&mut harness, "Palette", "Palette Presets");
+    click(&mut harness, "Mine palette");
+    click(&mut harness, "Use Palette");
+    assert_eq!(names(&harness), ["Skin"]);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn closing_several_tabs_asks_about_changed_ones() {
     let mut harness = harness();
     for _ in 0..4 {

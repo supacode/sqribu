@@ -2,7 +2,7 @@
 
 use std::{collections::HashSet, fmt, fmt::Write as _};
 
-use crate::{Color, Image, MAX_INDEXED};
+use crate::{Color, ColorNames, Image, MAX_INDEXED};
 
 /// What an Animator Pro file has after its size.
 const COL_MAGIC: u16 = 0xB123;
@@ -73,8 +73,14 @@ impl PaletteFormat {
 
     /// All colours in a file, which may be more than a sprite can have.
     pub fn decode(self, bytes: &[u8]) -> Result<Vec<Color>, PaletteError> {
+        Ok(self.decode_named(bytes)?.0)
+    }
+
+    /// The same with the names that the file has for them.
+    pub fn decode_named(self, bytes: &[u8]) -> Result<(Vec<Color>, ColorNames), PaletteError> {
         let text = String::from_utf8_lossy(bytes);
         let mut lines = text.trim_start_matches('\u{feff}').lines().map(str::trim);
+        let mut names = ColorNames::default();
         let colors = match self {
             Self::Gpl if lines.next() == Some("GIMP Palette") => {
                 let lines: Vec<&str> = lines.collect();
@@ -82,7 +88,11 @@ impl PaletteFormat {
                     let property = line.split_once(':');
                     property.is_some_and(|(key, value)| key == "Channels" && value.trim() == "RGBA")
                 });
-                lines.iter().filter_map(|line| numbers(line, alpha)).collect()
+                let entries: Vec<_> = lines.iter().filter_map(|line| named(line, alpha)).collect();
+                // What other programs write if there is no name.
+                let real = entries.iter().enumerate().filter(|(_, (_, name))| *name != "Untitled");
+                names = real.map(|(place, (_, name))| (place, (*name).to_owned())).collect();
+                entries.into_iter().map(|(color, _)| color).collect()
             }
             Self::Pal if lines.next() == Some("JASC-PAL") => {
                 // The version and the number of colours are of no interest.
@@ -109,12 +119,17 @@ impl PaletteFormat {
             }
             _ => return Err(PaletteError::Unreadable(self)),
         };
-        checked(colors)
+        Ok((checked(colors)?, names))
     }
 
     /// Only some formats can hold transparency. The others leave out entries
     /// that are fully transparent.
     pub fn encode(self, colors: &[Color], name: &str) -> Vec<u8> {
+        self.encode_named(colors, &ColorNames::default(), name)
+    }
+
+    /// The same with names for the colours, which only GIMP palettes have.
+    pub fn encode_named(self, colors: &[Color], names: &ColorNames, name: &str) -> Vec<u8> {
         let has_alpha = colors.iter().any(|color| color[3] != 255);
         let visible = || colors.iter().filter(|color| color[3] != 0);
         let mut text = String::new();
@@ -128,12 +143,13 @@ impl PaletteFormat {
                     text.push_str("Channels: RGBA\n");
                 }
                 text.push_str("#\n");
-                for [r, g, b, a] in colors {
+                for (place, [r, g, b, a]) in colors.iter().enumerate() {
                     let _ = write!(text, "{r:3} {g:3} {b:3}");
                     if has_alpha {
                         let _ = write!(text, " {a:3}");
                     }
-                    text.push_str("\tUntitled\n");
+                    let name = names.get(place).unwrap_or("Untitled").replace(char::is_control, " ");
+                    let _ = writeln!(text, "\t{name}");
                 }
             }
             Self::Pal => {
@@ -245,6 +261,20 @@ fn numbers(line: &str, alpha: bool) -> Option<Color> {
     Some([r, g, b, a.unwrap_or(255)])
 }
 
+/// The same with what comes after them.
+fn named(line: &str, alpha: bool) -> Option<(Color, &str)> {
+    let color = numbers(line, alpha)?;
+    let mut rest = line.trim_start();
+    for _ in 0..if alpha { 4 } else { 3 } {
+        let (word, after) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+        if word.parse::<u32>().is_err() {
+            break;
+        }
+        rest = after.trim_start();
+    }
+    Some((color, rest.trim_end()))
+}
+
 /// The first six hex digits next to each other.
 fn hex(line: &str) -> Option<Color> {
     let digits = |part: &&[u8]| part.iter().all(u8::is_ascii_hexdigit);
@@ -293,6 +323,22 @@ mod tests {
         col[..3].copy_from_slice(&[63, 32, 0]);
         assert_eq!(PaletteFormat::Col.decode(&col).unwrap()[0], [255, 130, 0, 255]);
         assert_eq!(PaletteFormat::Act.decode(&[5; 768]).unwrap().len(), 256);
+    }
+
+    #[test]
+    fn names_of_colors() {
+        let gpl = "GIMP Palette\n#\n1 2 3 255 Red\n4 5 6\n7 8 9\tDeep  sea \n1 1 1 Untitled\n";
+        let (colors, names) = PaletteFormat::Gpl.decode_named(gpl.as_bytes()).unwrap();
+        assert_eq!(colors.len(), 4);
+        assert_eq!(names.iter().collect::<Vec<_>>(), [(0, "255 Red"), (2, "Deep  sea")]);
+        for clear in [255, 90] {
+            let mut colors = colors.clone();
+            colors[1][3] = clear;
+            let bytes = PaletteFormat::Gpl.encode_named(&colors, &names, "Mine");
+            assert_eq!(PaletteFormat::Gpl.decode_named(&bytes), Ok((colors, names.clone())));
+        }
+        let bytes = PaletteFormat::Pal.encode_named(&colors, &names, "Mine");
+        assert_eq!(PaletteFormat::Pal.decode_named(&bytes), Ok((colors, ColorNames::default())));
     }
 
     #[test]

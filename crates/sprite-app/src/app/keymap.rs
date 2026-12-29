@@ -111,6 +111,7 @@ fn is_about_one_thing(command: Command) -> bool {
             | Command::EditTag(_)
             | Command::DeleteTag(_)
             | Command::EditPaletteColor(_)
+            | Command::NameColor(Some(_))
             | Command::DeletePaletteColor(_)
             | Command::UsePaletteColor { .. }
             | Command::UseColor { .. }

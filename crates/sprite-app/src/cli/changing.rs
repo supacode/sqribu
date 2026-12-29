@@ -85,7 +85,7 @@ impl Job<'_> {
     /// Entries keep their places, so pixels of indexed sprites get other colors.
     pub(super) fn use_palette(&mut self, value: &str) -> Done {
         let open = self.all("palette")?.last_mut().expect("there is an open file");
-        let mut colors = read_palette(Path::new(value)).map_err(|e| failure(format!("Could not open {value}: {e}")))?;
+        let (mut colors, names) = read_palette(Path::new(value)).map_err(|e| failure(format!("Could not open {value}: {e}")))?;
         let count = colors.len();
         colors.truncate(MAX_INDEXED);
         if colors.is_empty() {
@@ -98,7 +98,7 @@ impl Job<'_> {
             // Entries after it would move up otherwise. No pixel uses this one.
             color[3] = 0;
         }
-        open.doc.set_palette(&colors, true);
+        open.doc.set_named_palette(&colors, &names, true);
         open.has_palette = true;
         if count > MAX_INDEXED {
             self.note(&format!("{value} has {count} colors. The first {MAX_INDEXED} were used."));
