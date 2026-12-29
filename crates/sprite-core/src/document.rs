@@ -981,7 +981,7 @@ impl Document {
     }
 
     pub fn convert_to_rgb(&mut self) {
-        if self.state.sprite.is_indexed() {
+        if self.state.sprite.color_mode != crate::ColorMode::Rgb {
             self.named("Convert to RGB").edit(None, |state| state.sprite.make_rgb());
         }
     }
@@ -2296,6 +2296,10 @@ mod tests {
                 }
             }
         }
+        if sprite.is_gray() {
+            let mut pixels = sprite.pictures().chain(sprite.references()).flat_map(|image| image.sheets().flatten());
+            assert!(pixels.all(|pixel| pixel[0] == pixel[1] && pixel[1] == pixel[2]));
+        }
         for tag in &sprite.tags {
             assert!(tag.from <= tag.to && tag.to < sprite.frames.len());
         }
@@ -2356,7 +2360,8 @@ mod tests {
                     continue;
                 }
             }
-            match random(69) {
+            match random(70) {
+                69 => doc.convert_to_gray(crate::ToGray::ALL[random(3)]),
                 67 | 68 => {
                     let count = doc.sprite().frames.len();
                     let frames: Vec<_> = (frame..count).take(1 + random(3)).collect();

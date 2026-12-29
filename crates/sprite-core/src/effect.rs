@@ -177,6 +177,7 @@ impl Sprite {
     /// what cannot be seen there may be left as it is.
     fn adjusted(&self, by: &Adjustment, selection: Option<&Selection>, shown: Option<usize>) -> Self {
         let mut new = self.clone();
+        let by = &*self.adjustment_for(by);
         let colors = by.colors();
         let looks_around = by.effect.reach().is_some();
         if let (true, false, ColorMode::Indexed { transparent }) = (by.palette, looks_around, self.color_mode) {
@@ -216,6 +217,7 @@ impl Sprite {
         let closest: RefCell<HashMap<(usize, Color), Pixel>> = RefCell::default();
         let to_pixel = |color: Color| match self.color_mode {
             ColorMode::Rgb => color,
+            ColorMode::Gray => self.as_shown(color),
             ColorMode::Indexed { .. } => {
                 *closest.borrow_mut().entry((palette.get(), color)).or_insert_with(|| seen().pixel_for(color, None))
             }

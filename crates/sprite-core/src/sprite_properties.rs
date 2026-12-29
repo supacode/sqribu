@@ -61,7 +61,7 @@ impl Sprite {
 
     pub fn properties(&self) -> SpriteProperties {
         let transparent = match self.color_mode {
-            ColorMode::Rgb => None,
+            ColorMode::Rgb | ColorMode::Gray => None,
             ColorMode::Indexed { transparent } => Some(transparent),
         };
         SpriteProperties { user_data: UserData::clone(&self.user_data), transparent, pixel_shape: self.pixel_shape }

@@ -231,6 +231,7 @@ impl ImageFormat {
         }
         let image = sprite.flatten(0);
         match self {
+            Self::Png if sprite.is_gray() => Ok(png_io::encode_grays(&image)?),
             Self::Png => Ok(encode_png(&image)?),
             Self::Bmp => Ok(bmp::encode(&image)),
             Self::Tga => Ok(tga::encode(&image)),
@@ -320,6 +321,8 @@ fn fix_opacity(colors: &mut [Color]) {
 /// A picture as it is in a file.
 pub(crate) enum Picture {
     Colors(Image),
+    /// The same, but all of them are grays.
+    Grays(Image),
     /// With numbers of palette entries, and nothing where it is transparent.
     Indexed { image: Image, palette: Vec<Color>, clear: Option<u8> },
 }
@@ -340,20 +343,20 @@ impl Picture {
 
     fn image(&self) -> &Image {
         match self {
-            Self::Colors(image) | Self::Indexed { image, .. } => image,
+            Self::Colors(image) | Self::Grays(image) | Self::Indexed { image, .. } => image,
         }
     }
 
     fn into_image(self) -> Image {
         match self {
-            Self::Colors(image) | Self::Indexed { image, .. } => image,
+            Self::Colors(image) | Self::Grays(image) | Self::Indexed { image, .. } => image,
         }
     }
 
     /// Without the palette.
     fn into_colors(self) -> Image {
         match self {
-            Self::Colors(image) => image,
+            Self::Colors(image) | Self::Grays(image) => image,
             Self::Indexed { image, palette, .. } => image.map(|pixel| match palette.get(usize::from(pixel[0])) {
                 _ if pixel[3] == 0 => TRANSPARENT,
                 Some(color) => *color,
@@ -365,6 +368,7 @@ impl Picture {
     pub(crate) fn into_sprite(self) -> Sprite {
         match self {
             Self::Colors(image) => Sprite::from_image(image),
+            Self::Grays(image) => Sprite::from_grays(image),
             Self::Indexed { image, palette, clear } => {
                 indexed_sprite(vec![(Arc::new(image), Frame::default())], palette, clear)
             }

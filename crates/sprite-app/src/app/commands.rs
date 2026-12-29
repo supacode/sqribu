@@ -139,6 +139,7 @@ pub(super) enum Command {
     ToggleLayerIds,
     ConvertToIndexed,
     ConvertToRgb,
+    ConvertToGray,
     PalettePresets,
     SavePreset,
     /// Has new sprites start with the palette.
@@ -767,6 +768,7 @@ impl Command {
             Self::ToggleLayerIds => "Unique Layer IDs",
             Self::ConvertToIndexed => "Convert to Indexed Color…",
             Self::ConvertToRgb => "Convert to RGB Color",
+            Self::ConvertToGray => "Convert to Grayscale…",
             Self::PalettePresets => "Palette Presets…",
             Self::SavePreset => "Save as Preset…",
             Self::SaveDefaultPalette => "Save as Default Palette",
@@ -1055,6 +1057,7 @@ impl Command {
             Self::CropToSelection => icon::CROP,
             Self::Trim | Self::TrimToGrid => icon::ARROWS_IN,
             Self::ConvertToRgb => icon::DROP_HALF,
+            Self::ConvertToGray => icon::CIRCLE_HALF,
             Self::NewLayer | Self::NewEmptyFrame => icon::PLUS,
             Self::NewTilemap => icon::GRID_FOUR,
             Self::NewReference | Self::PasteAsReference => icon::IMAGE,

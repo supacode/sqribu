@@ -3437,6 +3437,53 @@ fn converting_shows_the_result_and_mixes_colors() {
     assert_eq!(palette(&second).len(), sprite_core::palette::DEFAULT.len() + transparent);
 }
 
+#[test]
+fn grayscale_sprites() {
+    let mut harness = harness();
+    let shown = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().color_at(0, 0, 0).unwrap();
+    let gray = |value: u8| [value, value, value, 255];
+    set_hex(&mut harness, "00C800");
+    stroke(&mut harness, (0, 0), (0, 0));
+    menu(&mut harness, "Sprite", "Convert to Grayscale…");
+    assert_eq!(shown(&harness), gray(143));
+    click(&mut harness, "HSV Value");
+    assert_eq!(shown(&harness), gray(200));
+    click(&mut harness, "HSL Lightness");
+    assert_eq!(shown(&harness), gray(100));
+    click(&mut harness, "Cancel");
+    assert_eq!(shown(&harness), [0, 200, 0, 255]);
+    menu(&mut harness, "Sprite", "Convert to Grayscale…");
+    click(&mut harness, "Convert");
+    assert_eq!(shown(&harness), gray(100));
+    assert!(app(&harness).document().sprite().is_gray());
+    assert_eq!(palette(&harness).len(), 256);
+    harness.get_by_label("Grayscale");
+
+    // What is drawn is gray, whatever the color.
+    stroke(&mut harness, (0, 0), (0, 0));
+    assert_eq!(shown(&harness), gray(143));
+    menu(&mut harness, "Effects", "Invert Colors…");
+    assert!(harness.query_by_label("Red").is_none());
+    click(&mut harness, "Gray");
+    assert_eq!(shown(&harness), gray(143));
+    click(&mut harness, "Gray");
+    assert_eq!(shown(&harness), gray(112));
+    click(&mut harness, "Cancel");
+
+    harness.get_by_label("Sprite").click();
+    harness.run();
+    assert!(harness.query_by_label_contains("Convert to Grayscale").is_none());
+    harness.get_by_label_contains("Convert to Indexed Color");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    menu(&mut harness, "Sprite", "Convert to RGB Color");
+    assert!(!app(&harness).document().sprite().is_gray());
+
+    press(&mut harness, Modifiers::COMMAND, Key::N);
+    click(&mut harness, "Grayscale");
+    click(&mut harness, "Create");
+    assert!(app(&harness).document().sprite().is_gray());
+}
+
 /// Presses the right button, moves it, and lets go.
 fn right_drag(harness: &mut Harness<'_, Option<App>>, from: Pos2, to: Pos2) {
     for (pos, pressed) in [(from, true), (to, false)] {

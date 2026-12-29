@@ -3,7 +3,7 @@
 A modern pixel-art editor for Windows, macOS and Linux, written in Rust.
 
 Early days: several sprites in tabs, an interface you can rearrange, layers with groups and blend modes, tilemaps, animation frames with
-tags and playback, slices, RGB and indexed color, pencil, spray, eraser, fill,
+tags and playback, slices, RGB, grayscale and indexed color, pencil, spray, eraser, fill,
 lines, curves, rectangles, ellipses, contours, polygons, gradients, blur, jumble, text, symmetry, tiled mode, eyedropper, marquees, lassos, magic wand and undo/redo.
 
 ## Files
@@ -21,10 +21,10 @@ as an image, and all of them as a sprite sheet or an animated GIF, WebP or FLC.
 
 Images with a palette, such as indexed PNG files, open as indexed sprites. Indexed sprites
 are saved with their palette as PNG, or as BMP and TGA. BMP can't have transparent
-pixels then, and QOI has no palette, so saving asks for another file in those cases.
+pixels then, and QOI has no palette, so saving asks for another file in those cases. PNG files
+with nothing but grays open as grayscale sprites, and those are saved the same way.
 
-Files using features Sprite does not have yet (grayscale color, external
-tilesets, animation in PNG files, and so on) open as a copy, which protects the original.
+Files using features Sprite does not have yet (external tilesets, animation in PNG files, and so on) open as a copy, which protects the original.
 Artwork very far outside of the canvas is kept, as long as that does not take too much memory.
 
 Images with numbers in their names, such as `walk_01.png` and `walk_02.png`, can be opened as
@@ -53,7 +53,7 @@ often they are made, and turns them off.
 - **Tabs**: every sprite opens in its own tab, with its own undo history. Drag
   tabs to reorder them; the middle mouse button closes them. A dot marks unsaved
   changes.
-- **New sprites** (Cmd N) are RGB or indexed, and transparent or with a background in white,
+- **New sprites** (Cmd N) are RGB, grayscale or indexed, and transparent or with a background in white,
   black or the color you draw with. Sprite suggests what you took the last time.
 - **Folders**: File → Open Folder (Cmd Shift O) lists the sprites, images and palettes
   of a project in the Files section, with small pictures. Any folder will do, and nothing
@@ -550,6 +550,10 @@ often they are made, and turns them off.
   resized, copied and deleted together, and get the same settings. With "Move artwork" on,
   next to the tool, dragging a slice takes along what the selected layers have there.
   View → Show on Canvas has them show with all other tools, too.
+- **Grayscale** (Sprite menu) leaves only grays: whatever you draw, paste or change comes
+  out as gray as it is light. When converting, grays come from the luminance of the colors, their
+  HSV value or their HSL lightness, and the canvas shows how that looks. The palette
+  becomes the 256 grays. Blend modes about hue have no effect, as there are none.
 - **Indexed color** (Sprite menu) makes pixels refer to palette entries, so with
   the palette's pencil button on, changing a color changes the artwork. Converting
   adds missing colors to the palette, up to 256 in total. Beyond that, or if you turn

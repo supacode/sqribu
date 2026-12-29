@@ -77,7 +77,7 @@ pub(super) fn decode(bytes: &[u8], most: usize) -> Result<(Sprite, bool)> {
     // Numbers only mean the same with the same palette.
     let shared = match &pictures[0] {
         Picture::Indexed { palette, clear, .. } => Some((palette.clone(), *clear)),
-        Picture::Colors(_) => None,
+        Picture::Colors(_) | Picture::Grays(_) => None,
     };
     let shared = shared.filter(|(first, _)| {
         pictures.iter().all(|picture| matches!(picture, Picture::Indexed { palette, .. } if palette == first))

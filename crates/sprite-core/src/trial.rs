@@ -134,6 +134,7 @@ impl Document {
         let mut copy = Self::from_sprite(sprite.clone());
         copy.state.layer = self.state.layer;
         copy.state.frame = self.state.frame;
+        copy.state.sprite.use_palette_of(self.state.frame);
         copy.state.selection = self.state.selection.clone();
         copy.tile_mode = self.tile_mode;
         copy.tileset_mode = self.tileset_mode;

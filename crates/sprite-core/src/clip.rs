@@ -14,7 +14,7 @@ use crate::{
 /// `indexed`.
 pub(crate) fn fit(colors: &Image, indexed: Option<&Image>, sprite: &Sprite) -> Image {
     if !sprite.is_indexed() {
-        return colors.clone();
+        return if sprite.is_gray() { colors.map(|color| sprite.as_shown(color)) } else { colors.clone() };
     }
     // Finding the closest colour takes long.
     let mut known: HashMap<(Color, Option<usize>), Pixel> = HashMap::new();

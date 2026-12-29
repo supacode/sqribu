@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::Ui;
 use serde::{Deserialize, Serialize};
-use sprite_core::{Color, Document, MAX_SIZE, PixelShape, Sprite, SpriteProperties};
+use sprite_core::{Color, Document, MAX_SIZE, PixelShape, Sprite, SpriteProperties, ToGray};
 
 use super::{App, Dialog, dialog_buttons, enter_pressed, pixel_shapes::{ShapeChoice, shape_fields}, size_fields, size_preview, theme};
 use crate::{canvas::shape_size, widgets::{choices, color32}};
@@ -14,6 +14,14 @@ const SIZE_PRESETS: [u32; 5] = [16, 32, 64, 128, 256];
 
 /// Room for all shapes of pixels next to each other.
 const WIDTH: f32 = 420.0;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+enum Mode {
+    #[default]
+    Rgb,
+    Gray,
+    Indexed,
+}
 
 /// What a new sprite is filled with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -32,19 +40,21 @@ enum Background {
 pub(super) struct NewSettings {
     /// That of the last one, if there was any.
     size: Option<[u32; 2]>,
-    indexed: bool,
+    mode: Mode,
     background: Background,
     pixels: ShapeChoice,
 }
 
-fn new_sprite(size: [u32; 2], palette: &[Color], indexed: bool, background: Option<Color>, pixel_shape: PixelShape) -> Sprite {
+fn new_sprite(size: [u32; 2], palette: &[Color], mode: Mode, background: Option<Color>, pixel_shape: PixelShape) -> Sprite {
     let mut doc = Document::from_sprite(Sprite::new(size[0], size[1]).with_palette(palette));
     if let Some(color) = background {
         doc.set_background_color(color);
         doc.make_background(0);
     }
-    if indexed {
-        doc.convert_to_indexed();
+    match mode {
+        Mode::Rgb => {}
+        Mode::Gray => doc.convert_to_gray(ToGray::default()),
+        Mode::Indexed => doc.convert_to_indexed(),
     }
     doc.set_sprite_properties(SpriteProperties { pixel_shape, ..doc.sprite().properties() });
     doc.sprite().clone()
@@ -97,8 +107,10 @@ impl App {
 
         let settings = &mut self.new_sprite;
         ui.colored_label(muted, "Color mode");
-        if let Some(choice) = choices(ui, &["RGB", "Indexed"], Some(settings.indexed.into()), 6.0) {
-            settings.indexed = choice == 1;
+        let modes = [Mode::Rgb, Mode::Gray, Mode::Indexed];
+        let selected = modes.iter().position(|mode| *mode == settings.mode);
+        if let Some(choice) = choices(ui, &["RGB", "Grayscale", "Indexed"], selected, 6.0) {
+            settings.mode = modes[choice];
         }
         ui.add_space(4.0);
         ui.colored_label(muted, "Background");
@@ -115,7 +127,7 @@ impl App {
         if create {
             let size = [*width, *height];
             self.new_sprite.size = Some(size);
-            let sprite = new_sprite(size, &self.default_palette, self.new_sprite.indexed, self.new_background(), self.new_sprite.pixels.shape());
+            let sprite = new_sprite(size, &self.default_palette, self.new_sprite.mode, self.new_background(), self.new_sprite.pixels.shape());
             match folder {
                 Some(folder) => self.new_file(folder, &sprite),
                 None => self.add_project(sprite, None, None),
@@ -132,20 +144,24 @@ mod tests {
     #[test]
     fn new_sprites_are_as_asked_for() {
         let palette = Sprite::new(1, 1).palette().to_vec();
-        assert_eq!(new_sprite([3, 5], &palette, false, None, PixelShape::Square), Sprite::new(3, 5));
+        assert_eq!(new_sprite([3, 5], &palette, Mode::Rgb, None, PixelShape::Square), Sprite::new(3, 5));
         let color = [12, 34, 56, 255];
-        for indexed in [false, true] {
-            let sprite = new_sprite([3, 5], &palette, indexed, Some(color), PixelShape::of(5, 6));
+        for mode in [Mode::Rgb, Mode::Indexed] {
+            let sprite = new_sprite([3, 5], &palette, mode, Some(color), PixelShape::of(5, 6));
             assert_eq!(sprite.pixel_shape(), PixelShape::Other(5, 6));
-            assert_eq!((sprite.width(), sprite.height(), sprite.is_indexed()), (3, 5, indexed));
+            assert_eq!((sprite.width(), sprite.height(), sprite.is_indexed()), (3, 5, mode == Mode::Indexed));
             assert!(sprite.has_background());
             assert!(sprite.flatten(0).pixels().iter().all(|pixel| *pixel == color));
         }
-        assert!(new_sprite([3, 5], &palette, true, None, PixelShape::Square).flatten(0).is_blank());
+        assert!(new_sprite([3, 5], &palette, Mode::Indexed, None, PixelShape::Square).flatten(0).is_blank());
 
         // Indexed ones have an entry for what is transparent as well.
-        let sprite = new_sprite([3, 5], &[color], true, None, PixelShape::Square);
+        let sprite = new_sprite([3, 5], &[color], Mode::Indexed, None, PixelShape::Square);
         assert_eq!(sprite.palette(), [[0; 4], color]);
         assert!(sprite.is_transparent_index(0));
+
+        let sprite = new_sprite([3, 5], &palette, Mode::Gray, Some(color), PixelShape::Square);
+        assert!(sprite.is_gray() && sprite.has_background());
+        assert!(sprite.flatten(0).pixels().iter().all(|pixel| *pixel == [30, 30, 30, 255]));
     }
 }

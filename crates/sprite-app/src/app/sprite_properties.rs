@@ -1,7 +1,7 @@
 //! The dialog for what belongs to the sprite as a whole.
 
 use eframe::egui::{Grid, ScrollArea, Sense, Ui, Vec2};
-use sprite_core::{MAX_INDEXED, SpriteProperties, TRANSPARENT};
+use sprite_core::{ColorMode, MAX_INDEXED, SpriteProperties, TRANSPARENT};
 
 use super::{
     App, Dialog, dialog_buttons, enter_pressed,
@@ -95,9 +95,10 @@ impl App {
             1 => format!("1 {thing}"),
             _ => format!("{count} {thing}s"),
         };
-        let mode = match sprite.is_indexed() {
-            true => format!("Indexed, {}", count(sprite.palette().len(), "color")),
-            false => "RGB".into(),
+        let mode = match sprite.color_mode() {
+            ColorMode::Rgb => "RGB".into(),
+            ColorMode::Gray => "Grayscale".into(),
+            ColorMode::Indexed { .. } => format!("Indexed, {}", count(sprite.palette().len(), "color")),
         };
         let facts = [
             ("Size", format!("{} × {} px", sprite.width(), sprite.height())),
