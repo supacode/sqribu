@@ -6,26 +6,9 @@
 use std::{collections::HashMap, sync::Arc};
 
 use crate::{
-    BlendMode, Bounds, Color, ColorMode, Document, Image, Pixel, Selection, Sprite, TRANSPARENT, Tile,
-    Transform, blend::blend, document::Merge, document::State, placement::Placed,
+    Bounds, Color, ColorMode, Document, Image, Pixel, Selection, Sprite, TRANSPARENT, Tile, Transform,
+    document::Merge,
 };
-
-/// Pixels that were lifted or pasted, and the picture without them. They lie
-/// where the selection is.
-pub(crate) struct Floating {
-    layer: usize,
-    frame: usize,
-    /// Whether it consists of tiles.
-    tiles: bool,
-    /// Transparent where nothing is selected.
-    pub(crate) content: Image,
-    /// Where it comes from, if it was scaled or turned.
-    pub(crate) placed: Option<Placed>,
-    /// What is below.
-    cel: Arc<Image>,
-    /// The tiles of a tilemap whose pixels are being changed.
-    tileset: Vec<Arc<Image>>,
-}
 
 /// Colours as pixels for a sprite. If they had entries in a palette, those are
 /// `indexed`.
@@ -43,19 +26,6 @@ pub(crate) fn fit(colors: &Image, indexed: Option<&Image>, sprite: &Sprite) -> I
             .or_insert_with(|| sprite.pixel_for(*color, index))
     });
     Image::from_pixels(colors.width(), colors.height(), pixels.collect())
-}
-
-impl Floating {
-    /// Other content above the same picture.
-    pub(crate) fn with(&self, content: Image, placed: Option<Placed>) -> Self {
-        Self {
-            content,
-            placed,
-            cel: Arc::clone(&self.cel),
-            tileset: self.tileset.clone(),
-            ..*self
-        }
-    }
 }
 
 /// Something that was copied.
@@ -129,37 +99,6 @@ impl TileClip {
                 let index = usize::from(*index);
                 index < set.tiles().len() && sprite.tile_image(tileset, index) == *look
             })
-    }
-}
-
-impl State {
-    /// Puts back what is below, without the floating pixels.
-    fn remove_floating(&mut self, floating: &Floating) {
-        let layer = &mut self.sprite.layers[self.layer];
-        layer.cels[self.frame] = Arc::clone(&floating.cel);
-        if let Some(tileset) = layer.tileset().filter(|_| !floating.tiles) {
-            self.sprite.tilesets[tileset].tiles.clone_from(&floating.tileset);
-        }
-    }
-
-    /// Shows the floating pixels with their corner at a cell.
-    fn place(&mut self, floating: Arc<Floating>, (left, top): (i32, i32)) {
-        self.remove_floating(&floating);
-        let mixes = !floating.tiles && !self.sprite.is_indexed();
-        let width = floating.content.width() as usize;
-        for (i, pixel) in floating.content.pixels().iter().enumerate() {
-            let mut pixel = *pixel;
-            if pixel[3] == 0 {
-                continue;
-            }
-            let (x, y) = (left + (i % width) as i32, top + (i / width) as i32);
-            if mixes && pixel[3] != 255 {
-                let under = self.read(false, x, y).unwrap_or(TRANSPARENT);
-                pixel = blend(under, pixel, 255, BlendMode::Normal);
-            }
-            self.put(floating.tiles, x, y, pixel);
-        }
-        self.floating = Some(floating);
     }
 }
 
@@ -362,49 +301,6 @@ impl Document {
         Selection::rect(Selection::from_fn(self.grid(), painted)?.bounds())
     }
 
-    /// The floating pixels, if nothing has happened to them since.
-    pub(crate) fn floating(&self) -> Option<Arc<Floating>> {
-        let floating = self.state.floating.as_ref().filter(|floating| {
-            (floating.layer, floating.frame) == (self.active_layer(), self.active_frame())
-                && floating.tiles == self.places_tiles()
-        });
-        floating.cloned()
-    }
-
-    /// Makes `content` float above the active cel of `state`.
-    pub(crate) fn float_above(&self, state: &State, content: Image) -> Arc<Floating> {
-        let tileset = self.active_tileset().filter(|_| !self.places_tiles());
-        Arc::new(Floating {
-            layer: state.layer,
-            frame: state.frame,
-            tiles: self.places_tiles(),
-            content,
-            placed: None,
-            cel: Arc::clone(&state.sprite.layers[state.layer].cels[state.frame]),
-            tileset: tileset.map_or_else(Vec::new, |i| state.sprite.tilesets[i].tiles.clone()),
-        })
-    }
-
-    /// Takes the given cells out of the picture.
-    pub(crate) fn lift(&self, cells: &Selection) -> Arc<Floating> {
-        let content = Image::from_fn(cells.bounds(), |x, y| {
-            let pixel = self.read(x, y).filter(|_| cells.contains(x, y));
-            pixel.unwrap_or(TRANSPARENT)
-        });
-        let mut below = self.state.clone();
-        for (x, y) in cells.pixels() {
-            below.put(self.places_tiles(), x, y, TRANSPARENT);
-        }
-        self.float_above(&below, content)
-    }
-
-    pub(crate) fn clear_selected(&mut self) {
-        if let Some(cells) = self.selected_cells() {
-            let floating = self.floating().unwrap_or_else(|| self.lift(&cells));
-            self.edit(None, |state| state.remove_floating(&floating));
-        }
-    }
-
     /// The cell at the corner of the selection, for [`Self::move_selected`].
     pub fn selected_corner(&self) -> Option<(i32, i32)> {
         let bounds = self.selected_cells()?.bounds();
@@ -413,7 +309,8 @@ impl Document {
 
     /// Moves what is selected, so that its corner is at a cell. Some of it
     /// stays inside the sprite. Repeated calls are one undo step until the next
-    /// commit, and even after that do not lose what is covered on the way.
+    /// commit, and even after that do not lose what is covered on the way. What
+    /// goes past the edges is still there.
     pub fn move_selected(&mut self, corner: (i32, i32)) {
         if !self.can_draw() {
             return;
@@ -447,7 +344,7 @@ impl Document {
         }
         self.commit();
         let floating = self.floating().unwrap_or_else(|| self.lift(&cells));
-        let copy = self.float_above(&self.state, floating.content.clone());
+        let copy = self.float_copy(&floating);
         self.place(copy, &cells.at(corner));
         true
     }
@@ -478,7 +375,7 @@ impl Document {
             let tileset = &self.sprite().tilesets()[i];
             tileset.tile_width() == tileset.tile_height()
         });
-        self.can_draw() && self.has_artwork() && (square || !transform.swaps_sides())
+        self.can_draw() && self.has_artwork_to_float() && (square || !transform.swaps_sides())
     }
 
     /// Flips or turns what is selected, or everything on the active layer,
@@ -496,8 +393,8 @@ impl Document {
             return;
         };
         let floating = self.floating().unwrap_or_else(|| self.lift(&cells));
-        let content = transform.image(&floating.content, floating.tiles);
-        let floating = Arc::new(floating.with(content, None));
+        let size = (cells.bounds().width, cells.bounds().height);
+        let floating = Arc::new(floating.map(|part| part.transformed(transform, size)));
         let bounds = turned.bounds();
         self.place(floating, &turned.at(self.reachable((bounds.x, bounds.y), bounds)));
         self.commit();
@@ -523,25 +420,6 @@ impl Document {
             state.sprite.layers[state.layer].cels[state.frame] = Arc::new(Image::placed(size, corner, &content));
         });
         self.commit();
-    }
-
-    pub(crate) fn place(&mut self, floating: Arc<Floating>, cells: &Selection) {
-        let selection = Arc::new(cells.scaled(self.cell_size()));
-        let corner = (cells.bounds().x, cells.bounds().y);
-        // Drawing on a tilemap may add tiles.
-        let changes_tiles = !floating.tileset.is_empty();
-        self.old_tiles = match self.active_tileset() {
-            Some(_) if changes_tiles => floating.tileset.len(),
-            Some(tileset) => self.sprite().tilesets()[tileset].tiles().len(),
-            None => 0,
-        };
-        let all_frames = self.changes.all_frames;
-        self.edit(Some(Merge::Float), |state| {
-            state.selection = Some(selection);
-            state.place(floating, corner);
-        });
-        // Other frames only have the tiles in common.
-        self.changes.all_frames = all_frames || changes_tiles;
     }
 
     /// What is selected on the active layer, or everything on it. `None` if
@@ -596,6 +474,18 @@ impl Document {
         })
     }
 
+    /// Copies what is selected and takes it away. That is only about the active
+    /// cel, or others would lose what the copy does not have.
+    pub fn cut(&mut self) -> Option<Clip> {
+        self.commit();
+        let clip = self.copy().filter(|_| self.can_draw())?;
+        match self.selection() {
+            Some(_) => self.clear_selected(true),
+            None => self.clear(),
+        }
+        Some(clip)
+    }
+
     /// Puts something copied on the active layer and selects it. It goes where
     /// it was if that is in `view`, the pixels that are on screen, and in the
     /// middle of that otherwise.
@@ -615,8 +505,7 @@ impl Document {
             self.set_tile_mode(false);
         }
         let (content, cells) = self.content_of(clip, tiles, view);
-        let floating = self.float_above(&self.state, content);
-        self.place(floating, &cells);
+        self.place(self.float_above(content), &cells);
         self.commit();
     }
 

@@ -131,6 +131,12 @@ impl Image {
         self.painted == 0 && self.outside.is_none()
     }
 
+    /// The place it takes with its corner at a position.
+    pub(crate) fn bounds_at(&self, (x, y): (i32, i32)) -> Bounds {
+        let (width, height) = (self.width as i32, self.height as i32);
+        Bounds { x, y, width, height }
+    }
+
     /// Whether anything is painted inside of the edges.
     pub(crate) fn has_inside(&self) -> bool {
         self.painted != 0
@@ -212,6 +218,48 @@ impl Image {
         self.painted += usize::from(pixel[3] != 0);
         self.painted -= usize::from(before[3] != 0);
         before
+    }
+
+    /// Sets several pixels, given with their positions. Those past the edges are
+    /// left out unless it `keeps` them.
+    pub(crate) fn change(&mut self, changes: &[(i32, i32, Pixel)], keeps: bool) {
+        let mut past = Vec::new();
+        for change in changes {
+            match self.index(change.0, change.1) {
+                Some(index) => _ = self.replace(index, change.2),
+                None => past.push(*change),
+            }
+        }
+        let old = self.outside.as_ref().map(|outside| outside.bounds);
+        let painted = past.iter().filter(|(.., pixel)| pixel[3] != 0);
+        let pixel = |x, y| Bounds { x, y, width: 1, height: 1 };
+        let around = painted.fold(old, |all, (x, y, _)| Some(all.map_or(pixel(*x, *y), |all| all.union(pixel(*x, *y)))));
+        let Some(around) = around.filter(|_| keeps && !past.is_empty()) else {
+            return;
+        };
+        let area = reachable(around, (self.width, self.height));
+        // If all of it is too much, at least nothing goes that was there.
+        if area.is_empty() || old.is_some_and(|old| old.intersection(area) != old) {
+            return;
+        }
+        let mut pixels = Self::new(1, 1);
+        (pixels.width, pixels.height) = (area.width as u32, area.height as u32);
+        pixels.pixels = vec![TRANSPARENT; area.width as usize * area.height as usize];
+        if let Some(outside) = &self.outside {
+            let (left, top) = (outside.bounds.x - area.x, outside.bounds.y - area.y);
+            let rows = outside.pixels.pixels.chunks(outside.pixels.width as usize);
+            for (row, from) in (top as usize..).zip(rows) {
+                let start = row * area.width as usize + left as usize;
+                pixels.pixels[start..start + from.len()].copy_from_slice(from);
+            }
+        }
+        for (x, y, pixel) in past {
+            if let Some(index) = pixels.index(x - area.x, y - area.y) {
+                pixels.pixels[index] = pixel;
+            }
+        }
+        let pixels = Self::from_pixels(pixels.width, pixels.height, pixels.pixels);
+        self.outside = Outside::new(area, pixels);
     }
 
     // Artwork past the edges.

@@ -6,7 +6,7 @@ use crate::{Bounds, Document, Image};
 
 /// Shifts the cells of an image that are `on`. Each row and column goes around
 /// on its own, passing over cells that are not.
-fn shifted(image: &Image, on: impl Fn(i32, i32) -> bool, by: (i32, i32)) -> Image {
+pub(crate) fn shifted(image: &Image, on: impl Fn(i32, i32) -> bool, by: (i32, i32)) -> Image {
     let (width, height) = (image.width() as i32, image.height() as i32);
     let index = |x: i32, y: i32| y as usize * width as usize + x as usize;
     let mut pixels = image.pixels().to_vec();
@@ -34,7 +34,7 @@ fn shifted(image: &Image, on: impl Fn(i32, i32) -> bool, by: (i32, i32)) -> Imag
 
 impl Document {
     pub fn can_shift_around(&self) -> bool {
-        self.can_draw() && self.has_artwork()
+        self.can_draw() && self.has_artwork_to_float()
     }
 
     /// Shifts what is selected by a number of cells within the selection, which
@@ -61,9 +61,9 @@ impl Document {
         // Only within the canvas, so that nothing gets out of sight.
         let (Bounds { x: left, y: top, .. }, grid) = (cells.bounds(), self.grid());
         let on = |x: i32, y: i32| cells.contains(left + x, top + y) && grid.contains(left + x, top + y);
-        let content = shifted(&floating.content, on, by);
-        if content != floating.content {
-            self.place(Arc::new(floating.with(content, None)), &cells);
+        let new = floating.map(|part| part.shifted(on, by));
+        if new.differs_from(&floating) {
+            self.place(Arc::new(new), &cells);
             self.commit();
         }
     }

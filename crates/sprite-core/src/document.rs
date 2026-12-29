@@ -6,7 +6,7 @@ use std::{
 use crate::{
     BlendMode, Bounds, Brush, CelRange, Color, Conversion, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
     MAX_TILES, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Symmetry, Tile, UserData, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, picture::{ImageBrush, Painting}, cels::{self, Cels}, clip::Floating, layers::Solo, placement::Enlarged, shape, symmetry::Mirror,
+    Symmetry, Tile, UserData, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, picture::{ImageBrush, Painting}, cels::{self, Cels}, floating::Floating, layers::Solo, placement::Enlarged, shape, symmetry::Mirror,
 };
 
 struct PixelChange {
@@ -199,6 +199,10 @@ pub struct Document {
     pub(crate) changes: Changes,
     /// For turning something repeatedly, until the next commit.
     pub(crate) enlarged: Option<Enlarged>,
+    /// The cels that go along with the active one, see [`Self::set_chosen_cels`].
+    pub(crate) chosen: Option<CelRange>,
+    /// What was moved, but not yet on other frames than the active one.
+    pub(crate) trailing: Option<(Arc<Floating>, Selection)>,
     /// For showing other layers again, see [`Self::solo_layers`].
     pub(crate) solo: Option<Solo>,
     /// What shows where the background has nothing else.
@@ -244,6 +248,8 @@ impl Document {
             saved_at: Some(0),
             changes,
             enlarged: None,
+            chosen: None,
+            trailing: None,
             solo: None,
             background: [0, 0, 0, 255],
             previewed: None,
@@ -549,10 +555,11 @@ impl Document {
     /// Takes back the edits that are being merged, as if there had been none.
     pub(crate) fn undo_merged(&mut self) {
         self.merge = None;
-        if let Some(Edit::Structure(before)) = self.undo.pop() {
-            self.state = *before;
+        self.trailing = None;
+        self.enlarged = None;
+        if let Some(edit) = self.undo.pop() {
+            self.apply(edit, true);
         }
-        self.everything_changed();
     }
 
     /// Takes back all but the first few changes of the current stroke.
@@ -925,16 +932,16 @@ impl Document {
     }
 
     pub fn can_clear(&self) -> bool {
-        self.can_draw() && self.has_artwork()
+        self.can_draw() && self.has_artwork_to_float()
     }
 
-    /// Erases what is selected, or everything the active layer has on the
-    /// active frame. The latter leaves linked cels alone.
+    /// Erases what is selected, on all cels that go along, or everything the
+    /// active layer has on the active frame. The latter leaves linked cels alone.
     pub fn clear(&mut self) {
         // The current stroke may be all there is.
         self.commit();
         if self.can_clear() && self.state.selection.is_some() {
-            self.clear_selected();
+            self.clear_selected(false);
         } else if self.can_clear() {
             self.edit(None, |state| {
                 cels::clear(&mut state.sprite.layers[state.layer].cels, state.frame);
@@ -1292,6 +1299,7 @@ impl Document {
         self.painting = None;
         self.inking.finish();
         self.enlarged = None;
+        self.place_trailing();
         if matches!(self.merge.take(), Some(Merge::Tiles | Merge::Float)) {
             self.merge_new_tiles();
             self.everything_changed();
@@ -2357,6 +2365,11 @@ mod tests {
             let depth = doc.undo.len();
             let layer = random(doc.sprite().layers.len());
             let frame = random(doc.sprite().frames.len());
+            if random(3) == 0 {
+                let active = (doc.state.layer, doc.state.frame);
+                let other = if random(2) == 0 { active } else { (layer, frame) };
+                doc.set_chosen_cels(CelRange::between(active, other));
+            }
             match random(65) {
                 // More of them would only take longer.
                 6 | 7 | 48..=52 if doc.sprite().frames.len() > 16 => doc.remove_frame(),

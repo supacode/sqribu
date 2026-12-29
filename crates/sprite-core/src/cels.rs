@@ -118,6 +118,12 @@ impl Cels {
         (0..self.frames.len()).filter(new).collect()
     }
 
+    /// The given frames without those linked to one before them.
+    pub(crate) fn unique(&self, frames: impl Iterator<Item = usize>) -> Vec<usize> {
+        let mut seen = vec![false; self.cels.len()];
+        frames.filter(|frame| !std::mem::replace(&mut seen[self.frames[*frame].cel], true)).collect()
+    }
+
     /// Gives a frame another cel of its own.
     pub(crate) fn set(&mut self, frame: usize, image: Arc<Image>, opacity: u8) {
         self.replace(frame, Cel::new(image, opacity));

@@ -171,7 +171,7 @@ impl App {
 mod tests {
     use super::*;
     use eframe::egui::Context;
-    use sprite_core::{Sprite, encode_aseprite, encode_png};
+    use sprite_core::{Bounds, CelRange, Selection, Sprite, decode_aseprite, encode_aseprite, encode_png};
     use std::path::PathBuf;
 
     fn write(path: &Path, size: u32) {
@@ -279,5 +279,24 @@ mod tests {
         std::fs::write(&png, encode_png(&Sprite::new(5, 5).flatten(0)).unwrap()).unwrap();
         assert!(!app.save_own(None));
         std::fs::remove_file(&png).unwrap();
+    }
+
+    #[test]
+    fn saving_has_what_is_still_being_moved() {
+        let (mut app, path) = opened("saving-moved");
+        let doc = &mut app.project.doc;
+        doc.line((1, 1), (1, 1), 1, [255, 0, 0, 255]);
+        doc.add_frame(true);
+        doc.set_chosen_cels(CelRange::between((0, 0), (0, 1)));
+        doc.select(Selection::rect(Bounds { x: 0, y: 0, width: 3, height: 3 }));
+        doc.commit();
+        doc.move_selected((4, 4));
+        assert!(app.save(app.project.path.clone()));
+        assert!(!app.project.doc.is_modified());
+        let saved = decode_aseprite(&std::fs::read(&path).unwrap()).unwrap().sprite;
+        for frame in 0..2 {
+            assert_eq!(saved.flatten(frame).get(5, 5), Some([255, 0, 0, 255]), "{frame}");
+        }
+        std::fs::remove_file(&path).unwrap();
     }
 }

@@ -1252,7 +1252,8 @@ impl App {
             }
             Command::Redo => doc.can_redo(),
             Command::Copy => doc.has_artwork(),
-            Command::Cut | Command::Clear => doc.can_clear(),
+            Command::Cut => doc.can_draw() && doc.has_artwork(),
+            Command::Clear => doc.can_clear(),
             Command::CopyMerged => doc.can_copy_merged(),
             Command::Paste => doc.can_draw(),
             Command::PasteAsLayer => doc.can_add_layer(),
