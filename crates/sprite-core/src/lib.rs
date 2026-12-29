@@ -24,6 +24,7 @@ mod dithering;
 mod document;
 mod dynamics;
 mod effect;
+mod exact_palette;
 mod export_area;
 mod extension_data;
 mod external_files;

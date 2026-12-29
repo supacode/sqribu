@@ -176,18 +176,7 @@ impl App {
     /// Writes the palette in the format that the name asks for.
     pub fn save_palette(&mut self, path: PathBuf) {
         let sprite = self.project.doc.sprite();
-        let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or_default();
-        let bytes = if let Some(format) = palette_format(&path) {
-            Ok(format.encode_named(sprite.palette(), sprite.color_names(), &stem(&path)))
-        } else if let Some(format) = writable_images().find(|format| ImageFormat::from_extension(extension) == Some(*format)) {
-            format.encode_palette(sprite.palette()).map_err(|e| e.to_string())
-        } else {
-            let known = PaletteFormat::ALL.into_iter().map(PaletteFormat::extension);
-            let known = known.chain(writable_images().map(|format| format.extensions()[0]));
-            let known: Vec<String> = known.map(|extension| format!(".{extension}")).collect();
-            Err(format!("The name has to end in one of {}.", known.join(", ")))
-        };
-        let written = bytes.and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()));
+        let written = write_palette(&path, sprite.palette(), sprite.color_names());
         match written {
             Ok(()) => self.wrote(&path),
             Err(e) => self.fail("save", &path, &e),
@@ -438,6 +427,22 @@ fn writable_images() -> impl Iterator<Item = ImageFormat> {
 
 fn palette_format(path: &Path) -> Option<PaletteFormat> {
     PaletteFormat::from_extension(path.extension()?.to_str()?)
+}
+
+/// Writes a palette in the format that the name asks for.
+pub(super) fn write_palette(path: &Path, colors: &[Color], names: &ColorNames) -> Result<(), String> {
+    let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or_default();
+    let bytes = if let Some(format) = palette_format(path) {
+        format.encode_named(colors, names, &stem(path))
+    } else if let Some(format) = writable_images().find(|format| ImageFormat::from_extension(extension) == Some(*format)) {
+        format.encode_palette(colors).map_err(|e| e.to_string())?
+    } else {
+        let known = PaletteFormat::ALL.into_iter().map(PaletteFormat::extension);
+        let known = known.chain(writable_images().map(|format| format.extensions()[0]));
+        let known: Vec<String> = known.map(|extension| format!(".{extension}")).collect();
+        return Err(format!("The name has to end in one of {}.", known.join(", ")));
+    };
+    std::fs::write(path, bytes).map_err(|e| e.to_string())
 }
 
 pub(crate) fn read_palette(path: &Path) -> Result<(Vec<Color>, ColorNames), String> {
