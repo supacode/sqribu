@@ -183,6 +183,24 @@ pub(super) enum TabAction {
     Reveal(PathBuf),
 }
 
+/// Goes on to tabs that are not in view while something is dragged to them.
+fn scroll_at_ends(ui: &Ui, bar: Rect) {
+    const END: f32 = 24.0;
+    let Some(pos) = ui.input(|i| i.pointer.interact_pos()).filter(|pos| bar.contains(*pos)) else {
+        return;
+    };
+    let speed = 600.0 * ui.input(|i| i.stable_dt.min(0.1));
+    let near = |end: f32| (pos.x - end).abs() < END;
+    let all = ui.min_rect();
+    let left = near(bar.left()) && all.left() < bar.left() - 0.5;
+    let right = near(bar.right()) && all.right() > bar.right() + 0.5;
+    let scroll = f32::from(left) - f32::from(right);
+    if scroll != 0.0 {
+        ui.scroll_with_delta(vec2(scroll * speed, 0.0));
+        ui.ctx().request_repaint();
+    }
+}
+
 impl App {
     /// How many sprites are open. Never zero.
     pub fn project_count(&self) -> usize {
@@ -272,7 +290,7 @@ impl App {
             self.others.insert(self.position, old);
             self.position = self.others.len();
         }
-        self.scroll_to_tab = true;
+        self.show_tab();
         if animated {
             self.show_timeline(true);
         }
@@ -297,9 +315,18 @@ impl App {
         });
     }
 
+    /// Brings the tab of the showing sprite into view, and its file in the list.
+    fn show_tab(&mut self) {
+        self.scroll_to_tab = true;
+        self.files.reveal_showing();
+    }
+
     pub(super) fn select_project(&mut self, index: usize) {
-        if index == self.position || index >= self.project_count() {
+        if index >= self.project_count() {
             return;
+        }
+        if index == self.position {
+            return self.show_tab();
         }
         self.leave_project();
         // Where both are among the others, which lack the showing one.
@@ -309,7 +336,7 @@ impl App {
         let place = if before { self.position - 1 } else { self.position };
         self.others.insert(place, old);
         self.position = index;
-        self.scroll_to_tab = true;
+        self.show_tab();
     }
 
     /// Goes to the next or previous tab, wrapping around.
@@ -365,7 +392,7 @@ impl App {
             self.position = self.position.min(self.others.len() - 1);
             self.others.remove(self.position)
         };
-        self.scroll_to_tab = true;
+        self.show_tab();
     }
 
     /// The tab that has a file open.
@@ -439,6 +466,7 @@ impl App {
 
     pub(super) fn tab_strip(&mut self, ui: &mut Ui, command: &mut Option<Command>) {
         let mut action = None;
+        self.tab_bar = ui.max_rect();
         egui::ScrollArea::horizontal()
             .id_salt("projects")
             .auto_shrink(false)
@@ -451,6 +479,10 @@ impl App {
                         rects.push(self.tab(ui, index, &mut action));
                     }
                     self.drag_tab(ui, &rects);
+                    self.tab_places = rects;
+                    if self.files.is_dragging() {
+                        scroll_at_ends(ui, self.tab_bar);
+                    }
                     let hint = self.hint(ui.ctx(), Command::New);
                     if icon_button(ui, icon::PLUS, "New sprite", &hint, true).clicked() {
                         *command = Some(Command::New);
@@ -600,6 +632,51 @@ impl App {
         menu.add(Entry::new(icon::ARROW_LINE_RIGHT, label, index + 1 < count, after));
         menu.add(run(Command::CloseAllTabs));
         menu
+    }
+
+    /// Where a tab would go that is dropped there, if that is among the tabs, and
+    /// the line that shows it.
+    pub(super) fn tab_place_at(&self, pos: egui::Pos2) -> Option<(usize, Rect)> {
+        if !self.tab_bar.contains(pos) {
+            return None;
+        }
+        let tabs = &self.tab_places;
+        let place = tabs.iter().position(|tab| pos.x < tab.center().x).unwrap_or(tabs.len());
+        let x = match (tabs.get(place), tabs.last()) {
+            (Some(tab), _) => tab.left() - 1.0,
+            (None, Some(last)) => last.right() + 1.0,
+            (None, None) => self.tab_bar.left() + 1.0,
+        };
+        let x = x.clamp(self.tab_bar.left() + 1.0, self.tab_bar.right() - 1.0);
+        Some((place, Rect::from_x_y_ranges(x - 1.0..=x + 1.0, self.tab_bar.y_range())))
+    }
+
+    /// Opens files in tabs that stay, next to each other from `place` on. Those
+    /// that have a tab already are moved there.
+    pub(super) fn open_at(&mut self, paths: Vec<PathBuf>, place: usize) {
+        let after: Vec<u64> = (place..self.project_count()).map(|index| self.project_at(index).id).collect();
+        let mut opened = Vec::new();
+        for path in paths {
+            let last = self.last_id;
+            self.open(path.clone());
+            // It stays as it was if the file could not be read.
+            let is_there = self.last_id > last || self.tab_of(&path) == Some(self.position);
+            if is_there && !opened.contains(&self.project.id) {
+                opened.push(self.project.id);
+            }
+        }
+        if opened.is_empty() {
+            return;
+        }
+        let count = self.project_count();
+        let mut order: Vec<u64> = (0..count).map(|index| self.project_at(index).id).collect();
+        order.retain(|id| !opened.contains(id));
+        let next = after.iter().find_map(|id| order.iter().position(|other| other == id));
+        let next = next.unwrap_or(order.len());
+        order.splice(next..next, opened);
+        let place_of = |id: u64| order.iter().position(|other| *other == id).unwrap_or(count);
+        self.others.sort_by_key(|project| place_of(project.id));
+        self.position = place_of(self.project.id);
     }
 
     /// While a tab is being dragged, keeps it under the pointer. That tab is

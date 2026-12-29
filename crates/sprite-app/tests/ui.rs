@@ -4891,6 +4891,56 @@ fn resetting_the_layout_keeps_an_open_folder_in_view() {
 }
 
 #[test]
+fn the_list_follows_the_showing_tab() {
+    let folder = art_folder("following");
+    let sprite = std::fs::read(folder.join("hero.aseprite")).unwrap();
+    std::fs::create_dir_all(folder.join("levels/caves")).unwrap();
+    std::fs::write(folder.join("levels/caves/deep.aseprite"), &sprite).unwrap();
+    // Enough to need scrolling.
+    for number in 10..70 {
+        std::fs::write(folder.join(format!("tile {number}.aseprite")), &sprite).unwrap();
+    }
+    let mut harness = harness();
+    harness.state_mut().as_mut().unwrap().open_folder(folder.clone());
+    let has = |harness: &Harness<'_, Option<App>>, name: &str| {
+        harness.query_by_role_and_label(Role::TreeItem, name).is_some()
+    };
+    let until = |harness: &mut Harness<'_, Option<App>>, name: &str| {
+        for _ in 0..200 {
+            if has(harness, name) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            harness.run();
+        }
+        panic!("{name} is not in view");
+    };
+    until(&mut harness, "hero.aseprite");
+    assert!(!has(&harness, "tile 69.aseprite"));
+    for file in ["levels/caves/deep.aseprite", "tile 69.aseprite"] {
+        harness.state_mut().as_mut().unwrap().open(folder.join(file));
+    }
+    harness.run();
+    until(&mut harness, "tile 69.aseprite");
+    assert!(!has(&harness, "deep.aseprite"));
+
+    // The folders around it open again, however they were closed.
+    click(&mut harness, "Collapse all folders");
+    click(&mut harness, "deep.aseprite");
+    until(&mut harness, "deep.aseprite");
+    click(&mut harness, "Collapse all folders");
+    assert!(!has(&harness, "deep.aseprite"));
+    harness.get_by_role_and_label(Role::Tab, "deep.aseprite").click();
+    harness.run();
+    until(&mut harness, "deep.aseprite");
+    // It does not get in the way after that.
+    click(&mut harness, "Collapse all folders");
+    stroke(&mut harness, (3, 3), (4, 4));
+    assert!(!has(&harness, "deep.aseprite"));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn all_folders_collapse_at_once() {
     let folder = art_folder("collapse");
     std::fs::create_dir_all(folder.join("enemies/bosses")).unwrap();
@@ -5277,6 +5327,68 @@ fn dragging_files_to_a_folder() {
     let mut settings = Settings::default();
     eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut settings);
     assert_eq!(eframe::get_value::<bool>(&settings, "move files without asking"), Some(true));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn dragging_files_to_the_tabs_opens_them() {
+    let (mut harness, folder) = several_files("dropping");
+    let drag = |harness: &mut Harness<'_, Option<App>>, name: &str, to: Pos2, picture: &str| {
+        let from = harness.get_by_role_and_label(Role::TreeItem, name).rect().center();
+        button(harness, from, true);
+        for step in 1..=4 {
+            harness.event(Event::PointerMoved(from.lerp(to, step as f32 / 4.0)));
+            harness.run();
+        }
+        shot(harness, picture);
+        button(harness, to, false);
+        harness.run();
+    };
+    let tab = |harness: &Harness<'_, Option<App>>, name: &str| {
+        harness.get_by_role_and_label(Role::Tab, name).rect()
+    };
+    // Into the empty bar. What is no sprite is left out.
+    let bar = harness.get_by_label("New sprite").rect().center() + Vec2::new(200.0, 0.0);
+    click_file_with(&mut harness, "dusk.hex", Modifiers::COMMAND);
+    click_file_with(&mut harness, "hero.aseprite", Modifiers::SHIFT);
+    drag(&mut harness, "hero.aseprite", bar, "files-open.png");
+    assert_eq!(tabs(&harness), ["file test.aseprite", "hero.aseprite"]);
+    assert_eq!(app(&harness).preview_tab(), None);
+
+    // Between two others, and one that is open already moves there.
+    let between = tab(&harness, "hero.aseprite").left_center() + Vec2::new(4.0, 0.0);
+    drag(&mut harness, "test file.aseprite", between, "files-open-between.png");
+    assert_eq!(tabs(&harness), ["file test.aseprite", "test file.aseprite", "hero.aseprite"]);
+    assert_eq!(app(&harness).active_project(), 1);
+    let first = tab(&harness, "file test.aseprite").left_center() + Vec2::new(4.0, 0.0);
+    drag(&mut harness, "hero.aseprite", first, "files-open-first.png");
+    assert_eq!(tabs(&harness), ["hero.aseprite", "file test.aseprite", "test file.aseprite"]);
+    assert_eq!(app(&harness).active_project(), 0);
+
+    // Nothing was moved, and what cannot be opened does nothing.
+    drag(&mut harness, "dusk.hex", first, "files-open-none.png");
+    assert_eq!(tabs(&harness).len(), 3);
+    assert!(folder.join("dusk.hex").exists() && folder.join("hero.aseprite").exists());
+
+    // Near the end of the bar, it goes on to tabs that are out of view.
+    for number in 0..8 {
+        let file = folder.join(format!("enemies/more {number}.aseprite"));
+        std::fs::copy(folder.join("hero.aseprite"), &file).unwrap();
+        harness.state_mut().as_mut().unwrap().open(file);
+    }
+    harness.run();
+    let start = Pos2::new(300.0, first.y);
+    let from = harness.get_by_role_and_label(Role::TreeItem, "test file.aseprite").rect().center();
+    let before = tab(&harness, "more 7.aseprite").left();
+    button(&mut harness, from, true);
+    for at in [from.lerp(start, 0.5), Pos2::new(first.x - 2.0, first.y)] {
+        harness.event(Event::PointerMoved(at));
+        harness.run_steps(8);
+    }
+    assert!(tab(&harness, "more 7.aseprite").left() > before);
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    button(&mut harness, first, false);
+    assert_eq!(tabs(&harness).len(), 11);
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
