@@ -102,9 +102,14 @@ impl App {
         self.item(menu, Command::Undo);
         self.item(menu, Command::Redo);
         menu.separator();
-        for command in [Command::Cut, Command::Copy, Command::Paste, Command::Clear] {
+        for command in [Command::Cut, Command::Copy, Command::CopyMerged, Command::Paste] {
             self.item(menu, command);
         }
+        let mut special = Menu::default();
+        self.item(&mut special, Command::PasteAsSprite);
+        self.item(&mut special, Command::PasteAsLayer);
+        menu.submenu(icon::CLIPBOARD, "Paste Special", special);
+        self.item(menu, Command::Clear);
         self.item(menu, Command::FillSelection);
         self.item(menu, Command::StrokeSelection);
         menu.separator();

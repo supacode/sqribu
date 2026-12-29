@@ -910,7 +910,7 @@ impl Document {
         }
     }
 
-    fn insert(state: &mut State, kind: LayerKind, name: &str) {
+    pub(crate) fn insert(state: &mut State, kind: LayerKind, name: &str) {
         let sprite = &mut state.sprite;
         let active = &mut sprite.layers[state.layer];
         let mut level = active.level;

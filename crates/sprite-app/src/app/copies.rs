@@ -2,9 +2,12 @@
 
 use std::sync::Arc;
 
-use sprite_core::{Combine, Selection};
+use sprite_core::{Combine, Selection, Sprite};
 
-use super::App;
+use super::{App, Command};
+
+/// How long the system may take to say what is on the clipboard, in seconds.
+const PASTE_WAIT: f64 = 5.0;
 
 impl App {
     /// Selects everything that is not transparent on some layers.
@@ -15,5 +18,25 @@ impl App {
         let new = doc.artwork_of(layers);
         doc.select(Selection::combine(doc.selection().map(Arc::as_ref), new, how));
         doc.commit();
+    }
+
+    /// Opens a sprite that has no file yet. Closing it asks first.
+    pub(super) fn add_unsaved(&mut self, sprite: Sprite, name: Option<String>) {
+        self.add_project(sprite, None, name);
+        self.project.doc.mark_unsaved();
+    }
+
+    /// Asks for the clipboard, for one of the commands that paste.
+    pub(super) fn request_paste_for(&mut self, command: Command) {
+        self.pasting = Some((command, self.ctx.input(|i| i.time)));
+        self.request_paste();
+    }
+
+    /// The command that something pasted now is for. Nothing comes back from an
+    /// empty clipboard, so what was asked for a while ago does not count.
+    pub(super) fn paste_command(&mut self) -> Command {
+        let now = self.ctx.input(|i| i.time);
+        let asked = self.pasting.take().filter(|(_, time)| now - time < PASTE_WAIT);
+        asked.map_or(Command::Paste, |(command, _)| command)
     }
 }
