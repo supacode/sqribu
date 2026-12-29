@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::{Image, Pixel, TRANSPARENT};
+use crate::{Bounds, Image, Pixel, TRANSPARENT};
 
 /// Most tiles one tileset can hold, the empty one included.
 pub const MAX_TILES: usize = 1 << 16;
@@ -119,6 +119,12 @@ impl Tileset {
             (Some(image), Some(index)) => image.pixels()[index],
             _ => TRANSPARENT,
         }
+    }
+
+    /// What a cell with this tile looks like.
+    pub(crate) fn look(&self, tile: Tile) -> Image {
+        let bounds = Bounds { x: 0, y: 0, width: self.tile_width as i32, height: self.tile_height as i32 };
+        Image::from_fn(bounds, |x, y| self.pixel(tile, x as u32, y as u32))
     }
 }
 

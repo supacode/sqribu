@@ -13,7 +13,7 @@ use crate::{
     BlendMode, Bounds, CelRange, Color, Document, Image, MAX_TILES, Pixel, Selection, Sprite, TRANSPARENT, Tile, Transform,
     blend::blend,
     document::{Merge, State},
-    placement::Placed, wrapping,
+    placement::Placed, tile_drawing::TileBase, wrapping,
 };
 
 /// What was lifted or pasted, and the picture without it.
@@ -29,6 +29,9 @@ pub(crate) struct Floating {
     pub(crate) placed: Option<Placed>,
     /// The former tiles of tilesets that get others from this.
     tilesets: Vec<(usize, Vec<Arc<Image>>)>,
+    /// How a single tilemap was before, with everything in its place, if its pixels
+    /// are being changed.
+    base: Option<Arc<TileBase>>,
 }
 
 /// What one cel has of it.
@@ -74,6 +77,7 @@ impl Floating {
         Self {
             cels: self.cels.clone(),
             tilesets: self.tilesets.clone(),
+            base: self.base.clone(),
             tiles: self.tiles,
             parts,
             placed,
@@ -167,6 +171,9 @@ struct Look {
 impl State {
     /// Puts back what is below.
     fn remove_floating(&mut self, floating: &Floating, live: bool) {
+        if let Some(base) = floating.base.as_ref().filter(|_| live) {
+            self.restore_cels(base);
+        }
         for part in floating.parts.iter().filter(|part| floating.is_live(part) == live) {
             self.sprite.layers[part.layer].cels[part.frame] = Arc::clone(&part.cel);
         }
@@ -184,7 +191,7 @@ impl State {
         let mut known = Known::new();
         for part in floating.parts.iter().filter(|part| floating.is_live(part) == live) {
             let changes = self.changes(part, cells, look);
-            self.change(part, &changes, floating.is_several(), &mut known)?;
+            self.change(part, &changes, floating.base.as_deref(), &mut known)?;
         }
         Some(())
     }
@@ -219,17 +226,17 @@ impl State {
         changes
     }
 
-    /// Changes the cel of a part. Drawing on a single tilemap changes its tiles,
-    /// as it always does. For `several` cels at once, which may have tiles in
-    /// common, each gets the tiles that it takes to look right.
-    fn change(&mut self, part: &Part, changes: &[Change], several: bool, known: &mut Known) -> Option<()> {
+    /// Changes the cel of a part. Drawing on a single tilemap, which has a `base`,
+    /// does to its tiles what that always does. Several cels at once may have
+    /// tiles in common, so each gets the tiles that it takes to look right.
+    fn change(&mut self, part: &Part, changes: &[Change], base: Option<&TileBase>, known: &mut Known) -> Option<()> {
         let tilemap = !part.tiles && self.sprite.layers[part.layer].tileset().is_some();
-        if tilemap && several {
+        if tilemap && base.is_none() {
             return self.sprite.retile(part, changes, known);
         }
         if tilemap {
             for (x, y, pixel) in changes {
-                self.put(false, *x, *y, *pixel);
+                self.put(base, *x, *y, *pixel);
             }
             return Some(());
         }
@@ -406,11 +413,24 @@ impl Document {
         let first = &floating.parts[0];
         let same = (first.layer, first.frame) == active
             && floating.tiles == self.places_tiles()
-            && floating.cels == self.cels_to_float();
+            && floating.cels == self.cels_to_float()
+            && floating.base.as_ref().is_none_or(|base| base.mode == self.tileset_mode());
         same.then(|| Arc::clone(floating))
     }
 
-    fn floating_from(&self, state: &State, parts: Vec<Part>, cels: Vec<(usize, usize)>) -> Arc<Floating> {
+    /// For going back to the tiles there are now, unless those are being placed.
+    pub(crate) fn current_tile_base(&self) -> Option<Arc<TileBase>> {
+        let base = (!self.places_tiles()).then(|| TileBase::of(&self.state, self.tileset_mode()));
+        base.flatten().map(Arc::new)
+    }
+
+    fn floating_from(
+        &self,
+        state: &State,
+        parts: Vec<Part>,
+        cels: Vec<(usize, usize)>,
+        base: Option<Arc<TileBase>>,
+    ) -> Arc<Floating> {
         let pixels = parts.iter().filter(|part| !part.tiles);
         let mut tilesets: Vec<_> = pixels.filter_map(|part| state.sprite.layers[part.layer].tileset()).collect();
         tilesets.sort_unstable();
@@ -424,6 +444,7 @@ impl Document {
             tiles: self.places_tiles(),
             placed: None,
             tilesets: tilesets.collect(),
+            base,
             parts: parts.into_iter().map(below).collect(),
             cels,
         })
@@ -433,12 +454,13 @@ impl Document {
     pub(crate) fn float_above(&self, content: Image) -> Arc<Floating> {
         let active = self.part((self.active_layer(), self.active_frame()));
         let part = Part { content: Arc::new(content), unit: (1, 1), ..active };
-        self.floating_from(&self.state, vec![part], self.cels_to_float())
+        self.floating_from(&self.state, vec![part], self.cels_to_float(), self.current_tile_base())
     }
 
     /// The same content above what there is by now.
     pub(crate) fn float_copy(&self, floating: &Floating) -> Arc<Floating> {
-        self.floating_from(&self.state, floating.parts.clone(), floating.cels.clone())
+        let base = self.current_tile_base().filter(|_| !floating.is_several());
+        self.floating_from(&self.state, floating.parts.clone(), floating.cels.clone(), base)
     }
 
     /// Takes the given cells out of all pictures that they are to be moved on.
@@ -447,7 +469,7 @@ impl Document {
     }
 
     fn lift_from(&self, cells: &Selection, cels: Vec<(usize, usize)>) -> Arc<Floating> {
-        let several = cels.len() > 1;
+        let base = self.current_tile_base().filter(|_| cels.len() == 1);
         // Reads all of them first, as they may have tiles in common.
         let mut blank: HashMap<(u32, u32), Arc<Image>> = HashMap::new();
         let mut parts = Vec::new();
@@ -474,14 +496,15 @@ impl Document {
             }
             let holes: Vec<_> = cells.scaled(part.unit).pixels().map(|(x, y)| (x, y, TRANSPARENT)).collect();
             // Without room for more tiles, that cel stays as it is.
-            below.change(part, &holes, several, &mut known).is_some()
+            below.change(part, &holes, base.as_deref(), &mut known).is_some()
         });
         below.sprite.settle_background(self.background, &self.sprite().background_images());
-        self.floating_from(&below, parts, cels)
+        self.floating_from(&below, parts, cels, base)
     }
 
     /// Takes away what is selected, on all cels that go along or `only_active`.
     pub(crate) fn clear_selected(&mut self, only_active: bool) {
+        self.commit();
         let Some(cells) = self.selected_cells() else {
             return;
         };
@@ -490,7 +513,8 @@ impl Document {
             let cels = if only_active { vec![active] } else { self.cels_to_float() };
             self.lift_from(&cells, cels)
         });
-        self.edit(None, |state| {
+        self.tile_base.clone_from(&floating.base);
+        self.edit(Some(Merge::Float), |state| {
             if only_active && floating.is_several() {
                 // The others may need the tiles that there are by now.
                 let first = &floating.parts[0];
@@ -500,6 +524,7 @@ impl Document {
             state.remove_floating(&floating, true);
             state.remove_floating(&floating, false);
         });
+        self.commit();
     }
 
     /// Shows what floats where the selected `cells` are. Cels on other frames
@@ -515,12 +540,7 @@ impl Document {
         let changes_tiles = !floating.tilesets.is_empty();
         let all_frames = self.changes.all_frames;
         self.edit(Some(Merge::Float), |state| *state = next);
-        // Drawing on a tilemap may add tiles.
-        self.old_tiles = match self.active_tileset() {
-            Some(_) if changes_tiles && !floating.is_several() => floating.tilesets[0].1.len(),
-            Some(tileset) => self.sprite().tilesets()[tileset].tiles().len(),
-            None => 0,
-        };
+        self.tile_base.clone_from(&floating.base);
         // Other frames only have the tiles in common.
         self.changes.all_frames = all_frames || changes_tiles;
         let waiting = floating.parts.iter().any(|part| !floating.is_live(part));

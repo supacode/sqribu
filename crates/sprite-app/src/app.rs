@@ -61,6 +61,7 @@ mod tags;
 mod text;
 mod tiled;
 mod tiles;
+mod tilesets;
 mod timeline;
 mod timeline_clipboard;
 mod timeline_settings;
@@ -75,7 +76,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{
-    Bounds, Brush, Channels, Clip, Color, Combine, Dab, Document, Effect, FillOptions, MAX_BRUSH, MAX_INDEXED, Paint, PickSource, Picking, Pixel, Reshape, Selection, Shape, TRANSPARENT, Tag, Tile, brand::APP_NAME,
+    Bounds, Brush, Channels, Clip, Color, Combine, Dab, Document, Effect, FillOptions, MAX_BRUSH, MAX_INDEXED, Paint, PickSource, Picking, Pixel, Reshape, Selection, Shape, TRANSPARENT, Tag, Tile, TilesetMode, brand::APP_NAME,
 };
 
 use crate::{
@@ -163,6 +164,7 @@ const PICKER_KEY: &str = "color picker";
 const PRESETS_KEY: &str = "palette presets";
 const DEFAULT_PALETTE_KEY: &str = "default palette";
 const SWATCH_SIZE_KEY: &str = "swatch size";
+const TILESET_MODE_KEY: &str = "tileset mode";
 const KEEPS_ARTWORK_KEY: &str = "keep artwork when moving colors";
 /// The lists of colors for shading that the user has kept.
 const SHADES_KEY: &str = "shades";
@@ -602,6 +604,8 @@ pub struct App {
     default_palette: Vec<Color>,
     swatches: Swatches,
     swatch_size: SwatchSize,
+    /// What drawing on a tilemap does to its tiles.
+    tileset_mode: TilesetMode,
     /// Whether indexed artwork looks the same after moving colors, rather than
     /// keeping its positions in the palette.
     keeps_artwork: bool,
@@ -703,6 +707,7 @@ impl App {
             default_palette: sprite_core::palette::DEFAULT.to_vec(),
             swatches: Swatches::default(),
             swatch_size: SwatchSize::default(),
+            tileset_mode: TilesetMode::default(),
             keeps_artwork: true,
             dialog: None,
             quitting: false,
@@ -767,6 +772,9 @@ impl App {
         }
         if let Some(size) = eframe::get_value(storage, SWATCH_SIZE_KEY) {
             self.swatch_size = size;
+        }
+        if let Some(mode) = eframe::get_value(storage, TILESET_MODE_KEY) {
+            self.tileset_mode = TilesetMode::ALL.get::<usize>(mode).copied().unwrap_or_default();
         }
         if let Some(keeps) = eframe::get_value(storage, KEEPS_ARTWORK_KEY) {
             self.keeps_artwork = keeps;
@@ -854,6 +862,7 @@ impl App {
         self.project.doc.set_background_color(self.secondary.color);
         self.project.doc.set_chosen_cels(self.selected_cels());
         self.project.doc.set_opaque(self.selection_settings.opaque());
+        self.project.doc.set_tileset_mode(self.tileset_mode);
 
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
             // Asking about unsaved changes may lead to closing after all.
@@ -1122,6 +1131,7 @@ impl App {
                 ui.set_width(136.0);
                 self.tile_mode_switch(ui);
             });
+            self.tileset_mode_button(ui);
             ui.add_space(GAP);
         }
         let hint = match (tool, self.project.doc.places_tiles()) {
@@ -2243,6 +2253,7 @@ impl App {
             Command::FlipTileY => self.project.tile.flip_y ^= true,
             Command::SwapTileAxes => self.project.tile.swap_axes ^= true,
             Command::DeleteTile => self.delete_tile(),
+            Command::TilesetMode(mode) => self.tileset_mode = mode,
             Command::Play => self.toggle_playback(ctx, false),
             Command::PlayOnce => self.toggle_playback(ctx, true),
             Command::LoopFrames => self.loop_frames(),
@@ -2610,6 +2621,7 @@ impl eframe::App for App {
         eframe::set_value(storage, PRESETS_KEY, &self.presets);
         eframe::set_value(storage, DEFAULT_PALETTE_KEY, &self.default_palette);
         eframe::set_value(storage, SWATCH_SIZE_KEY, &self.swatch_size);
+        eframe::set_value(storage, TILESET_MODE_KEY, &tilesets::mode_number(self.tileset_mode));
         eframe::set_value(storage, KEEPS_ARTWORK_KEY, &self.keeps_artwork);
         eframe::set_value(storage, SHADES_KEY, &self.ink.saved);
         eframe::set_value(storage, BRUSHES_KEY, &self.brushes.saved);
