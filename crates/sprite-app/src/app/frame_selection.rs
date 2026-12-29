@@ -1,6 +1,9 @@
 //! Several frames selected together in the timeline.
 
-use eframe::egui::{self, CursorIcon, Key, PointerButton, Pos2, Rect, Response, Stroke, Ui, pos2, vec2};
+use eframe::egui::{
+    self, CursorIcon, Key, PointerButton, Pos2, Rect, Response, Sense, Stroke, Ui, WidgetInfo, accesskit::Role, pos2,
+    vec2,
+};
 use sprite_core::CelRange;
 
 use super::{App, Reorder, cels::scroll_along, theme};
@@ -139,6 +142,60 @@ impl App {
             if on_number {
                 self.reorder = Some(Reorder::Frames { from: frame });
             }
+        }
+    }
+
+    /// The frames that loop for now, if the active one is among them.
+    pub(super) fn looped_section(&self) -> Option<(usize, usize)> {
+        let active = self.project.doc.active_frame();
+        self.project.doc.loop_section().filter(|(from, to)| (*from..=*to).contains(&active))
+    }
+
+    /// The first and last of the selected frames, if there are several.
+    fn selected_section(&self) -> Option<(usize, usize)> {
+        let frames = self.selected_frames();
+        let section = (*frames.first()?, *frames.last()?);
+        (frames.len() > 1).then_some(section)
+    }
+
+    /// Whether looping frames now would rather end that: nothing else is selected.
+    pub(super) fn would_stop_loop(&self) -> bool {
+        let looped = self.project.doc.loop_section();
+        looped.is_some() && self.selected_section().is_none_or(|section| looped == Some(section))
+    }
+
+    pub(super) fn can_loop_frames(&self) -> bool {
+        self.selected_section().is_some() || self.would_stop_loop()
+    }
+
+    pub(super) fn loop_frames(&mut self) {
+        let section = self.selected_section().filter(|_| !self.would_stop_loop());
+        self.project.doc.set_loop_section(section);
+        self.replan_playback();
+    }
+
+    /// Below the numbers of the frames that loop for now. A click ends that.
+    pub(super) fn loop_bar(&mut self, ui: &mut Ui, strip: &Strip) {
+        let Some((from, to)) = self.project.doc.loop_section() else {
+            return;
+        };
+        let left = |frame: usize| strip.left + frame as f32 * strip.pitch;
+        let bottom = strip.shown.bottom();
+        let rect = Rect::from_min_max(pos2(left(from), bottom - 6.0), pos2(left(to + 1) - strip.gap, bottom));
+        let response = ui.interact(rect, ui.scope_id().with("loop"), Sense::click());
+        let label = format!("Loop of frames {}–{}", from + 1, to + 1);
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+        let color = if response.hovered() { theme::colors().text } else { theme::colors().muted };
+        let line = Rect::from_center_size(rect.center(), vec2(rect.width(), 3.0));
+        ui.painter().rect_filled(line, 1.5, color);
+        // The ends point up at the frames.
+        for x in [line.left(), line.right() - 3.0] {
+            let end = Rect::from_min_max(pos2(x, line.top() - 3.0), pos2(x + 3.0, line.bottom()));
+            ui.painter().rect_filled(end, 1.0, color);
+        }
+        if response.on_hover_text("These frames loop for now. Click to stop that.").clicked() {
+            self.project.doc.set_loop_section(None);
+            self.replan_playback();
         }
     }
 

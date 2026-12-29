@@ -39,8 +39,9 @@ impl Document {
                 sprite.tags.retain_mut(|tag| tag.frame_removed(frame));
                 sprite.slices.retain_mut(|slice| slice.frame_removed(frame, last));
             }
+            frames.iter().rev().for_each(|frame| state.loop_loses(*frame));
             let next = frames.last().map_or(0, |last| last + 1 - frames.len());
-            state.frame = next.min(sprite.frames.len() - 1);
+            state.frame = next.min(state.sprite.frames.len() - 1);
         });
     }
 
@@ -69,6 +70,7 @@ impl Document {
                 layer.cels.insert_copies(frames, before, layer.continuous);
             }
             sprite.make_room(before, frames.len());
+            state.loop_makes_room(before, frames.len());
             state.frame = before + frames.len() - 1;
         });
         copies

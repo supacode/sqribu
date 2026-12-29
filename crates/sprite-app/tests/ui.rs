@@ -1925,6 +1925,52 @@ fn watch(harness: &mut Harness<'_, Option<App>>, steps: usize) -> Vec<usize> {
     seen
 }
 
+#[test]
+fn looping_a_few_frames_without_a_tag() {
+    let mut harness = harness();
+    for _ in 0..4 {
+        press(&mut harness, Modifiers::ALT, Key::N);
+    }
+    click_frame(&mut harness, 4, Modifiers::NONE);
+    click_frame(&mut harness, 3, Modifiers::SHIFT);
+    press(&mut harness, Modifiers::NONE, Key::F2);
+    assert_eq!(app(&harness).document().loop_section(), Some((2, 3)));
+    shot(&mut harness, "frames-loop.png");
+    harness.key_press(Key::Enter);
+    let seen = watch(&mut harness, 40);
+    assert!(seen.starts_with(&[2, 3, 2, 3]), "{seen:?}");
+    // Stopping it, everything goes on playing.
+    harness.get_by_label("Loop of frames 3–4").click();
+    let seen = watch(&mut harness, 60);
+    assert!(seen.windows(3).any(|frames| frames == [4, 0, 1]), "{seen:?}");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(app(&harness).document().loop_section(), None);
+
+    // The same with the menu and the preview. The same key ends it.
+    click_frame(&mut harness, 1, Modifiers::NONE);
+    click_frame(&mut harness, 2, Modifiers::SHIFT);
+    click(&mut harness, "Playback settings");
+    entry(&mut harness, "Loop Selected Frames");
+    harness.key_press(Key::F7);
+    for _ in 0..40 {
+        harness.step();
+        assert!(app(&harness).preview_frame() < 2);
+    }
+    harness.key_press(Key::F7);
+    harness.run();
+    press(&mut harness, Modifiers::NONE, Key::F2);
+    assert_eq!(app(&harness).document().loop_section(), None);
+    // With one frame it renames the layer, as ever.
+    click_frame(&mut harness, 2, Modifiers::NONE);
+    press(&mut harness, Modifiers::NONE, Key::F2);
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    harness.event(Event::Text("Body".into()));
+    harness.run();
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(layer_names(&harness), ["Body"]);
+}
+
 /// Chooses something from the menu next to the play button.
 fn set_up_playback(harness: &mut Harness<'_, Option<App>>, label: &str) {
     harness.get_by_label("Playback settings").click();

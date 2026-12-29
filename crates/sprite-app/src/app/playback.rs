@@ -120,6 +120,9 @@ impl App {
     pub(super) fn playing(&self, settings: &PlaybackSettings, once: bool) -> Playing {
         let inner_tags = settings.inner_tags && !settings.all_frames;
         let sprite = self.project.doc.sprite();
+        if let Some(section) = self.looped_section() {
+            return Playing::section(sprite, section, inner_tags, !once);
+        }
         let tag = sprite.looped_tag(self.project.doc.active_frame(), inner_tags);
         let tag = tag.filter(|_| !settings.all_frames);
         let direction = tag.map_or(Direction::Forward, |tag| sprite.tags()[tag].direction);
@@ -170,8 +173,14 @@ impl App {
             Command::TogglePlayInnerTags => settings.inner_tags = !settings.inner_tags,
             _ => {}
         }
-        if matches!(command, Command::TogglePlayAllFrames | Command::TogglePlayInnerTags)
-            && let Some(once) = self.project.playback.as_ref().map(|playback| playback.once)
+        if matches!(command, Command::TogglePlayAllFrames | Command::TogglePlayInnerTags) {
+            self.replan_playback();
+        }
+    }
+
+    /// Has what plays now go on with other frames.
+    pub(super) fn replan_playback(&mut self) {
+        if let Some(once) = self.project.playback.as_ref().map(|playback| playback.once)
         {
             let mut playing = self.playing(&self.playback, once);
             playing.start_at(self.project.doc.active_frame());
@@ -184,6 +193,8 @@ impl App {
     pub(super) fn playback_menu(&self, menu: &mut Menu) {
         self.play_item(menu);
         self.item(menu, Command::PlayOnce);
+        let label = if self.would_stop_loop() { "Stop Looping Frames" } else { Command::LoopFrames.label() };
+        self.item_as(menu, label, Command::LoopFrames);
         menu.separator();
         for percent in SPEEDS {
             self.check_item(menu, percent == self.playback.speed, Command::PlaybackSpeed(percent));

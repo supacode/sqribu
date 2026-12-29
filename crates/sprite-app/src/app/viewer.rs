@@ -66,10 +66,14 @@ pub(super) struct Viewer {
     playback: Option<Playback>,
     /// The frame that shows while it plays.
     frame: usize,
-    /// The tag that the canvas is in, to go along with it.
-    tag: Option<usize>,
+    /// The tag that the canvas is in, or the frames that loop there, to go along
+    /// with it.
+    looped: Looped,
     pub(super) film: Film,
 }
+
+/// A tag, and frames that loop without one.
+type Looped = (Option<usize>, Option<(usize, usize)>);
 
 impl Viewer {
     fn zoom(&self, width: f32) -> f32 {
@@ -158,17 +162,18 @@ impl App {
         let ViewerSettings { playback, once } = self.viewer;
         let active = self.project.doc.active_frame();
         let (playback, frame) = Playback::new(self.playing(&playback, once), once, active, ctx);
-        let tag = self.preview_tag();
+        let looped = self.preview_loop();
         let viewer = &mut self.project.viewer;
-        (viewer.playback, viewer.frame, viewer.tag) = (Some(playback), frame, tag);
+        (viewer.playback, viewer.frame, viewer.looped) = (Some(playback), frame, looped);
         ctx.request_repaint();
     }
 
-    /// The tag to play, by the frame on the canvas.
-    fn preview_tag(&self) -> Option<usize> {
+    /// What to play, by the frame on the canvas.
+    fn preview_loop(&self) -> Looped {
         let settings = &self.viewer.playback;
         let sprite = self.project.doc.sprite();
-        sprite.looped_tag(self.project.doc.active_frame(), settings.inner_tags).filter(|_| !settings.all_frames)
+        let tag = sprite.looped_tag(self.project.doc.active_frame(), settings.inner_tags);
+        (tag.filter(|_| !settings.all_frames), self.looped_section())
     }
 
     /// Steps to the frame that should be showing by now.
@@ -181,7 +186,7 @@ impl App {
             return;
         }
         // On to the tag that is worked on, but not to all those that play there.
-        if !self.is_playing() && self.preview_tag() != self.project.viewer.tag {
+        if !self.is_playing() && self.preview_loop() != self.project.viewer.looped {
             self.play_preview(ctx);
         }
         let frame = self.preview_frame();

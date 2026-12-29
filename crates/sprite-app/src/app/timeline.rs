@@ -192,7 +192,9 @@ impl App {
             for frame in 0..self.project.doc.sprite().frames().len() {
                 self.frame_tile(ui, frame, shown, names);
             }
-            self.drag_frames(ui, &Strip { left, pitch, gap: TILE_GAP, shown: strip });
+            let strip = Strip { left, pitch, gap: TILE_GAP, shown: strip };
+            self.loop_bar(ui, &strip);
+            self.drag_frames(ui, &strip);
         });
 
         let grid = Grid {
