@@ -138,7 +138,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(if count == 1 { "1 trusted script".to_owned() } else { format!("{count} trusted scripts") });
             ui.with_layout(eframe::egui::Layout::right_to_left(eframe::egui::Align::Center), |ui| {
-                let button = ui.add(Button::new("Ask Again")).on_hover_text("Scripts ask again before they use files, programs and the clipboard");
+                let button = ui.add(Button::new("Ask Again")).on_hover_text("Scripts ask again before they use files, programs, connections and the clipboard");
                 if button.clicked() {
                     self.scripts.access.trusted = Default::default();
                 }
