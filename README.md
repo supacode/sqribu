@@ -334,6 +334,9 @@ Reloading is an undo step, so nothing that was drawn is lost.
   whole cells of the grid.
   It replaces an existing file only if that is sheet data too. Both dialogs show
   what you get, and keep their settings while the sprite is open.
+- **Tilesets** can be exported as well (File → Export): all tiles as one image, in the same
+  arrangements as sprite sheets, with the empty first tile unless you skip it. JSON data can
+  tell where each one is.
 - **Importing sprite sheets**: File → Import Sprite Sheet cuts a sheet into frames, from a
   file or from the open sprite, where undo brings it back. Set the size of the tiles or
   how many columns and rows there are, where the first one starts, and the padding between

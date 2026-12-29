@@ -93,6 +93,7 @@ pub(super) struct Project {
     pub(super) viewer: Viewer,
     pub(super) gif: GifSettings,
     pub(super) sheet: SheetSettings,
+    pub(super) tile_sheet: SheetSettings,
     pub(super) stills: StillSettings,
     /// Those that were cut from it as a sheet last time.
     pub(super) cells: Option<SheetCells>,
@@ -133,6 +134,7 @@ impl Project {
             viewer: Viewer::default(),
             gif: GifSettings::default(),
             sheet: SheetSettings::default(),
+            tile_sheet: SheetSettings::default(),
             stills: StillSettings::default(),
             cells: None,
             scroll_to_frame: false,

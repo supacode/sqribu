@@ -1386,6 +1386,42 @@ fn tilemaps_from_pixels_and_tiles() {
 }
 
 #[test]
+fn exporting_a_tileset() {
+    let folder = Folder::new("tileset");
+    let mut harness = harness();
+    stroke(&mut harness, (1, 2), (3, 2));
+    stroke(&mut harness, (17, 3), (19, 3));
+    stroke(&mut harness, (17, 20), (19, 20));
+    menu(&mut harness, "Layer", "Convert to Tilemap");
+    click(&mut harness, "16");
+    click(&mut harness, "Convert");
+    export_menu(&mut harness, "Export Tileset");
+    // Three, and the empty one.
+    harness.get_by_label("Preview, 32 × 32 px, 4 tiles");
+    click(&mut harness, "Hash");
+    let write = |harness: &mut Harness<'static, Option<App>>, name: &str| {
+        harness.state_mut().as_mut().unwrap().write_tileset(&folder.0.join(name));
+        harness.run();
+        sprite_core::decode_png(&std::fs::read(folder.0.join(name)).unwrap()).unwrap()
+    };
+    let color = Some(app(&harness).primary());
+    let image = write(&mut harness, "tiles.png");
+    assert_eq!([image.get(17, 2), image.get(1, 19), image.get(1, 2)], [color, color, Some(TRANSPARENT)]);
+    let data = std::fs::read_to_string(folder.0.join("tiles.json")).unwrap();
+    assert!(data.contains("\"Untitled 3.aseprite\": {") && data.contains("\"sourceSize\": { \"w\": 16, \"h\": 16 }"));
+
+    click(&mut harness, "Skip empty tiles");
+    choose(&mut harness, "Arrange as");
+    entry(&mut harness, "Horizontal strip");
+    harness.get_by_label("Preview, 48 × 16 px, 3 tiles");
+    assert_eq!(write(&mut harness, "strip.png").get(1, 2), color);
+    // Sprite sheets keep their own settings.
+    click(&mut harness, "Cancel");
+    press(&mut harness, Modifiers::COMMAND, Key::E);
+    harness.get_by_label("Preview, 32 × 32 px, 1 frame");
+}
+
+#[test]
 fn layers_become_tilemaps_and_back() {
     let mut harness = harness();
     stroke(&mut harness, (1, 2), (3, 2));

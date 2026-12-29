@@ -1,8 +1,8 @@
 //! Sprite sheets: many frames in one image, and data about where each one is.
 
-use std::{collections::HashMap, error::Error, fmt};
+use std::{collections::HashMap, error::Error, fmt, sync::Arc};
 
-use crate::{Bounds, Image, Properties, Region, Sprite, TRANSPARENT, UserData, Value};
+use crate::{Bounds, Frame, Image, Properties, Region, Sprite, TRANSPARENT, UserData, Value, cels::Cels};
 
 /// Largest width or height.
 const MAX_SIDE: u32 = 16_384;
@@ -248,6 +248,19 @@ impl Sprite {
 }
 
 impl Sprite {
+    /// A sprite that has the tiles of a tileset for its frames, so that they can
+    /// become a sheet. The first one is always blank.
+    pub fn tiles_as_frames(&self, tileset: usize) -> Self {
+        let set = &self.tilesets[tileset];
+        let mut tiles = Self::new(set.tile_width, set.tile_height);
+        tiles.frames = vec![Frame::default(); set.tiles.len()];
+        tiles.layers[0].name = set.name.clone();
+        tiles.layers[0].cels = Cels::of(set.tiles.clone());
+        tiles.color_mode = self.color_mode;
+        tiles.palette = Arc::clone(&self.palette);
+        tiles
+    }
+
     /// The part of the canvas that whole cells of the grid cover.
     fn cells_around(&self, region: Region) -> Region {
         let cells = self.grid.cells_around(region.into());
@@ -982,6 +995,29 @@ mod tests {
         let columns = sheet(SheetOptions { layout, count: Some(3), power_of_two: true, ..Default::default() });
         assert_eq!(places(&columns), [(0, 0), (0, 4), (0, 8), (4, 0), (4, 4)]);
         assert_eq!((columns.width, columns.height), (8, 16));
+    }
+
+    #[test]
+    fn tiles_of_a_tileset() {
+        let mut doc = Document::new(4, 2);
+        for (x, color) in [(0, RED), (2, BLUE)] {
+            doc.stamp(x, 0, 1, color);
+        }
+        doc.commit();
+        doc.convert_to_indexed();
+        doc.convert_to_tilemap(0, None, 2, 2).unwrap();
+        let name = doc.sprite().tilesets()[0].name.clone();
+        let tiles = doc.sprite().tiles_as_frames(0);
+        let options = SheetOptions { layout: SheetLayout::Rows, count: Some(2), ..Default::default() };
+        let sheet = check(&tiles, &options);
+        assert_eq!(places(&sheet), [(0, 0), (2, 0), (0, 2)]);
+        let image = sheet.image();
+        assert_eq!([image.get(0, 0), image.get(2, 0), image.get(0, 2)], [Some(TRANSPARENT), Some(RED), Some(BLUE)]);
+        let names = SheetNames { image: "a.png", sprite: "map.aseprite", pattern: "{title} {frame}", tags: "" };
+        let data = sheet.data(&tiles, &options, SheetData::Hash, names);
+        assert!(data.contains("\"map 2\": {") && data.contains(&format!("{{ \"name\": {}", text(&name))));
+        let options = SheetOptions { ignore_empty: true, ..options };
+        assert_eq!(tiles.sheet(&options).unwrap().frames.len(), 2);
     }
 
     #[test]

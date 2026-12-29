@@ -38,6 +38,7 @@ pub(super) enum Command {
     ExportFrames,
     ExportGif,
     ExportSheet,
+    ExportTileset,
     CloseTab,
     CloseAllTabs,
     NextTab,
@@ -601,6 +602,7 @@ impl Command {
             Self::ExportFrames => "Export Frames as Images…",
             Self::ExportGif => "Export Animated GIF…",
             Self::ExportSheet => "Export Sprite Sheet…",
+            Self::ExportTileset => "Export Tileset…",
             Self::CloseTab => "Close",
             Self::CloseAllTabs => "Close All",
             Self::NextTab => "Next Tab",
@@ -834,6 +836,7 @@ impl Command {
             Self::ExportFrames => icon::IMAGES,
             Self::ExportGif => icon::GIF,
             Self::ExportSheet => icon::SQUARES_FOUR,
+            Self::ExportTileset => icon::GRID_FOUR,
             Self::CloseTab => icon::X,
             Self::CloseAllTabs => icon::X_SQUARE,
             Self::Quit => icon::SIGN_OUT,
@@ -1184,6 +1187,7 @@ impl App {
         match command {
             Command::CloseFolder => self.files.folder().is_some(),
             Command::ReopenTab => self.can_reopen_tab(),
+            Command::ExportTileset => !sprite.tilesets().is_empty(),
             Command::Undo => {
                 doc.can_undo() || self.project.corners.is_some() || self.project.typing.is_some()
             }
