@@ -4349,6 +4349,42 @@ fn scaling_and_turning_what_is_selected() {
 }
 
 #[test]
+fn what_is_moved_can_cover_with_empty_pixels() {
+    let mut harness = harness();
+    let color = app(&harness).primary();
+    let pixels = |harness: &Harness<'_, Option<App>>| {
+        let cel = app(harness).document().active_cel();
+        [(11, 4), (12, 5)].map(|(x, y)| cel.get(x, y).unwrap() == color)
+    };
+    stroke(&mut harness, (4, 4), (4, 4));
+    stroke(&mut harness, (12, 5), (12, 5));
+    press(&mut harness, Modifiers::NONE, Key::M);
+    stroke(&mut harness, (3, 3), (5, 5));
+    stroke(&mut harness, (4, 4), (11, 4));
+    assert_eq!(pixels(&harness), [true, true]);
+    // Also for what was moved just now.
+    click(&mut harness, "More selection settings");
+    click(&mut harness, "Cover with empty pixels");
+    assert_eq!(pixels(&harness), [true, false]);
+    close_popup(&mut harness);
+    press(&mut harness, Modifiers::NONE, Key::ArrowUp);
+    press(&mut harness, Modifiers::NONE, Key::ArrowUp);
+    assert_eq!(pixels(&harness), [false, true]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(pixels(&harness), [true, false]);
+
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut second = self::harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    press(&mut second, Modifiers::NONE, Key::W);
+    click(&mut second, "More selection settings");
+    let switch = second.get_by_role_and_label(Role::Switch, "Cover with empty pixels");
+    assert_eq!(switch.accesskit_node().toggled(), Some(Toggled::True));
+}
+
+#[test]
 fn skewing_what_is_selected() {
     let mut harness = harness();
     for y in 8..16 {
