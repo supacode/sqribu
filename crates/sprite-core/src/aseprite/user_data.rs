@@ -2,7 +2,7 @@
 
 use super::{AsepriteError, Reader, Result, USER_DATA, chunk, put_string, put16, put32};
 use crate::{
-    Color, UserData, Value,
+    Color, UserData, Uuid, Value,
     user_data::{Decimal, Precision, Properties, set_property},
 };
 
@@ -113,7 +113,7 @@ fn read_value(data: &mut Reader<'_>, kind: u16, depth: usize) -> Result<Value> {
             Value::List(values)
         }
         kind::MAP => Value::Map(read_map(data, depth + 1)?),
-        kind::UUID => Value::Uuid(data.array()?),
+        kind::UUID => Value::Uuid(Uuid(data.array()?)),
         _ => return Err(AsepriteError::Damaged),
     })
 }
@@ -216,7 +216,7 @@ fn write_value(out: &mut Vec<u8>, value: &Value) {
             }
         }
         Value::Map(properties) => write_map(out, properties),
-        Value::Uuid(bytes) => out.extend(bytes),
+        Value::Uuid(id) => out.extend(id.0),
     }
 }
 
@@ -241,7 +241,7 @@ pub(super) mod tests {
             ("rect", Value::Rect([1, 2, 3, 4])),
             ("empty", Value::List(Vec::new())),
             ("same", Value::List(vec![Value::Bool(false), Value::Bool(true)])),
-            ("map", Value::Map(vec![("deep".into(), Value::List(vec![Value::Map(Vec::new()), Value::Uuid([7; 16])]))])),
+            ("map", Value::Map(vec![("deep".into(), Value::List(vec![Value::Map(Vec::new()), Value::Uuid(Uuid([7; 16]))]))])),
         ];
         UserData {
             color: Some([10, 20, 30, 200]),

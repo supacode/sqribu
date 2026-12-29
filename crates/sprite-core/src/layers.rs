@@ -134,6 +134,7 @@ impl Document {
                 let start = state.sprite.contents(layer).start;
                 let layers = &mut state.sprite.layers;
                 let mut copy = layers[start..=layer].to_vec();
+                copy.iter_mut().for_each(|layer| layer.id = None);
                 if let Some(top) = copy.last_mut() {
                     top.background = false;
                     top.name = copy_name(&top.name, |name| layers.iter().any(|l| l.name == name));

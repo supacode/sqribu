@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use crate::{Color, Document, Sprite};
+use crate::{Color, Document, Sprite, Uuid};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UserData {
@@ -31,7 +31,7 @@ pub enum Value {
     Rect([i32; 4]),
     List(Vec<Value>),
     Map(Properties),
-    Uuid([u8; 16]),
+    Uuid(Uuid),
 }
 
 /// How a decimal number is stored in a file.
@@ -98,12 +98,7 @@ impl fmt::Display for Value {
                 }
                 f.write_str("}")
             }
-            Self::Uuid(bytes) => {
-                for (index, byte) in bytes.iter().enumerate() {
-                    write!(f, "{}{byte:02x}", if matches!(index, 4 | 6 | 8 | 10) { "-" } else { "" })?;
-                }
-                Ok(())
-            }
+            Self::Uuid(id) => write!(f, "{id}"),
         }
     }
 }
@@ -215,6 +210,6 @@ mod tests {
         assert_eq!(Value::Decimal(Decimal::new(2.0)).to_string(), "2.0");
         let map = Value::Map(vec![("on".into(), Value::Bool(true)), ("at".into(), Value::Point([-1, 2]))]);
         assert_eq!(map.to_string(), "{on: yes, at: -1, 2}");
-        assert_eq!(Value::Uuid([0xAB; 16]).to_string(), "abababab-abab-abab-abab-abababababab");
+        assert_eq!(Value::Uuid(Uuid([0xAB; 16])).to_string(), "abababab-abab-abab-abab-abababababab");
     }
 }

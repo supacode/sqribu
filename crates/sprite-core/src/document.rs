@@ -890,6 +890,7 @@ impl Document {
             self.edit(None, |state| state.sprite.tilesets.push(new));
             // Adding the layer belongs to the same undo step.
             Self::insert(&mut self.state, kind, "Tilemap");
+            self.state.sprite.settle_layer_ids();
         } else {
             self.add(kind, "Tilemap");
         }
@@ -1276,6 +1277,7 @@ impl Document {
             let known = self.state.sprite.background_images();
             change(&mut self.state);
             self.state.sprite.settle_background(self.background, &known);
+            self.state.sprite.settle_layer_ids();
         }
         self.everything_changed();
     }
@@ -1558,6 +1560,8 @@ pub(crate) fn new_layer(sprite: &Sprite, kind: LayerKind, name: &str, level: u16
         continuous: false,
         background: false,
         user_data: UserData::default(),
+        // Those that need one get it at the end of the edit.
+        id: None,
     }
 }
 
