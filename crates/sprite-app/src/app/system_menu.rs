@@ -533,6 +533,8 @@ fn symbol(icon: &str) -> &'static str {
         icon::CHART_LINE => "chart.xyaxis.line",
         icon::MONITOR_PLAY => "play.rectangle",
         icon::CHECKERBOARD => "checkerboard.rectangle",
+        icon::GEAR => "gearshape",
+        icon::LIFEBUOY => "lifepreserver",
         _ => "",
     }
 }

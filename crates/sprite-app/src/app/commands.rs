@@ -303,6 +303,8 @@ pub(super) enum Command {
     ResetLayout,
     ToggleLightMode,
     Shortcuts,
+    Settings,
+    RecoverWork,
 }
 
 /// In the order that menus have them.
@@ -666,6 +668,8 @@ impl Command {
             Self::NextTab => "Next Tab",
             Self::PreviousTab => "Previous Tab",
             Self::Quit => "Quit",
+            Self::Settings => "Settings…",
+            Self::RecoverWork => "Recover Unsaved Work…",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
             Self::Cut => "Cut",
@@ -941,6 +945,8 @@ impl Command {
             Self::CloseTab => icon::X,
             Self::CloseAllTabs => icon::X_SQUARE,
             Self::Quit => icon::SIGN_OUT,
+            Self::Settings => icon::GEAR,
+            Self::RecoverWork => icon::LIFEBUOY,
             Self::Undo => icon::ARROW_U_UP_LEFT,
             Self::Redo => icon::ARROW_U_UP_RIGHT,
             Self::Cut | Self::CutPart(_) => icon::SCISSORS,
@@ -1327,6 +1333,7 @@ impl App {
         let sprite = doc.sprite();
         match command {
             Command::CloseFolder => self.files.folder().is_some(),
+            Command::RecoverWork => self.can_recover(),
             Command::ReopenTab => self.can_reopen_tab(),
             Command::RepeatExport => self.project.last_export.is_some(),
             Command::ExportTileset => !sprite.tilesets().is_empty(),

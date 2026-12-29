@@ -26,6 +26,16 @@ impl Known {
         Self { contents: hasher.finish(), stamp: None }
     }
 
+    /// The same from what [`Self::contents`] was.
+    pub(super) fn with_contents(contents: u64) -> Self {
+        Self { contents, stamp: None }
+    }
+
+    /// Stands for all that is in it.
+    pub(super) fn contents(&self) -> u64 {
+        self.contents
+    }
+
     /// Whether the file still holds that.
     pub(super) fn is_in(&self, path: &Path) -> bool {
         std::fs::read(path).is_ok_and(|bytes| Self::new(&bytes).contents == self.contents)

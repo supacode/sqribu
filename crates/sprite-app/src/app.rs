@@ -1,3 +1,4 @@
+mod backups;
 mod brushes;
 mod cel_pictures;
 mod cels;
@@ -50,6 +51,7 @@ mod screen;
 mod select;
 mod selection_numbers;
 mod selection_settings;
+mod settings;
 mod shapes;
 mod slice_picks;
 mod slices;
@@ -90,6 +92,7 @@ use crate::{
         checker, choices, color32, icon_button, primary_button, primary_button_sized, slider, switch_row, toggle_button, tolerance_field,
     },
 };
+use backups::Backups;
 use brushes::Brushes;
 use checkerboard::CheckerboardDialog;
 use commands::Command;
@@ -184,6 +187,7 @@ const MOVING_KEY: &str = "move files without asking";
 const TEXT_KEY: &str = "text";
 const CONVERSION_KEY: &str = "conversion";
 const NEW_KEY: &str = "new sprite";
+const BACKUPS_KEY: &str = "backups";
 /// The open folder and its tabs.
 const FOLDER_KEY: &str = "folder";
 
@@ -417,6 +421,9 @@ enum Dialog {
     /// The showing sprite's file was changed by something else.
     Outside(Outside),
     Shortcuts,
+    Settings,
+    /// What a run of the app has left that crashed.
+    Recovery(backups::Recovery),
     Message(String),
 }
 
@@ -623,6 +630,7 @@ pub struct App {
     /// keeping its positions in the palette.
     keeps_artwork: bool,
     dialog: Option<Dialog>,
+    backups: Backups,
     quitting: bool,
     title: String,
 }
@@ -725,6 +733,7 @@ impl App {
             tileset_mode: TilesetMode::default(),
             keeps_artwork: true,
             dialog: None,
+            backups: Backups::default(),
             quitting: false,
             title: String::new(),
         }
@@ -811,6 +820,9 @@ impl App {
         }
         if let Some(moves) = eframe::get_value(storage, MOVING_KEY) {
             self.moves_without_asking = moves;
+        }
+        if let Some(settings) = eframe::get_value(storage, BACKUPS_KEY) {
+            self.backups.settings = settings;
         }
         if let Some(session) = eframe::get_value(storage, FOLDER_KEY) {
             self.restore_folder(session);
@@ -947,6 +959,7 @@ impl App {
         if !busy && self.dialog.is_none() && self.project.doc.is_modified() {
             self.keep_open();
         }
+        self.follow_backups(&ctx);
         self.redraw(&ctx);
         if !only_canvas {
             self.around_sections(ui, &mut command);
@@ -2335,6 +2348,8 @@ impl App {
             }
             Command::ToggleLightMode => theme::set_light(ctx, !theme::is_light()),
             Command::Shortcuts => self.dialog = Some(Dialog::Shortcuts),
+            Command::Settings => self.dialog = Some(Dialog::Settings),
+            Command::RecoverWork => self.offer_recovery(),
         }
         ctx.request_repaint();
     }
@@ -2509,7 +2524,7 @@ impl App {
         }
         let modal = modal.show(ctx, |ui| {
                 let wide = matches!(dialog, Dialog::Shortcuts | Dialog::Sheet(_) | Dialog::ImportSheet(_));
-                let list = matches!(dialog, Dialog::Palette(_));
+                let list = matches!(dialog, Dialog::Palette(_) | Dialog::Recovery(_));
                 let data = matches!(dialog, Dialog::UserData(_) | Dialog::Sprite(_) | Dialog::Tileset(_) | Dialog::Tag { .. });
                 let width = if data { user_data::WIDTH } else { 300.0 };
                 ui.set_width(if wide { 640.0 } else if list { 440.0 } else { width });
@@ -2551,6 +2566,8 @@ impl App {
                     Dialog::Unsaved(pending) => self.unsaved_dialog(ui, *pending),
                     Dialog::Outside(about) => self.outside_dialog(ui, *about),
                     Dialog::Shortcuts => self.shortcuts_dialog(ui),
+                    Dialog::Settings => self.settings_dialog(ui),
+                    Dialog::Recovery(recovery) => self.recovery_dialog(ui, recovery),
                     Dialog::Message(message) => {
                         ui.label(message.as_str());
                         ui.add_space(12.0);
@@ -2673,7 +2690,12 @@ impl eframe::App for App {
         eframe::set_value(storage, RECENT_KEY, &self.recent);
         eframe::set_value(storage, FOLDER_COLORS_KEY, &self.folder_colors);
         eframe::set_value(storage, MOVING_KEY, &self.moves_without_asking);
+        eframe::set_value(storage, BACKUPS_KEY, &self.backups.settings);
         eframe::set_value(storage, FOLDER_KEY, &self.session());
+    }
+
+    fn on_exit(&mut self) {
+        self.end_backups();
     }
 
     /// Only what is saved above and the window are worth remembering.

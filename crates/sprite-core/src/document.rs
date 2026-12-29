@@ -531,6 +531,34 @@ impl Document {
         self.take_back(0);
     }
 
+    /// Whether an edit is still going on, which may not be complete before the next
+    /// [`Self::commit`].
+    pub fn is_unsettled(&self) -> bool {
+        self.merge.is_some() || !self.current.is_empty()
+    }
+
+    /// The sprite as it was before the edit that is still going on. `None` if
+    /// there is nothing unsaved in that.
+    pub fn settled_sprite(&self) -> Option<Sprite> {
+        let steps = self.undo.len().saturating_sub(usize::from(self.merge.is_some()));
+        if self.is_unsettled() && self.saved_at == Some(steps) {
+            return None;
+        }
+        if self.merge.is_some()
+            && let Some(Step { edit: Edit::Structure(before), .. }) = self.undo.last()
+        {
+            return Some(before.sprite.clone());
+        }
+        let mut sprite = self.without_preview().clone();
+        if !self.current.is_empty() {
+            let cel = Arc::make_mut(&mut sprite.layers[self.state.layer].cels[self.state.frame]);
+            for change in self.current.iter().rev() {
+                cel.replace(change.index, change.before);
+            }
+        }
+        Some(sprite)
+    }
+
     /// Takes back the edits that are being merged, as if there had been none.
     pub(crate) fn undo_merged(&mut self) {
         self.merge = None;

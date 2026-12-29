@@ -47,6 +47,9 @@ fn main() -> eframe::Result {
             if let Some(storage) = cc.storage {
                 app.restore(storage);
             }
+            if let Some(folder) = eframe::storage_dir(APP_SLUG) {
+                app.use_backups(folder.join("backups"));
+            }
             #[cfg(target_os = "macos")]
             app.use_system_menus();
             Ok(Box::new(app))

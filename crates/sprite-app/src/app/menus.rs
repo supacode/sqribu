@@ -83,6 +83,7 @@ impl App {
         self.item(menu, Command::OpenFolder);
         menu.submenu(icon::CLOCK_COUNTER_CLOCKWISE, "Open Recent", self.recent_menu());
         self.item(menu, Command::ReopenTab);
+        self.recovery_item(menu);
         self.item(menu, Command::ImportSheet);
         menu.separator();
         self.item(menu, Command::Save);
@@ -103,6 +104,8 @@ impl App {
         self.item(menu, Command::CloseTab);
         self.item(menu, Command::CloseAllTabs);
         self.item(menu, Command::CloseFolder);
+        menu.separator();
+        self.item(menu, Command::Settings);
         // macOS has it in the menu of the app.
         if !self.has_system_menus() {
             self.item(menu, Command::Quit);

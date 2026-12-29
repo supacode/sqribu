@@ -119,6 +119,38 @@ mod tests {
     }
 
     #[test]
+    fn what_there_was_before_an_edit_that_goes_on() {
+        let mut doc = Document::new(8, 8);
+        doc.stamp(0, 0, 1, RED);
+        // There is nothing unsaved before it.
+        assert!(doc.is_unsettled() && doc.settled_sprite().is_none());
+        doc.commit();
+        let drawn = doc.sprite().clone();
+        assert!(!doc.is_unsettled() && doc.settled_sprite() == Some(drawn.clone()));
+        // In the middle of a stroke, of moving pixels and of dragging a slider.
+        doc.stamp(0, 0, 3, [0, 0, 255, 255]);
+        assert!(doc.is_unsettled() && *doc.sprite() != drawn);
+        assert!(doc.settled_sprite() == Some(drawn));
+        doc.commit();
+        let sprite = doc.sprite().clone();
+        doc.select(doc.rectangle((0, 0), (1, 1)));
+        doc.commit();
+        doc.move_selected((3, 3));
+        assert!(doc.is_unsettled() && *doc.sprite() != sprite);
+        assert!(doc.settled_sprite() == Some(sprite));
+        doc.commit();
+        let sprite = doc.sprite().clone();
+        doc.set_layer_opacity(0, 90);
+        doc.set_layer_opacity(0, 80);
+        assert!(doc.settled_sprite() == Some(sprite));
+        // Looking did not end it.
+        doc.set_layer_opacity(0, 70);
+        doc.commit();
+        doc.undo();
+        assert_eq!(doc.sprite().layers()[0].opacity, 255);
+    }
+
+    #[test]
     fn a_stroke_before_another_edit_keeps_its_name() {
         let mut doc = Document::new(8, 8);
         doc.set_step_name("Pencil");
