@@ -660,6 +660,16 @@ Scripts in Lua can use these parts of a sprite and of Sprite:
   `properties("me/my-script")` are those of an extension. Changing properties is only an undo step
   within `app.transaction`, so scripts can remember things without getting in the way.
 
+Scripts can put together dialogs of their own: `Dialog("Title")` with labels, fields for text
+and numbers, sliders, lists, colors, shades, files, boxes to check, buttons, separators and tabs.
+What is added in a row of the same kind shares a line, and labels are at the left.
+`show()` waits until the dialog is closed, and dialogs can open others on top of it.
+`show{ wait=false }` leaves it beside your work: go on drawing, move it by its title, resize it
+at its right and lower edge, and change to other sprites. While you type in one of its fields,
+no key is a shortcut. Enter presses the button with `focus=true`, Esc closes the dialog that
+the script waits for, and a letter after `&` presses its button together with Alt. Dialogs with
+more in them than fits into the window scroll. If a function of a dialog fails, that is said once.
+
 ## Command line
 
 ```sh

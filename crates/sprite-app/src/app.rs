@@ -1146,6 +1146,7 @@ impl App {
         }
         self.ask_about_numbered();
         self.ask_about_profiles();
+        self.show_script_windows(&ctx);
         self.show_dialog(&ctx);
         self.paint_drop_hint(&ctx);
         self.tidy_layer_selection();
@@ -2817,6 +2818,11 @@ impl App {
         let Some(mut dialog) = self.dialog.take() else {
             return;
         };
+        if matches!(dialog, Dialog::Script) && self.scripts.modal().is_some() {
+            // The script has made its own.
+            self.dialog = Some(dialog);
+            return;
+        }
         let mut modal = egui::Modal::new(egui::Id::unique("dialog")).frame(theme::floating(16, 20));
         if matches!(dialog, Dialog::Effect(_) | Dialog::ColorRange(_) | Dialog::Conversion(_)) {
             // At the side, where the canvas can be seen.
