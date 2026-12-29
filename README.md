@@ -466,6 +466,7 @@ often they are made, and turns them off.
   a single layer, in any direction and enlarged up to 20 times. Up to 255 colors
   are kept exactly; with more, each frame gets its own. Pixels of a GIF are either
   opaque or fully transparent, so choose a background for artwork with faint colors.
+  "Interlaced" shows a coarse picture while the file is still loading.
   WebP has all colors and opacities, exactly or, if you switch "Lossless" off, in smaller files.
   As an ICO, every frame is one of the pictures of the icon.
 - **Sprite sheets** (File → Export): as a strip, in rows or columns, or packed tightly,
@@ -481,6 +482,9 @@ often they are made, and turns them off.
 - **Double-wide and double-high pixels** become square ones in images and GIFs. Their dialogs
   have a box to keep the shape, which makes the image twice as wide or high. Sprite sheets,
   tilesets and slices always have a square pixel for each one.
+- **Areas**: images, animations and sprite sheets can be about a part of the canvas: the
+  bounds of what is selected, or a slice, which may be somewhere else on each frame. In
+  the data of a sheet, all positions are those in the area.
 - **Repeating an export** (Cmd Shift X): the last export of the sprite again, with the same
   settings and to the same files. If one of them was changed by something else since then,
   Sprite asks before it replaces it.

@@ -8557,6 +8557,63 @@ fn icons_have_a_largest_size() {
     harness.get_by_label("Icons can't be larger than 256 × 256 pixels.");
 }
 
+#[test]
+fn exporting_an_area() {
+    let folder = Folder::new("area");
+    let mut harness = animated();
+    let read = |name: &str| {
+        let bytes = std::fs::read(folder.0.join(name)).unwrap();
+        sprite_core::decode_image(&bytes, "").unwrap().1.sprite
+    };
+    let size = |sprite: &sprite_core::Sprite| (sprite.width(), sprite.height(), sprite.frames().len());
+    // Each frame has its line one pixel further to the right.
+    press(&mut harness, Modifiers::NONE, Key::S);
+    stroke(&mut harness, (4, 4), (5, 13));
+    press(&mut harness, Modifiers::NONE, Key::M);
+    stroke(&mut harness, (6, 2), (13, 5));
+    press(&mut harness, Modifiers::COMMAND | Modifiers::ALT, Key::E);
+    choose(&mut harness, "Area");
+    let slice = app(&harness).document().sprite().slices()[0].name.clone();
+    harness.get_by_role_and_label(Role::CheckBox, &slice).click();
+    harness.run();
+    harness.get_by_label("Preview, 2 × 10 px, 3 frames, 0.3 s");
+    click(&mut harness, "Interlaced");
+    harness.state_mut().as_mut().unwrap().write_gif(&folder.0.join("slice.gif"));
+    let sprite = read("slice.gif");
+    assert_eq!(size(&sprite), (2, 10, 3));
+    let color = Some(app(&harness).primary());
+    assert_eq!([0, 1, 2].map(|frame| [0, 1].map(|x| sprite.color_at(frame, x, 0) == color)), [[true, false], [false, true], [false; 2]]);
+    click(&mut harness, "Cancel");
+
+    // What is selected, in a sheet.
+    press(&mut harness, Modifiers::COMMAND, Key::E);
+    choose(&mut harness, "Area");
+    harness.get_by_role_and_label(Role::CheckBox, "Selection").click();
+    harness.run();
+    harness.get_by_label("Preview, 24 × 4 px, 3 frames");
+    click(&mut harness, "Hash");
+    harness.state_mut().as_mut().unwrap().write_sheet(&folder.0.join("part.png"));
+    let sheet = read("part.png");
+    assert_eq!((size(&sheet), sheet.color_at(0, 16, 2)), ((24, 4, 1), color));
+    assert!(std::fs::read_to_string(folder.0.join("part.json")).unwrap().contains("\"sourceSize\": { \"w\": 8, \"h\": 4 }"));
+    click(&mut harness, "Cancel");
+    press(&mut harness, Modifiers::COMMAND, Key::D);
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::X);
+    harness.get_by_label_contains("Nothing is selected.");
+    click(&mut harness, "OK");
+    // It is about everything again.
+    press(&mut harness, Modifiers::COMMAND, Key::E);
+    harness.get_by_label("Preview, 96 × 32 px, 3 frames");
+    click(&mut harness, "Cancel");
+
+    // Single images can have one as well.
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::E);
+    choose(&mut harness, "Area");
+    harness.get_by_role_and_label(Role::CheckBox, &slice).click();
+    harness.run();
+    harness.get_by_label("Preview, 2 × 10 px");
+}
+
 fn export_menu(harness: &mut Harness<'_, Option<App>>, label: &str) {
     harness.get_by_role_and_label(Role::Button, "File").click();
     harness.run();

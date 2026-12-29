@@ -1,7 +1,7 @@
 //! What some formats leave a choice about, in the dialogs for exports.
 
 use eframe::egui::{DragValue, Ui};
-use sprite_core::{Color, ImageFormat, WriteOptions};
+use sprite_core::{Color, ExportArea, ImageFormat, Sprite, WriteOptions};
 
 use super::{App, DIALOG_GAP, number_field, theme};
 use crate::widgets::{check_box, choices};
@@ -29,7 +29,62 @@ impl Behind {
     }
 }
 
+/// Which part of the canvas gets exported.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) enum Part {
+    #[default]
+    Canvas,
+    /// The bounds of what is selected at that time.
+    Selection,
+    Slice(usize),
+}
+
+impl Part {
+    pub(super) fn slice(&mut self) -> Option<&mut usize> {
+        if let Self::Slice(slice) = self { Some(slice) } else { None }
+    }
+}
+
 impl App {
+    /// The same part, or everything if it is not there any more.
+    pub(super) fn known_part(&self, part: Part) -> Part {
+        let known = match part {
+            Part::Canvas => true,
+            Part::Selection => self.project.doc.selection().is_some(),
+            Part::Slice(slice) => slice < self.project.doc.sprite().slices().len(),
+        };
+        if known { part } else { Part::Canvas }
+    }
+
+    pub(super) fn part_field(&mut self, ui: &mut Ui, width: f32, part: &mut Part) {
+        let mut parts = vec![(Part::Canvas, "Canvas")];
+        if self.project.doc.selection().is_some() {
+            parts.push((Part::Selection, "Selection"));
+        }
+        let names: Vec<String> = self.project.doc.sprite().slices().iter().map(|slice| slice.name.clone()).collect();
+        parts.extend(names.iter().enumerate().map(|(slice, name)| (Part::Slice(slice), name.as_str())));
+        let chosen = parts.iter().position(|(known, _)| known == part).unwrap_or(0);
+        let names: Vec<&str> = parts.iter().map(|(_, name)| *name).collect();
+        if let Some(chosen) = self.list_field(ui, width, "Area", &names, chosen) {
+            *part = parts[chosen].0;
+        }
+    }
+
+    /// The sprite with only that part of it.
+    pub(super) fn sprite_part(&self, part: Part) -> Result<Sprite, String> {
+        let sprite = self.project.doc.sprite();
+        let area = match part {
+            Part::Canvas => ExportArea::Canvas,
+            Part::Selection => {
+                let selection = self.project.doc.selection().ok_or("Nothing is selected.")?;
+                let region = sprite.region_within(selection.bounds());
+                ExportArea::Region(region.ok_or("Nothing on the canvas is selected.")?)
+            }
+            Part::Slice(slice) => ExportArea::Slice(slice),
+        };
+        sprite.area_alone(area).ok_or_else(|| "Nothing of the slice is on the canvas.".into())
+    }
+
     /// The fields for a format, if it has any.
     pub(super) fn format_fields(&self, ui: &mut Ui, format: ImageFormat, options: &mut WriteOptions, behind: &mut Behind) {
         let column = (ui.available_width() - DIALOG_GAP) / 2.0;
