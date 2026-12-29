@@ -100,6 +100,11 @@ impl Files {
     pub(super) fn folder(&self) -> Option<&Path> {
         self.folder.as_deref()
     }
+
+    /// Whether folders are open that can be closed. A filter looks into all.
+    fn can_collapse(&self) -> bool {
+        !self.expanded.is_empty() && self.filter.trim().is_empty()
+    }
 }
 
 /// What to bring back in the next run.
@@ -123,6 +128,8 @@ pub(super) enum FileAction {
     Preview(PathBuf),
     UsePalette(PathBuf),
     Toggle(PathBuf),
+    /// Closes all folders in the list.
+    CollapseAll,
     /// In a folder.
     NewSprite(PathBuf),
     NewFolder(PathBuf),
@@ -344,6 +351,7 @@ impl App {
                     self.fail("show", &path, &e.to_string());
                 }
             }
+            FileAction::CollapseAll => self.files.expanded.clear(),
             FileAction::Refresh => self.read_folder(),
             FileAction::Run(command) => self.command = Some(command),
         }
@@ -450,7 +458,7 @@ impl App {
             return;
         };
         ui.add_space(6.0);
-        let width = ui.available_width() - 2.0 * 30.0 - 6.0;
+        let width = ui.available_width() - 3.0 * 30.0 - 6.0;
         let field = egui::TextEdit::singleline(&mut self.files.filter)
             .id(Id::unique("filter files"))
             .hint_text("Filter");
@@ -465,6 +473,10 @@ impl App {
         }
         if icon_button(ui, icon::FOLDER_PLUS, "New folder", "", true).clicked() {
             self.run_on_file(FileAction::NewFolder(folder));
+        }
+        let can = self.files.can_collapse();
+        if icon_button(ui, icon::ARROWS_IN_LINE_VERTICAL, "Collapse all folders", "", can).clicked() {
+            self.run_on_file(FileAction::CollapseAll);
         }
     }
 
@@ -538,6 +550,8 @@ impl App {
         menu.add(new_folder);
         menu.separator();
         add_place_entries(&mut menu, folder);
+        let can = self.files.can_collapse();
+        menu.add(Entry::new(icon::ARROWS_IN_LINE_VERTICAL, "Collapse All Folders", can, FileAction::CollapseAll));
         menu.add(Entry::new(icon::ARROWS_CLOCKWISE, "Refresh", true, FileAction::Refresh));
         menu.separator();
         for command in [Command::OpenFolder, Command::CloseFolder] {
