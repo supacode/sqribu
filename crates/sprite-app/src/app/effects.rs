@@ -1,0 +1,419 @@
+//! The dialogs for effects. The canvas shows what comes out of them.
+
+use eframe::egui::{
+    CursorIcon, Key, PointerButton, Pos2, Rect, Response, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui,
+    Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
+};
+use egui_phosphor::regular as icon;
+use sprite_core::{Adjustment, CelRange, Channels, Curve, Effect, HueModel};
+
+use super::{App, Dialog, dialog_buttons, enter_pressed, theme};
+use crate::{
+    color_picker::ColorPicker,
+    widgets::{check_box, choices, icon_button, numbers, swatch},
+};
+
+/// The effects that there is a dialog for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum EffectKind {
+    ReplaceColor,
+    Invert,
+    BrightnessContrast,
+    HueSaturation,
+    Curve,
+}
+
+impl EffectKind {
+    pub const ALL: [Self; 5] = [
+        Self::ReplaceColor,
+        Self::Invert,
+        Self::BrightnessContrast,
+        Self::HueSaturation,
+        Self::Curve,
+    ];
+
+    /// Its entry in the menu.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::ReplaceColor => "Replace Color…",
+            Self::Invert => "Invert Colors…",
+            Self::BrightnessContrast => "Brightness and Contrast…",
+            Self::HueSaturation => "Hue and Saturation…",
+            Self::Curve => "Color Curve…",
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::ReplaceColor => "Replace color",
+            Self::Invert => "Invert colors",
+            Self::BrightnessContrast => "Brightness and contrast",
+            Self::HueSaturation => "Hue and saturation",
+            Self::Curve => "Color curve",
+        }
+    }
+
+    pub fn icon(self) -> &'static str {
+        match self {
+            Self::ReplaceColor => icon::PAINT_ROLLER,
+            Self::Invert => icon::CIRCLE_HALF,
+            Self::BrightnessContrast => icon::SUN_DIM,
+            Self::HueSaturation => icon::SLIDERS_HORIZONTAL,
+            Self::Curve => icon::CHART_LINE,
+        }
+    }
+}
+
+/// An effect being set up.
+pub(super) struct EffectDialog {
+    kind: EffectKind,
+    effect: Effect,
+    channels: Channels,
+    /// The cels that were selected.
+    cels: CelRange,
+    /// Whether to change all cels instead of those.
+    all: bool,
+    /// Whether to change the palette, in an indexed sprite.
+    palette: bool,
+    /// Whether the canvas shows it.
+    preview: bool,
+    /// What the canvas shows by now.
+    shown: Option<Adjustment>,
+    picker: ColorPicker,
+    /// Whether the picker is about the new colour, not the one to replace.
+    picks_new: bool,
+    /// The point of the curve that was used last.
+    point: usize,
+}
+
+impl EffectDialog {
+    fn adjustment(&self) -> Adjustment {
+        Adjustment {
+            effect: self.effect.clone(),
+            channels: self.channels,
+            cels: (!self.all).then_some(self.cels),
+            palette: self.palette,
+        }
+    }
+}
+
+impl App {
+    pub(super) fn start_effect(&mut self, kind: EffectKind) {
+        self.project.playback = None;
+        let doc = &self.project.doc;
+        let effect = match kind {
+            EffectKind::ReplaceColor => Effect::Replace {
+                from: self.primary.color,
+                to: self.secondary.color,
+                tolerance: 0,
+            },
+            EffectKind::Invert => Effect::Invert,
+            EffectKind::BrightnessContrast => Effect::BrightnessContrast {
+                brightness: 0,
+                contrast: 0,
+            },
+            EffectKind::HueSaturation => Effect::HueSaturation {
+                model: HueModel::default(),
+                adds: false,
+                hue: 0,
+                saturation: 0,
+                lightness: 0,
+                alpha: 0,
+            },
+            EffectKind::Curve => Effect::Curve(Curve::default()),
+        };
+        // With a selection, only that is meant.
+        let palette = kind != EffectKind::ReplaceColor && doc.selection().is_none();
+        let alpha = !matches!(kind, EffectKind::Invert | EffectKind::Curve);
+        self.dialog = Some(Dialog::Effect(Box::new(EffectDialog {
+            kind,
+            effect,
+            channels: [true, true, true, alpha],
+            cels: self.selected_cels(),
+            all: false,
+            palette: palette && doc.sprite().is_indexed(),
+            preview: true,
+            shown: None,
+            picker: ColorPicker::default(),
+            picks_new: false,
+            point: 1,
+        })));
+    }
+
+    pub(super) fn effect_dialog(&mut self, ui: &mut Ui, dialog: &mut EffectDialog) -> bool {
+        let enter = enter_pressed(ui.ctx());
+        ui.heading(dialog.kind.title());
+        ui.add_space(8.0);
+        // Small windows have no room for all of it, but the buttons always show.
+        let most = ui.ctx().content_rect().height() - 150.0;
+        // Without the minimum it would stay as low as the last dialog was.
+        let area = ScrollArea::vertical().max_height(most).min_scrolled_height(most);
+        area.show(ui, |ui| self.effect_settings(ui, dialog));
+        ui.add_space(12.0);
+
+        let (apply, cancel) = dialog_buttons(ui, "Apply", enter);
+        if apply {
+            self.project.doc.adjust(&dialog.adjustment());
+        } else if !cancel {
+            self.show_effect(dialog);
+        }
+        apply || cancel
+    }
+
+    fn effect_settings(&self, ui: &mut Ui, dialog: &mut EffectDialog) {
+        match &mut dialog.effect {
+            Effect::Invert => {}
+            Effect::Replace { from, to, tolerance } => {
+                ui.horizontal(|ui| {
+                    let ends = [(false, "From", "Old color", *from), (true, "To", "New color", *to)];
+                    for (new, label, name, color) in ends {
+                        let response = swatch(ui, color, 28.0, dialog.picks_new == new);
+                        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+                        let text = ui.selectable_label(false, label);
+                        if response.clicked() || text.clicked() {
+                            dialog.picks_new = new;
+                        }
+                        ui.add_space(12.0);
+                    }
+                    if icon_button(ui, icon::ARROWS_LEFT_RIGHT, "Swap old and new", "", true).clicked() {
+                        std::mem::swap(from, to);
+                    }
+                });
+                ui.add_space(4.0);
+                dialog.picker.ui(ui, if dialog.picks_new { to } else { from });
+                ui.add_space(4.0);
+                let mut value = (*tolerance).into();
+                amount(ui, "Tolerance", &mut value, 0..=255, "");
+                *tolerance = value as u8;
+                ui.add_space(4.0);
+                ui.colored_label(theme::colors().muted, "Click the canvas to pick a color from it.");
+            }
+            Effect::BrightnessContrast { brightness, contrast } => {
+                amount(ui, "Brightness", brightness, -100..=100, " %");
+                amount(ui, "Contrast", contrast, -100..=100, " %");
+            }
+            Effect::HueSaturation { model, adds, hue, saturation, lightness, alpha } => {
+                let selected = usize::from(*model == HueModel::Hsv);
+                if let Some(choice) = choices(ui, &["HSL", "HSV"], Some(selected), 6.0) {
+                    *model = [HueModel::Hsl, HueModel::Hsv][choice];
+                }
+                ui.add_space(4.0);
+                let light = if *model == HueModel::Hsl { "Lightness" } else { "Value" };
+                amount(ui, "Hue", hue, -180..=180, "°");
+                amount(ui, "Saturation", saturation, -100..=100, " %");
+                amount(ui, light, lightness, -100..=100, " %");
+                amount(ui, "Alpha", alpha, -100..=100, " %");
+                ui.add_space(4.0);
+                check_box(ui, adds, "Add instead of multiplying")
+                    .on_hover_text("Changes all colors by as much, and also gives grays a color");
+            }
+            Effect::Curve(curve) => curve_editor(ui, curve, &mut dialog.point),
+        }
+        ui.add_space(10.0);
+
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            let labels = ["Red", "Green", "Blue", "Alpha"];
+            // Brightness has nothing to do with how opaque something is.
+            let count = if dialog.kind == EffectKind::BrightnessContrast { 3 } else { 4 };
+            for (label, on) in labels.into_iter().zip(&mut dialog.channels).take(count) {
+                check_box(ui, on, label);
+            }
+        });
+        ui.add_space(8.0);
+
+        if self.project.doc.sprite().is_indexed() {
+            check_box(ui, &mut dialog.palette, "Change the palette")
+                .on_hover_text("Changes all artwork at once. Otherwise pixels take the closest colors that the palette has");
+            ui.add_space(8.0);
+        }
+        ui.add_enabled_ui(!dialog.palette, |ui| {
+            let labels = ["Selected cels", "All cels"];
+            if let Some(choice) = choices(ui, &labels, Some(dialog.all.into()), 6.0) {
+                dialog.all = choice == 1;
+            }
+        });
+        if let Some(note) = self.effect_note(dialog) {
+            ui.add_space(4.0);
+            ui.colored_label(theme::colors().muted, note);
+        }
+        ui.add_space(8.0);
+        check_box(ui, &mut dialog.preview, "Show on canvas");
+    }
+
+    /// What may come unexpected.
+    fn effect_note(&self, dialog: &EffectDialog) -> Option<&'static str> {
+        let doc = &self.project.doc;
+        let sprite = doc.sprite();
+        if dialog.palette {
+            let selected = doc.selection().is_some();
+            return selected.then_some("The palette is for all artwork, not only for what is selected.");
+        }
+        let cels = (!dialog.all).then_some(&dialog.cels);
+        if !doc.has_cels_to_adjust(cels) {
+            return Some("There is no artwork that can be changed.");
+        }
+        let mut layers = sprite.layers().iter().enumerate();
+        let tiles = layers.any(|(index, layer)| {
+            layer.tileset().is_some() && (dialog.all || dialog.cels.layers().contains(&index))
+        });
+        tiles.then_some("Tiles change everywhere that they are used.")
+    }
+
+    /// Brings the canvas up to date.
+    fn show_effect(&mut self, dialog: &mut EffectDialog) {
+        let wanted = dialog.preview.then(|| dialog.adjustment());
+        if wanted != dialog.shown {
+            match &wanted {
+                Some(adjustment) => self.project.doc.preview(adjustment),
+                None => self.project.doc.end_preview(),
+            }
+            dialog.shown = wanted;
+        }
+    }
+
+    /// Takes a colour from the canvas behind the dialog.
+    pub(super) fn pick_for_effect(&mut self, dialog: &mut EffectDialog, behind: &Response) {
+        let over = |pos: &Pos2| self.canvas_rect.contains(*pos);
+        let Some(pos) = behind.hover_pos().filter(over) else {
+            return;
+        };
+        if dialog.kind != EffectKind::ReplaceColor {
+            return;
+        }
+        behind.ctx.set_cursor_icon(CursorIcon::Crosshair);
+        if !behind.clicked() {
+            return;
+        }
+        let doc = &self.project.doc;
+        let (x, y) = doc.wrap_pixel(self.project.canvas.pixel_at(pos, self.canvas_rect));
+        // As it was, or picking the same place again would find something else.
+        let found = doc.without_preview().color_at(doc.active_frame(), x, y);
+        if let (Some(color), Effect::Replace { from, to, .. }) = (found, &mut dialog.effect) {
+            *(if dialog.picks_new { to } else { from }) = color;
+            behind.ctx.request_repaint();
+        }
+    }
+
+    /// Makes sure that no sprite goes on showing an effect without its dialog.
+    pub(super) fn end_previews(&mut self) {
+        if !matches!(self.dialog, Some(Dialog::Effect(_))) {
+            self.project.doc.end_preview();
+        }
+        for project in &mut self.others {
+            project.doc.end_preview();
+        }
+    }
+}
+
+/// A setting with a slider, and a number next to it.
+fn amount(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut i32,
+    range: std::ops::RangeInclusive<i32>,
+    suffix: &str,
+) {
+    use eframe::egui::{DragValue, Slider};
+    const NUMBER: f32 = 58.0;
+    ui.horizontal(|ui| {
+        let start = ui.cursor().left();
+        let name = ui.colored_label(theme::colors().muted, label).id;
+        ui.add_space((start + 82.0 - ui.cursor().left()).max(0.0));
+        ui.spacing_mut().slider_width = ui.available_width() - NUMBER - ui.spacing().item_spacing.x;
+        let slider = ui.add(Slider::new(value, range.clone()).show_value(false));
+        let slider = slider.labelled_by(name).on_hover_text("Double-click to reset");
+        if slider.double_clicked() {
+            *value = 0;
+        }
+        let number = DragValue::new(value).range(range).suffix(suffix);
+        ui.add_sized([NUMBER, 28.0], number).labelled_by(name);
+    });
+}
+
+/// The curve with its points, which can be dragged.
+fn curve_editor(ui: &mut Ui, curve: &mut Curve, point: &mut usize) {
+    /// How close to a point counts as on it.
+    const REACH: f32 = 12.0;
+    let size = vec2(ui.available_width(), 220.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    response.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, "Curve"));
+    let area = rect.shrink(8.0);
+    let to_screen = |x: u8, y: u8| {
+        let at = vec2(f32::from(x), 255.0 - f32::from(y)) / 255.0;
+        area.min + at * area.size()
+    };
+    let to_point = |pos: Pos2| {
+        let at = (pos - area.min) / area.size() * 255.0;
+        let value = |at: f32| at.round().clamp(0.0, 255.0) as u8;
+        (value(at.x), value(255.0 - at.y))
+    };
+    let near = |curve: &Curve, pos: Pos2| {
+        let distances = curve.points().iter().map(|(x, y)| to_screen(*x, *y).distance(pos));
+        let closest = distances.enumerate().min_by(|a, b| a.1.total_cmp(&b.1));
+        closest.filter(|(_, distance)| *distance <= REACH).map(|(index, _)| index)
+    };
+
+    *point = (*point).min(curve.points().len() - 1);
+    let pressed = ui.input(|i| i.pointer.button_pressed(PointerButton::Primary));
+    if let Some(pos) = response.interact_pointer_pos().filter(|_| response.is_pointer_button_down_on()) {
+        if pressed {
+            *point = near(curve, pos).unwrap_or_else(|| curve.add(to_point(pos)));
+        } else if response.dragged_by(PointerButton::Primary) {
+            curve.move_point(*point, to_point(pos));
+        }
+    }
+    let typing = ui.ctx().text_edit_focused();
+    let delete = |ui: &Ui| ui.input(|i| i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace));
+    let clicked = response.interact_pointer_pos().filter(|_| response.secondary_clicked());
+    let removed = match clicked {
+        Some(pos) => near(curve, pos),
+        None => (!typing && delete(ui)).then_some(*point),
+    };
+    if let Some(index) = removed.filter(|_| curve.can_remove()) {
+        curve.remove(index);
+        *point = (*point).min(curve.points().len() - 1);
+    }
+
+    let colors = theme::colors();
+    let painter = ui.painter();
+    painter.rect_filled(rect, 10.0, colors.canvas);
+    let line = Stroke::new(1.0, colors.muted.gamma_multiply(0.25));
+    for i in 0..=4 {
+        let share = i as f32 / 4.0;
+        painter.hline(area.x_range(), area.top() + share * area.height(), line);
+        painter.vline(area.left() + share * area.width(), area.y_range(), line);
+    }
+    painter.line_segment([area.left_bottom(), area.right_top()], line);
+    let values = curve.values();
+    let path = (0..=255).map(|x| to_screen(x, values[usize::from(x)]));
+    painter.add(Shape::line(path.collect(), Stroke::new(2.0, theme::ACCENT)));
+    for (index, (x, y)) in curve.points().iter().enumerate() {
+        let handle = Rect::from_center_size(to_screen(*x, *y), Vec2::splat(9.0));
+        let fill = if index == *point { theme::ACCENT } else { colors.canvas };
+        painter.rect(handle, 2.0, fill, Stroke::new(1.5, colors.text), StrokeKind::Middle);
+    }
+    if let Some(pos) = response.hover_pos() {
+        let on = response.dragged() || near(curve, pos).is_some();
+        ui.ctx().set_cursor_icon(if on { CursorIcon::Grab } else { CursorIcon::Crosshair });
+        let (x, _) = to_point(pos);
+        let text = format!("{x} → {}", values[usize::from(x)]);
+        let font = eframe::egui::FontId::proportional(11.0);
+        let place = pos2(area.left() + 6.0, area.top() + 4.0);
+        painter.text(place, eframe::egui::Align2::LEFT_TOP, text, font, colors.muted);
+    }
+    ui.add_space(6.0);
+
+    let (x, y) = curve.points()[*point];
+    let (mut before, mut after) = (i32::from(x), i32::from(y));
+    numbers(ui, &mut [("Before", &mut before, 0..=255), ("After", &mut after, 0..=255)]);
+    if (before, after) != (x.into(), y.into()) {
+        curve.move_point(*point, (before as u8, after as u8));
+    }
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        check_box(ui, &mut curve.smooth, "Smooth");
+        ui.add_space(8.0);
+        ui.colored_label(colors.muted, "Right-click a point to remove it");
+    });
+}

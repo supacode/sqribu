@@ -4,6 +4,7 @@ mod commands;
 mod corners;
 mod dock;
 mod dynamics;
+mod effects;
 mod export;
 mod gradient;
 mod handles;
@@ -60,6 +61,7 @@ use menus::Opening;
 use onion::Onion;
 use palettes::{OwnPreset, PaletteChoice};
 use projects::Project;
+use effects::EffectDialog;
 use resize::{CanvasSize, SpriteSize};
 use corners::CORNERS_HINT;
 use dock::Dock;
@@ -247,6 +249,7 @@ enum Dialog {
     New { width: u32, height: u32 },
     SpriteSize(SpriteSize),
     CanvasSize(CanvasSize),
+    Effect(Box<EffectDialog>),
     Palette(PaletteChoice),
     Gif(GifPreview),
     Sheet(SheetPreview),
@@ -1825,6 +1828,7 @@ impl App {
             }
             Command::ResizeSprite => self.resize_sprite(),
             Command::ResizeCanvas => self.resize_canvas(),
+            Command::Effect(kind) => self.start_effect(kind),
             Command::CropToSelection => {
                 let result = self.project.doc.crop_to_selection();
                 self.reshaped(result);
@@ -2042,12 +2046,17 @@ impl App {
     }
 
     fn show_dialog(&mut self, ctx: &egui::Context) {
+        self.end_previews();
         let Some(mut dialog) = self.dialog.take() else {
             return;
         };
-        let modal = egui::Modal::new(egui::Id::unique("dialog"))
-            .frame(theme::floating(16, 20))
-            .show(ctx, |ui| {
+        let mut modal = egui::Modal::new(egui::Id::unique("dialog")).frame(theme::floating(16, 20));
+        if matches!(dialog, Dialog::Effect(_)) {
+            // At the side, where the canvas can be seen.
+            modal.area = modal.area.anchor(egui::Align2::RIGHT_CENTER, vec2(-GAP, 0.0));
+            modal = modal.backdrop_color(egui::Color32::TRANSPARENT);
+        }
+        let modal = modal.show(ctx, |ui| {
                 let wide = matches!(dialog, Dialog::Shortcuts | Dialog::Sheet(_));
                 let list = matches!(dialog, Dialog::Palette(_));
                 ui.set_width(if wide { 640.0 } else if list { 440.0 } else { 300.0 });
@@ -2055,6 +2064,7 @@ impl App {
                     Dialog::New { width, height } => self.new_dialog(ui, width, height),
                     Dialog::SpriteSize(size) => self.sprite_size_dialog(ui, size),
                     Dialog::CanvasSize(size) => self.canvas_size_dialog(ui, size),
+                    Dialog::Effect(effect) => self.effect_dialog(ui, effect),
                     Dialog::Palette(choice) => self.palette_dialog(ui, choice),
                     Dialog::Gif(preview) => self.gif_dialog(ui, preview),
                     Dialog::Sheet(preview) => self.sheet_dialog(ui, preview),
@@ -2076,10 +2086,17 @@ impl App {
                     }
                 }
             });
+        let mut close = modal.should_close();
+        if let Dialog::Effect(effect) = &mut dialog {
+            // The canvas is there to be looked at, and clicked by accident.
+            close &= !modal.backdrop_response.clicked();
+            self.pick_for_effect(effect, &modal.backdrop_response);
+        }
         // A button may have opened a follow-up dialog; that one wins.
-        if !modal.inner && !modal.should_close() && self.dialog.is_none() {
+        if !modal.inner && !close && self.dialog.is_none() {
             self.dialog = Some(dialog);
         } else {
+            self.end_previews();
             ctx.request_repaint();
         }
     }

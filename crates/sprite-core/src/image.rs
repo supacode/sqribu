@@ -181,6 +181,17 @@ impl Image {
         Some(y as usize * self.width as usize + x as usize)
     }
 
+    /// The same, but past the edges only what is painted. There is no end to the
+    /// rest of that.
+    pub(crate) fn map_filled(&self, f: impl Fn(Pixel) -> Pixel) -> Self {
+        let inside = Self {
+            outside: None,
+            ..self.clone()
+        };
+        let change = |pixel: Pixel| if pixel[3] == 0 { pixel } else { f(pixel) };
+        inside.map(&f).with_outside(self, |bounds, outside| (bounds, outside.map(change)))
+    }
+
     /// Changes every pixel, also those past the edges.
     pub(crate) fn map(&self, f: impl Fn(Pixel) -> Pixel) -> Self {
         let change = |image: &Self| {

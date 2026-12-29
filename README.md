@@ -155,6 +155,13 @@ color, custom properties and so on) open as a copy, which protects the original.
   room for it, unless you choose to cut it off when resizing the canvas. Tilemaps
   stay tilemaps, but if they no longer line up with their tiles, new tiles are
   added to the tileset.
+- **Effects**: the Effects menu replaces a color, with a tolerance, inverts colors, and
+  changes brightness and contrast, hue and saturation, or colors along a curve. The
+  canvas shows the result while you try settings. Choose which channels to change, and
+  whether to do it in the selected cels or in all of them. With a selection, only what
+  is selected changes. Hidden and locked layers never do. In an indexed sprite, the
+  palette can change instead of the pixels. To replace a color, click it on the canvas;
+  that also works for what is empty.
 - **Palettes**: the Palette menu, also behind a button above the colors, has
   presets to choose from, and keeps your own ones. It loads and saves GPL, HEX,
   PAL, ACT and COL files, and takes the colors out of images and other sprites.
@@ -231,6 +238,8 @@ On Windows and Linux, use Ctrl for Cmd.
 | Turn the selection                | Drag outside a corner, Shift: even angles |
 | Flip the selection, or the layer  | Shift H / Shift V                         |
 | Resize the sprite / the canvas    | Cmd Alt I / C                             |
+| Replace a color / invert colors   | Cmd R / Cmd I                             |
+| Hue and saturation / color curve  | Cmd U / F10                               |
 | Cut, copy, paste                  | Cmd X, Cmd C, Cmd V                       |
 | Slice                             | S                                         |
 | Paint with the left / right color | Left / right drag, X swaps them           |
