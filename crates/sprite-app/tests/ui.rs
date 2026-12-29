@@ -1564,6 +1564,77 @@ fn brushes_are_kept_with_what_belongs_to_them() {
 }
 
 #[test]
+fn moving_layers_and_copying_by_dragging() {
+    let mut harness = harness();
+    let painted = |harness: &Harness<'_, Option<App>>, layer: usize| -> Vec<(i32, i32)> {
+        let cel = app(harness).document().sprite().layers()[layer].cel(0);
+        let all = (0..32).flat_map(|y| (0..32).map(move |x| (x, y)));
+        all.filter(|(x, y)| cel.get(*x, *y).unwrap()[3] != 0).collect()
+    };
+    // A drag with keys held, from one pixel to another.
+    let drag = |harness: &mut Harness<'_, Option<App>>, modifiers: Modifiers, from: (i32, i32), to: (i32, i32)| {
+        harness.event(Event::ModifiersChanged(modifiers));
+        let (from, to) = (at(harness, from.0, from.1), at(harness, to.0, to.1));
+        for (pos, pressed) in [(from, Some(true)), (to, None), (to, Some(false))] {
+            harness.event(Event::PointerMoved(pos));
+            if let Some(pressed) = pressed {
+                harness.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers });
+            }
+            harness.run();
+        }
+        harness.event(Event::ModifiersChanged(Modifiers::NONE));
+        harness.run();
+    };
+    stroke(&mut harness, (4, 4), (6, 4));
+    press(&mut harness, Modifiers::SHIFT, Key::N);
+    stroke(&mut harness, (20, 20), (20, 20));
+
+    // The active layer, wherever the pointer is.
+    press(&mut harness, Modifiers::NONE, Key::V);
+    assert_eq!(app(&harness).tool(), Tool::Move);
+    drag(&mut harness, Modifiers::NONE, (5, 4), (7, 5));
+    assert_eq!((painted(&harness, 0).len(), painted(&harness, 1)), (3, vec![(22, 21)]));
+    drag(&mut harness, Modifiers::SHIFT, (5, 4), (7, 9));
+    assert_eq!(painted(&harness, 1), [(22, 26)]);
+    press(&mut harness, Modifiers::NONE, Key::ArrowLeft);
+    assert_eq!(painted(&harness, 1), [(21, 26)]);
+    for _ in 0..3 {
+        press(&mut harness, Modifiers::COMMAND, Key::Z);
+    }
+    assert_eq!(painted(&harness, 1), [(20, 20)]);
+
+    // The one that is clicked.
+    harness.get_by_role_and_label(Role::CheckBox, "Auto-select layer").click();
+    harness.run();
+    drag(&mut harness, Modifiers::NONE, (5, 4), (5, 8));
+    assert_eq!((app(&harness).document().active_layer(), painted(&harness, 0)[0]), (0, (4, 8)));
+    // Escape puts it back, even if the button stays down.
+    let (from, to) = (at(&harness, 5, 8), at(&harness, 9, 9));
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(to));
+    harness.run();
+    assert_eq!(painted(&harness, 0)[0], (8, 9));
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    button(&mut harness, to, false);
+    assert_eq!(painted(&harness, 0)[0], (4, 8));
+
+    // With any other tool.
+    press(&mut harness, Modifiers::NONE, Key::B);
+    drag(&mut harness, Modifiers::COMMAND, (20, 20), (24, 20));
+    assert_eq!((app(&harness).document().active_layer(), painted(&harness, 1)), (1, vec![(24, 20)]));
+
+    // Inside a selection it copies, outside it moves the layer as usual.
+    press(&mut harness, Modifiers::NONE, Key::M);
+    drag(&mut harness, Modifiers::NONE, (23, 19), (25, 21));
+    drag(&mut harness, Modifiers::COMMAND, (24, 20), (27, 23));
+    assert_eq!(painted(&harness, 1), [(24, 20), (27, 23)]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(painted(&harness, 1), [(24, 20)]);
+    drag(&mut harness, Modifiers::COMMAND, (5, 8), (6, 8));
+    assert_eq!((app(&harness).document().active_layer(), painted(&harness, 0)[0]), (0, (5, 8)));
+}
+
+#[test]
 fn the_stabilizer_pulls_strokes_behind_the_pointer() {
     let mut harness = harness();
     let last = |harness: &Harness<'_, Option<App>>| {
@@ -2855,6 +2926,14 @@ fn screenshots() {
     harness.event(Event::PointerMoved(at(&harness, 9, 9)));
     harness.run();
     save(&mut harness, "shapes-filled.png");
+    press(&mut harness, Modifiers::NONE, Key::V);
+    let (from, to) = (at(&harness, 9, 9), at(&harness, 15, 6));
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(to));
+    harness.run();
+    save(&mut harness, "move.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    button(&mut harness, to, false);
     press(&mut harness, Modifiers::NONE, Key::G);
     click(&mut harness, "More fill settings");
     save(&mut harness, "fill.png");

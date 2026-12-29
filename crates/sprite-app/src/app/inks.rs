@@ -91,7 +91,7 @@ impl App {
     /// Whether the ink makes a difference to the current tool.
     fn uses_ink(&self) -> bool {
         let paints = !self.tool.selects()
-            && !matches!(self.tool, Tool::Eraser | Tool::Eyedropper | Tool::Slice);
+            && !matches!(self.tool, Tool::Eraser | Tool::Eyedropper | Tool::Slice | Tool::Move);
         paints && !self.project.doc.places_tiles()
     }
 

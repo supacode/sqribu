@@ -6,7 +6,7 @@ use std::{
 use crate::{
     BlendMode, Bounds, Brush, CelRange, Color, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
     MAX_TILE_SIZE, MAX_TILES, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Symmetry, Tile, Tileset, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, picture::{ImageBrush, Painting}, cels::{self, Cels}, clip::Floating, placement::Enlarged, shape, symmetry::Mirror,
+    Symmetry, Tile, Tileset, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, picture::{ImageBrush, Painting}, cels::{self, Cels}, clip::Floating, placement::Enlarged, shape, shift::Shifted, symmetry::Mirror,
 };
 
 struct PixelChange {
@@ -139,6 +139,8 @@ pub(crate) enum Merge {
     Select,
     /// Moving or pasting pixels.
     Float,
+    /// Moving everything on some layers.
+    Shift,
 }
 
 /// The last point of a pixel-perfect stroke. It goes if it turns out to be the
@@ -192,6 +194,8 @@ pub struct Document {
     pub(crate) changes: Changes,
     /// For turning something repeatedly, until the next commit.
     pub(crate) enlarged: Option<Enlarged>,
+    /// Artwork that was moved, with what went over an edge.
+    pub(crate) shifted: Vec<Shifted>,
 }
 
 impl Document {
@@ -232,6 +236,7 @@ impl Document {
             saved_at: Some(0),
             changes,
             enlarged: None,
+            shifted: Vec::new(),
         }
     }
 
@@ -527,13 +532,18 @@ impl Document {
         self.tip = None;
         self.painting = None;
         if self.merge == Some(Merge::Tiles) {
-            self.merge = None;
-            if let Some(Edit::Structure(before)) = self.undo.pop() {
-                self.state = *before;
-            }
-            self.everything_changed();
+            self.undo_merged();
         }
         self.take_back(0);
+    }
+
+    /// Takes back the edits that are being merged, as if there had been none.
+    pub(crate) fn undo_merged(&mut self) {
+        self.merge = None;
+        if let Some(Edit::Structure(before)) = self.undo.pop() {
+            self.state = *before;
+        }
+        self.everything_changed();
     }
 
     /// Takes back all but the first few changes of the current stroke.

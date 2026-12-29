@@ -422,6 +422,25 @@ impl Document {
         self.place(floating, &cells.at(corner));
     }
 
+    /// The same with a copy of what is selected, which leaves it where it is.
+    /// Moving the copy further is for [`Self::move_selected`]. Returns whether
+    /// there is one.
+    pub fn move_copy(&mut self, corner: (i32, i32)) -> bool {
+        let Some(cells) = self.selected_cells().filter(|_| self.can_draw()) else {
+            return false;
+        };
+        let bounds = cells.bounds();
+        let corner = self.reachable(corner, bounds);
+        if corner == (bounds.x, bounds.y) {
+            return false;
+        }
+        self.commit();
+        let floating = self.floating().unwrap_or_else(|| self.lift(&cells));
+        let copy = self.float_above(&self.state, floating.content.clone());
+        self.place(copy, &cells.at(corner));
+        true
+    }
+
     /// The closest corner where some of `bounds` is inside the sprite.
     fn reachable(&self, corner: (i32, i32), bounds: Bounds) -> (i32, i32) {
         let grid = self.grid();
@@ -798,6 +817,31 @@ mod tests {
         assert!(doc.can_transform(Transform::FlipX));
         select(&mut doc, (0, 0), (2, 1));
         assert!(doc.can_transform(Transform::Clockwise));
+    }
+
+    #[test]
+    fn copies_leave_the_original_where_it_is() {
+        let mut doc = Document::new(8, 8);
+        doc.stamp(1, 1, 1, [255, 0, 0, 255]);
+        doc.commit();
+        doc.select(doc.rectangle((1, 1), (2, 2)));
+        doc.commit();
+        assert!(!doc.move_copy((1, 1)));
+        assert!(doc.move_copy((3, 1)));
+        doc.move_selected((5, 4));
+        doc.commit();
+        let painted = |doc: &Document| -> Vec<_> {
+            let all = (0..8).flat_map(|y| (0..8).map(move |x| (x, y)));
+            all.filter(|(x, y)| doc.active_cel().get(*x, *y).unwrap()[3] != 0).collect()
+        };
+        assert_eq!(painted(&doc), [(1, 1), (5, 4)]);
+        // A copy of the copy.
+        doc.move_copy((3, 6));
+        doc.commit();
+        assert_eq!(painted(&doc), [(1, 1), (5, 4), (3, 6)]);
+        doc.undo();
+        doc.undo();
+        assert_eq!(painted(&doc), [(1, 1)]);
     }
 
     #[test]

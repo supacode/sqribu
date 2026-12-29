@@ -9,7 +9,7 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 use sprite_core::{Bounds, Clip, Color, Combine, Image, MAX_RESHAPE, MAX_SIZE, Reshape, Selection, Shape};
 
-use super::{App, Command, Drag, Tool, corners::CORNERS_HINT, dialog_buttons, enter_pressed, theme};
+use super::{App, Command, Drag, Tool, corners::CORNERS_HINT, dialog_buttons, enter_pressed, moving::straight, theme};
 use crate::widgets::{choices, color32, toggle_button, tolerance_field};
 
 /// Length of the dashes around the selection, in points.
@@ -53,6 +53,8 @@ pub(super) struct MoveDrag {
     /// The layer and frame it is about.
     cel: (usize, usize),
     moved: bool,
+    /// Whether a copy is to be moved, until there is one.
+    copies: bool,
 }
 
 /// The lines around a selection, kept until there is another one.
@@ -74,7 +76,7 @@ impl App {
     }
 
     /// Whether dragging from a position would move what is selected.
-    fn would_move(&self, pos: Pos2, modifiers: Modifiers) -> bool {
+    pub(super) fn would_move(&self, pos: Pos2, modifiers: Modifiers) -> bool {
         let doc = &self.project.doc;
         let (x, y) = self.project.canvas.pixel_at(pos, self.canvas_rect);
         self.combine(modifiers) == Combine::Replace
@@ -91,7 +93,11 @@ impl App {
             Some(drag) => matches!(drag, Drag::Move(_)),
             None => self.would_move(pos, modifiers),
         };
-        if moving { CursorIcon::Move } else { CursorIcon::Crosshair }
+        match moving {
+            true if modifiers.command && self.drag.is_none() => CursorIcon::Copy,
+            true => CursorIcon::Move,
+            false => CursorIcon::Crosshair,
+        }
     }
 
     /// Begins what a selection tool does at a screen position.
@@ -109,6 +115,7 @@ impl App {
                 corner,
                 cel: (doc.active_layer(), doc.active_frame()),
                 moved: false,
+                copies: modifiers.command,
             }));
         }
         let how = self.combine(modifiers);
@@ -198,7 +205,7 @@ impl App {
         go || cancel
     }
 
-    pub(super) fn drag_selected(&mut self, drag: &mut MoveDrag, cell: (i32, i32)) {
+    pub(super) fn drag_selected(&mut self, drag: &mut MoveDrag, cell: (i32, i32), even: bool) {
         let doc = &mut self.project.doc;
         // A key may have gone to another frame meanwhile.
         if drag.cel != (doc.active_layer(), doc.active_frame()) {
@@ -206,8 +213,14 @@ impl App {
         }
         drag.moved |= cell != drag.from;
         if drag.moved {
-            let (x, y) = drag.corner;
-            doc.move_selected((x + cell.0 - drag.from.0, y + cell.1 - drag.from.1));
+            let by = (cell.0 - drag.from.0, cell.1 - drag.from.1);
+            let by = if even { straight(by) } else { by };
+            let corner = (drag.corner.0 + by.0, drag.corner.1 + by.1);
+            if drag.copies {
+                drag.copies = !doc.move_copy(corner);
+            } else {
+                doc.move_selected(corner);
+            }
         }
     }
 

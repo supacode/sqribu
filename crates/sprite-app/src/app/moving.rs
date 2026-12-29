@@ -1,0 +1,110 @@
+//! Moving the artwork of whole layers, with the move tool or by holding a key
+//! with any other.
+
+use eframe::egui::{CursorIcon, Modifiers, Pos2, Ui};
+use sprite_core::Shift;
+
+use super::{App, Drag, GAP, Tool, tool_hint};
+use crate::widgets::check_box;
+
+/// Artwork being moved.
+pub(super) struct ShiftDrag {
+    shift: Shift,
+    from: (i32, i32),
+    /// How far the pointer has gone.
+    wanted: (i32, i32),
+    /// How far it is by now.
+    pub(super) by: (i32, i32),
+}
+
+/// Keeps to the longer one of two directions.
+pub(super) fn straight((x, y): (i32, i32)) -> (i32, i32) {
+    if x.abs() < y.abs() { (0, y) } else { (x, 0) }
+}
+
+impl App {
+    /// Whether dragging from a position moves artwork. With a selection tool,
+    /// what is selected comes first.
+    fn moves_artwork(&self, pos: Pos2, modifiers: Modifiers) -> bool {
+        if modifiers.alt || self.brushes.taking || self.project.corners.is_some() {
+            return false;
+        }
+        if self.tool == Tool::Move {
+            return true;
+        }
+        let selected = self.tool.selects() && (self.would_move(pos, modifiers) || self.handle_cursor(pos).is_some());
+        modifiers.command && !modifiers.shift && !selected
+    }
+
+    /// The layer to go to before moving it.
+    fn layer_to_move(&self, pos: Pos2, modifiers: Modifiers) -> Option<usize> {
+        if self.tool == Tool::Move && !self.auto_select && !modifiers.command {
+            return None;
+        }
+        let doc = &self.project.doc;
+        let (x, y) = doc.wrap_pixel(self.project.canvas.pixel_at(pos, self.canvas_rect));
+        let found = doc.sprite().layer_at(doc.active_frame(), x, y)?;
+        // Several selected ones are moved by any of them.
+        (!self.selected_cels().layers().contains(&found)).then_some(found)
+    }
+
+    /// Begins moving artwork, if that is what a button does at a position.
+    pub(super) fn start_moving(&mut self, pos: Pos2, modifiers: Modifiers) -> bool {
+        if !self.moves_artwork(pos, modifiers) {
+            return false;
+        }
+        self.project.playback = None;
+        if let Some(layer) = self.layer_to_move(pos, modifiers) {
+            self.project.doc.select_layer(layer);
+        }
+        let from = self.project.canvas.pixel_at(pos, self.canvas_rect);
+        let range = self.selected_cels();
+        let shift = self.project.doc.grab(&range);
+        self.drag = shift.map(|shift| Drag::Artwork(ShiftDrag { shift, from, wanted: (0, 0), by: (0, 0) }));
+        true
+    }
+
+    pub(super) fn drag_artwork(&mut self, drag: &mut ShiftDrag, to: (i32, i32), even: bool) {
+        let by = (to.0 - drag.from.0, to.1 - drag.from.1);
+        let by = if even { straight(by) } else { by };
+        if by != drag.wanted {
+            drag.wanted = by;
+            drag.by = self.project.doc.shift(&drag.shift, by);
+        }
+    }
+
+    /// Moves artwork by a number of pixels, or at least by one tile, as one step.
+    pub(super) fn nudge_artwork(&mut self, by: (i32, i32)) {
+        let range = self.selected_cels();
+        if let Some(shift) = self.project.doc.grab(&range) {
+            self.project.doc.shift(&shift, shift.at_least_a_step(by));
+            self.project.doc.commit();
+        }
+    }
+
+    /// The pointer over the canvas while it can move artwork.
+    pub(super) fn move_cursor(&self, pos: Pos2, modifiers: Modifiers) -> Option<CursorIcon> {
+        match &self.drag {
+            Some(Drag::Artwork(_)) => return Some(CursorIcon::Move),
+            Some(_) => return None,
+            None => {}
+        }
+        if !self.moves_artwork(pos, modifiers) {
+            return None;
+        }
+        let doc = &self.project.doc;
+        let goes = match self.layer_to_move(pos, modifiers) {
+            Some(layer) => !doc.sprite().is_locked(layer),
+            None => doc.can_shift(&self.selected_cels()),
+        };
+        Some(if goes { CursorIcon::Move } else { CursorIcon::NotAllowed })
+    }
+
+    pub(super) fn move_options(&mut self, ui: &mut Ui) {
+        check_box(ui, &mut self.auto_select, "Auto-select layer")
+            .on_hover_text("Moves the layer that you click on, instead of the active one");
+        ui.add_space(GAP);
+        let key = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
+        tool_hint(ui, &format!("Drag to move artwork, with Shift in a straight line. With other tools, hold {key}"));
+    }
+}
