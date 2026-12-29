@@ -6,6 +6,7 @@ mod job;
 mod naming;
 mod options;
 mod saving;
+mod sheets;
 mod writing;
 
 use std::{ffi::OsString, fmt, io::Write, path::PathBuf};
@@ -69,7 +70,7 @@ fn follow(arguments: impl IntoIterator<Item = OsString>, out: &mut dyn Write, er
         return Ok(Next::Exit(0));
     }
     if has(Flag::Batch) {
-        job::Job::new(&arguments, err).run(arguments)?;
+        job::Job::new(&arguments, out, err).run(arguments)?;
         return Ok(Next::Exit(0));
     }
     // The window is not for scripts, and nothing should be written by surprise.

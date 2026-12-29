@@ -108,9 +108,38 @@ impl fmt::Display for SheetError {
 
 impl Error for SheetError {}
 
+/// What a sheet takes from one sprite.
+#[derive(Clone, Copy, Debug)]
+pub struct SheetPart<'a> {
+    pub sprite: &'a Sprite,
+    /// The name of its file, for marks such as `{title}`.
+    pub file: &'a str,
+    /// What frames are called. If empty, that depends on what is split, see
+    /// [`Sheet::name_pattern`].
+    pub pattern: &'a str,
+    /// A single layer, tag, or each of them, as in [`SheetOptions`].
+    pub layer: Option<usize>,
+    pub tag: Option<usize>,
+    pub split_layers: bool,
+    pub split_tags: bool,
+    /// Whether each cell of the grid is a frame. They are not trimmed.
+    pub split_grid: bool,
+    /// Whether the frames are tiles, so there is nothing to list about them.
+    pub tiles: bool,
+}
+
+impl<'a> SheetPart<'a> {
+    pub fn new(sprite: &'a Sprite, options: &SheetOptions) -> Self {
+        let SheetOptions { layer, tag, split_layers, split_tags, .. } = *options;
+        Self { sprite, file: "", pattern: "", layer, tag, split_layers, split_tags, split_grid: false, tiles: false }
+    }
+}
+
 /// A frame of the sprite, or of one of its layers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SheetFrame {
+    /// Position of the part it is from.
+    pub part: usize,
     /// If layers or tags are split.
     pub layer: Option<usize>,
     pub tag: Option<usize>,
@@ -120,6 +149,8 @@ pub struct SheetFrame {
     pub number: usize,
     /// Which part of the canvas is in the sheet.
     pub source: Region,
+    /// The size of all that it was cut out of.
+    pub whole: (u32, u32),
     /// Where that is in the sheet, with the padding.
     pub place: Region,
     /// Position in [`Sheet::pictures`].
@@ -139,85 +170,108 @@ pub struct Sheet {
 
 impl Sprite {
     pub fn sheet(&self, options: &SheetOptions) -> Result<Sheet, SheetError> {
-        let whole = options.layer.map(|layer| self.layer_shown_alone(layer));
-        let whole = whole.as_ref().unwrap_or(self);
-        let layers: Vec<Option<usize>> = if options.split_layers {
+        Sheet::of(&[SheetPart::new(self, options)], options)
+    }
+}
+
+/// A frame with its picture, and whether there is anything in that.
+type Drawn = (SheetFrame, Image, bool);
+
+impl SheetPart<'_> {
+    /// Takes the frames out and trims them. They have no place yet. `pixels`
+    /// counts how large all of them are.
+    fn draw(&self, part: usize, options: &SheetOptions, pixels: &mut u64) -> Result<Vec<Drawn>, SheetError> {
+        let original = self.sprite;
+        let whole = self.layer.map(|layer| original.layer_shown_alone(layer));
+        let whole = whole.as_ref().unwrap_or(original);
+        let layers: Vec<Option<usize>> = if self.split_layers {
             let drawn = |i: &usize| whole.layers[*i].is_artwork() && whole.is_visible(*i);
             (0..whole.layers.len()).filter(drawn).map(Some).collect()
         } else {
             vec![None]
         };
-        let tags: Vec<Option<usize>> = match options.tag {
-            None if options.split_tags && !self.tags.is_empty() => {
-                (0..self.tags.len()).map(Some).collect()
+        let tags: Vec<Option<usize>> = match self.tag {
+            None if self.split_tags && !original.tags.is_empty() => {
+                (0..original.tags.len()).map(Some).collect()
             }
             tag => vec![tag],
         };
+        let trim = if self.split_grid { SheetTrim::None } else { options.trim };
+        let full = original.full_region();
+        let sources = if self.split_grid { original.whole_cells() } else { vec![full] };
 
-        let mut frames = Vec::new();
-        let mut pictures = Pictures::new(options.merge_duplicates);
         // What each frame shows is looked at before knowing what to cut off.
         let mut drawn = Vec::new();
-        let mut pixels = 0;
         for layer in layers {
             let single = layer.map(|layer| whole.only_layer(layer));
             let sprite = single.as_ref().unwrap_or(whole);
             for tag in &tags {
-                let (from, to) = self.frame_range(*tag);
+                let (from, to) = original.frame_range(*tag);
                 for frame in from..=to {
-                    let mut image = sprite.flatten(frame);
+                    let image = sprite.flatten(frame);
                     let painted = image.painted_region();
                     if painted.is_none() && options.ignore_empty {
                         continue;
                     }
-                    let mut source = self.full_region();
-                    if options.trim != SheetTrim::None {
-                        // Something has to stand for an empty frame.
-                        let dot = Region { width: 1, height: 1, ..source };
-                        source = painted.unwrap_or(dot);
-                        if options.trim_to_grid {
-                            source = self.cells_around(source);
+                    for source in &sources {
+                        let mut source = *source;
+                        let mut whole = (source.width, source.height);
+                        if trim != SheetTrim::None {
+                            // Something has to stand for an empty frame.
+                            let dot = Region { width: 1, height: 1, ..source };
+                            source = painted.unwrap_or(dot);
+                            if options.trim_to_grid {
+                                source = original.cells_around(source);
+                            }
+                            whole = (full.width, full.height);
                         }
-                        image = part(&image, source);
+                        let image = if source == full { image.clone() } else { cut_out(&image, source) };
+                        *pixels += image.pixels().len() as u64;
+                        if *pixels > MAX_PIXELS {
+                            return Err(SheetError::TooLarge);
+                        }
+                        let (layer, tag, number) = (layer, *tag, frame - from);
+                        let frame = SheetFrame { part, layer, tag, frame, number, source, whole, place: source, picture: 0 };
+                        drawn.push((frame, image, painted.is_some()));
                     }
-                    pixels += image.pixels().len() as u64;
-                    if pixels > MAX_PIXELS {
-                        return Err(SheetError::TooLarge);
-                    }
-                    drawn.push((image, painted.is_some()));
-                    frames.push(SheetFrame {
-                        layer,
-                        tag: *tag,
-                        frame,
-                        number: frame - from,
-                        source,
-                        place: source,
-                        picture: 0,
-                    });
                 }
             }
         }
-        if options.trim == SheetTrim::Sprite {
-            let painted = frames.iter().zip(&drawn).filter(|(_, (_, painted))| *painted);
-            let common = painted.map(|(frame, _)| frame.source).reduce(Region::union);
-            let common = common.unwrap_or(self.full_region());
-            for (frame, (image, painted)) in frames.iter_mut().zip(&mut drawn) {
+        if trim == SheetTrim::Sprite {
+            let painted = drawn.iter().filter(|(_, _, painted)| *painted);
+            let common = painted.map(|(frame, ..)| frame.source).reduce(Region::union);
+            let common = common.unwrap_or(full);
+            for (frame, image, painted) in &mut drawn {
                 let within = painted.then_some(frame.source);
                 *image = placed(image, within, common);
                 frame.source = common;
             }
         }
+        Ok(drawn)
+    }
+}
+
+impl Sheet {
+    /// Puts parts of several sprites in one sheet. What the options say about
+    /// layers and tags does not count here, as each part has its own.
+    pub fn of(parts: &[SheetPart<'_>], options: &SheetOptions) -> Result<Self, SheetError> {
+        let mut frames = Vec::new();
+        let mut pictures = Pictures::new(options.merge_duplicates);
+        let mut pixels = 0;
+        for (index, part) in parts.iter().enumerate() {
+            for (mut frame, image, _) in part.draw(index, options, &mut pixels)? {
+                frame.picture = pictures.add(image);
+                frames.push(frame);
+            }
+        }
         if frames.is_empty() {
             return Err(SheetError::Empty);
-        }
-        for (frame, (image, _)) in frames.iter_mut().zip(drawn) {
-            frame.picture = pictures.add(image);
         }
         let pictures = pictures.images;
         // Also the rows and columns that the first use of each belongs to.
         let mut bands = vec![None; pictures.len()];
         for frame in &frames {
-            bands[frame.picture].get_or_insert((frame.layer, frame.tag));
+            bands[frame.picture].get_or_insert((frame.part, frame.layer, frame.tag));
         }
 
         let extra = 2 * (options.padding + u32::from(options.extrude));
@@ -259,6 +313,17 @@ impl Sprite {
         tiles.color_mode = self.color_mode;
         tiles.palette = Arc::clone(&self.palette);
         tiles
+    }
+
+    /// All cells of the grid that are entirely on the canvas, row by row.
+    fn whole_cells(&self) -> Vec<Region> {
+        let grid = self.grid;
+        let starts = |offset: i32, size: u32, end: u32| {
+            (offset.rem_euclid(size as i32) as u32..end).step_by(size as usize).filter(move |start| start + size <= end)
+        };
+        let (width, height) = (grid.width as u32, grid.height as u32);
+        let rows = starts(grid.y, height, self.height);
+        rows.flat_map(|y| starts(grid.x, width, self.width).map(move |x| Region { x, y, width, height })).collect()
     }
 
     /// The part of the canvas that whole cells of the grid cover.
@@ -312,7 +377,7 @@ fn bounds(region: Region) -> Bounds {
     }
 }
 
-fn part(image: &Image, region: Region) -> Image {
+fn cut_out(image: &Image, region: Region) -> Image {
     Image::from_fn(bounds(region), |x, y| image.get(x, y).unwrap_or(TRANSPARENT))
 }
 
@@ -541,6 +606,15 @@ pub enum SheetData {
     Array,
 }
 
+/// What data about a sheet tells besides the frames.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SheetLists {
+    pub tags: bool,
+    /// Those that are visible, with the groups they are in.
+    pub layers: bool,
+    pub slices: bool,
+}
+
 /// The names that data about a sheet mentions.
 #[derive(Clone, Copy, Debug)]
 pub struct SheetNames<'a> {
@@ -558,17 +632,8 @@ pub struct SheetNames<'a> {
 impl Sheet {
     /// What frames are called unless told otherwise.
     pub fn name_pattern(sprite: &Sprite, options: &SheetOptions) -> String {
-        let mut pattern = "{title}".to_owned();
-        if options.split_layers {
-            pattern += " ({layer})";
-        }
-        if options.split_tags && options.tag.is_none() && !sprite.tags.is_empty() {
-            pattern += " #{tag}";
-        }
-        if sprite.frames.len() > 1 {
-            pattern += " {frame}";
-        }
-        pattern + ".{extension}"
+        let tags = options.split_tags && options.tag.is_none() && !sprite.tags.is_empty();
+        usual_pattern(options.split_layers, tags, sprite.frames.len() > 1)
     }
 
     /// Describes the sheet in the JSON format of Aseprite, which many engines
@@ -581,19 +646,35 @@ impl Sheet {
         format: SheetData,
         names: SheetNames<'_>,
     ) -> String {
+        let part = SheetPart { file: names.sprite, pattern: names.pattern, ..SheetPart::new(sprite, options) };
+        let lists = SheetLists { tags: true, layers: true, slices: true };
+        self.data_of(&[part], format, Some(names.image), names.tags, lists)
+    }
+
+    /// The same for several sprites, which have to be those of the sheet. Without
+    /// the name of an image, it says nothing about that.
+    pub fn data_of(
+        &self,
+        parts: &[SheetPart<'_>],
+        format: SheetData,
+        image: Option<&str>,
+        tag_names: &str,
+        lists: SheetLists,
+    ) -> String {
         let mut taken = HashMap::new();
         let frames = self.frames.iter().map(|frame| {
-            let name = unique(frame_name(names, sprite, frame), &mut taken);
+            let part = &parts[frame.part];
+            let name = unique(frame_name(part, frame), &mut taken);
             let name = text(&name);
-            let Region { width, height, .. } = sprite.full_region();
+            let (width, height) = frame.whole;
             let fields = format!(
                 "    \"frame\": {},\n    \"rotated\": false,\n    \"trimmed\": {},\n    \
                  \"spriteSourceSize\": {},\n    \"sourceSize\": {},\n    \"duration\": {}\n   }}",
                 rectangle(bounds(frame.place)),
-                frame.source != sprite.full_region(),
+                frame.source != Region { x: 0, y: 0, width, height },
                 rectangle(bounds(frame.source)),
                 dimensions(width, height),
-                sprite.frames[frame.frame].duration_ms,
+                part.sprite.frames[frame.frame].duration_ms,
             );
             match format {
                 SheetData::Hash => format!("   {name}: {{\n{fields}"),
@@ -605,21 +686,25 @@ impl Sheet {
             SheetData::Hash => ('{', '}'),
             SheetData::Array => ('[', ']'),
         };
-        let list = |name: &str, entries: Vec<String>| {
-            let entries: Vec<_> = entries.iter().map(|entry| format!("\n   {entry}")).collect();
-            format!("  \"{name}\": [{}\n  ]", entries.join(","))
+        let list = |name: &str, wanted: bool, entries: &dyn Fn(&SheetPart<'_>) -> Vec<String>| {
+            wanted.then(|| {
+                let entries = parts.iter().filter(|part| !part.tiles).flat_map(entries);
+                let entries: Vec<_> = entries.map(|entry| format!("\n   {entry}")).collect();
+                format!("  \"{name}\": [{}\n  ]", entries.join(","))
+            })
         };
         let meta = [
-            format!("  \"app\": {}", text(crate::brand::APP_NAME)),
-            format!("  \"version\": {}", text(env!("CARGO_PKG_VERSION"))),
-            format!("  \"image\": {}", text(names.image)),
-            "  \"format\": \"RGBA8888\"".to_owned(),
-            format!("  \"size\": {}", dimensions(self.width, self.height)),
-            "  \"scale\": \"1\"".to_owned(),
-            list("frameTags", tags(sprite, options.tag, names)),
-            list("layers", layers(sprite, options)),
-            list("slices", slices(sprite, options.tag)),
+            Some(format!("  \"app\": {}", text(crate::brand::APP_NAME))),
+            Some(format!("  \"version\": {}", text(env!("CARGO_PKG_VERSION")))),
+            image.map(|image| format!("  \"image\": {}", text(image))),
+            Some("  \"format\": \"RGBA8888\"".to_owned()),
+            Some(format!("  \"size\": {}", dimensions(self.width, self.height))),
+            Some("  \"scale\": \"1\"".to_owned()),
+            list("frameTags", lists.tags, &|part| tags(part, tag_names)),
+            list("layers", lists.layers, &layers),
+            list("slices", lists.slices, &|part| slices(part.sprite, part.tag)),
         ];
+        let meta: Vec<String> = meta.into_iter().flatten().collect();
         format!(
             "{{ \"frames\": {open}\n{frames}\n {close},\n \"meta\": {{\n{}\n }}\n}}\n",
             meta.join(",\n")
@@ -640,9 +725,12 @@ fn unique(name: String, taken: &mut HashMap<String, usize>) -> String {
 }
 
 /// The file name of the sprite, for marks that stand for parts of it.
-fn file_mark(name: &str, mark: &str) -> Option<String> {
+fn file_mark(file: &str, mark: &str) -> Option<String> {
+    let (folder, name) = file.rsplit_once(['/', std::path::MAIN_SEPARATOR]).unwrap_or((".", file));
     let (title, extension) = name.rsplit_once('.').unwrap_or((name, ""));
     match mark {
+        "fullname" => Some(file.to_owned()),
+        "path" => Some(folder.to_owned()),
         "title" => Some(title.to_owned()),
         "name" => Some(name.to_owned()),
         "extension" => Some(extension.to_owned()),
@@ -651,16 +739,30 @@ fn file_mark(name: &str, mark: &str) -> Option<String> {
 }
 
 /// Tags with the same name keep that, as they do in the sprite.
-fn tag_name(names: SheetNames<'_>, tag: &crate::Tag) -> String {
-    fill_in(names.tags, |mark| match mark {
+fn tag_name(pattern: &str, file: &str, tag: &crate::Tag) -> String {
+    fill_in(pattern, |mark| match mark {
         "tag" | "innertag" => Some(tag.name.clone()),
-        _ => file_mark(names.sprite, mark),
+        _ => file_mark(file, mark),
     })
 }
 
-fn frame_name(names: SheetNames<'_>, sprite: &Sprite, frame: &SheetFrame) -> String {
+fn frame_name(part: &SheetPart<'_>, frame: &SheetFrame) -> String {
     let SheetFrame { layer, tag, frame, number, .. } = *frame;
-    named(sprite, names.pattern, names.sprite, Named { layer, tag, frame, number })
+    let (first, last) = part.sprite.frame_range(tag);
+    let usual;
+    let pattern = if part.pattern.is_empty() {
+        usual = usual_pattern(layer.is_some(), tag.is_some(), last > first);
+        &usual
+    } else {
+        part.pattern
+    };
+    named(part.sprite, pattern, part.file, Named { layer, tag, frame, number })
+}
+
+fn usual_pattern(layer: bool, tag: bool, frame: bool) -> String {
+    let marks = [(layer, " ({layer})"), (tag, " #{tag}"), (frame, " {frame}")];
+    let marks: String = marks.iter().filter(|(on, _)| *on).map(|(_, mark)| *mark).collect();
+    format!("{{title}}{marks}.{{extension}}")
 }
 
 /// What a name is for. The number is what `{frame}` starts at 0 with.
@@ -681,7 +783,7 @@ pub(crate) fn named(sprite: &Sprite, pattern: &str, file: &str, frame: Named) ->
     let tag = frame.tag.map(|tag| &sprite.tags[tag]).or(inner);
     fill_in(pattern, |mark| {
         Some(match mark {
-            "title" | "name" | "extension" => file_mark(file, mark)?,
+            "title" | "name" | "extension" | "path" | "fullname" => file_mark(file, mark)?,
             "layer" => layer.unwrap_or_default().to_owned(),
             "group" => group.map(|group| sprite.layers[group].name.clone()).unwrap_or_default(),
             "tag" | "innertag" => tag.map(|tag| tag.name.clone()).unwrap_or_default(),
@@ -785,7 +887,8 @@ fn property(value: &Value) -> String {
     }
 }
 
-fn tags(sprite: &Sprite, only: Option<usize>, names: SheetNames<'_>) -> Vec<String> {
+fn tags(part: &SheetPart<'_>, pattern: &str) -> Vec<String> {
+    let SheetPart { sprite, tag: only, file, .. } = *part;
     let (first, last) = sprite.frame_range(only);
     let tags = sprite.tags.iter().filter(|tag| first <= tag.from && tag.to <= last);
     let describe = |tag: &crate::Tag| {
@@ -801,7 +904,7 @@ fn tags(sprite: &Sprite, only: Option<usize>, names: SheetNames<'_>) -> Vec<Stri
         };
         format!(
             "{{ \"name\": {}, \"from\": {}, \"to\": {}, \"direction\": \"{direction}\", {repeat}{} }}",
-            text(&tag_name(names, tag)),
+            text(&tag_name(pattern, file, tag)),
             tag.from - first,
             tag.to - first,
             user_data(&tag.user_data()).join(", "),
@@ -811,9 +914,10 @@ fn tags(sprite: &Sprite, only: Option<usize>, names: SheetNames<'_>) -> Vec<Stri
 }
 
 /// The visible layers from bottom to top, each group before what is in it.
-fn layers(sprite: &Sprite, options: &SheetOptions) -> Vec<String> {
-    let (first, last) = sprite.frame_range(options.tag);
-    let single = options.layer.map(|layer| sprite.layer_shown_alone(layer));
+fn layers(part: &SheetPart<'_>) -> Vec<String> {
+    let sprite = part.sprite;
+    let (first, last) = sprite.frame_range(part.tag);
+    let single = part.layer.map(|layer| sprite.layer_shown_alone(layer));
     let sprite = single.as_ref().unwrap_or(sprite);
     let mut listed: Vec<usize> = Vec::new();
     for layer in (0..sprite.layers.len())
@@ -1071,7 +1175,7 @@ mod tests {
 
     #[test]
     fn names_of_tags() {
-        let name = |tags| tag_name(SheetNames { tags, ..NAMES }, &tag("Walk {title}", 1, 3));
+        let name = |pattern| tag_name(pattern, NAMES.sprite, &tag("Walk {title}", 1, 3));
         assert_eq!(name("{tag}"), "Walk {title}");
         assert_eq!(name("{title}/{tag}.{extension} {what}"), "hero/Walk {title}.aseprite {what}");
         let mut doc = document();
@@ -1184,6 +1288,39 @@ mod tests {
         assert_eq!(error(narrow), SheetError::DoesNotFit);
     }
 
+    #[test]
+    fn several_sprites() {
+        let (first, mut second) = (document(), Document::new(3, 3));
+        second.stamp(1, 1, 1, BLUE);
+        second.commit();
+        second.add_tag(tag("Only", 0, 0));
+        let options = SheetOptions { layout: SheetLayout::Rows, trim: SheetTrim::Sprite, ..Default::default() };
+        let part = |sprite, file| SheetPart { file, split_tags: true, ..SheetPart::new(sprite, &options) };
+        let parts = [part(first.sprite(), "a/one.png"), part(second.sprite(), "two.png")];
+        let sheet = Sheet::of(&parts, &options).unwrap();
+        // Each one is trimmed on its own, and has its own row.
+        assert_eq!((sheet.width, sheet.height, sheet.frames.len()), (20, 2, 6));
+        assert_eq!(sheet.image().get(0, 1), Some(BLUE));
+        let lists = SheetLists { tags: true, ..Default::default() };
+        let data = sheet.data_of(&parts, SheetData::Hash, None, "{path}-{title}-{tag}", lists);
+        for part in ["\"one 0.png\"", "\"two #Only.png\"", "\"sourceSize\": { \"w\": 3, \"h\": 3 }", "\".-two-Only\""] {
+            assert!(data.contains(part), "{part}\n{data}");
+        }
+        assert!(!data.contains("\"image\"") && !data.contains("\"layers\""));
+    }
+
+    #[test]
+    fn cells_of_the_grid() {
+        let mut doc = document();
+        doc.set_grid(crate::Grid { x: 1, y: 0, width: 2, height: 2 });
+        let options = SheetOptions { trim: SheetTrim::Frames, ..Default::default() };
+        let parts = [SheetPart { split_grid: true, ..SheetPart::new(doc.sprite(), &options) }];
+        let sheet = Sheet::of(&parts, &options).unwrap();
+        let sources: Vec<_> = sheet.frames[..2].iter().map(|frame| frame.source).collect();
+        assert_eq!(sources, [0, 2].map(|y| Region { x: 1, y, width: 2, height: 2 }));
+        assert_eq!((sheet.frames.len(), sheet.frames[0].whole), (10, (2, 2)));
+    }
+
     const NAMES: SheetNames<'static> = SheetNames {
         image: "hero-sheet.png",
         sprite: "hero.aseprite",
@@ -1265,10 +1402,12 @@ mod tests {
         doc.add_tag(tag("Walk", 1, 3));
         let options = SheetOptions { split_layers: true, split_tags: true, ..Default::default() };
         let sheet = doc.sprite().sheet(&options).unwrap();
-        let name = |pattern| frame_name(SheetNames { pattern, ..NAMES }, doc.sprite(), &sheet.frames[1]);
+        let part = SheetPart { file: NAMES.sprite, ..SheetPart::new(doc.sprite(), &options) };
+        let name = |pattern| frame_name(&SheetPart { pattern, ..part }, &sheet.frames[1]);
         let pattern = Sheet::name_pattern(doc.sprite(), &options);
         // Marks in a name are not replaced.
         assert_eq!(name(&pattern), "hero ({frame}) #Walk 1.aseprite");
+        assert_eq!(name(""), name(&pattern));
         assert_eq!(name("{tagframe001}_{frame10} {duration} {what} {"), "002_11 100 {what} {");
 
         let mut taken = HashMap::new();

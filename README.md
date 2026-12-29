@@ -545,6 +545,17 @@ sprite --help                      # all options
   such as `{title}` or `{frame}` is a pattern for all open files, and other names are for the
   last one. Folders are made as needed. Images with numbers are opened as one animation,
   unless `--oneframe` comes before them.
+- **Sprite sheets**: `--sheet` puts the frames of all files in one image, and `--data` says
+  in a JSON file where each one is. Both give the same as the export dialog, and have the
+  same options: `--sheet-type`, `--trim`, `--extrude`, `--merge-duplicates` and so on. Without
+  `--data`, the data is printed. It lists tags, layers and slices with `--list-tags`,
+  `--list-layers` and `--list-slices`. With `--split-layers`, `--split-tags` or
+  `--export-tileset` before a file, each layer or tag is on its own, or its tiles are taken.
+
+  ```sh
+  sprite -b --list-tags hero.aseprite foe.aseprite --trim --sheet-pack --sheet all.png --data all.json
+  ```
+
 - Files that are there are replaced, but those that were opened only if you give exactly
   their name, or `--overwrite` before that.
 - The exit code is 0 if all went well, 1 if something failed and 2 for options that make no
