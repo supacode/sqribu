@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, error::Error, fmt};
 
-use crate::{Bounds, Color, Image, Region, Sprite, TRANSPARENT};
+use crate::{Bounds, Image, Properties, Region, Sprite, TRANSPARENT, UserData, Value};
 
 /// Largest width or height.
 const MAX_SIDE: u32 = 16_384;
@@ -673,8 +673,47 @@ fn rectangle(bounds: Bounds) -> String {
     format!("{{ \"x\": {x}, \"y\": {y}, \"w\": {width}, \"h\": {height} }}")
 }
 
-fn color([r, g, b, a]: Color) -> String {
-    format!("\"color\": \"#{r:02x}{g:02x}{b:02x}{a:02x}\"")
+/// The color, text and properties of something, as far as it has them.
+fn user_data(data: &UserData) -> Vec<String> {
+    let mut fields = Vec::new();
+    if let Some([r, g, b, a]) = data.color {
+        fields.push(format!("\"color\": \"#{r:02x}{g:02x}{b:02x}{a:02x}\""));
+    }
+    if !data.text.is_empty() {
+        fields.push(format!("\"data\": {}", text(&data.text)));
+    }
+    if !data.properties.is_empty() {
+        fields.push(format!("\"properties\": {}", properties(&data.properties)));
+    }
+    fields
+}
+
+fn properties(properties: &Properties) -> String {
+    let entries: Vec<String> =
+        properties.iter().map(|(name, value)| format!("{}: {}", text(name), property(value))).collect();
+    format!("{{ {} }}", entries.join(", "))
+}
+
+fn property(value: &Value) -> String {
+    match value {
+        Value::Bool(on) => on.to_string(),
+        Value::Whole(value) => value.to_string(),
+        // There is no way to write the others.
+        Value::Decimal(value) if value.get().is_finite() => format!("{value:?}"),
+        Value::Decimal(_) => "null".into(),
+        Value::Text(value) => text(value),
+        Value::Uuid(id) => text(&id.to_string()),
+        Value::Point([x, y]) => format!("{{ \"x\": {x}, \"y\": {y} }}"),
+        Value::Size([width, height]) => format!("{{ \"w\": {width}, \"h\": {height} }}"),
+        Value::Rect([x, y, width, height]) => {
+            rectangle(Bounds { x: *x, y: *y, width: *width, height: *height })
+        }
+        Value::List(values) => {
+            let values: Vec<String> = values.iter().map(property).collect();
+            format!("[{}]", values.join(", "))
+        }
+        Value::Map(map) => properties(map),
+    }
 }
 
 fn tags(sprite: &Sprite, only: Option<usize>) -> Vec<String> {
@@ -696,7 +735,7 @@ fn tags(sprite: &Sprite, only: Option<usize>) -> Vec<String> {
             text(&tag.name),
             tag.from - first,
             tag.to - first,
-            color(tag.color),
+            user_data(&tag.user_data()).join(", "),
         )
     };
     tags.map(describe).collect()
@@ -728,16 +767,22 @@ fn layers(sprite: &Sprite, options: &SheetOptions) -> Vec<String> {
         if !layer.is_group() {
             fields.push(format!("\"opacity\": {}", layer.opacity));
             fields.push(format!("\"blendMode\": \"{}\"", blend_name(layer.blend)));
+        }
+        fields.extend(user_data(&layer.user_data));
+        if !layer.is_group() {
             // Only what the images alone do not tell.
             let cels: Vec<String> = (first..=last)
-                .filter(|frame| layer.z_index(*frame) != 0)
+                .filter(|frame| layer.z_index(*frame) != 0 || !layer.cel_user_data(*frame).is_empty())
                 .map(|frame| {
-                    let opacity = match layer.cel_opacity(frame) {
-                        255 => String::new(),
-                        opacity => format!("\"opacity\": {opacity}, "),
-                    };
-                    let z_index = layer.z_index(frame);
-                    format!("{{ \"frame\": {}, {opacity}\"zIndex\": {z_index} }}", frame - first)
+                    let mut fields = vec![format!("\"frame\": {}", frame - first)];
+                    if layer.cel_opacity(frame) != 255 {
+                        fields.push(format!("\"opacity\": {}", layer.cel_opacity(frame)));
+                    }
+                    if layer.z_index(frame) != 0 {
+                        fields.push(format!("\"zIndex\": {}", layer.z_index(frame)));
+                    }
+                    fields.extend(user_data(layer.cel_user_data(frame)));
+                    format!("{{ {} }}", fields.join(", "))
                 })
                 .collect();
             if !cels.is_empty() {
@@ -785,7 +830,7 @@ fn slices(sprite: &Sprite, only: Option<usize>) -> Vec<String> {
         format!(
             "{{ \"name\": {}, {}, \"keys\": [{}] }}",
             text(&slice.name),
-            color(slice.color),
+            user_data(&slice.user_data()).join(", "),
             keys.join(", ")
         )
     };
@@ -795,7 +840,7 @@ fn slices(sprite: &Sprite, only: Option<usize>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Direction, Document, Tag};
+    use crate::{Color, Direction, Document, Tag};
 
     const RED: Color = [255, 0, 0, 255];
     const BLUE: Color = [0, 0, 255, 255];
@@ -808,6 +853,8 @@ mod tests {
             direction: Direction::PingPong,
             repeat: 0,
             color: [1, 2, 3, 255],
+            text: String::new(),
+            properties: Properties::new(),
         }
     }
 
@@ -1054,6 +1101,38 @@ mod tests {
         }
         let data = sheet.data(doc.sprite(), &options, SheetData::Array, NAMES);
         assert!(data.starts_with("{ \"frames\": [\n   {\n    \"filename\": \"hero 0.aseprite\",\n"));
+    }
+
+    #[test]
+    fn data_has_texts_and_properties() {
+        use crate::{CelRange, Decimal};
+        let mut doc = document();
+        let values = [
+            ("on", Value::Bool(true)),
+            ("half", Value::Decimal(Decimal::new(0.5))),
+            ("never", Value::Decimal(Decimal::new(f64::INFINITY))),
+            ("at", Value::List(vec![Value::Point([1, 2]), Value::Text("a\"b".into())])),
+        ];
+        let properties = values.map(|(name, value)| (name.to_owned(), value)).to_vec();
+        let expected = r#""properties": { "on": true, "half": 0.5, "never": null, "at": [{ "x": 1, "y": 2 }, "a\"b"] }"#;
+        let note = UserData { color: Some(RED), text: "hi".into(), properties };
+        doc.change_user_data(&[0], &UserData::default(), &note);
+        doc.change_cel_user_data(&CelRange::between((0, 2), (0, 2)), &UserData::default(), &note);
+        let mut tag = tag("Walk", 1, 3);
+        tag.set_user_data(note.clone());
+        doc.add_tag(tag);
+        let slice = doc.add_slice(Bounds { x: 0, y: 0, width: 1, height: 1 });
+        doc.set_slice_user_data(slice, note);
+        let options = SheetOptions { tag: Some(0), ..Default::default() };
+        let data = doc.sprite().sheet(&options).unwrap().data(doc.sprite(), &options, SheetData::Hash, NAMES);
+        let note = format!(r##""color": "#ff0000ff", "data": "hi", {expected}"##);
+        for part in [
+            format!(r#""direction": "pingpong", {note} }}"#),
+            format!(r#""blendMode": "normal", {note}, "cels": [{{ "frame": 1, {note} }}] }}"#),
+            format!(r#"{{ "name": "Slice 1", {note}, "keys": ["#),
+        ] {
+            assert!(data.contains(&part), "{part}\n{data}");
+        }
     }
 
     #[test]

@@ -1,4 +1,4 @@
-use crate::Color;
+use crate::{Color, Properties, UserData};
 
 /// The order a tag's frames play in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -43,9 +43,23 @@ pub struct Tag {
     /// How often the animation is meant to play; 0 for endlessly.
     pub repeat: u16,
     pub color: Color,
+    /// For whatever reads the file, like the properties.
+    pub text: String,
+    pub properties: Properties,
 }
 
 impl Tag {
+    /// The color, text and properties. There always is a color.
+    pub fn user_data(&self) -> UserData {
+        UserData { color: Some(self.color), text: self.text.clone(), properties: self.properties.clone() }
+    }
+
+    /// Without a color, it keeps the one it has.
+    pub fn set_user_data(&mut self, data: UserData) {
+        self.color = data.color.unwrap_or(self.color);
+        (self.text, self.properties) = (data.text, data.properties);
+    }
+
     pub fn contains(&self, frame: usize) -> bool {
         (self.from..=self.to).contains(&frame)
     }
@@ -96,6 +110,8 @@ mod tests {
             direction,
             repeat: 0,
             color: [0; 4],
+            text: String::new(),
+            properties: Properties::new(),
         }
     }
 

@@ -1,15 +1,16 @@
-//! The dialog for the color, text and custom properties of layers.
+//! The color, text and custom properties of things, and the dialog for them.
 
 use eframe::egui::{
     self, Align, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, accesskit::Role,
     vec2,
 };
 use egui_phosphor::regular as icon;
-use sprite_core::{Color, Decimal, LABEL_COLORS, Properties, UserData, Value};
+use sprite_core::{CelRange, Color, Decimal, LABEL_COLORS, Properties, UserData, Value};
 
 use super::{App, Dialog, dialog_buttons, enter_pressed, menu::Menu, theme};
 use crate::widgets::{checker, color32, icon_button, paint_icon};
 
+/// Of dialogs with all of this.
 pub(super) const WIDTH: f32 = 440.0;
 /// How tall the list of properties gets before it scrolls.
 const LIST_HEIGHT: f32 = 212.0;
@@ -95,12 +96,33 @@ impl Row {
     }
 }
 
-pub(super) struct UserDataDialog {
-    layers: Vec<usize>,
-    title: String,
-    /// If it is about one layer that has one.
-    id: Option<String>,
-    /// What the active layer had.
+/// What a dialog is about, which its labels mention.
+#[derive(Clone, Copy)]
+pub(super) enum Subject {
+    Layer,
+    Cel,
+    Tag,
+    Slice,
+}
+
+impl Subject {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Layer => "layer",
+            Self::Cel => "cel",
+            Self::Tag => "tag",
+            Self::Slice => "slice",
+        }
+    }
+
+    /// The others always have a color.
+    fn can_be_plain(self) -> bool {
+        matches!(self, Self::Layer | Self::Cel)
+    }
+}
+
+/// The color, text and properties of something while they are being edited.
+pub(super) struct Notes {
     before: UserData,
     color: Option<Color>,
     text: String,
@@ -109,18 +131,37 @@ pub(super) struct UserDataDialog {
     focus: bool,
 }
 
-impl UserDataDialog {
-    fn new(title: String, layers: Vec<usize>, data: UserData) -> Self {
+/// What a dialog changes.
+enum Target {
+    Layers(Vec<usize>),
+    Cels(CelRange),
+    Slice(usize),
+}
+
+pub(super) struct UserDataDialog {
+    target: Target,
+    title: String,
+    /// If it is about one layer that has one.
+    id: Option<String>,
+    /// At first, those of the active layer or cel.
+    notes: Notes,
+}
+
+impl Notes {
+    pub(super) fn new(data: UserData) -> Self {
         Self {
-            layers,
-            title,
-            id: None,
             color: data.color,
             text: data.text.clone(),
             rows: data.properties.iter().map(|(name, value)| Row::new(name, value)).collect(),
             before: data,
             focus: false,
         }
+    }
+
+    /// Everything as it is now, unless something is wrong with it.
+    pub(super) fn data(&self) -> Option<UserData> {
+        let properties = self.properties().ok()?;
+        Some(UserData { color: self.color, text: self.text.clone(), properties })
     }
 
     /// The properties, or what is wrong with them.
@@ -153,9 +194,41 @@ impl App {
             1 => format!("Properties of {}", layer.name),
             count => format!("Properties of {count} layers"),
         };
-        let (data, id) = (layer.user_data.clone(), layer.id().filter(|_| layers.len() == 1));
-        let mut dialog = UserDataDialog::new(title, layers, data);
-        dialog.id = id.map(|id| id.to_string());
+        let id = layer.id().filter(|_| layers.len() == 1).map(|id| id.to_string());
+        let notes = Notes::new(layer.user_data.clone());
+        self.show_user_data(UserDataDialog { target: Target::Layers(layers), title, id, notes });
+    }
+
+    /// The same for the selected cels.
+    pub(super) fn edit_cel_user_data(&mut self) {
+        let range = self.selected_cels();
+        let layers = self.project.doc.sprite().layers();
+        let selected: Vec<usize> = range.layers().filter(|layer| !layers[*layer].is_group()).collect();
+        let active = self.project.doc.active_layer();
+        // Groups have no cels.
+        let Some(layer) = selected.iter().find(|layer| **layer == active).or(selected.first()) else {
+            return;
+        };
+        let (layer, frame) = (&layers[*layer], self.project.doc.active_frame());
+        let title = match selected.len() * range.frames().count() {
+            1 => format!("Properties of {}, frame {}", layer.name, frame + 1),
+            count => format!("Properties of {count} cels"),
+        };
+        let notes = Notes::new(layer.cel_user_data(frame).clone());
+        self.show_user_data(UserDataDialog { target: Target::Cels(range), title, id: None, notes });
+    }
+
+    pub(super) fn edit_slice_user_data(&mut self) {
+        let Some(index) = self.selected_slice() else {
+            return;
+        };
+        let slice = &self.project.doc.sprite().slices()[index];
+        let (title, notes) = (format!("Properties of {}", slice.name), Notes::new(slice.user_data()));
+        self.show_user_data(UserDataDialog { target: Target::Slice(index), title, id: None, notes });
+    }
+
+    fn show_user_data(&mut self, dialog: UserDataDialog) {
+        self.project.playback = None;
         self.dialog = Some(Dialog::UserData(Box::new(dialog)));
     }
 
@@ -163,14 +236,51 @@ impl App {
         let enter = enter_pressed(ui.ctx());
         ui.add(egui::Label::new(egui::RichText::new(&dialog.title).heading()).truncate());
         ui.add_space(8.0);
-        let muted = |ui: &mut Ui, text: &str| ui.colored_label(theme::colors().muted, text).id;
+        let subject = match dialog.target {
+            Target::Layers(_) => Subject::Layer,
+            Target::Cels(_) => Subject::Cel,
+            Target::Slice(_) => Subject::Slice,
+        };
+        let enter = self.notes_fields(ui, &mut dialog.notes, subject, LIST_HEIGHT) && enter;
 
+        if let Some(id) = &dialog.id {
+            ui.horizontal(|ui| {
+                ui.colored_label(theme::colors().muted, "ID");
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if icon_button(ui, icon::COPY, "Copy ID", "", true).clicked() {
+                        ui.ctx().copy_text(id.clone());
+                    }
+                    ui.add(egui::Label::new(egui::RichText::new(id).monospace()).selectable(true));
+                });
+            });
+            ui.add_space(8.0);
+        }
+
+        let (confirm, cancel) = dialog_buttons(ui, "Apply", enter);
+        if confirm
+            && let Some(after) = dialog.notes.data()
+        {
+            let before = &dialog.notes.before;
+            match &dialog.target {
+                Target::Layers(layers) => self.project.doc.change_user_data(layers, before, &after),
+                Target::Cels(range) => self.project.doc.change_cel_user_data(range, before, &after),
+                Target::Slice(index) => self.project.doc.set_slice_user_data(*index, after),
+            }
+            return true;
+        }
+        cancel
+    }
+
+    /// Returns whether Enter may confirm the dialog. While writing the text, it
+    /// starts a new line.
+    pub(super) fn notes_fields(&mut self, ui: &mut Ui, notes: &mut Notes, subject: Subject, list_height: f32) -> bool {
+        let muted = |ui: &mut Ui, text: &str| ui.colored_label(theme::colors().muted, text).id;
         muted(ui, "Color");
-        self.label_colors(ui, &mut dialog.color);
+        self.label_colors(ui, &mut notes.color, subject);
         ui.add_space(4.0);
 
         let label = muted(ui, "Text");
-        let field = egui::TextEdit::multiline(&mut dialog.text)
+        let field = egui::TextEdit::multiline(&mut notes.text)
             .char_limit(MAX_TEXT)
             .desired_rows(3)
             .desired_width(f32::INFINITY);
@@ -186,78 +296,59 @@ impl App {
             muted(ui, "Custom properties");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if icon_button(ui, icon::PLUS, "Add property", "", true).clicked() {
-                    dialog.rows.push(Row {
+                    notes.rows.push(Row {
                         name: String::new(),
                         kind: Some(Kind::Text),
                         text: String::new(),
                         on: false,
                         before: None,
                     });
-                    dialog.focus = true;
+                    notes.focus = true;
                 }
             });
         });
-        if dialog.rows.is_empty() {
+        if notes.rows.is_empty() {
             muted(ui, "Named values for games and scripts that read the file.");
         }
         let mut deleted = None;
-        ScrollArea::vertical().id_salt("properties").max_height(LIST_HEIGHT).show(ui, |ui| {
-            let count = dialog.rows.len();
-            for (index, row) in dialog.rows.iter_mut().enumerate() {
-                let focus = index + 1 == count && std::mem::take(&mut dialog.focus);
+        ScrollArea::vertical().id_salt("properties").max_height(list_height).show(ui, |ui| {
+            let count = notes.rows.len();
+            for (index, row) in notes.rows.iter_mut().enumerate() {
+                let focus = index + 1 == count && std::mem::take(&mut notes.focus);
                 if self.property_row(ui, index, row, focus) {
                     deleted = Some(index);
                 }
             }
         });
         if let Some(index) = deleted {
-            dialog.rows.remove(index);
+            notes.rows.remove(index);
         }
-        let properties = dialog.properties();
+        let properties = notes.properties();
         // The message has a place of its own, so that nothing jumps while typing.
-        if !dialog.rows.is_empty() {
+        if !notes.rows.is_empty() {
             muted(ui, properties.as_ref().err().map_or(" ", String::as_str));
         }
         ui.add_space(8.0);
 
-        if let Some(id) = &dialog.id {
-            ui.horizontal(|ui| {
-                muted(ui, "ID");
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if icon_button(ui, icon::COPY, "Copy ID", "", true).clicked() {
-                        ui.ctx().copy_text(id.clone());
-                    }
-                    ui.add(egui::Label::new(egui::RichText::new(id).monospace()).selectable(true));
-                });
-            });
-            ui.add_space(8.0);
-        }
-
         let command = ui.input(|i| i.modifiers.command);
-        // In the text, it starts a new line.
-        let enter = enter && (!writing || command);
-        let (confirm, cancel) = dialog_buttons(ui, "Apply", enter);
-        if confirm
-            && let Ok(properties) = properties
-        {
-            let after = UserData { color: dialog.color, text: dialog.text.clone(), properties };
-            self.project.doc.change_user_data(&dialog.layers, &dialog.before, &after);
-            return true;
-        }
-        cancel
+        !writing || command
     }
 
-    /// The colors that a layer can have, and none.
-    fn label_colors(&self, ui: &mut Ui, color: &mut Option<Color>) {
-        let mut choices = vec![(None, "No layer color".to_owned())];
+    /// The colors to choose from, and none where that is possible.
+    fn label_colors(&self, ui: &mut Ui, color: &mut Option<Color>, subject: Subject) {
+        let name = subject.name();
+        let mut choices = Vec::new();
+        if subject.can_be_plain() {
+            choices.push((None, format!("No {name} color")));
+        }
         let named = LABEL_COLORS.iter().enumerate();
-        choices.extend(named.map(|(index, color)| (Some(*color), format!("Layer color {}", index + 1))));
+        choices.extend(named.map(|(index, color)| (Some(*color), format!("{} color {}", capitalized(name), index + 1))));
         // Any other can be chosen by drawing with it.
         let drawing = self.primary();
-        for (other, label) in [(*color, "Current layer color"), (Some(drawing), "Drawing color")] {
+        for (other, label) in [(*color, format!("Current {name} color")), (Some(drawing), "Drawing color".into())] {
             let seen = choices.iter().any(|(known, _)| *known == other);
             if !seen && other.is_some_and(|other| other[3] != 0) {
-                choices.push((other, label.to_owned()));
+                choices.push((other, label));
             }
         }
         ui.horizontal(|ui| {
@@ -332,13 +423,17 @@ impl App {
     }
 }
 
+fn capitalized(name: &str) -> String {
+    name[..1].to_uppercase() + &name[1..]
+}
+
 /// Gives a field a name for screen readers without showing it.
 fn named(ui: &Ui, response: &egui::Response, label: String) {
     ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(label));
 }
 
 /// A color to choose for telling things apart. Returns whether it was.
-pub(super) fn label_swatch(ui: &mut Ui, color: Option<Color>, selected: bool, label: &str) -> bool {
+fn label_swatch(ui: &mut Ui, color: Option<Color>, selected: bool, label: &str) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
     let painter = ui.painter();
     match color {
@@ -392,11 +487,11 @@ mod tests {
         let list = Value::List(vec![Value::Whole(1)]);
         let properties = vec![("list".to_owned(), list), ("lines".to_owned(), Value::Text("a\nb".into()))];
         let data = UserData { properties: properties.clone(), ..UserData::default() };
-        let mut dialog = UserDataDialog::new(String::new(), vec![0], data);
-        assert_eq!(dialog.properties(), Ok(properties));
-        dialog.rows[1].name = "list ".into();
-        assert!(dialog.properties().is_err());
-        dialog.rows[1].name = " ".into();
-        assert!(dialog.properties().is_err());
+        let mut notes = Notes::new(data);
+        assert_eq!(notes.properties(), Ok(properties));
+        notes.rows[1].name = "list ".into();
+        assert!(notes.properties().is_err());
+        notes.rows[1].name = " ".into();
+        assert!(notes.properties().is_err());
     }
 }

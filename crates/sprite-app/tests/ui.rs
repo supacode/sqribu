@@ -1067,6 +1067,88 @@ fn layers_have_a_color_a_text_and_properties() {
 }
 
 #[test]
+fn cels_have_a_color_a_text_and_properties() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 4), (4, 4));
+    for _ in 0..2 {
+        press(&mut harness, Modifiers::ALT, Key::N);
+    }
+    let data = |harness: &Harness<'_, Option<App>>, frame: usize| {
+        app(harness).document().sprite().layers()[0].cel_user_data(frame).clone()
+    };
+    let second = cel(&harness, "Layer 1", 2);
+    right_click(&mut harness, second);
+    entry(&mut harness, "Cel Properties…");
+    harness.get_by_label("Properties of Layer 1, frame 2");
+    click(&mut harness, "Cel color 2");
+    type_into(&mut harness, Role::MultilineTextInput, "Text", "step");
+    click(&mut harness, "Apply");
+    let noted = data(&harness, 1);
+    assert_eq!((noted.color, noted.text.as_str()), (Some(sprite_core::LABEL_COLORS[1]), "step"));
+    assert!(data(&harness, 0).is_empty() && data(&harness, 2).is_empty());
+    assert!(app(&harness).document().sprite().layers()[0].user_data.is_empty());
+
+    // For several, but only what changes.
+    let third = cel(&harness, "Layer 1", 3);
+    drag_to(&mut harness, second, third);
+    menu(&mut harness, "Frame", "Cel Properties…");
+    harness.get_by_label("Properties of 2 cels");
+    click(&mut harness, "Cel color 4");
+    click(&mut harness, "Apply");
+    assert_eq!([1, 2].map(|frame| data(&harness, frame).color), [Some(sprite_core::LABEL_COLORS[3]); 2]);
+    // What the active one did not have is still there on the other.
+    assert_eq!([1, 2].map(|frame| data(&harness, frame).text), ["step", ""]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(data(&harness, 1), noted);
+}
+
+#[test]
+fn tags_and_slices_have_a_text_and_properties() {
+    use sprite_core::Value;
+    let mut harness = harness();
+    press(&mut harness, Modifiers::ALT, Key::T);
+    click(&mut harness, "Tag color 3");
+    type_into(&mut harness, Role::MultilineTextInput, "Text", "idle");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    harness.event(Event::Text("loop".into()));
+    harness.run();
+    click(&mut harness, "Add property");
+    // It wants a name first.
+    click(&mut harness, "Create");
+    assert!(app(&harness).document().sprite().tags().is_empty());
+    type_into(&mut harness, Role::TextInput, "Name of property 1", "sound");
+    type_into(&mut harness, Role::TextInput, "Value of property 1", "hum.ogg");
+    click(&mut harness, "Create");
+    let properties = [("sound".to_owned(), Value::Text("hum.ogg".into()))];
+    let tag = app(&harness).document().sprite().tags()[0].clone();
+    assert_eq!((tag.color, tag.text.as_str()), (sprite_core::LABEL_COLORS[2], "idle\nloop"));
+    assert_eq!(tag.properties, properties);
+    // Changing something else leaves all of that alone.
+    click(&mut harness, "Tag Tag 1");
+    type_into(&mut harness, Role::TextInput, "Name", "Idle");
+    click(&mut harness, "Apply");
+    assert_eq!(app(&harness).document().sprite().tags()[0], sprite_core::Tag { name: "Idle".into(), ..tag });
+
+    press(&mut harness, Modifiers::NONE, Key::S);
+    stroke(&mut harness, (4, 4), (11, 11));
+    let slice = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().slices()[0].clone();
+    let before = slice(&harness);
+    press(&mut harness, Modifiers::SHIFT, Key::F2);
+    harness.get_by_label("Properties of Slice 1");
+    assert!(harness.query_by_label("No slice color").is_none());
+    click(&mut harness, "Slice color 5");
+    type_into(&mut harness, Role::MultilineTextInput, "Text", "door");
+    click(&mut harness, "Apply");
+    assert_eq!((slice(&harness).color, slice(&harness).text.as_str()), (sprite_core::LABEL_COLORS[4], "door"));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(slice(&harness), before);
+    let pos = at(&harness, 8, 8);
+    right_click(&mut harness, pos);
+    entry(&mut harness, "Slice Properties…");
+    harness.get_by_label("Properties of Slice 1");
+}
+
+#[test]
 fn layers_can_have_ids() {
     let mut harness = harness();
     let id = |harness: &Harness<'_, Option<App>>, layer: usize| app(harness).document().sprite().layers()[layer].id();
@@ -3690,6 +3772,12 @@ fn screenshots() {
     drag_to(&mut harness, cels[0], cels[1]);
     menu(&mut harness, "Frame", "Link Cels");
     save(&mut harness, "cels.png");
+    menu(&mut harness, "Frame", "Cel Properties…");
+    click(&mut harness, "Cel color 2");
+    save(&mut harness, "cel-properties.png");
+    click(&mut harness, "Apply");
+    save(&mut harness, "cel-colors.png");
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
     press(&mut harness, Modifiers::ALT, Key::ArrowUp);
     let (from, to) = (cel(&harness, "Layer 2", 3), cel(&harness, "Layer 1", 5));
     button(&mut harness, from, true);
@@ -3749,6 +3837,20 @@ fn screenshots() {
     type_into(&mut harness, Role::SpinButton, "From frame", "2");
     save(&mut harness, "tag.png");
     click(&mut harness, "Create");
+    click(&mut harness, "Tag Tag 1");
+    let size = harness.ctx.content_rect().size();
+    harness.set_size(Vec2::new(860.0, 640.0));
+    harness.run();
+    type_into(&mut harness, Role::MultilineTextInput, "Text", "Loops until the door opens");
+    for index in 1..=4 {
+        click(&mut harness, "Add property");
+        let field = format!("Name of property {index}");
+        type_into(&mut harness, Role::TextInput, &field, &format!("value{index}"));
+    }
+    save(&mut harness, "tag-small.png");
+    click(&mut harness, "Cancel");
+    harness.set_size(size);
+    harness.run();
     click(&mut harness, "New tag");
     click(&mut harness, "Create");
     save(&mut harness, "tilemap-pixels.png");

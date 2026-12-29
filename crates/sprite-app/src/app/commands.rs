@@ -149,6 +149,7 @@ pub(super) enum Command {
     CelForward,
     CelBackward,
     ResetCelOrder,
+    CelProperties,
     PreviousFrame,
     NextFrame,
     FirstFrame,
@@ -166,6 +167,7 @@ pub(super) enum Command {
     TogglePivot,
     ChangeSliceFromHere,
     ExportSlice,
+    SliceProperties,
     DeleteSlice,
 
     // These are about the selected tile.
@@ -612,6 +614,7 @@ impl Command {
             Self::CelForward => "Bring Cel Forward",
             Self::CelBackward => "Send Cel Backward",
             Self::ResetCelOrder => "Reset Cel Order",
+            Self::CelProperties => "Cel Properties…",
             Self::PreviousFrame => "Previous Frame",
             Self::NextFrame => "Next Frame",
             Self::FirstFrame => "First Frame",
@@ -627,6 +630,7 @@ impl Command {
             Self::TogglePivot => "Add / Remove Pivot",
             Self::ChangeSliceFromHere => "Change From This Frame On",
             Self::ExportSlice => "Export Slice as PNG…",
+            Self::SliceProperties => "Slice Properties…",
             Self::DeleteSlice => "Delete Slice",
             Self::FlipTileX => "Flip Tile Horizontally",
             Self::FlipTileY => "Flip Tile Vertically",
@@ -728,7 +732,7 @@ impl Command {
             Self::NewReference => icon::IMAGE,
             Self::FitReference => icon::ARROWS_IN,
             Self::RenameLayer | Self::RenameSlice => icon::TEXTBOX,
-            Self::LayerProperties => icon::SLIDERS_HORIZONTAL,
+            Self::LayerProperties | Self::CelProperties | Self::SliceProperties => icon::SLIDERS_HORIZONTAL,
             // A new frame starts as a copy of the active one.
             Self::DuplicateLayer | Self::DuplicateSlice | Self::NewFrame => icon::COPY,
             Self::ToggleLayerVisible => icon::EYE,
@@ -954,6 +958,7 @@ impl App {
             Command::Clear => Command::DeleteSlice,
             Command::RenameLayer if selected => Command::RenameSlice,
             Command::DuplicateLayer if selected => Command::DuplicateSlice,
+            Command::LayerProperties if selected => Command::SliceProperties,
             _ => command,
         }
     }
@@ -1009,11 +1014,15 @@ impl App {
             Command::ClearCels => doc.can_clear_cels(&self.selected_cels()),
             Command::CelForward | Command::CelBackward => doc.can_arrange_cels(&self.selected_cels()),
             Command::ResetCelOrder => doc.can_reset_cel_order(&self.selected_cels()),
+            Command::CelProperties => self.selected_cels().layers().any(|layer| !sprite.layers()[layer].is_group()),
             Command::Play | Command::DeleteFrame | Command::UseDurationForAll => {
                 sprite.frames().len() > 1
             }
             Command::EditTag(index) | Command::DeleteTag(index) => index < sprite.tags().len(),
-            Command::RenameSlice | Command::DuplicateSlice | Command::DeleteSlice => {
+            Command::RenameSlice
+            | Command::DuplicateSlice
+            | Command::SliceProperties
+            | Command::DeleteSlice => {
                 self.selected_slice().is_some()
             }
             Command::ToggleNineSlice | Command::TogglePivot => self.slice_key().is_some(),

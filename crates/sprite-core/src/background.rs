@@ -119,6 +119,7 @@ impl Sprite {
             });
             let mixed = Image::from_pixels(under.width(), under.height(), pixels.collect());
             cels.set(frame, Arc::new(mixed), 255);
+            cels.user_data_mut(frame).clone_from(before.user_data(frame));
         }
     }
 }

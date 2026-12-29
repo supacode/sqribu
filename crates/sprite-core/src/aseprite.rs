@@ -149,6 +149,8 @@ enum Owner {
     Slice(usize),
     /// By its position in [`Loader::sprite`].
     Layer(usize),
+    /// The layer and frame.
+    Cel(usize, usize),
     Other,
 }
 
@@ -270,7 +272,8 @@ impl Loader {
     }
 
     fn chunk(&mut self, frame: usize, kind: u16, mut data: Reader<'_>) -> Result<()> {
-        if kind != USER_DATA {
+        // This comes between a cel and its user data.
+        if !matches!(kind, USER_DATA | CEL_EXTRA) {
             self.owner = Owner::Other;
         }
         let old_palette = (frame > 0).then(|| self.palette.clone());
@@ -402,6 +405,9 @@ impl Loader {
             return Ok(());
         };
         let is_group = self.sprite.layers[layer].is_group();
+        if !is_group {
+            self.owner = Owner::Cel(layer, frame);
+        }
         if kind == 1 {
             let source = usize::from(data.u16()?);
             if source >= self.sprite.frames.len() {
@@ -633,6 +639,8 @@ impl Loader {
                 repeat,
                 color: [r, g, b, 255],
                 name: data.string()?,
+                text: String::new(),
+                properties: Default::default(),
             });
         }
         Ok(())
@@ -676,6 +684,8 @@ impl Loader {
             self.sprite.slices.push(Slice {
                 name,
                 color: LABEL_COLORS[0],
+                text: String::new(),
+                properties: Default::default(),
                 keys,
             });
         }
@@ -687,16 +697,16 @@ impl Loader {
         let (mut found, mut lost) = user_data::read(data)?;
         match self.owner {
             Owner::Layer(index) => self.sprite.layers[index].user_data = std::mem::take(&mut found),
+            Owner::Cel(layer, frame) => {
+                *self.sprite.layers[layer].cels.user_data_mut(frame) = std::mem::take(&mut found);
+            }
             Owner::Tag(index) => {
                 self.owner = Owner::Tag(index + 1);
                 if let Some(tag) = self.sprite.tags.get_mut(index) {
-                    tag.color = found.color.take().unwrap_or(tag.color);
+                    tag.set_user_data(std::mem::take(&mut found));
                 }
             }
-            Owner::Slice(index) => {
-                let slice = &mut self.sprite.slices[index];
-                slice.color = found.color.take().unwrap_or(slice.color);
-            }
+            Owner::Slice(index) => self.sprite.slices[index].set_user_data(std::mem::take(&mut found)),
             Owner::Other => {}
         }
         lost |= !found.is_empty();
@@ -893,7 +903,7 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
             }
             if !sprite.tags.is_empty() {
                 chunks.push(tags_chunk(&sprite.tags));
-                chunks.extend(sprite.tags.iter().map(|tag| color_chunk(tag.color)));
+                chunks.extend(sprite.tags.iter().map(|tag| user_data::write(&tag.user_data())));
             }
             for layer in order.iter().map(|i| &sprite.layers[*i]) {
                 chunks.push(layer_chunk(layer));
@@ -903,7 +913,7 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
             }
             for slice in &sprite.slices {
                 chunks.push(slice_chunk(slice));
-                chunks.push(color_chunk(slice.color));
+                chunks.push(user_data::write(&slice.user_data()));
             }
         }
         for (position, layer) in order.iter().enumerate() {
@@ -916,7 +926,10 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
             // Empty ones are left out, unless there is something to know about
             // them. Those are a single empty pixel, or tile.
             let z_index = layer.cels.z_index(index);
-            let matters = opacity != 255 || z_index != 0 || layer.cels.is_linked(index);
+            let data = layer.cels.user_data(index);
+            let matters = opacity != 255 || z_index != 0 || layer.cels.is_linked(index) || !data.is_empty();
+            // Linked ones share that of the first.
+            let data = (source == index && !data.is_empty()).then(|| user_data::write(data));
             let tileset = layer.tileset().map(|i| &sprite.tilesets[i]);
             if layer.is_reference() && !cel.is_blank() {
                 let area = layer.cels.area(index);
@@ -925,6 +938,7 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
                 let place = CelPlace { layer: position, corner, opacity, z_index, link };
                 chunks.push(cel_chunk(place, cel, None, transparent));
                 chunks.push(cel_extra_chunk(area));
+                chunks.extend(data);
                 continue;
             }
             let whole = whole_cel(cel, tileset).or_else(|| matters.then(|| ((0, 0), Image::new(1, 1))));
@@ -932,6 +946,7 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
                 let link = (source != index).then_some(source);
                 let place = CelPlace { layer: position, corner, opacity, z_index, link };
                 chunks.push(cel_chunk(place, &image, tileset, transparent));
+                chunks.extend(data);
             }
         }
         let size: usize = chunks.iter().map(Vec::len).sum();
@@ -1198,15 +1213,10 @@ fn slice_chunk(slice: &Slice) -> Vec<u8> {
     chunk(SLICE, &body)
 }
 
-/// User data that gives the chunk before it a colour.
-fn color_chunk(color: Color) -> Vec<u8> {
-    user_data::write(&UserData { color: Some(color), ..UserData::default() })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Document;
+    use crate::{CelRange, Document};
 
     fn sample() -> Sprite {
         let mut doc = Document::new(20, 12);
@@ -1228,9 +1238,14 @@ mod tests {
         let tilemap = doc.active_layer();
         doc.line((2, 2), (18, 11), 1, [9, 8, 7, 255]);
         doc.rename_layer(tilemap, "Boden");
+        let user_data = user_data::tests::sample();
+        let (text, properties) = (user_data.text.clone(), user_data.properties.clone());
+        doc.add_tag(doc.suggest_tag());
         doc.add_tag(Tag {
             direction: Direction::PingPong,
             repeat: 3,
+            text,
+            properties,
             ..doc.suggest_tag()
         });
         let slice = doc.add_slice(Bounds::around((-3, 2), (9, 9)));
@@ -1239,7 +1254,12 @@ mod tests {
         key.center = Some(Bounds::around((2, 2), (5, 5)));
         doc.set_slice_key(slice, key);
         doc.add_slice_key(slice);
-        doc.change_user_data(&[1, 2], &UserData::default(), &user_data::tests::sample());
+        doc.change_user_data(&[1, 2], &UserData::default(), &user_data);
+        doc.set_slice_user_data(slice, user_data.clone());
+        // Also on the tilemap, and on cels without any artwork.
+        let cels = CelRange::between((0, 1), (tilemap, 2));
+        doc.change_cel_user_data(&cels, &UserData::default(), &user_data);
+        doc.duplicate_cels(&CelRange::between((0, 1), (0, 1)), true);
         doc.sprite().clone()
     }
 

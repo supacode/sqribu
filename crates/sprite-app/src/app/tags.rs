@@ -4,12 +4,15 @@ use eframe::egui::{
     self, Align2, FontId, Rect, Sense, Ui, WidgetInfo, accesskit::Role,
     pos2, vec2,
 };
-use sprite_core::{Direction, LABEL_COLORS, Tag};
+use sprite_core::{Direction, Tag};
 
-use super::{App, Command, Dialog, dialog_buttons, enter_pressed, menu::Menu, theme, user_data::label_swatch};
-use crate::widgets::color32;
+use super::{App, Command, Dialog, dialog_buttons, enter_pressed, menu::Menu, theme, user_data::{Notes, Subject}};
+use crate::widgets::{color32, trash_button};
 
 pub(super) const ROW: f32 = 18.0;
+/// How tall everything in the dialog but the list of properties is, with some
+/// space around it.
+const DIALOG_HEIGHT: f32 = 580.0;
 /// Tags that would need more rows than this share the last one.
 const MAX_ROWS: usize = 4;
 
@@ -63,13 +66,16 @@ impl App {
                 FontId::proportional(11.0),
                 theme::INK,
             );
-            let hint = format!(
+            let mut hint = format!(
                 "{}, frames {}–{}, {}",
                 tag.name,
                 tag.from + 1,
                 tag.to + 1,
                 tag.direction.name().to_lowercase()
             );
+            if !tag.text.is_empty() {
+                hint += &format!("\n{}", tag.text);
+            }
             if response.clicked() {
                 self.command = Some(Command::EditTag(index));
             }
@@ -80,24 +86,38 @@ impl App {
 
     pub(super) fn edit_tag(&mut self, index: usize) {
         self.project.playback = None;
-        self.dialog = Some(Dialog::Tag {
-            index: Some(index),
-            tag: self.project.doc.sprite().tags()[index].clone(),
-        });
+        self.show_tag(Some(index), self.project.doc.sprite().tags()[index].clone());
     }
 
     pub(super) fn new_tag(&mut self) {
         self.project.playback = None;
         self.show_timeline(true);
-        self.dialog = Some(Dialog::Tag {
-            index: None,
-            tag: self.project.doc.suggest_tag(),
-        });
+        self.show_tag(None, self.project.doc.suggest_tag());
     }
 
-    pub(super) fn tag_dialog(&mut self, ui: &mut Ui, index: Option<usize>, tag: &mut Tag) -> bool {
+    fn show_tag(&mut self, index: Option<usize>, tag: Tag) {
+        let notes = Box::new(Notes::new(tag.user_data()));
+        self.dialog = Some(Dialog::Tag { index, tag, notes });
+    }
+
+    pub(super) fn tag_dialog(
+        &mut self,
+        ui: &mut Ui,
+        index: Option<usize>,
+        tag: &mut Tag,
+        notes: &mut Notes,
+    ) -> bool {
         let enter = enter_pressed(ui.ctx());
-        ui.heading(if index.is_some() { "Edit tag" } else { "New tag" });
+        let mut removed = false;
+        ui.horizontal(|ui| {
+            ui.heading(if index.is_some() { "Edit tag" } else { "New tag" });
+            if let Some(index) = index
+                && trash_button(ui, "Delete tag", true)
+            {
+                self.project.doc.remove_tag(index);
+                removed = true;
+            }
+        });
         ui.add_space(8.0);
         let muted = |ui: &mut Ui, text: &str| ui.colored_label(theme::colors().muted, text).id;
 
@@ -161,27 +181,15 @@ impl App {
         });
         ui.add_space(8.0);
 
-        ui.horizontal(|ui| {
-            for (index, color) in LABEL_COLORS.into_iter().enumerate() {
-                let label = format!("Tag color {}", index + 1);
-                if label_swatch(ui, Some(color), tag.color == color, &label) {
-                    tag.color = color;
-                }
-            }
-        });
-        ui.add_space(12.0);
+        let list_height = (ui.ctx().content_rect().height() - DIALOG_HEIGHT).clamp(60.0, 212.0);
+        let enter = self.notes_fields(ui, notes, Subject::Tag, list_height) && enter;
 
-        let mut removed = false;
-        if let Some(index) = index {
-            let button = egui::Button::new("Delete tag").min_size(vec2(ui.available_width(), 32.0));
-            if ui.add(button).clicked() {
-                self.project.doc.remove_tag(index);
-                removed = true;
-            }
-        }
         let action = if index.is_some() { "Apply" } else { "Create" };
         let (confirm, cancel) = dialog_buttons(ui, action, enter && !removed);
+        let data = notes.data();
+        let confirm = confirm && data.is_some() && !removed;
         if confirm {
+            data.into_iter().for_each(|data| tag.set_user_data(data));
             tag.name = tag.name.trim().to_owned();
             match index {
                 Some(index) => self.project.doc.set_tag(index, tag.clone()),
@@ -205,6 +213,8 @@ mod tests {
             direction: Direction::Forward,
             repeat: 0,
             color: [0; 4],
+            text: String::new(),
+            properties: Vec::new(),
         };
         let tags = [tag(0, 3), tag(4, 5), tag(3, 4), tag(6, 6), tag(0, 9)];
         assert_eq!(rows(&tags), [0, 0, 1, 0, 2]);
