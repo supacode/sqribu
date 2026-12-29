@@ -109,8 +109,9 @@ Reloading is an undo step, so nothing that was drawn is lost.
   stays inside the selection.
 - **Picking colors**: with the eyedropper, the bar above has what a click takes: the
   color with or without its opacity, only the opacity, a gray as light as the color, or the
-  closest color in the palette. The rest stays as it was. That goes for Alt with other
-  tools and for the menu of the canvas, too.
+  closest color in the palette. The rest stays as it was. Next to it is where to look: at all
+  visible layers together, at the current layer as it is without the others, or at the
+  topmost reference. Both go for Alt with other tools and for the menu of the canvas, too.
 - **Gradients** (Shift G): drag from where the left color should be to where the
   right one should be; with the right button it is the other way around. They are
   linear, or radial within an ellipse; Shift gives even angles and circles. They

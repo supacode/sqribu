@@ -377,8 +377,7 @@ impl App {
                     opens = true;
                     // The menu is about the frame that was clicked.
                     self.project.playback = None;
-                    let at = self.project.canvas.pixel_at(pos, self.canvas_rect);
-                    self.menu_at = self.project.doc.wrap_pixel(at);
+                    self.menu_at = self.exact_position(pos);
                     if self.tool == Tool::Slice {
                         self.select_slice_at(pos);
                     }
@@ -399,15 +398,15 @@ impl App {
         let doc = &self.project.doc;
         let sprite = doc.sprite();
         let (layer, frame) = (doc.active_layer(), doc.active_frame());
-        let at = self.menu_at;
+        let at = (self.menu_at.0.floor() as i32, self.menu_at.1.floor() as i32);
         if sprite.contains(at.0, at.1) {
-            let pick = |secondary| Command::Pick { at, secondary };
+            let pick = |secondary| Command::Pick { secondary };
             if doc.places_tiles() {
                 let tile = sprite.tile_at(layer, frame, at.0, at.1);
                 if tile.is_some_and(|tile| tile != Tile::EMPTY) {
                     self.item_with(menu, icon::EYEDROPPER, "Pick Tile", pick(false));
                 }
-            } else if sprite.color_at(frame, at.0, at.1).is_some_and(|c| c[3] != 0) {
+            } else if sprite.find_color(self.pick_source, layer, frame, self.menu_at).is_some_and(|(c, _)| c[3] != 0) {
                 self.item(menu, pick(false));
                 self.item(menu, pick(true));
             }
