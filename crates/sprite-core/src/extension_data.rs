@@ -1,5 +1,5 @@
 //! Properties that extensions of other programs have put on parts of a sprite.
-//! There is nothing here to change them. They just stay where they are.
+//! Nobody else has to know what they mean.
 
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -38,6 +38,18 @@ impl ExtensionData {
         self.iter().count()
     }
 
+    /// Those of one extension.
+    pub fn get(&self, extension: &str) -> &[(String, Value)] {
+        self.0.as_ref().and_then(|kept| kept.maps.get(extension)).map_or(&[], |map| map)
+    }
+
+    /// The same with other properties for one of the extensions.
+    pub fn with(&self, extension: &str, properties: Properties) -> Self {
+        let mut maps = self.0.as_ref().map(|kept| kept.maps.clone()).unwrap_or_default();
+        maps.insert(extension.to_owned(), properties);
+        Self::new(maps)
+    }
+
     /// The names of the extensions with their properties, in alphabetical order.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &Properties)> {
         let maps = self.0.iter().flat_map(|kept| &kept.maps);
@@ -51,7 +63,7 @@ impl ExtensionData {
 }
 
 /// What a map has besides itself.
-fn size_of_map(map: &Properties) -> usize {
+pub(crate) fn size_of_map(map: &Properties) -> usize {
     size_of_val(&map[..]) + map.iter().map(|(name, value)| name.len() + size_of_value(value)).sum::<usize>()
 }
 
@@ -108,6 +120,14 @@ mod tests {
         let loaded = decode_aseprite(&encode_aseprite(sprite)).unwrap();
         assert!(loaded.unsupported.is_empty(), "{:?}", loaded.unsupported);
         loaded.sprite
+    }
+
+    #[test]
+    fn properties_of_one_extension_can_be_changed() {
+        let one = |value| vec![("a".to_owned(), Value::Whole(value))];
+        let data = ExtensionData::default().with("x", one(1)).with("y", one(2)).with("x", one(3));
+        assert_eq!((data.get("x"), data.get("y"), data.get("z")), (&one(3)[..], &one(2)[..], &[][..]));
+        assert_eq!(data.with("x", Vec::new()).with("y", Vec::new()), ExtensionData::default());
     }
 
     #[test]

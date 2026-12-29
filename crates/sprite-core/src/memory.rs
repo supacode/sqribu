@@ -8,7 +8,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use crate::{
     Document, Image, UserData,
-    document::{Edit, State}, steps::{StateId, Step}, tile_notes::TileNotes,
+    document::{Edit, State}, steps::{StateId, Step}, tile_notes::TileNotes, extension_data::size_of_map,
 };
 
 /// What a step or the current state consists of.
@@ -37,14 +37,13 @@ impl Parts {
     }
 
     fn user_data(&mut self, data: &UserData) {
-        self.own += data.text.len();
-        self.list(&data.properties);
+        self.own += data.text.len() + size_of_map(&data.properties);
         data.extensions.count(self);
     }
 
     /// Of the tiles of a tileset.
     pub(crate) fn notes(&mut self, notes: &TileNotes) {
-        let text: usize = notes.values().map(|data| data.text.len() + size_of_val(&data.properties[..])).sum();
+        let text: usize = notes.values().map(|data| data.text.len() + size_of_map(&data.properties)).sum();
         self.share(notes, text + notes.len() * size_of::<(usize, UserData)>());
         notes.values().for_each(|data| data.extensions.count(self));
     }
@@ -79,12 +78,15 @@ impl Parts {
             parts.notes(&tileset.notes);
         }
         parts.list(&sprite.tags);
-        sprite.tags.iter().for_each(|tag| tag.extensions.count(&mut parts));
+        for tag in &sprite.tags {
+            parts.own += tag.name.len() + tag.text.len() + size_of_map(&tag.properties);
+            tag.extensions.count(&mut parts);
+        }
         parts.list(&sprite.slices);
         for slice in &sprite.slices {
             parts.own += slice.name.len() + slice.text.len();
             parts.list(&slice.keys);
-            parts.list(&slice.properties);
+            parts.own += size_of_map(&slice.properties);
             slice.extensions.count(&mut parts);
         }
         parts.user_data(&sprite.user_data);
@@ -276,6 +278,20 @@ mod tests {
     fn whole_cel(doc: &mut Document, x: i32) {
         doc.stamp(x, 0, 1, RED);
         doc.commit();
+    }
+
+    #[test]
+    fn all_of_the_properties_count() {
+        let mut doc = document();
+        let map = vec![("list".to_owned(), Value::List(vec![Value::Text("a".repeat(5000))]))];
+        doc.add_tag(doc.suggest_tag());
+        let tag = crate::Part::Tag(doc.sprite().tags()[0].key.number());
+        for part in [crate::Part::Sprite, tag] {
+            doc.set_notes(part, crate::UserData { properties: map.clone(), ..Default::default() });
+            let before = doc.undo_memory().unwrap();
+            doc.add_layer();
+            assert!(doc.undo_memory().unwrap() > before + 5000, "{part:?}");
+        }
     }
 
     #[test]

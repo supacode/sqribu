@@ -655,6 +655,10 @@ Scripts in Lua can use these parts of a sprite and of Sprite:
   its own. Both can `select`, `add`, `subtract` and `intersect` rectangles and each other.
 - **What is selected elsewhere**: `app.range` has the layers, frames and cels selected in the
   timeline, and the selected colors, tiles and slices. Scripts can select others there.
+- **Notes**: sprites, layers, cels, tags, slices, tilesets and tiles have a `color`, a text
+  in `data`, and `properties`, which take numbers, texts, tables, points and so on.
+  `properties("me/my-script")` are those of an extension. Changing properties is only an undo step
+  within `app.transaction`, so scripts can remember things without getting in the way.
 
 ## Command line
 
