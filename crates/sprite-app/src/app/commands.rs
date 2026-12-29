@@ -53,6 +53,7 @@ pub(super) enum Command {
     RunLastScript,
     OpenScriptsFolder,
     RescanScripts,
+    Extensions,
     /// What scripts print, and a field to run a line.
     ToggleConsole,
     CloseTab,
@@ -696,6 +697,7 @@ impl Command {
             Self::RunLastScript => "Run Last Script",
             Self::OpenScriptsFolder => "Open Scripts Folder",
             Self::RescanScripts => "Rescan Scripts Folder",
+            Self::Extensions => "Extensions…",
             Self::ToggleConsole => "Console",
             Self::CloseTab => "Close",
             Self::CloseAllTabs => "Close All",
@@ -1005,6 +1007,7 @@ impl Command {
             Self::RunLastScript => icon::REPEAT,
             Self::OpenScriptsFolder => icon::FOLDER_OPEN,
             Self::RescanScripts => icon::ARROWS_CLOCKWISE,
+            Self::Extensions => icon::PUZZLE_PIECE,
             Self::ToggleConsole => icon::TERMINAL_WINDOW,
             Self::CloseTab => icon::X,
             Self::CloseAllTabs => icon::X_SQUARE,
@@ -1444,6 +1447,7 @@ impl App {
             Command::OpenWith(_) => self.can_open_with(),
             Command::RepeatExport => self.project.last_export.is_some(),
             Command::DeleteLayout => self.has_named_layout(),
+            Command::Extensions => self.has_extensions(),
             Command::RunScript(_) | Command::RunLastScript | Command::OpenScriptsFolder | Command::RescanScripts => {
                 self.can_run_on_scripts(command)
             }

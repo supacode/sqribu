@@ -87,6 +87,7 @@ fn show_window(files: Vec<PathBuf>) -> eframe::Result {
             if let Some(folder) = eframe::storage_dir(APP_SLUG) {
                 app.use_backups(folder.join("backups"));
                 app.use_scripts(folder.join("scripts"));
+                app.use_extensions(folder.join("extensions"));
             }
             app.use_other_apps();
             app.use_start_page();

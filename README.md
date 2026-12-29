@@ -767,6 +767,18 @@ pictures. It is only drawn when the script asks for that with `repaint()`, and w
 the colors of the interface change. It can follow the pointer, the wheel and the keyboard; keys
 that it does not keep for itself are shortcuts of the app as usual.
 
+Extensions bring along scripts, palettes and more in one `.aseprite-extension` file, which is a zip
+file with a `package.json` in it. Drop one on the window, open it like a sprite, or add it in
+File → Scripts → Extensions…, where they are listed with what is in them. There they can also be
+turned off and removed.
+
+- Another version of an extension takes the place of the one that is there, after a question that says
+  which is newer. What the extension remembers and other files that you have put into its folder stay.
+- A damaged file, or one that wants to put something outside of its own folder, is not installed, and
+  changes nothing.
+- They are in the `extensions` folder next to the app's settings. Folders with a `package.json` that you
+  put there yourself work as well, from the next start on.
+
 ## Command line
 
 ```sh

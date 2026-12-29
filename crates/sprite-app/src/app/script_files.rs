@@ -124,6 +124,8 @@ impl App {
         menu.separator();
         self.item(&mut menu, Command::OpenScriptsFolder);
         self.item(&mut menu, Command::RescanScripts);
+        menu.separator();
+        self.item(&mut menu, Command::Extensions);
         menu
     }
 
