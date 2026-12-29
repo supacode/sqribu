@@ -70,6 +70,9 @@ impl App {
         let Some(other) = tool.counterpart() else {
             return tool;
         };
+        if !self.keymap.keys(Command::Tool(other)).is_empty() {
+            return tool;
+        }
         if self.tool == tool {
             other
         } else if self.tool != other && self.dock.shown.contains(&other) {

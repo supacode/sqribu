@@ -2,7 +2,7 @@
 //! the hints on buttons and the list of shortcuts all take it from here.
 
 use eframe::egui::{
-    self, Align, Event, Key, KeyboardShortcut, Layout, Modifiers, Popup, RichText, Ui, vec2,
+    self, Event, Key, KeyboardShortcut, Modifiers, Popup,
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{Color, PaletteOrder, Tile, Reshape, TilesetMode, Transform};
@@ -16,7 +16,6 @@ use super::{
     symmetry::Axis,
     swatches::SwatchSize, tilesets,
     timeline_clipboard::Part,
-    theme,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -357,7 +356,7 @@ const DELETE: [Key; 2] = if cfg!(target_os = "macos") {
     [Key::Delete, Key::Backspace]
 };
 
-type Binding = (Command, &'static [KeyboardShortcut]);
+pub(super) type Binding = (Command, &'static [KeyboardShortcut]);
 
 /// Every shortcut, in the groups that the list of them has. Menus show the
 /// first one of each command.
@@ -531,7 +530,7 @@ const BINDINGS: &[(&str, &[Binding])] = &[
 
 /// Moving the selection or a layer, which the list of shortcuts sums up. Without Shift,
 /// see [`App::in_context`].
-const NUDGES: &[Binding] = &[
+pub(super) const NUDGES: &[Binding] = &[
     (Command::Nudge { x: -FAR, y: 0 }, &[shift(Key::ArrowLeft)]),
     (Command::Nudge { x: FAR, y: 0 }, &[shift(Key::ArrowRight)]),
     (Command::Nudge { x: 0, y: -FAR }, &[shift(Key::ArrowUp)]),
@@ -539,7 +538,7 @@ const NUDGES: &[Binding] = &[
 ];
 
 /// Bringing back saved brushes, also summed up.
-const BRUSHES: &[Binding] = &[
+pub(super) const BRUSHES: &[Binding] = &[
     (Command::UseBrush(0), &[alt(Key::Num1)]),
     (Command::UseBrush(1), &[alt(Key::Num2)]),
     (Command::UseBrush(2), &[alt(Key::Num3)]),
@@ -550,11 +549,11 @@ const BRUSHES: &[Binding] = &[
     (Command::UseBrush(7), &[alt(Key::Num8)]),
     (Command::UseBrush(8), &[alt(Key::Num9)]),
 ];
-const SAVED_BRUSHES: &[(&str, &str)] = &[("Use a saved brush", "Alt 1 to 9")];
+pub(super) const SAVED_BRUSHES: &[(&str, &str)] = &[("Use a saved brush", "Alt 1 to 9")];
 
-const SELECTED_FRAMES: &[(&str, &str)] = &[("Loop them", "F2"), ("Delete them", "Delete")];
+pub(super) const SELECTED_FRAMES: &[(&str, &str)] = &[("Loop them", "F2"), ("Delete them", "Delete")];
 
-const SELECTION_TOOLS: &[(&str, &str)] = &[
+pub(super) const SELECTION_TOOLS: &[(&str, &str)] = &[
     ("Move selection by 1", "Arrow keys"),
     ("Move by 8", "Shift arrow keys"),
 ];
@@ -578,7 +577,7 @@ const ARTWORK: &str = if cfg!(target_os = "macos") {
 };
 
 /// What the mouse does, for the list of shortcuts.
-const MOUSE: &[(&str, &str)] = &[
+pub(super) const MOUSE: &[(&str, &str)] = &[
     ("Paint with the left / right color", "Left / right drag"),
     ("Open a menu", "Right-click"),
     ("Pick a color while drawing", "Alt click"),
@@ -610,22 +609,8 @@ pub(super) fn groups() -> impl Iterator<Item = (&'static str, impl Iterator<Item
     BINDINGS.iter().map(|(title, bindings)| (*title, bindings.iter().map(|(command, _)| *command)))
 }
 
-fn bindings() -> impl Iterator<Item = &'static Binding> {
+pub(super) fn bindings() -> impl Iterator<Item = &'static Binding> {
     BINDINGS.iter().flat_map(|(_, bindings)| *bindings).chain(NUDGES).chain(BRUSHES)
-}
-
-/// The command for a key press.
-fn command_for(pressed: Key, modifiers: Modifiers) -> Option<(Command, KeyboardShortcut)> {
-    let find = |matches: &dyn Fn(Modifiers) -> bool| {
-        let all = bindings().flat_map(|(command, keys)| keys.iter().map(|key| (*command, *key)));
-        let mut all = all.filter(|(_, shortcut)| shortcut.logical_key == pressed);
-        all.find(|(_, shortcut)| matches(shortcut.modifiers))
-    };
-    find(&|pattern| modifiers.matches_exact(pattern)).or_else(|| {
-        // Some keyboards need Shift for characters such as plus. Without Cmd
-        // this would take Shift+B for B.
-        find(&|pattern| pattern.command && modifiers.matches_logically(pattern))
-    })
 }
 
 fn pressed_keys(ctx: &egui::Context) -> Vec<(Key, Modifiers)> {
@@ -641,12 +626,6 @@ fn pressed_keys(ctx: &egui::Context) -> Vec<(Key, Modifiers)> {
         });
         keys.collect()
     })
-}
-
-/// The commands for the keys that were pressed, whatever else is going on.
-pub(super) fn pressed_commands(ctx: &egui::Context) -> Vec<Command> {
-    let commands = pressed_keys(ctx).into_iter().filter_map(|(key, modifiers)| command_for(key, modifiers));
-    commands.map(|(command, _)| command).collect()
 }
 
 impl Command {
@@ -1171,7 +1150,14 @@ impl Command {
     /// Whether its shortcut means something else in a text field.
     fn is_for_typing(self, shortcut: KeyboardShortcut) -> bool {
         let modifiers = shortcut.modifiers;
+        let edits = match shortcut.logical_key {
+            Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown => true,
+            Key::Home | Key::End | Key::Backspace | Key::Delete | Key::Z => true,
+            Key::A | Key::C | Key::V | Key::X | Key::Y => !modifiers.shift,
+            _ => false,
+        };
         !(modifiers.command || modifiers.ctrl)
+            || edits
             || matches!(
                 self,
                 Self::Undo
@@ -1188,6 +1174,13 @@ impl Command {
 }
 
 impl App {
+    /// The commands for the keys that were pressed, whatever else is going on.
+    pub(super) fn pressed_commands(&self, ctx: &egui::Context) -> Vec<Command> {
+        let pressed = pressed_keys(ctx).into_iter();
+        let commands = pressed.filter_map(|(key, modifiers)| self.keymap.find(key, modifiers));
+        commands.map(|(command, _)| command).collect()
+    }
+
     /// Runs what the pressed keys stand for. What has to wait until everything
     /// has been shown is returned instead.
     pub(super) fn shortcuts(&mut self, ctx: &egui::Context) -> Option<Command> {
@@ -1200,7 +1193,7 @@ impl App {
         let typing = ctx.text_edit_focused();
         let focused = ctx.memory(|m| m.focused().is_some());
         for (pressed, modifiers) in pressed {
-            let Some((command, shortcut)) = command_for(pressed, modifiers) else {
+            let Some((command, shortcut)) = self.keymap.find(pressed, modifiers) else {
                 continue;
             };
             // Sliders and buttons use these themselves.
@@ -1236,10 +1229,17 @@ impl App {
     fn clipboard_events(&mut self, ctx: &egui::Context) -> Option<Command> {
         let events = ctx.input(|i| i.events.clone());
         for event in events {
+            // Other commands can have these keys. A paste that was asked for has none.
+            let keys = match event {
+                Event::Cut => Key::X,
+                Event::Copy => Key::C,
+                Event::Paste(_) | Event::PasteImage(_) => Key::V,
+                _ => continue,
+            };
+            let bound = self.keymap.find(keys, Modifiers::COMMAND).map(|(command, _)| command);
+            let bound = if keys == Key::V && self.asked_to_paste() { Some(Command::Paste) } else { bound };
             let command = match event {
-                Event::Cut => Command::Cut,
-                Event::Copy => Command::Copy,
-                Event::Paste(_) | Event::PasteImage(_) => {
+                Event::Paste(_) | Event::PasteImage(_) if bound == Some(Command::Paste) => {
                     Popup::close_all(ctx);
                     let image = match &event {
                         Event::PasteImage(image) => Some(&**image),
@@ -1255,7 +1255,10 @@ impl App {
                     self.paste(image);
                     continue;
                 }
-                _ => continue,
+                _ => match bound {
+                    Some(command) => self.in_context(command),
+                    None => continue,
+                },
             };
             Popup::close_all(ctx);
             if self.can_run(command) {
@@ -1462,19 +1465,19 @@ impl App {
 
     /// The shortcut that runs a command at the moment.
     fn shortcut(&self, command: Command) -> Option<KeyboardShortcut> {
-        let binding = bindings().find(|(bound, _)| self.in_context(*bound) == command);
-        binding.map(|(_, keys)| keys[0])
+        let own = self.keymap.keys(command).first().filter(|_| self.in_context(command) == command);
+        own.copied().or_else(|| {
+            let mut bindings = self.keymap.bindings();
+            bindings.find(|(bound, _)| self.in_context(*bound) == command).map(|(_, keys)| keys[0])
+        })
     }
 
     /// The same as text. Empty if there is none.
     pub(super) fn hint(&self, ctx: &egui::Context, command: Command) -> String {
-        let command = match command {
-            Command::Tool(tool) if tool.is_filled() || tool == Tool::Jumble => {
-                Command::Tool(tool.counterpart().unwrap_or(tool))
-            }
-            _ => command,
-        };
-        let shortcut = self.shortcut(command);
+        let shortcut = self.shortcut(command).or_else(|| match command {
+            Command::Tool(tool) => self.shortcut(Command::Tool(tool.counterpart()?)),
+            _ => None,
+        });
         shortcut.map_or_else(String::new, |shortcut| shortcut_text(ctx, &shortcut))
     }
 
@@ -1512,72 +1515,6 @@ impl App {
         let checked = Some(on);
         menu.add(Entry { checked, ..self.entry(command) });
     }
-
-    /// Every shortcut there is. Returns whether the dialog is finished.
-    pub(super) fn shortcuts_dialog(&self, ui: &mut Ui) -> bool {
-        ui.heading("Keyboard shortcuts");
-        ui.add_space(8.0);
-        let keyboard = BINDINGS.iter().map(|(title, bindings)| {
-            let rows = bindings.iter().map(|(command, keys)| {
-                let label = command.label().trim_end_matches('…');
-                (label, shortcut_text(ui.ctx(), &keys[0]))
-            });
-            (*title, rows.collect::<Vec<_>>())
-        });
-        let others =
-            [("Brushes", SAVED_BRUSHES), ("Several frames", SELECTED_FRAMES), ("Selection tools", SELECTION_TOOLS), ("Mouse", MOUSE)];
-        let others = others.map(|(title, rows)| {
-            let rows = rows.iter().map(|(label, input)| (*label, (*input).to_owned()));
-            (title, rows.collect())
-        });
-        let groups: Vec<_> = keyboard.chain(others).collect();
-        let height = ui.ctx().content_rect().height() - 220.0;
-        egui::ScrollArea::vertical()
-            .max_height(height)
-            // Right away, instead of growing into the space it has.
-            .min_scrolled_height(height)
-            .show(ui, |ui| {
-                ui.columns(2, |columns| {
-                    // Fills the first column up to about half of all rows.
-                    let size = |rows: &Vec<_>| rows.len() + 2;
-                    let total: usize = groups.iter().map(|(_, rows)| size(rows)).sum();
-                    let mut before = 0;
-                    for (title, rows) in &groups {
-                        let ui = &mut columns[usize::from(2 * before + size(rows) > total)];
-                        before += size(rows);
-                        shortcut_group(ui, title, rows);
-                    }
-                });
-            });
-        ui.add_space(12.0);
-        ui.horizontal(|ui| {
-            let size = vec2(96.0, 34.0);
-            ui.add_space(ui.available_width() - size.x);
-            ui.add_sized(size, egui::Button::new("Done")).clicked()
-        })
-        .inner
-    }
-}
-
-fn shortcut_group(ui: &mut Ui, title: &str, rows: &[(&str, String)]) {
-    ui.spacing_mut().item_spacing.y = 2.0;
-    ui.label(RichText::new(title).font(theme::semibold(13.0)));
-    ui.add_space(2.0);
-    for (label, keys) in rows {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().interact_size.y = 24.0;
-            ui.colored_label(theme::colors().muted, *label);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add_space(12.0);
-                egui::Frame::new()
-                    .fill(theme::colors().raised)
-                    .corner_radius(4)
-                    .inner_margin(vec2(6.0, 2.0))
-                    .show(ui, |ui| ui.label(RichText::new(keys).size(12.0)));
-            });
-        });
-    }
-    ui.add_space(12.0);
 }
 
 /// A shortcut for showing. egui spells out some keys, and has symbols for others
@@ -1591,6 +1528,17 @@ pub(super) fn shortcut_text(ctx: &egui::Context, shortcut: &KeyboardShortcut) ->
         ("Quote", "'"),
         ("OpenBracket", "["),
         ("CloseBracket", "]"),
+        ("OpenCurlyBracket", "{"),
+        ("CloseCurlyBracket", "}"),
+        ("Comma", ","),
+        ("Period", "."),
+        ("Semicolon", ";"),
+        ("Colon", ":"),
+        ("Backslash", "\\"),
+        ("Backtick", "`"),
+        ("Questionmark", "?"),
+        ("Exclamationmark", "!"),
+        ("Pipe", "|"),
         ("⏴", "←"),
         ("⏵", "→"),
         ("⏶", "↑"),
@@ -1611,6 +1559,11 @@ pub(super) fn shortcut_text(ctx: &egui::Context, shortcut: &KeyboardShortcut) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::keymap::Keymap;
+
+    fn command_for(pressed: Key, modifiers: Modifiers) -> Option<(Command, KeyboardShortcut)> {
+        Keymap::default().find(pressed, modifiers)
+    }
 
     #[test]
     fn shortcuts_are_unambiguous() {

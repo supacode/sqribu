@@ -3572,6 +3572,84 @@ fn shortcuts_work_everywhere_but_in_text() {
     assert!(harness.query_by_label("Keyboard shortcuts").is_none());
 }
 
+/// The button of a command in the list of shortcuts, where others have the same name.
+fn choose_shortcut_of(harness: &mut Harness<'_, Option<App>>, text: &str, command: &str) {
+    type_into(harness, Role::TextInput, "Find a command or keys", text);
+    let field = harness.get_by_role_and_label(Role::TextInput, "Find a command or keys").rect();
+    let rows = harness.get_all_by_role_and_label(Role::Button, command);
+    let row = rows.into_iter().find(|row| row.rect().top() > field.bottom()).unwrap();
+    row.click();
+    harness.run();
+}
+
+#[test]
+fn shortcuts_can_be_changed() {
+    let mut harness = harness();
+    let shift_command = Modifiers::COMMAND | Modifiers::SHIFT;
+    press(&mut harness, Modifiers::COMMAND, Key::Slash);
+    choose_shortcut_of(&mut harness, "flatten", "Flatten Layers");
+    assert!(harness.query_by_label("No shortcut").is_some());
+    click(&mut harness, "Add Shortcut");
+    // These can't be used. Everything else waits.
+    press(&mut harness, Modifiers::NONE, Key::Space);
+    assert!(harness.query_by_label_contains("Space is for panning.").is_some());
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    click(&mut harness, "Add Shortcut");
+    // Taken by another one, which is asked about.
+    press(&mut harness, Modifiers::SHIFT, Key::N);
+    assert!(harness.query_by_label_contains("is the shortcut of New Layer.").is_some());
+    click(&mut harness, "Other Keys");
+    press(&mut harness, shift_command, Key::K);
+    assert!(harness.query_by_label("No shortcut").is_none());
+
+    // The system reports these as something else.
+    choose_shortcut_of(&mut harness, "new layer", "New Layer");
+    click(&mut harness, "Add Shortcut");
+    harness.event(Event::Copy);
+    harness.run();
+    assert!(harness.query_by_label_contains("is the shortcut of Copy.").is_some());
+    click(&mut harness, "Use It Here");
+    let label = |harness: &Harness<'_, Option<App>>| {
+        let buttons = harness.query_all_by_label_contains("Remove ");
+        buttons.filter_map(|node| node.accesskit_node().label()).collect::<Vec<_>>()
+    };
+    let [first, _] = &label(&harness)[..] else { panic!() };
+    click(&mut harness, first);
+    click(&mut harness, "Done");
+
+    assert_eq!(app(&harness).document().sprite().layers().len(), 1);
+    press(&mut harness, Modifiers::SHIFT, Key::N);
+    assert_eq!(app(&harness).document().sprite().layers().len(), 1);
+    harness.event(Event::Copy);
+    harness.run();
+    assert_eq!(app(&harness).document().sprite().layers().len(), 2);
+    press(&mut harness, shift_command, Key::K);
+    assert_eq!(app(&harness).document().sprite().layers().len(), 1);
+
+    // The next run has them too.
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    harness = self::harness();
+    harness.state_mut().as_mut().unwrap().restore(&storage);
+    harness.event(Event::Copy);
+    harness.run();
+    assert_eq!(app(&harness).document().sprite().layers().len(), 2);
+    press(&mut harness, shift_command, Key::K);
+    assert_eq!(app(&harness).document().sprite().layers().len(), 1);
+
+    press(&mut harness, Modifiers::COMMAND, Key::Slash);
+    choose_shortcut_of(&mut harness, "flatten", "Flatten Layers");
+    click(&mut harness, "Reset");
+    assert!(harness.query_by_label("No shortcut").is_some());
+    click(&mut harness, "Reset All…");
+    click(&mut harness, "Reset");
+    click(&mut harness, "Done");
+    press(&mut harness, Modifiers::SHIFT, Key::N);
+    assert_eq!(app(&harness).document().sprite().layers().len(), 2);
+    press(&mut harness, shift_command, Key::K);
+    assert_eq!(app(&harness).document().sprite().layers().len(), 2);
+}
+
 #[test]
 fn any_command_can_be_found_by_name() {
     let mut harness = harness();

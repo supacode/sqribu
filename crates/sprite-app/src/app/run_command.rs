@@ -99,10 +99,20 @@ impl App {
         all
     }
 
-    pub(super) fn search_commands(&mut self) {
+    /// Also what only context menus have.
+    fn searched_commands(&self) -> Vec<Listed> {
         let mut all = self.all_commands();
+        for listed in self.known_commands() {
+            if all.iter().all(|other| other.entry.action != listed.entry.action) {
+                all.push(listed);
+            }
+        }
         all.retain(|listed| listed.entry.action != Command::RunByName);
-        let search = CommandSearch { all, text: String::new(), selected: 0, scroll: true, offset: 0.0, new: true };
+        all
+    }
+
+    pub(super) fn search_commands(&mut self) {
+        let search = CommandSearch { all: self.searched_commands(), text: String::new(), selected: 0, scroll: true, offset: 0.0, new: true };
         self.dialog = Some(Dialog::RunCommand(search));
     }
 
@@ -210,7 +220,7 @@ mod tests {
     use super::*;
 
     fn found(app: &App, text: &str) -> Vec<String> {
-        let search = CommandSearch { all: app.all_commands(), text: text.into(), selected: 0, scroll: false, offset: 0.0, new: false };
+        let search = CommandSearch { all: app.searched_commands(), text: text.into(), selected: 0, scroll: false, offset: 0.0, new: false };
         search.found().into_iter().map(|index| search.all[index].entry.label.clone()).collect()
     }
 
@@ -243,6 +253,8 @@ mod tests {
         let layers = found(&app, "layer");
         let place = |name: &str| layers.iter().position(|label| label == name).unwrap();
         assert!(place("New Layer") < place("Delete Layer"));
-        assert_eq!(found(&app, "").len(), app.all_commands().len());
+        // Also what is only in context menus.
+        assert_eq!(found(&app, "duplicate tileset").len(), 1);
+        assert_eq!(found(&app, "").len(), app.searched_commands().len());
     }
 }

@@ -1,6 +1,6 @@
 //! Where the system has no menus for us, there cannot be a [`SystemMenu`].
 
-use eframe::egui::Pos2;
+use eframe::egui::{KeyboardShortcut, Pos2};
 
 use super::{Command, menu::Menu};
 
@@ -14,6 +14,10 @@ pub(super) enum Choice {
 
 impl SystemMenu {
     pub(super) fn update(&mut self, _: Vec<Menu>) {
+        match *self {}
+    }
+
+    pub(super) fn set_quit_key(&mut self, _: Option<KeyboardShortcut>) {
         match *self {}
     }
 

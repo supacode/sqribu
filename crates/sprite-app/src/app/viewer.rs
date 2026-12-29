@@ -13,7 +13,6 @@ use sprite_core::Tiled;
 
 use super::{
     App, Command,
-    commands::pressed_commands,
     layout::Section,
     menu::Menu,
     playback::{Playback, PlaybackSettings, SPEEDS},
@@ -365,7 +364,7 @@ impl App {
         if let Some(command) = chosen {
             left = self.run_on_preview(command, &ctx);
         }
-        for command in pressed_commands(&ctx) {
+        for command in self.pressed_commands(&ctx) {
             // A key for something that cannot be seen now does nothing.
             left = left.or(self.run_on_preview(command, &ctx).filter(|command| *command == Command::Quit));
         }

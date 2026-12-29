@@ -167,8 +167,15 @@ often they are made, and turns them off.
   and looking at all visible layers, for coloring below or above line art. Filling
   stays inside the selection.
 - **Run a command**: Ctrl Space, or Help → Run Command, finds any command by a part of its
-  name or of the menu it is in, also what only has a shortcut. The arrow keys and Enter
+  name or of the menu it is in, also what only has a shortcut or is in a context menu. The arrow keys and Enter
   choose. macOS may use Ctrl Space for changing the keyboard layout.
+- **Your own shortcuts**: Help → Keyboard Shortcuts lists them all. Click a command there to
+  add keys to it, or to remove some. If another command has them, it says so and asks
+  first. "All commands" also lists those without a shortcut, and the search finds keys as
+  well as names. Changed commands have a dot, and can be reset one by one or together.
+  Import and Export use a text file with a line such as `Undo = Cmd+Z` for each command,
+  where Cmd is Ctrl on Windows and Linux. Lines that make no sense are left out and shown.
+  Keys to hold, such as Space and Alt, stay as they are.
 - **Undo history**: the clock next to the undo buttons, or File → Undo History, shows the
   steps by name. Click one to go back or forward to it; those that are undone stay in
   the list until something else is changed. A disk marks what the file has. All steps are kept,
