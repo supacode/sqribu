@@ -228,6 +228,7 @@ impl Sprite {
             && layer.cel_user_data(0).is_empty()
             && layer.blend == BlendMode::Normal
             && !self.layer_ids
+            && self.tilesets.is_empty()
             && self.tags.is_empty()
             && self.slices.is_empty()
             && self.user_data.is_empty()

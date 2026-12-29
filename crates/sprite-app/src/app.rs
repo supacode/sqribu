@@ -409,6 +409,7 @@ enum Dialog {
     UserData(Box<UserDataDialog>),
     Sprite(Box<SpriteDialog>),
     Tileset(Box<TilesetDialog>),
+    Tilesets,
     Unsaved(Pending),
     /// The showing sprite's file was changed by something else.
     Outside(Outside),
@@ -2267,7 +2268,10 @@ impl App {
             Command::DeleteTiles => self.delete_tiles(),
             Command::SelectTiles { used } => self.select_used_tiles(used),
             Command::TilesetMode(mode) => self.tileset_mode = mode,
-            Command::TilesetProperties => self.edit_tileset(),
+            Command::TilesetProperties | Command::DuplicateTileset | Command::DeleteTileset => {
+                self.run_on_tileset(command);
+            }
+            Command::Tilesets => self.dialog = Some(Dialog::Tilesets),
             Command::Play => self.toggle_playback(ctx, false),
             Command::PlayOnce => self.toggle_playback(ctx, true),
             Command::LoopFrames => self.loop_frames(),
@@ -2519,6 +2523,7 @@ impl App {
                     Dialog::Tag { index, tag, notes } => self.tag_dialog(ui, *index, tag, notes),
                     Dialog::GoToFrame(field) => self.go_to_frame_dialog(ui, field),
                     Dialog::UserData(data) => self.user_data_dialog(ui, data),
+                    Dialog::Tilesets => self.tilesets_dialog(ui),
                     Dialog::Tileset(about) => self.tileset_dialog(ui, about),
                     Dialog::Sprite(about) => self.sprite_properties_dialog(ui, about),
                     Dialog::Unsaved(pending) => self.unsaved_dialog(ui, *pending),
