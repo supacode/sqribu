@@ -11,6 +11,7 @@ use super::{
     App, Command, Section, Tool,
     commands::TRANSFORMS,
     effects::EffectKind,
+    extensions::Place,
     files::FileAction,
     menu::Menu,
     projects::TabAction,
@@ -70,11 +71,13 @@ impl App {
                     }
                     self.item(menu, Command::Effect(kind));
                 }
+                self.added_items(menu, Place::Effects);
             })),
             ("View", menu(&|menu| self.view_menu(menu))),
             ("Help", menu(&|menu| {
                 self.item(menu, Command::RunByName);
                 self.item(menu, Command::Shortcuts);
+                self.added_items(menu, Place::Help);
             })),
         ]
     }
@@ -101,6 +104,7 @@ impl App {
         self.item(&mut export, Command::ExportTileset);
         export.separator();
         self.item(&mut export, Command::RepeatExport);
+        self.added_items(&mut export, Place::Export);
         menu.submenu(icon::EXPORT, "Export", export);
         self.screenshot_menu(menu);
         menu.submenu(icon::ARROW_SQUARE_OUT, "Open With", self.open_with_commands());
@@ -129,6 +133,7 @@ impl App {
         self.item(&mut special, Command::PasteAsLayer);
         self.item(&mut special, Command::PasteAsReference);
         self.item(&mut special, Command::InsertText);
+        self.added_items(&mut special, Place::PasteSpecial);
         menu.submenu(icon::CLIPBOARD, "Paste Special", special);
         self.item(menu, Command::Clear);
         self.item(menu, Command::FillSelection);
@@ -150,6 +155,7 @@ impl App {
         modify.separator();
         self.item(&mut modify, Command::LoadSelection);
         self.item(&mut modify, Command::SaveSelection);
+        self.added_items(&mut modify, Place::Select);
         menu.submenu(icon::SELECTION, "Modify Selection", modify);
         menu.separator();
         self.item(menu, Command::NewBrush);
@@ -160,6 +166,7 @@ impl App {
             let flips = matches!(transform, Transform::FlipX | Transform::FlipY);
             self.item(if flips { &mut *menu } else { &mut rotate }, Command::Transform(transform));
         }
+        self.added_items(&mut rotate, Place::Transform);
         menu.submenu(icon::ARROW_CLOCKWISE, "Rotate", rotate);
         let mut shift = Menu::default();
         for (x, y) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
@@ -203,6 +210,7 @@ impl App {
         menu.separator();
         self.item(menu, Command::Tilesets);
         self.item(menu, Command::SpriteProperties);
+        self.added_items(menu, Place::Sprite);
     }
 
     fn grid_menu(&self) -> Menu {
@@ -613,6 +621,7 @@ impl App {
             self.item(menu, Command::Clear);
         }
         self.item_as(menu, or("Delete Layers", "Delete Layer"), Command::DeleteLayer);
+        self.added_items(menu, Place::Layer);
     }
 
     /// For the space below the layers.
@@ -642,6 +651,7 @@ impl App {
         menu.separator();
         let several = self.selected_frames().len() > 1;
         self.item_as(menu, if several { "Delete Frames" } else { "Delete Frame" }, Command::DeleteFrame);
+        self.added_items(menu, Place::Frame);
     }
 
     pub(super) fn cel_menu(&self, menu: &mut Menu) {
@@ -665,6 +675,7 @@ impl App {
         self.item(menu, Command::ReverseCels);
         menu.separator();
         self.item(menu, Command::CelProperties);
+        self.added_items(menu, Place::Cel);
     }
 
     /// For the space next to the frames, too.
@@ -698,6 +709,7 @@ impl App {
         }
         menu.separator();
         self.item(menu, Command::DeleteTag(index));
+        self.added_items(menu, Place::Tag);
     }
 
     pub(super) fn preview_menu(&self, menu: &mut Menu) {
@@ -742,6 +754,7 @@ impl App {
         menu.separator();
         self.item(menu, Command::SelectSlices);
         self.item_as(menu, &self.slices_label("Delete"), Command::DeleteSlice);
+        self.added_items(menu, Place::Slice);
     }
 
     pub(super) fn tile_menu(&self, menu: &mut Menu) {

@@ -4,6 +4,8 @@
 mod installing;
 mod keys;
 mod package;
+mod places;
+pub(super) mod running;
 mod themes;
 mod window;
 
@@ -23,7 +25,10 @@ use super::{
     palettes::read_palette,
 };
 use installing::Offer;
+use keys::OwnKey;
 use package::{Kind, Package, Part};
+pub(super) use places::Place;
+use running::Scripted;
 pub(super) use themes::Look;
 pub(super) use window::ExtensionsDialog;
 
@@ -73,6 +78,11 @@ pub(super) struct Extensions {
     palettes: Vec<GivenPalette>,
     matrices: Vec<GivenMatrix>,
     themes: Vec<themes::GivenTheme>,
+    /// For commands of the app, and for those that extensions add.
+    shortcuts: Vec<ExtraKey>,
+    own_shortcuts: Vec<OwnKey>,
+    /// Those with scripts.
+    pub(super) scripted: Scripted,
     /// The key of the one that was chosen. It can be gone for a while.
     pub(super) theme: Option<String>,
 }
@@ -113,12 +123,13 @@ impl Extensions {
         }
     }
 
-    /// Reads the palettes and patterns of those that are on. Returns their shortcuts.
-    fn read_parts(&mut self) -> Vec<ExtraKey> {
+    /// Reads the palettes, patterns and so on of those that are on.
+    fn read_parts(&mut self) {
         self.palettes.clear();
         self.matrices.clear();
         self.themes.clear();
-        let mut shortcuts = Vec::new();
+        self.shortcuts.clear();
+        self.own_shortcuts.clear();
         for extension in &mut self.list {
             let Extension { folder, package, on, problems } = extension;
             problems.clear();
@@ -150,12 +161,14 @@ impl Extensions {
             for part in package.parts(Kind::Keys) {
                 let text = small(&folder.join(&part.path)).and_then(|path| fs::read_to_string(path).map_err(|e| e.to_string()));
                 match text.and_then(|text| keys::read_keys(&text)) {
-                    Ok(found) => shortcuts.extend(found),
+                    Ok((found, own)) => {
+                        self.shortcuts.extend(found);
+                        self.own_shortcuts.extend(own);
+                    }
                     Err(problem) => say(part, problem),
                 }
             }
         }
-        shortcuts
     }
 
     pub(super) fn palettes(&self) -> &[GivenPalette] {
@@ -192,9 +205,10 @@ impl App {
 
     /// Has the app use what the extensions bring along that are on.
     fn use_extension_parts(&mut self) {
-        let shortcuts = self.extensions.read_parts();
-        self.use_extra_keys(shortcuts);
+        self.extensions.read_parts();
+        self.use_shortcuts_of_extensions();
         self.follow_theme();
+        self.start_extensions();
     }
 
     pub(super) fn has_extensions(&self) -> bool {
@@ -211,6 +225,7 @@ impl App {
         if on {
             self.extensions.off.remove(&name);
         } else {
+            self.stop_extension(&name);
             self.extensions.off.insert(name);
         }
         self.use_extension_parts();
@@ -222,6 +237,8 @@ impl App {
         let folder = self.extensions.folder.clone().ok_or("There is no folder for extensions.")?;
         let name = &offer.package.name;
         let there = self.extensions.get(name).map(|extension| extension.folder.clone());
+        // It writes down what it wants to remember, which the new version finds.
+        self.stop_extension(name);
         let done = offer.install(&there.unwrap_or_else(|| folder.join(name)));
         if done.is_ok() {
             self.extensions.off.remove(name);
@@ -235,6 +252,7 @@ impl App {
         let Some(folder) = self.extensions.get(name).map(|extension| extension.folder.clone()) else {
             return Ok(());
         };
+        self.stop_extension(name);
         let done = installing::remove(&folder);
         if done.is_ok() {
             self.extensions.off.remove(name);

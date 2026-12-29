@@ -24,7 +24,9 @@ pub(super) struct Keymap {
     changes: Changes,
     /// The names of the scripts, by their places.
     scripts: Vec<String>,
-    /// Those of extensions. They count until the user changes something.
+    /// The names of commands of extensions, in the same way.
+    added: Vec<String>,
+    /// The shortcuts of extensions. They count until the user changes something.
     extra: Vec<ExtraKey>,
 }
 
@@ -38,7 +40,7 @@ pub(super) struct ExtraKey {
 
 impl Default for Keymap {
     fn default() -> Self {
-        let mut keymap = Self { bindings: Vec::new(), changes: Changes::new(), scripts: Vec::new(), extra: Vec::new() };
+        let mut keymap = Self { bindings: Vec::new(), changes: Changes::new(), scripts: Vec::new(), added: Vec::new(), extra: Vec::new() };
         keymap.resolve(&[]);
         keymap
     }
@@ -228,6 +230,7 @@ impl Keymap {
     fn id(&self, command: Command) -> String {
         match command {
             Command::RunScript(place) => format!("Script {}", self.scripts.get(place).map_or("", String::as_str)),
+            Command::RunExtension(place) => format!("Extension {}", self.added.get(place).map_or("", String::as_str)),
             command => format!("{command:?}"),
         }
     }
@@ -334,7 +337,7 @@ impl Keymap {
 /// Reads a file with shortcuts. Returns the changes and what made no sense, or
 /// `None` if nothing did.
 fn read(text: &str, known: &[Command], now: &Keymap) -> Option<(Keymap, Vec<String>)> {
-    let mut keymap = Keymap { scripts: now.scripts.clone(), extra: now.extra.clone(), ..Keymap::default() };
+    let mut keymap = Keymap { scripts: now.scripts.clone(), added: now.added.clone(), extra: now.extra.clone(), ..Keymap::default() };
     let mut problems = Vec::new();
     let mut any = false;
     let lines = text.trim_start_matches('\u{feff}').lines().map(str::trim);
@@ -377,10 +380,18 @@ impl App {
                 all.push(Listed { entry: self.entry(command), path: title.to_owned() });
             }
         }
+        // Some are in no menu, or in one that is only there at times.
+        for command in self.extensions.scripted.commands() {
+            let action = Command::RunExtension(command.place);
+            if all.iter().all(|listed| listed.entry.action != action) {
+                all.push(Listed { entry: self.entry(action), path: "Extensions".to_owned() });
+            }
+        }
         // Menus have other names for some, depending on what is there.
         for listed in &mut all {
             listed.entry.label = match listed.entry.action {
                 Command::RunScript(place) => self.script_files.title(place),
+                Command::RunExtension(_) => std::mem::take(&mut listed.entry.label),
                 Command::UseBrush(place) => format!("Use Saved Brush {}", place + 1),
                 Command::Nudge { x, y } => {
                     let way = match (x.signum(), y.signum()) {
@@ -405,6 +416,12 @@ impl App {
     /// Says which scripts there are. Shortcuts wait for those that are gone.
     pub(super) fn name_scripts(&mut self, names: Vec<String>) {
         self.keymap.scripts = names;
+        self.resolve_shortcuts();
+    }
+
+    /// Does the same for the commands that extensions have added.
+    pub(super) fn name_extension_commands(&mut self, names: Vec<String>) {
+        self.keymap.added = names;
         self.resolve_shortcuts();
     }
 

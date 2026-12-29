@@ -1086,6 +1086,7 @@ impl App {
         self.follow_work(&ctx);
         self.follow_script_files(&ctx);
         self.follow_scripts(&ctx);
+        self.follow_extensions(&ctx);
 
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
             // Asking about unsaved changes may lead to closing after all.
@@ -2309,6 +2310,7 @@ impl App {
             | Command::RunLastScript
             | Command::OpenScriptsFolder
             | Command::RescanScripts => self.run_for_scripts(command),
+            Command::RunExtension(place) => self.run_extension_command(place),
             Command::Extensions => self.dialog = Some(Dialog::Extensions(Box::default())),
             Command::ToggleConsole => self.scripts.console.open ^= true,
             Command::CloseTab => self.close_view(self.position, self.project.views.selected()),
@@ -3044,6 +3046,7 @@ impl eframe::App for App {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        self.save_preferences();
         eframe::set_value(storage, LAYOUT_KEY, &self.layout);
         eframe::set_value(storage, LAYOUTS_KEY, &self.layouts);
         eframe::set_value(storage, SLICE_ART_KEY, &self.move_slice_art);
@@ -3089,6 +3092,7 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self) {
+        self.stop_extensions();
         self.works.end();
         self.end_backups();
     }

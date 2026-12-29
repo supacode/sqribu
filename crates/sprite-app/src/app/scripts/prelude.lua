@@ -171,13 +171,68 @@ local function command(name)
   })
 end
 
+-- One that an extension has added, which can be gone tomorrow.
+local function addedCommand(name)
+  local function isEnabled()
+    local onclick, onenabled = host.added_command(name)
+    return onclick ~= nil and (onenabled == nil or not not onenabled())
+  end
+  return setmetatable({}, {
+    __index = function(_, key)
+      if key == "id" then return name end
+      if key == "enabled" then return isEnabled() end
+    end,
+    __call = function(_, params)
+      if tellBefore(name, params) or not isEnabled() then return false end
+      host.added_command(name)()
+      tellAfter(name, params)
+      return true
+    end,
+    __tostring = function() return "Command: " .. name end,
+    __name = "Command",
+  })
+end
+
+-- Starts the scripts of an extension. If one fails, the others still get their turn.
+function host.start_plugin(plugin, title, preferences, sources)
+  local function try(f, ...)
+    local ok, problem = pcall(f, ...)
+    if not ok then host.print_error(title .. ": " .. tostring(problem)) end
+    return ok, problem
+  end
+  local function start(source)
+    local script, problem = loadText(source.text, source.name, "t")
+    if not script then error(problem, 0) end
+    init, exit = nil, nil
+    script()
+    local begin = init
+    if type(exit) == "function" then host.keep_exit(plugin, exit) end
+    init, exit = nil, nil
+    if type(begin) == "function" then begin(plugin) end
+  end
+  local kept
+  if preferences then
+    local _, values = try(function()
+      local read, problem = loadText(preferences, "=__pref.lua", "t", {})
+      if not read then error(problem, 0) end
+      return read()
+    end)
+    if type(values) == "table" then kept = values end
+  end
+  plugin.preferences = kept or {}
+  for _, source in ipairs(sources) do try(start, source) end
+end
+
 local commands = {}
 
 app.command = setmetatable({}, {
   __index = function(_, name)
     if type(name) ~= "string" then error("id in app.command.id() must be a string", 2) end
     if not commands[name] then
-      if not host.has_command(name) then error("command '" .. name .. "' not found", 2) end
+      if not host.has_command(name) then
+        if host.added_command(name) then return addedCommand(name) end
+        error("command '" .. name .. "' not found", 2)
+      end
       commands[name] = command(name)
     end
     return commands[name]

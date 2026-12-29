@@ -10,8 +10,8 @@ use mlua::{AnyUserData, Function, Lua, MultiValue, Table, UserData, UserDataFiel
 use tungstenite::Message;
 
 use super::{
-    App, HOST,
-    access::{Need, guard},
+    App, HOST, Scripts,
+    access::{Need, guard, number_of},
     dialogs, host,
     parts::error,
 };
@@ -70,6 +70,19 @@ fn joined(parts: &MultiValue) -> mlua::Result<Vec<u8>> {
         }
     }
     Ok(data)
+}
+
+impl Scripts {
+    /// Ends the connections of the Lua with this number that tell it something.
+    pub(super) fn leave_sockets(&mut self, number: u64) {
+        self.sockets.retain(|socket| {
+            let is_own = socket.receive.as_ref().is_some_and(|receive| number_of(&receive.weak_lua().upgrade()) == number);
+            if is_own {
+                socket.link.leave();
+            }
+            !is_own
+        });
+    }
 }
 
 impl UserData for Socket {

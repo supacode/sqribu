@@ -785,6 +785,21 @@ turned off and removed.
   has no pictures of them that a theme could replace.
 - Shortcuts work until you give other ones to those commands in the list of shortcuts. Those for
   certain moments only, and for the mouse, are left out.
+- Scripts have an `init(plugin)` that runs at the start of the app or when the extension is turned on,
+  and an `exit(plugin)` for the end. `plugin.name`, `.displayName`, `.version` and `.path` say what it
+  is, and what they put into the table `plugin.preferences` is there again the next time.
+- `plugin:newCommand{ id="Glow", title="Glow", group="edit_fx", onclick=... }` adds a command. With
+  `onenabled` and `onchecked` it says whether it can be run and has a check mark. They are asked now
+  and then, not whenever a menu opens, and one that takes too long is not asked again.
+  `newMenuGroup`, `newMenuSeparator`, `deleteCommand` and `deleteMenuGroup` arrange the rest.
+- The groups `file_scripts`, `file_export…`, `edit_fx`, `edit_transform`, `edit_insert`, `select_…`,
+  `sprite_…`, `palette_…`, `layer_…`, `cel_…`, `frame_…`, `tag_…`, `slice_…`, `view_screen`,
+  `view_extras` and `help_…` are at the end of the menus for that. Others are in File → Scripts →
+  Extensions. All commands can be found with Run Command, and have shortcuts if you give them some.
+- An extension asks for permission like a script. All its scripts count as one, and it asks again
+  when any of its code or files change. Nothing is asked while it ends, so what is not allowed by then
+  is not done. If one fails, the others go on.
+- File formats that an extension would add can't be used.
 - Languages are listed, but not used, as the app only has one.
 
 ## Command line
