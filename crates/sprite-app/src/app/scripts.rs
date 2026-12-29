@@ -11,6 +11,7 @@ mod app_parts;
 mod cels;
 mod color;
 mod color_space;
+mod commands;
 mod constants;
 mod context;
 mod dialogs;
@@ -70,6 +71,8 @@ pub(super) enum Request {
     Alert(Alert),
     /// A dialog of its own, until that closes.
     Window(dialogs::Shared),
+    /// A dialog of the app itself is open, or it waits for the clipboard.
+    Dialog,
 }
 
 impl UserData for Request {}
@@ -136,6 +139,11 @@ pub(super) struct Scripts {
     /// How long all lines are together, and how often they have changed.
     length: usize,
     pub(super) printed: u64,
+    /// Whether scripts have copied something since the last one was started, and so
+    /// know what is on the clipboard.
+    copied: bool,
+    /// Where to put what comes from the clipboard.
+    pastes_to: Option<(i32, i32)>,
     pub(super) console: Console,
     /// What the last script returned, if that is a whole number, and whether one
     /// has failed.
@@ -190,7 +198,9 @@ impl Scripts {
 
     /// Whether a script is in the middle of something or asks something.
     fn needs_dialog(&self) -> bool {
-        self.busy.is_some() || !self.asking.is_empty()
+        // While it waits for a dialog of the app or the clipboard there is nothing to show.
+        let shows = |run: &Run| !matches!(run.waits, Some(Request::Dialog));
+        self.busy.is_some() || self.asking.last().is_some_and(shows)
     }
 
     /// Goes on with the script that asked last.
@@ -286,6 +296,7 @@ fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
         _ => Ok(None),
     })?)?;
     host.set("alert", lua.create_function(|_, options: Value| alert(&options))?)?;
+    commands::install(&lua, &host)?;
     lua.load(include_str!("scripts/prelude.lua")).set_name("=prelude").call::<()>(&host)?;
     dialogs::install(&lua, &host)?;
     lua.set_named_registry_value(HOST, host)?;
@@ -369,7 +380,10 @@ impl App {
         };
         let start = { start }();
         match start {
-            Ok(run) => self.scripts.ready.push_back(run),
+            Ok(run) => {
+                self.scripts.copied &= self.scripts.needs_dialog();
+                self.scripts.ready.push_back(run);
+            }
             Err(error) => self.script_failed(&error),
         }
     }
@@ -461,6 +475,8 @@ impl App {
     /// Goes on with the scripts, once in every frame.
     pub(super) fn follow_scripts(&mut self, ctx: &Context) {
         self.follow_timers(ctx);
+        self.end_own_dialog();
+        self.end_own_dialog();
         let is_free = matches!(self.dialog, None | Some(Dialog::Script)) && self.drag.is_none();
         let start = Instant::now();
         while is_free && start.elapsed() < SLICE {
@@ -482,6 +498,19 @@ impl App {
         }
         if self.scripts.needs_dialog() && self.dialog.is_none() {
             self.dialog = Some(Dialog::Script);
+        }
+    }
+
+    /// Goes on with the script that has opened a dialog of the app, once that is
+    /// closed.
+    fn end_own_dialog(&mut self) {
+        let waits = matches!(self.scripts.asking.last(), Some(Run { waits: Some(Request::Dialog), .. }));
+        if waits && self.dialog.is_none() && self.closing.is_empty() && !self.asked_to_paste() {
+            if let Some(to) = self.scripts.pastes_to.take() {
+                self.project.doc.move_selected(to);
+                self.project.doc.commit();
+            }
+            self.scripts.answer(MultiValue::new());
         }
     }
 
@@ -520,7 +549,7 @@ impl App {
         }
         let mut clicked = None;
         match self.scripts.asking.last().and_then(|run| run.waits.as_ref()) {
-            None => return true,
+            None | Some(Request::Dialog) => return true,
             // It is not in here.
             Some(Request::Window(_)) => return false,
             Some(Request::Alert(alert)) => {
@@ -565,18 +594,18 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     /// An app without a window that has run a script, with what was printed.
-    pub(super) fn ran(source: &str) -> (App, String) {
+    pub(in crate::app::scripts) fn ran(source: &str) -> (App, String) {
         let mut app = App::new(&Context::default());
         app.scripts.headless = true;
         let text = run(&mut app, source);
         (app, text)
     }
 
-    pub(super) fn run(app: &mut App, source: &str) -> String {
+    pub(in crate::app::scripts) fn run(app: &mut App, source: &str) -> String {
         app.scripts.lines.clear();
         app.run_script("Test", source, "=test", &[("size".into(), "3".into())]);
         app.finish_scripts();
@@ -662,7 +691,7 @@ mod tests {
     }
 
     /// Goes through frames until all scripts are done, and says how many it took.
-    fn follow(app: &mut App) -> usize {
+    pub(in crate::app::scripts) fn follow(app: &mut App) -> usize {
         for frames in 1.. {
             app.follow_scripts(&app.ctx.clone());
             if !app.scripts.needs_dialog() && app.scripts.ready.is_empty() {

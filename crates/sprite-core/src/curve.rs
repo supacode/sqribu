@@ -20,6 +20,19 @@ impl Default for Curve {
 }
 
 impl Curve {
+    /// A straight one through at least one point.
+    pub fn through(points: &[(u8, u8)]) -> Self {
+        let mut curve = Self { points: Vec::new(), smooth: false };
+        for point in points {
+            curve.add(*point);
+        }
+        // A line has two ends.
+        if let [(x, y)] = curve.points[..] {
+            curve.add((if x == 255 { 0 } else { 255 }, y));
+        }
+        if curve.points.is_empty() { Self::default() } else { curve }
+    }
+
     pub fn points(&self) -> &[(u8, u8)] {
         &self.points
     }
@@ -110,6 +123,14 @@ fn slopes(points: &[(f64, f64)]) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn curves_through_points() {
+        let curve = Curve::through(&[(255, 0), (0, 255), (255, 1)]);
+        assert_eq!(curve.points(), [(0, 255), (255, 1)]);
+        assert!(Curve::through(&[(9, 7)]).values().iter().all(|value| *value == 7));
+        assert_eq!(Curve::through(&[]), Curve::default());
+    }
 
     #[test]
     fn lines_go_through_their_points() {

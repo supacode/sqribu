@@ -2,10 +2,10 @@
 
 use std::path::Path;
 
-use sprite_core::{ColorMode, Conversion, DitherMatrix, Dithering, MAX_INDEXED, MAX_SIZE, Scaling, ToGray};
+use sprite_core::{Conversion, DitherMatrix, Dithering, MAX_INDEXED, MAX_SIZE, Scaling, ToGray};
 
 use super::{Failure, job::{Done, Job, Opened, failure}, options::Flag, values::{choice, numbers}};
-use crate::app::{dither_patterns::read_pattern, palettes::read_palette};
+use crate::app::{dither_patterns::read_pattern, palettes::{keep_places, read_palette}};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Algorithm {
@@ -104,13 +104,7 @@ impl Job<'_> {
         if colors.is_empty() {
             return Err(failure(format!("{value} has no colors.")));
         }
-        if let ColorMode::Indexed { transparent } = open.doc.sprite().color_mode()
-            && colors.iter().all(|color| color[3] != 0)
-            && let Some(color) = colors.get_mut(usize::from(transparent))
-        {
-            // Entries after it would move up otherwise. No pixel uses this one.
-            color[3] = 0;
-        }
+        keep_places(open.doc.sprite(), &mut colors);
         let others: Vec<usize> = (1..open.doc.sprite().frames().len()).collect();
         open.doc.join_palette(&others);
         open.doc.set_named_palette(&colors, &names, true);

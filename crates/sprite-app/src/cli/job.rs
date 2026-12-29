@@ -115,7 +115,7 @@ impl<'a> Job<'a> {
         if shell { self.shell(std::io::stdin().lock()) } else { Ok(()) }
     }
 
-    fn follow(&mut self, flag: Flag, value: &str) -> Done {
+    pub(super) fn follow(&mut self, flag: Flag, value: &str) -> Done {
         let settings = &mut self.settings;
         match flag {
             Flag::Help | Flag::Version | Flag::Batch | Flag::Preview | Flag::Verbose | Flag::Shell => return Ok(()),

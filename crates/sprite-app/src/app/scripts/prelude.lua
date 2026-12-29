@@ -80,6 +80,37 @@ function app.alert(options)
   if request then return host.ask(request) end
 end
 
+-- What the app can do. A dialog that this opens is waited for.
+local function command(name)
+  return setmetatable({}, {
+    __index = function(_, key)
+      if key == "id" then return name end
+      if key == "enabled" then return host.can_command(name) end
+    end,
+    __call = function(_, params)
+      local worked, request = host.run_command(name, params)
+      if request then host.ask(request) end
+      return worked
+    end,
+    __tostring = function() return "Command: " .. name end,
+    __name = "Command",
+  })
+end
+
+local commands = {}
+
+app.command = setmetatable({}, {
+  __index = function(_, name)
+    if type(name) ~= "string" then error("id in app.command.id() must be a string", 2) end
+    if not commands[name] then
+      if not host.has_command(name) then error("command '" .. name .. "' not found", 2) end
+      commands[name] = command(name)
+    end
+    return commands[name]
+  end,
+  __newindex = function() error("app.command can't be changed", 2) end,
+})
+
 -- Runs a line from the console.
 function host.run_line(line, quiet)
   local results = pack(line())

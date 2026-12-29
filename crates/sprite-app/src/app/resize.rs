@@ -112,6 +112,18 @@ impl App {
         self.dialog = Some(Dialog::CanvasSize(CanvasSize::new(self.project.doc.sprite())));
     }
 
+    /// The same with settings to start from.
+    pub(super) fn open_sprite_size(&mut self, (width, height): (u32, u32), keep_ratio: bool, scaling: Scaling) {
+        let [width, height] = [width, height].map(|side| side.clamp(1, MAX_SIZE));
+        self.dialog = Some(Dialog::SpriteSize(SpriteSize { width, height, keep_ratio, scaling }));
+    }
+
+    pub(super) fn open_canvas_size(&mut self, bounds: Bounds, cut: bool) {
+        let size = MAX_SIZE as i32;
+        let bounds = Bounds { width: bounds.width.clamp(1, size), height: bounds.height.clamp(1, size), ..bounds };
+        self.dialog = Some(Dialog::CanvasSize(CanvasSize { bounds, cut, ..CanvasSize::new(self.project.doc.sprite()) }));
+    }
+
     /// Goes on after the size of the sprite was changed, or could not be.
     pub(super) fn reshaped(&mut self, result: Result<(), CanvasError>) {
         // The artwork is no longer where it was.
