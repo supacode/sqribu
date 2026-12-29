@@ -288,6 +288,9 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Playback**: the arrow next to the play button has the speed, from a quarter to
   three times, and can ignore the tags or go back to the starting frame on stop. Shift
   Enter plays once and stops at the end.
+- **Reversing frames**: select cels on several frames, and "Reverse Frames" in the Frame
+  menu turns all layers around with their durations. "Reverse Cels" does it for only
+  the selected layers. Tags stay where they are.
 - **Slices** are drawn, moved and resized with the slice tool. They can have a
   9-slice center and a pivot, and can change during the animation.
 - **Indexed color** (Sprite menu) makes pixels refer to palette entries, so with

@@ -1493,6 +1493,36 @@ fn repeats_of_tags_count_during_playback() {
 }
 
 #[test]
+fn reversing_the_selected_frames() {
+    let mut harness = harness();
+    let color = app(&harness).primary();
+    stroke(&mut harness, (3, 3), (3, 3));
+    for _ in 0..2 {
+        press(&mut harness, Modifiers::ALT, Key::B);
+    }
+    click(&mut harness, "New layer");
+    stroke(&mut harness, (6, 3), (6, 3));
+    let drawn = |harness: &Harness<'_, Option<App>>| {
+        let sprite = app(harness).document().sprite();
+        [0, 1, 2].map(|frame| [3, 6].map(|x| sprite.color_at(frame, x, 3) == Some(color)))
+    };
+    let before = [[true, false], [false, false], [false, true]];
+    assert_eq!(drawn(&harness), before);
+
+    drag(&mut harness, "Layer 1, frame 1", "Layer 1, frame 3");
+    menu(&mut harness, "Frame", "Reverse Cels");
+    assert_eq!(drawn(&harness), [[false, false], [false, false], [true, true]]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(drawn(&harness), before);
+    // All layers, though only one of them is selected.
+    menu(&mut harness, "Frame", "Reverse Frames");
+    assert_eq!(drawn(&harness), [[false, true], [false, false], [true, false]]);
+    assert_eq!(app(&harness).selected_cels().frames(), 0..=2);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(drawn(&harness), before);
+}
+
+#[test]
 fn indexed_color_and_palette_editing() {
     let mut harness = harness();
     let color = app(&harness).primary();

@@ -2096,6 +2096,15 @@ impl App {
                 let cels = self.selected_cels();
                 self.project.doc.reset_cel_order(&cels);
             }
+            Command::ReverseFrames | Command::ReverseCels => {
+                let cels = self.selected_cels();
+                self.project.playback = None;
+                if command == Command::ReverseFrames {
+                    self.project.doc.reverse_frames(&cels);
+                } else {
+                    self.project.doc.reverse_cels(&cels);
+                }
+            }
             Command::UseDurationForAll => self.project.doc.use_duration_for_all(),
             Command::PreviousFrame => self.step_frame(false),
             Command::NextFrame => self.step_frame(true),

@@ -580,6 +580,9 @@ impl App {
         item(menu, Command::CelBackward, "Send Cels Backward");
         self.item(menu, Command::ResetCelOrder);
         menu.separator();
+        self.item(menu, Command::ReverseFrames);
+        self.item(menu, Command::ReverseCels);
+        menu.separator();
         self.item(menu, Command::CelProperties);
     }
 

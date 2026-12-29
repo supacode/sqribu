@@ -176,6 +176,12 @@ impl Cels {
         self.frames.insert(to, place);
     }
 
+    /// Turns the order of some frames around. Each keeps its cel, so those that
+    /// were linked still are.
+    fn reverse(&mut self, frames: RangeInclusive<usize>) {
+        self.frames[frames].reverse();
+    }
+
     fn drop_unused(&mut self, cel: usize) {
         if self.frames.iter().any(|place| place.cel == cel) {
             return;
@@ -314,6 +320,10 @@ impl CelRange {
         self.layers.0 == self.layers.1 && self.frames.0 == self.frames.1
     }
 
+    pub fn has_several_frames(&self) -> bool {
+        self.frames.0 < self.frames.1
+    }
+
     /// Whether a sprite has all of it.
     pub fn fits(&self, sprite: &Sprite) -> bool {
         self.layers.1 < sprite.layers.len() && self.frames.1 < sprite.frames.len()
@@ -379,6 +389,38 @@ impl Document {
                 for frame in range.frames() {
                     state.sprite.layers[layer].cels.unlink(frame);
                 }
+            }
+        });
+    }
+
+    /// Turns the order of the frames of a range around, on all layers and with
+    /// their durations. Like when moving one, tags and slice keys stay with the
+    /// positions they are at.
+    pub fn reverse_frames(&mut self, range: &CelRange) {
+        if !range.has_several_frames() {
+            return;
+        }
+        self.edit(None, |state| {
+            state.sprite.frames[range.frames()].reverse();
+            for layer in &mut state.sprite.layers {
+                layer.cels.reverse(range.frames());
+            }
+        });
+    }
+
+    pub fn can_reverse_cels(&self, range: &CelRange) -> bool {
+        range.has_several_frames() && self.can_change_cels(range)
+    }
+
+    /// The same for only the cels in a range. The durations stay.
+    pub fn reverse_cels(&mut self, range: &CelRange) {
+        if !self.can_reverse_cels(range) {
+            return;
+        }
+        let layers = self.open_layers(range);
+        self.edit(None, |state| {
+            for layer in layers {
+                state.sprite.layers[layer].cels.reverse(range.frames());
             }
         });
     }
@@ -702,6 +744,52 @@ mod tests {
         }
         assert_eq!(links(&doc, 0), [0, 1, 2, 1]);
         assert_eq!(at(&doc, 3), Some([0, 0, 255, 128]));
+    }
+
+    #[test]
+    fn reversing_takes_everything_along() {
+        let mut doc = four();
+        doc.set_frame_duration(1, 200);
+        doc.set_frame_duration(3, 400);
+        doc.link_cels(&frames(1, 2));
+        doc.set_cel_opacity(&frames(1, 1), 128);
+        doc.shift_cel_order(&frames(2, 2), 3);
+        doc.add_layer();
+        doc.select_frame(3);
+        doc.stamp(0, 0, 1, BLUE);
+        doc.toggle_layer_locked(1);
+        let before = doc.sprite().clone();
+        let durations = |doc: &Document| durations_of(doc.sprite());
+        let z_indexes = |doc: &Document| [0, 1, 2, 3].map(|frame| doc.sprite().layers()[0].z_index(frame));
+
+        // All layers, whichever the range is of. The active frame stays.
+        doc.reverse_frames(&frames(1, 3));
+        assert_eq!(durations(&doc), [100, 400, 100, 200]);
+        assert_eq!(links(&doc, 0), [0, 1, 2, 2]);
+        assert_eq!(z_indexes(&doc), [0, 0, 3, 0]);
+        assert_eq!((at(&doc, 1), at(&doc, 3)), (Some(BLUE), Some([255, 0, 0, 128])));
+        assert_eq!(doc.active_frame(), 3);
+        doc.undo();
+        assert!(*doc.sprite() == before);
+
+        // One with links to outside the range.
+        doc.reverse_frames(&frames(2, 3));
+        assert_eq!(links(&doc, 0), [0, 1, 2, 1]);
+        doc.reverse_frames(&frames(2, 3));
+        assert!(*doc.sprite() == before);
+
+        // Only the cels of one layer, unless it is locked.
+        doc.reverse_cels(&frames(0, 3));
+        assert_eq!(durations(&doc), durations_of(&before));
+        assert_eq!(links(&doc, 0), [0, 1, 1, 3]);
+        assert_eq!(z_indexes(&doc), [0, 3, 0, 0]);
+        assert_eq!(at(&doc, 3), Some(BLUE));
+        assert!(!doc.can_reverse_cels(&CelRange::between((1, 0), (1, 3))));
+        assert!(!doc.can_reverse_cels(&frames(2, 2)));
+    }
+
+    fn durations_of(sprite: &Sprite) -> Vec<u16> {
+        sprite.frames().iter().map(|frame| frame.duration_ms).collect()
     }
 
     #[test]
