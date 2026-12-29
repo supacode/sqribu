@@ -50,6 +50,8 @@ pub(super) enum Command {
     InvertSelection,
     ReshapeSelection(Reshape),
     SelectColorRange,
+    /// All that is not transparent on the selected layers.
+    SelectArtwork,
     /// Moves what is selected, by pixels or tiles.
     Nudge {
         x: i32,
@@ -461,6 +463,12 @@ const SEVERAL: &str = if cfg!(target_os = "macos") {
     "Shift click, Ctrl click"
 };
 
+const ARTWORK: &str = if cfg!(target_os = "macos") {
+    "Alt Cmd click"
+} else {
+    "Ctrl Alt click"
+};
+
 /// What the mouse does, for the list of shortcuts.
 const MOUSE: &[(&str, &str)] = &[
     ("Paint with the left / right color", "Left / right drag"),
@@ -483,6 +491,7 @@ const MOUSE: &[(&str, &str)] = &[
     ("Keep a file from the list open", "Double-click it or its tab"),
     ("Select several layers or files", SEVERAL),
     ("Show only one layer", "Alt click its eye"),
+    ("Select the artwork of a layer", ARTWORK),
 ];
 
 fn bindings() -> impl Iterator<Item = &'static Binding> {
@@ -531,6 +540,7 @@ impl Command {
             Self::Copy => "Copy",
             Self::Paste => "Paste",
             Self::SelectColorRange => "Select Color Range…",
+            Self::SelectArtwork => "Select Artwork",
             Self::Clear => "Clear Artwork",
             Self::SelectAll => "Select All",
             Self::Deselect => "Deselect",
@@ -727,6 +737,7 @@ impl Command {
             Self::Copy => icon::COPY,
             Self::Paste => icon::CLIPBOARD,
             Self::SelectColorRange => icon::EYEDROPPER,
+            Self::SelectArtwork => icon::SELECTION_FOREGROUND,
             Self::Clear => icon::ERASER,
             Self::SelectAll => icon::SELECTION_ALL,
             Self::Deselect => icon::SELECTION_SLASH,
@@ -1053,6 +1064,7 @@ impl App {
             Command::Copy => doc.has_artwork(),
             Command::Cut | Command::Clear => doc.can_clear(),
             Command::Paste => doc.can_draw(),
+            Command::SelectArtwork => doc.has_artwork_on(&self.selected_layers()),
             Command::Deselect | Command::ReshapeSelection(_) | Command::SelectionAsGrid => doc.selection().is_some(),
             Command::Reselect => doc.can_reselect(),
             Command::Nudge { .. } if self.tool == Tool::Move => doc.can_shift(&self.selected_cels()),

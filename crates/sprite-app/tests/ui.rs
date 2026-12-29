@@ -2909,6 +2909,28 @@ fn selecting_a_color_range() {
 }
 
 #[test]
+fn selecting_the_artwork_of_a_layer() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 4), (8, 4));
+    click(&mut harness, "New layer");
+    stroke(&mut harness, (10, 10), (10, 12));
+    let with = |harness: &mut Harness<'_, Option<App>>, modifiers: Modifiers| {
+        harness.get_by_label("Layer 1").click_modifiers(modifiers);
+        harness.run();
+    };
+    // That leaves the active layer alone.
+    let keys = Modifiers::COMMAND | Modifiers::ALT;
+    with(&mut harness, keys);
+    assert_eq!(selected(&harness), Some(((4, 4), (8, 4), 5)));
+    assert_eq!((app(&harness).document().active_layer(), app(&harness).selected_layers()), (1, vec![1]));
+    right_click_on(&mut harness, "Layer 2");
+    entry(&mut harness, "Select Artwork");
+    assert_eq!(selected(&harness), Some(((10, 10), (10, 12), 3)));
+    with(&mut harness, keys | Modifiers::SHIFT);
+    assert_eq!(selected(&harness).unwrap().2, 8);
+}
+
+#[test]
 fn shift_clicking_draws_lines() {
     let mut harness = harness();
     let painted = |harness: &Harness<'_, Option<App>>| {

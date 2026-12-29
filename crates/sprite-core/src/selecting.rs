@@ -97,6 +97,38 @@ impl Document {
             pixel.is_some_and(|pixel| close(color, sprite.resolve(pixel), tolerance))
         })
     }
+
+    /// The layers that [`Self::artwork_of`] looks at. In groups, hidden ones are
+    /// left out.
+    fn layers_with_artwork(&self, layers: &[usize]) -> Vec<usize> {
+        let sprite = self.sprite();
+        let tops = sprite.outermost(layers);
+        let shown = |layer: usize, top: usize| {
+            let mut around = std::iter::once(layer).chain(sprite.parents(layer));
+            around.by_ref().take_while(|other| *other != top).all(|other| sprite.layers()[other].visible)
+        };
+        let all = tops.into_iter().flat_map(|top| (sprite.contents(top).start..=top).map(move |layer| (layer, top)));
+        let all = all.filter(|(layer, top)| {
+            let layer_of = &sprite.layers()[*layer];
+            layer_of.is_artwork() && layer_of.cel(self.active_frame()).has_inside() && shown(*layer, *top)
+        });
+        all.map(|(layer, _)| layer).collect()
+    }
+
+    pub fn has_artwork_on(&self, layers: &[usize]) -> bool {
+        !self.layers_with_artwork(layers).is_empty()
+    }
+
+    /// Everything that is not transparent on some layers, on the active frame.
+    /// While placing tiles, these are whole tiles.
+    pub fn artwork_of(&self, layers: &[usize]) -> Option<Selection> {
+        let (sprite, frame) = (self.sprite(), self.active_frame());
+        let layers = self.layers_with_artwork(layers);
+        self.cells_with(|x, y| {
+            let mut pixels = layers.iter().map(|layer| sprite.pixel_at(*layer, frame, x, y));
+            pixels.any(|pixel| pixel.is_some_and(|pixel| pixel[3] != 0))
+        })
+    }
 }
 
 /// The rows that a polygon covers within `area`. Some overlap.
@@ -368,6 +400,38 @@ mod tests {
         doc.group_layers(&[0]);
         doc.select_layer(1);
         assert_eq!((count(&doc, red, 0, false), count(&doc, red, 0, true)), (0, 5));
+    }
+
+    #[test]
+    fn selecting_the_artwork_of_layers() {
+        let mut doc = document(16);
+        doc.stamp(1, 1, 1, [255; 4]);
+        doc.add_layer();
+        doc.stamp(3, 3, 1, [255, 0, 0, 9]);
+        doc.add_tilemap(None, 4, 4);
+        doc.stamp(9, 9, 1, [255; 4]);
+        doc.commit();
+        let found = |doc: &Document, layers: &[usize]| -> Vec<_> {
+            doc.artwork_of(layers).map_or_else(Vec::new, |all| all.pixels().collect())
+        };
+        assert_eq!(found(&doc, &[0, 1]), [(1, 1), (3, 3)]);
+        assert_eq!(found(&doc, &[2]), [(9, 9)]);
+        doc.set_tile_mode(true);
+        assert_eq!(doc.artwork_of(&[2]).unwrap().bounds(), Bounds::around((8, 8), (11, 11)));
+        assert_eq!(found(&doc, &[2]).len(), 16);
+        assert_eq!(doc.color_range([255; 4], 0, false), doc.artwork_of(&[2]));
+        doc.set_tile_mode(false);
+
+        // Hidden layers of a group are left out, but not one that is asked for.
+        doc.group_layers(&[0, 1]);
+        doc.set_layers_visible(&[1], false);
+        assert_eq!(found(&doc, &[2]), [(1, 1)]);
+        assert_eq!(found(&doc, &[1]), [(3, 3)]);
+        doc.set_layers_visible(&[2], false);
+        assert_eq!(found(&doc, &[2]), [(1, 1)]);
+        doc.add_layer();
+        let empty = doc.active_layer();
+        assert!(!doc.has_artwork_on(&[empty]) && found(&doc, &[empty]).is_empty());
     }
 
     #[test]

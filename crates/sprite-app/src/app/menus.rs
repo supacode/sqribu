@@ -469,6 +469,7 @@ impl App {
         self.new_layer_items(menu);
         self.item(menu, Command::LayerFromSelection { cut: false });
         self.item(menu, Command::LayerFromSelection { cut: true });
+        self.item(menu, Command::SelectArtwork);
         menu.separator();
         self.item(menu, Command::RenameLayer);
         self.item(menu, Command::LayerProperties);
