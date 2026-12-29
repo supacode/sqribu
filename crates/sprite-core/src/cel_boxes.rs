@@ -144,6 +144,13 @@ impl Document {
         self.state.sprite.layers[layer].cels.set_bounds(frame, bounds);
     }
 
+    /// The other way around: from now on, the cel only covers what is painted.
+    pub fn trim_cel_box(&mut self, layer: usize, frame: usize) {
+        let cels = &mut self.state.sprite.layers[layer].cels;
+        let bounds = cels[frame].painted_bounds();
+        cels.set_bounds(frame, bounds);
+    }
+
     /// A pixel or tile of a cel, by where it is in the image of the layer.
     pub fn read_cel(&self, layer: usize, frame: usize, (x, y): (i32, i32)) -> Pixel {
         let image = &self.sprite().layers[layer].cels[frame];
