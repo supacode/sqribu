@@ -197,10 +197,14 @@ impl Job<'_> {
         }
         if let Some(path) = &settings.image {
             let bytes = encode(path, &sheet).map_err(|e| failure(format!("Could not save {}: {e}", path.display())))?;
-            self.put(path, &bytes)?;
+            self.put(path, &bytes, &format!("{} × {}, frames: {}", sheet.width, sheet.height, sheet.frames.len()))?;
         }
         match &settings.data {
-            Some(path) => self.put(path, data.as_bytes()),
+            Some(path) => self.put(path, data.as_bytes(), "the data of the sheet"),
+            None if self.preview => {
+                self.say("Would print the data of the sheet");
+                Ok(())
+            }
             None => {
                 self.print(&data);
                 Ok(())
