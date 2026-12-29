@@ -2931,7 +2931,7 @@ fn selecting_the_artwork_of_a_layer() {
 }
 
 #[test]
-fn filling_and_stroking_what_is_selected() {
+fn filling_stroking_and_shifting_what_is_selected() {
     let mut harness = harness();
     let color = app(&harness).primary();
     // Does nothing without a selection.
@@ -2948,6 +2948,26 @@ fn filling_and_stroking_what_is_selected() {
     assert_eq!(colored(&harness).len(), 12);
     press(&mut harness, Modifiers::COMMAND, Key::Z);
     assert!(colored(&harness).is_empty() && selected(&harness).is_some());
+
+    let shift = |harness: &mut Harness<'_, Option<App>>, label: &str| {
+        harness.get_by_role_and_label(Role::Button, "Edit").click();
+        harness.run();
+        harness.get_by_label_contains("Shift Around").click();
+        harness.run();
+        entry(harness, label);
+    };
+    press(&mut harness, Modifiers::NONE, Key::B);
+    stroke(&mut harness, (4, 4), (4, 4));
+    shift(&mut harness, "Shift Left");
+    assert_eq!(colored(&harness), [(7, 4)]);
+    shift(&mut harness, "Shift Up");
+    assert_eq!(colored(&harness), [(7, 7)]);
+    // Without a selection it goes around the canvas.
+    press(&mut harness, Modifiers::COMMAND, Key::D);
+    for _ in 0..8 {
+        shift(&mut harness, "Shift Left");
+    }
+    assert_eq!(colored(&harness), [(31, 7)]);
 }
 
 #[test]
@@ -3890,7 +3910,11 @@ fn nudging_inverting_and_flipping() {
 
     // From the menu, for the whole layer.
     press(&mut harness, Modifiers::COMMAND, Key::D);
-    menu(&mut harness, "Edit", "Rotate 90° Clockwise");
+    harness.get_by_role_and_label(Role::Button, "Edit").click();
+    harness.run();
+    harness.get_by_label_contains("Rotate").click();
+    harness.run();
+    entry(&mut harness, "Rotate 90° Clockwise");
     assert_eq!([3, 4, 5].map(|y| row(&harness, y)), [[7], [7], [7]]);
     assert_eq!(selected(&harness), None);
 

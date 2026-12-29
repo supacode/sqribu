@@ -55,6 +55,7 @@ mod tile;
 mod transform;
 mod user_data;
 mod uuid;
+mod wrapping;
 
 pub use around::{Directions, MAX_DESPECKLE};
 pub use aseprite::{AsepriteError, Loaded, decode_aseprite, encode_aseprite, is_aseprite};

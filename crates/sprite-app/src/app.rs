@@ -1961,6 +1961,10 @@ impl App {
                 self.project.playback = None;
                 self.project.doc.transform(transform);
             }
+            Command::ShiftAround { x, y } => {
+                self.project.playback = None;
+                self.project.doc.shift_around((x, y));
+            }
             Command::Deselect => {
                 self.project.doc.select(None);
                 self.project.doc.commit();
