@@ -1,10 +1,10 @@
 //! Settings that are not about a tool or a part of the interface.
 
-use eframe::egui::{Align, DragValue, Layout, Ui, vec2};
+use eframe::egui::{Align, Button, DragValue, Layout, Ui, vec2};
 use serde::{Deserialize, Serialize};
 
-use super::{App, enter_pressed, theme};
-use crate::widgets::{primary_button, stepper, switch_row};
+use super::{App, enter_pressed, menu::Menu, theme, wheel::WheelSettings};
+use crate::widgets::{choices, primary_button, stepper, switch_row};
 
 /// How much memory the undo steps of a sprite may take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,6 +24,12 @@ impl UndoSettings {
     pub(super) fn limit(self) -> Option<usize> {
         self.limited.then(|| self.megabytes.max(1).saturating_mul(1 << 20))
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum SettingsPage {
+    General,
+    Mouse,
 }
 
 /// A number with a unit behind a label. The buttons are for small numbers.
@@ -47,10 +53,49 @@ fn number_row(ui: &mut Ui, label: &str, value: &mut usize, range: std::ops::Rang
 
 impl App {
     /// Changes count right away, except for the limit, see [`Self::limit_undo`].
-    pub(super) fn settings_dialog(&mut self, ui: &mut Ui) -> bool {
+    pub(super) fn settings_dialog(&mut self, ui: &mut Ui, page: &mut SettingsPage) -> bool {
         let enter = enter_pressed(ui.ctx());
         ui.heading("Settings");
         ui.add_space(8.0);
+        let pages = [SettingsPage::General, SettingsPage::Mouse];
+        let current = pages.iter().position(|other| other == page);
+        if let Some(chosen) = choices(ui, &["General", "Mouse"], current, 6.0) {
+            *page = pages[chosen];
+        }
+        ui.add_space(8.0);
+        match page {
+            SettingsPage::General => self.general_settings(ui),
+            SettingsPage::Mouse => self.mouse_settings(ui),
+        }
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            if *page == SettingsPage::Mouse {
+                let changed = self.wheel != WheelSettings::default();
+                if ui.add_enabled(changed, Button::new("Reset Wheel")).clicked() {
+                    self.wheel = WheelSettings::default();
+                }
+            }
+            ui.with_layout(Layout::right_to_left(Align::Min), |ui| primary_button(ui, "Done").clicked()).inner
+        })
+        .inner
+            || enter
+    }
+
+    /// A list to choose from behind a label.
+    pub(super) fn choice_row(&mut self, ui: &mut Ui, label: &str, menu: Menu<usize>) -> Option<usize> {
+        ui.horizontal(|ui| {
+            let text = ui.label(label).id;
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.drop_down(ui, label, 160.0, text, menu)).inner
+        })
+        .inner
+    }
+
+    fn mouse_settings(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing.y = 4.0;
+        self.wheel_rows(ui);
+    }
+
+    fn general_settings(&mut self, ui: &mut Ui) {
         let backups = &mut self.backups.settings;
         switch_row(ui, &mut backups.on, "Back up unsaved changes")
             .on_hover_text("After a crash, the next start offers to open them");
@@ -63,7 +108,5 @@ impl App {
         if undo.limited {
             number_row(ui, "Use at most", &mut undo.megabytes, 1..=100_000, "MB");
         }
-        ui.add_space(12.0);
-        ui.with_layout(Layout::right_to_left(Align::Min), |ui| primary_button(ui, "Done").clicked()).inner || enter
     }
 }

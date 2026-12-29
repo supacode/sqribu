@@ -592,7 +592,7 @@ pub(super) const MOUSE: &[(&str, &str)] = &[
     ("Add to / subtract from selection", "Shift / Alt drag"),
     ("Select a cell of the grid", "Double-click with a marquee or lasso"),
     ("Pan", "Space drag, middle drag"),
-    ("Zoom", "Wheel, pinch"),
+    ("Zoom", "Pinch"),
     ("Close a tab", "Middle-click"),
     ("Rename a layer", "Double-click"),
     ("Keep a file from the list open", "Double-click it or its tab"),
