@@ -8774,6 +8774,27 @@ fn exporting_a_gif() {
     // The settings are still there next time.
     press(&mut harness, Modifiers::COMMAND | Modifiers::ALT, Key::E);
     harness.get_by_label("Preview, 128 × 128 px, 3 frames, 0.3 s");
+
+    // Other formats have their own choices.
+    harness.get_by_label("Right color as background");
+    choose(&mut harness, "Format");
+    pick(&mut harness, "WebP");
+    assert!(harness.query_by_label("Right color as background").is_none());
+    let read = |harness: &mut Harness<'static, Option<App>>, name: &str| {
+        let path = folder.0.join(name);
+        harness.state_mut().as_mut().unwrap().write_gif(&path);
+        harness.run();
+        sprite_core::decode_image(&std::fs::read(path).unwrap(), "").unwrap()
+    };
+    let (format, loaded) = read(&mut harness, "tag.webp");
+    let sprite = loaded.sprite;
+    assert_eq!((format, sprite.width(), sprite.frames().len()), (ImageFormat::WebP, 128, 3));
+    assert_eq!(sprite.color_at(0, 4 * 4, 5 * 4), app(&harness).document().sprite().color_at(1, 4, 5));
+    click(&mut harness, "Lossless");
+    type_into(&mut harness, Role::SpinButton, "Quality", "20");
+    // The name decides, as far as it can.
+    assert_eq!(read(&mut harness, "tag").0, ImageFormat::WebP);
+    assert_eq!(read(&mut harness, "tag.gif").0, ImageFormat::Gif);
 }
 
 #[test]

@@ -1,4 +1,4 @@
-//! The dialogs for exporting animated GIFs, sprite sheets and tilesets, and frames as
+//! The dialogs for exporting animations, sprite sheets and tilesets, and frames as
 //! images.
 
 mod choices;
@@ -12,8 +12,8 @@ use eframe::egui::{
     Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 use sprite_core::{
-    Color, Direction, GifOptions, Image, PixelShape, Sheet, SheetData, SheetLayout, SheetNames, SheetOptions,
-    SheetTrim, Sprite, encode_gif, encode_png, gif_frame,
+    AnimationOptions, Color, Direction, GifOptions, Image, ImageFormat, PixelShape, Sheet, SheetData, SheetLayout, SheetNames, SheetOptions,
+    SheetTrim, Sprite, WriteOptions, encode_gif, encode_png, gif_frame,
 };
 
 use super::{
@@ -25,10 +25,10 @@ use crate::{
 };
 
 pub(super) use repeat::{Export, LastExport, Replacing};
+use choices::Behind;
 use repeat::{Failure, NewFile};
 pub(super) use stills::{StillPreview, StillSettings};
 
-const GIF: &[&str] = &["gif"];
 const JSON: &str = "json";
 /// What tags are called unless told otherwise.
 const TAG_NAME: &str = "{tag}";
@@ -46,9 +46,10 @@ const MAX_SPACE: u32 = 256;
 /// Largest sheet that can be asked for.
 const MAX_SHEET: u32 = 16_384;
 
-/// How a sprite was exported as a GIF last time.
-#[derive(Clone, Default, PartialEq)]
+/// How a sprite was exported as an animation last time.
+#[derive(Clone, PartialEq)]
 pub(super) struct GifSettings {
+    format: ImageFormat,
     tag: Option<usize>,
     /// Instead of everything visible.
     layer: Option<usize>,
@@ -60,6 +61,31 @@ pub(super) struct GifSettings {
     /// Whether double-wide and double-high pixels stay that.
     shape: bool,
     options: GifOptions,
+    /// For the other formats.
+    write: WriteOptions,
+    behind: Behind,
+}
+
+impl Default for GifSettings {
+    fn default() -> Self {
+        Self {
+            format: ImageFormat::Gif,
+            tag: None,
+            layer: None,
+            direction: Direction::default(),
+            inner_tags: false,
+            fill: false,
+            shape: false,
+            options: GifOptions::default(),
+            write: WriteOptions::default(),
+            behind: Behind::default(),
+        }
+    }
+}
+
+/// Those that can have several frames.
+fn moving_formats() -> impl Iterator<Item = ImageFormat> {
+    ImageFormat::ALL.into_iter().filter(|format| *format == ImageFormat::Gif || format.can_export_animation())
 }
 
 /// The same for sprite sheets.
@@ -108,13 +134,21 @@ impl SheetPreview {
 
 impl GifSettings {
     fn background(&self, color: Color) -> Option<Color> {
-        Some(color).filter(|color| self.fill && color[3] != 0)
+        Some(color).filter(|color| self.format == ImageFormat::Gif && self.fill && color[3] != 0)
     }
 
     fn sprite(&self, sprite: &Sprite) -> Sprite {
         match self.layer {
             Some(layer) => sprite.layer_shown_alone(layer),
             None => sprite.clone(),
+        }
+    }
+
+    /// What a frame looks like in the file, before it gets enlarged.
+    fn look(&self, sprite: &Sprite, frame: usize, background: Option<Color>) -> Image {
+        match self.format {
+            ImageFormat::Gif => gif_frame(sprite, frame, background),
+            _ => sprite.flatten(frame),
         }
     }
 
@@ -177,12 +211,27 @@ impl App {
     pub(super) fn gif_dialog(&mut self, ui: &mut Ui, preview: &mut GifPreview) -> bool {
         let enter = enter_pressed(ui.ctx());
         let mut gif = self.project.gif.clone();
-        ui.heading("Export animated GIF");
+        ui.heading("Export animation");
         ui.add_space(4.0);
         self.gif_preview(ui, &gif, preview);
         ui.add_space(4.0);
 
+        let formats: Vec<ImageFormat> = moving_formats().collect();
+        let names: Vec<&str> = formats.iter().map(|format| format.name()).collect();
+        let chosen = formats.iter().position(|format| *format == gif.format).unwrap_or(0);
         let column = (ui.available_width() - DIALOG_GAP) / 2.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = DIALOG_GAP;
+            if let Some(chosen) = self.list_field(ui, column, "Format", &names, chosen) {
+                gif.format = formats[chosen];
+            }
+            let scale = egui::DragValue::new(&mut gif.options.scale)
+                .range(1..=MAX_SCALE)
+                .speed(0.05)
+                .suffix(" ×");
+            number_field(ui, column, "Enlarge", scale);
+        });
+        ui.add_space(4.0);
         let old_tag = gif.tag;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = DIALOG_GAP;
@@ -194,19 +243,11 @@ impl App {
             gif.direction = tag.map_or(Direction::Forward, |tag| tag.direction);
         }
         ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = DIALOG_GAP;
-            let names = Direction::ALL.map(Direction::name);
-            let chosen = Direction::ALL.iter().position(|d| *d == gif.direction).unwrap_or(0);
-            if let Some(chosen) = self.list_field(ui, column, "Direction", &names, chosen) {
-                gif.direction = Direction::ALL[chosen];
-            }
-            let scale = egui::DragValue::new(&mut gif.options.scale)
-                .range(1..=MAX_SCALE)
-                .speed(0.05)
-                .suffix(" ×");
-            number_field(ui, column, "Enlarge", scale);
-        });
+        let names = Direction::ALL.map(Direction::name);
+        let chosen = Direction::ALL.iter().position(|d| *d == gif.direction).unwrap_or(0);
+        if let Some(chosen) = self.list_field(ui, ui.available_width(), "Direction", &names, chosen) {
+            gif.direction = Direction::ALL[chosen];
+        }
         ui.add_space(4.0);
 
         check_box(ui, &mut gif.options.loops, "Loop forever");
@@ -215,22 +256,26 @@ impl App {
                 .on_hover_text("In their own direction, and as often as they say");
         }
         shape_box(ui, self.project.doc.sprite(), &mut gif.shape);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            check_box(ui, &mut gif.fill, "Right color as background")
-                .on_hover_text("GIFs cannot have partly transparent colors without one");
-            let (rect, _) = ui.allocate_exact_size(vec2(18.0, 28.0), Sense::hover());
-            let square = Rect::from_center_size(rect.center(), Vec2::splat(18.0));
-            checker(ui.painter(), square.shrink(1.0), 4.0);
-            ui.painter().rect_filled(square, 4.0, color32(self.secondary.color));
-        });
+        if gif.format == ImageFormat::Gif {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                check_box(ui, &mut gif.fill, "Right color as background")
+                    .on_hover_text("GIFs cannot have partly transparent colors without one");
+                let (rect, _) = ui.allocate_exact_size(vec2(18.0, 28.0), Sense::hover());
+                let square = Rect::from_center_size(rect.center(), Vec2::splat(18.0));
+                checker(ui.painter(), square.shrink(1.0), 4.0);
+                ui.painter().rect_filled(square, 4.0, color32(self.secondary.color));
+            });
+        }
+        self.format_fields(ui, gif.format, &mut gif.write, &mut gif.behind);
         ui.add_space(12.0);
 
         self.project.gif = gif;
         let (export, cancel) = dialog_buttons(ui, "Export…", enter);
         if export {
             let suffix = self.tag_suffix(self.project.gif.tag);
-            if let Some(path) = self.ask_where(&suffix, "GIF animation", GIF) {
+            let format = self.project.gif.format;
+            if let Some(path) = self.ask_where(&suffix, &format!("{} animation", format.name()), format.extensions()) {
                 self.write_gif(&path);
                 return true;
             }
@@ -260,7 +305,7 @@ impl App {
         let size = format!("{} × {} px", sprite.width() * scale * pixel.0, sprite.height() * scale * pixel.1);
         let (Some(shown), Some(order)) = (&preview.sprite, &preview.order) else {
             let room = picture_box(ui, 156.0, &size);
-            explain(ui, room, "The tags repeat too often for a GIF.");
+            explain(ui, room, "The tags repeat too often for an animation.");
             return;
         };
 
@@ -287,7 +332,7 @@ impl App {
         };
         let room = picture_box(ui, 156.0, &format!("{size}, {count}, {total:.1} s"));
         if preview.texture.as_ref().is_none_or(|(showing, _)| *showing != frame) {
-            let image = to_texture(&gif_frame(shown, frame, background));
+            let image = to_texture(&gif.look(shown, frame, background));
             match &mut preview.texture {
                 Some((showing, texture)) => {
                     *showing = frame;
@@ -304,19 +349,33 @@ impl App {
         }
     }
 
-    /// Writes a GIF the way the dialog was set last.
+    /// Writes an animation the way the dialog was set last. The extension decides
+    /// about the format, if it is that of an animation.
     pub fn write_gif(&mut self, path: &Path) {
-        let gif = self.project.gif.clone();
+        let mut gif = self.project.gif.clone();
+        let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or_default();
+        if let Some(format) = moving_formats().find(|format| ImageFormat::from_extension(extension) == Some(*format)) {
+            gif.format = format;
+        }
+        gif.write.background = gif.behind.color(self.secondary.color);
         let background = gif.background(self.secondary.color);
         self.export_to(Export::Gif(gif, background), path, &HashSet::new(), false);
     }
 
     fn gif_file(&self, gif: &GifSettings, background: Option<Color>) -> Result<Vec<u8>, String> {
         let sprite = gif.sprite(self.project.doc.sprite());
-        let options = GifOptions { background, shape: shape_of(&sprite, gif.shape), ..gif.options };
+        let shape = shape_of(&sprite, gif.shape);
         match gif.order(&sprite) {
-            Some(order) => encode_gif(&sprite, &order, &options).map_err(|e| e.to_string()),
-            None => Err("The tags repeat too often for a GIF.".into()),
+            Some(order) if gif.format == ImageFormat::Gif => {
+                let options = GifOptions { background, shape, ..gif.options };
+                encode_gif(&sprite, &order, &options).map_err(|e| e.to_string())
+            }
+            Some(order) => {
+                let GifOptions { loops, scale, .. } = gif.options;
+                let options = AnimationOptions { loops, scale, shape, write: gif.write };
+                gif.format.export_animation(&sprite, &order, &options).map_err(|e| e.to_string())
+            }
+            None => Err("The tags repeat too often for an animation.".into()),
         }
     }
 

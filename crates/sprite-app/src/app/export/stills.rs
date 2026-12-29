@@ -371,7 +371,7 @@ fn palette_note(ui: &mut Ui, preview: &StillPreview, format: ImageFormat) {
     if preview.loses_palette {
         ui.add_space(4.0);
         let why = match format {
-            ImageFormat::Qoi | ImageFormat::Jpeg => &format!("{} files have no palette.", format.name()),
+            ImageFormat::Qoi | ImageFormat::Jpeg | ImageFormat::WebP => &format!("{} files have no palette.", format.name()),
             ImageFormat::Bmp => "BMP files with a palette can't be transparent.",
             _ => "Some colors are not in the palette.",
         };

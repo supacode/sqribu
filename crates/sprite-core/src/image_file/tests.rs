@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Color, Document, GifOptions, encode_gif};
+use crate::{Color, Document, GifOptions, PixelShape, encode_gif};
 
 const RED: Color = [255, 0, 0, 255];
 const BLUE: Color = [0, 0, 255, 255];
@@ -367,6 +367,58 @@ fn exported_gifs_come_back() {
     let count = indexed.sprite().palette().len();
     assert_eq!(&again.palette()[..count], indexed.sprite().palette());
     assert_eq!(again.color_mode(), indexed.sprite().color_mode());
+}
+
+#[test]
+fn exported_webp_comes_back() {
+    let doc = animation();
+    let sprite = doc.sprite();
+    let write = |order: &[usize], options: AnimationOptions| ImageFormat::WebP.export_animation(sprite, order, &options).unwrap();
+    let bytes = write(&[0, 1, 2, 2, 3], AnimationOptions::default());
+    let again = open(&bytes);
+    assert_eq!(durations(&again), [50, 100, 150, 150, 200]);
+    for (place, frame) in [0, 1, 2, 2, 3].into_iter().enumerate() {
+        assert_eq!(again.flatten(place), sprite.flatten(frame), "frame {frame}");
+    }
+    // How often it plays is after the color of the background.
+    let plays = |bytes: &[u8]| {
+        let start = bytes.windows(4).position(|name| name == b"ANIM").unwrap();
+        bytes[start + 12]
+    };
+    assert_eq!(plays(&bytes), 0);
+    let options = AnimationOptions { loops: false, scale: 3, shape: PixelShape::High, ..Default::default() };
+    let bytes = write(&[3, 0], options);
+    assert_eq!(plays(&bytes), 1);
+    let again = open(&bytes);
+    assert_eq!((again.width(), again.height()), (18, 24));
+    for (place, frame) in [3, 0].into_iter().enumerate() {
+        assert_eq!(again.flatten(place), crate::scaling::nearest(&sprite.flatten(frame), 18, 24));
+    }
+
+    let huge = AnimationOptions { scale: u32::MAX, ..Default::default() };
+    assert!(ImageFormat::WebP.export_animation(sprite, &[0], &huge).is_err());
+    assert!(ImageFormat::WebP.export_animation(sprite, &[], &options).is_err());
+    assert!(ImageFormat::Png.export_animation(sprite, &[0], &options).is_err());
+}
+
+#[test]
+fn lossy_webp_keeps_the_transparency() {
+    let sprite = artwork().sprite().clone();
+    let write = |quality: u8, lossless: bool| {
+        let options = WriteOptions { quality, lossless, ..WriteOptions::default() };
+        let still = ImageFormat::WebP.export(&sprite, &options).unwrap();
+        let options = AnimationOptions { write: options, ..AnimationOptions::default() };
+        let moving = ImageFormat::WebP.export_animation(&sprite, &[0, 0], &options).unwrap();
+        assert_eq!(open(&moving).flatten(1), open(&still).flatten(0));
+        open(&still).flatten(0)
+    };
+    let exact = sprite.flatten(0);
+    assert_eq!(write(1, true), exact);
+    for quality in [0, 80, 200] {
+        let image = write(quality, false);
+        assert_ne!(image, exact);
+        assert!(std::iter::zip(image.pixels(), exact.pixels()).all(|(a, b)| a[3] == b[3]));
+    }
 }
 
 #[test]
