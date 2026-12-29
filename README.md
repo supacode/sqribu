@@ -25,6 +25,7 @@ pixels then, and QOI has no palette, so saving asks for another file in those ca
 
 Files using features Sprite does not have yet (grayscale color, external
 tilesets, animation in PNG files, and so on) open as a copy, which protects the original.
+Artwork very far outside of the canvas is kept, as long as that does not take too much memory.
 
 Images with numbers in their names, such as `walk_01.png` and `walk_02.png`, can be opened as
 one animation. When you open one of them, Sprite asks, and you can also open just that one.
