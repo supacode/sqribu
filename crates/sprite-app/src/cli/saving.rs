@@ -2,6 +2,7 @@
 
 use std::{
     collections::HashSet,
+    ops::Range,
     path::{Path, PathBuf},
     rc::Rc,
 };
@@ -10,7 +11,8 @@ use sprite_core::{Bounds, CanvasError, Document, Sprite};
 
 use super::{
     Failure,
-    job::{Done, Job, failure, real},
+    choosing::Chosen,
+    job::{Done, Job, Settings, failure, real},
     naming::{self, About},
     options::Flag,
     values::numbers,
@@ -31,8 +33,18 @@ struct Parts<'a> {
     /// Position of the open file.
     open: usize,
     pattern: &'a str,
+    /// The name as it was given, which can ask for splitting.
+    name: &'a str,
     /// What the marks for files are about.
     file: &'a Path,
+}
+
+/// What usual names have for images of an animation, if there are several.
+const FRAME: &str = " {frame}";
+
+/// Each one, or everything together, also if there is none.
+fn each(split: bool, all: Range<usize>) -> Vec<Option<usize>> {
+    if split && !all.is_empty() { all.map(Some).collect() } else { vec![None] }
 }
 
 /// Reads the value of `--crop`.
@@ -59,13 +71,16 @@ impl Job<'_> {
         if naming::is_pattern(name) {
             for open in 0..=last {
                 let file = self.opened[open].path.clone();
-                self.parts(&Parts { open, pattern: name, file: &file }, &mut outputs)?;
+                self.parts(&Parts { open, pattern: name, name, file: &file }, &mut outputs)?;
             }
         } else {
-            let pattern = self.settings.pattern.clone().unwrap_or_else(|| name.to_owned());
-            self.parts(&Parts { open: last, pattern: &pattern, file: Path::new(name) }, &mut outputs)?;
+            let pattern = self.settings.pattern.clone().unwrap_or_else(|| self.usual_name(name));
+            self.parts(&Parts { open: last, pattern: &pattern, name, file: Path::new(name) }, &mut outputs)?;
         }
-        self.used_settings(|flag| !matches!(flag, Flag::DitheringAlgorithm | Flag::DitheringMatrix));
+        self.used_settings(|flag| !matches!(
+            flag,
+            Flag::DitheringAlgorithm | Flag::DitheringMatrix | Flag::SplitGrid | Flag::ExportTileset | Flag::OneFrame | Flag::AllLayers
+        ));
 
         // Everything is checked before anything is written.
         let mut taken = HashSet::new();
@@ -90,16 +105,66 @@ impl Job<'_> {
         Ok(())
     }
 
+    /// The name with marks for what is split.
+    fn usual_name(&self, name: &str) -> String {
+        let Settings { split_layers, split_tags, split_slices, .. } = self.settings;
+        let has_tags = self.opened.last().is_some_and(|open| !open.doc.sprite().tags().is_empty());
+        let has_slices = self.opened.last().is_some_and(|open| !open.doc.sprite().slices().is_empty());
+        let marks = [
+            (split_layers, " ({layer})"),
+            (split_tags && has_tags, " #{tag}"),
+            (split_slices && has_slices, " [{slice}]"),
+        ];
+        let marks: String = marks.iter().filter(|(on, _)| *on).map(|(_, mark)| *mark).collect();
+        // Numbers at the end only go on if the name stays as it is.
+        let frame = if marks.is_empty() { "" } else { FRAME };
+        naming::with_suffix(name, &(marks + frame))
+    }
+
     fn parts(&mut self, parts: &Parts, outputs: &mut Vec<Output>) -> Done {
         let open = &self.opened[parts.open];
-        let mut sprite = open.doc.sprite().clone();
-        if let Some(bounds) = self.settings.crop {
+        let asks = |mark: &str| parts.name.contains(mark);
+        let settings = &self.settings;
+        let Chosen { mut sprite, one_layer: _, tag } = settings.choose(open.doc.sprite()).map_err(|e| open.failed(&e))?;
+        if let Some(bounds) = settings.crop {
             sprite = cut(&sprite, bounds).map_err(|e| open.failed(&e))?;
         }
-        sprite = self.trimmed(sprite).map_err(|e| open.failed(&e))?;
-        let sprite = Rc::new(sprite);
-        let frames: Vec<usize> = (0..sprite.frames().len()).collect();
-        self.images(parts, &sprite, &frames, About::default(), outputs)
+
+        // Of each kind there is at least one, which can be everything.
+        let slices = match &settings.slice {
+            Some(name) => {
+                let slice = sprite.slices().iter().position(|slice| slice.name == *name);
+                vec![Some(slice.ok_or_else(|| open.failed(&format!("There is no slice “{name}”.")))?)]
+            }
+            None => each(settings.split_slices || asks("{slice}"), 0..sprite.slices().len()),
+        };
+        let tags = match tag {
+            Some(tag) => vec![Some(tag)],
+            None => each(settings.split_tags || asks("{tag}"), 0..sprite.tags().len()),
+        };
+        let layers = if settings.split_layers || asks("{layer}") || asks("{group}") {
+            let wanted = |layer: &usize| {
+                let is_group = sprite.layers()[*layer].is_group();
+                let by_name = if asks("{layer}") { !is_group } else { !asks("{group}") || is_group };
+                sprite.is_visible(*layer) && !sprite.layers()[*layer].is_reference() && by_name
+            };
+            (0..sprite.layers().len()).filter(wanted).map(Some).collect()
+        } else {
+            vec![None]
+        };
+        for layer in layers {
+            let single = layer.map_or_else(|| sprite.clone(), |layer| sprite.only_layer(layer));
+            let single = Rc::new(self.trimmed(single).map_err(|e| open.failed(&e))?);
+            for slice in &slices {
+                for tag in &tags {
+                    let only_tag = self.settings.tag.is_some();
+                    let frames = self.settings.frames(&single, *tag, only_tag).map_err(|e| open.failed(&e))?;
+                    let about = About { layer, tag: *tag, slice: *slice, frame: None };
+                    self.images(parts, &single, &frames, about, outputs)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Without empty borders, if there should be none.
@@ -116,30 +181,60 @@ impl Job<'_> {
         }
     }
 
-    /// The file for some frames, or one for each of them.
+    /// The file for some frames, or one for each of them. There may be none, such
+    /// as when a tag is outside of the range.
     fn images(&self, parts: &Parts, sprite: &Rc<Sprite>, frames: &[usize], about: About, outputs: &mut Vec<Output>) -> Done {
+        let open = &self.opened[parts.open];
+        // Slices can begin later than the sprite.
+        let place = |frame: usize| about.slice.and_then(|slice| sprite.slices()[slice].visible_key(frame)).map(|key| key.bounds);
+        let frames: Vec<usize> =
+            frames.iter().copied().filter(|frame| about.slice.is_none() || place(*frame).is_some()).collect();
+        if frames.is_empty() {
+            return Ok(());
+        }
         let name = |pattern: &str, frame| {
             PathBuf::from(naming::fill(pattern, parts.file, sprite, About { frame, ..about }))
         };
         // Without a frame, there may be no name left before the extension.
-        let first = name(parts.pattern, frames.first().map(|frame| (*frame, 0)));
+        let first = name(&parts.pattern.replace(FRAME, ""), Some((frames[0], 0)));
         let target = Target::of(&first).map_err(|e| failure(format!("Could not save {}: {e}", first.display())))?;
-        let is_empty = |frame: &usize| self.settings.ignore_empty && sprite.flatten(*frame).painted_region().is_none();
+        let is_empty = |sprite: &Sprite, frame: usize| {
+            self.settings.ignore_empty && sprite.flatten(frame).painted_region().is_none()
+        };
         if !target.is_still() {
-            let frames: Vec<usize> = frames.iter().copied().filter(|frame| !is_empty(frame)).collect();
+            let (sprite, mut frames) = match about.slice {
+                Some(slice) => {
+                    let along = sprite.along_slice(slice, &frames).map_err(|e| open.failed(&e))?;
+                    (Rc::new(along), (0..frames.len()).collect())
+                }
+                None => (Rc::clone(sprite), frames),
+            };
+            frames.retain(|frame| !is_empty(&sprite, *frame));
             if !frames.is_empty() {
-                outputs.push(Output { path: name(parts.pattern, None), target, sprite: Rc::clone(sprite), frames });
+                let path = name(&parts.pattern.replace(FRAME, ""), None);
+                outputs.push(Output { path, target, sprite, frames });
             }
             return Ok(());
         }
-        let pattern = if frames.len() > 1 && !naming::has_frame(parts.pattern) {
-            naming::with_frame(parts.pattern)
-        } else {
+        let pattern = if frames.len() == 1 {
+            parts.pattern.replace(FRAME, "")
+        } else if naming::has_frame(parts.pattern) {
             parts.pattern.to_owned()
+        } else {
+            naming::with_frame(parts.pattern)
         };
-        for (number, frame) in frames.iter().enumerate().filter(|(_, frame)| !is_empty(frame)) {
-            let path = name(&pattern, Some((*frame, number)));
-            outputs.push(Output { path, target, sprite: Rc::clone(sprite), frames: vec![*frame] });
+        for (number, frame) in frames.into_iter().enumerate() {
+            let path = name(&pattern, Some((frame, number)));
+            let (sprite, frame) = match place(frame) {
+                Some(bounds) => {
+                    let part = cut(&sprite.with_frames(&[frame]), bounds).map_err(|e| open.failed(&e))?;
+                    (Rc::new(part), 0)
+                }
+                None => (Rc::clone(sprite), frame),
+            };
+            if !is_empty(&sprite, frame) {
+                outputs.push(Output { path, target, sprite, frames: vec![frame] });
+            }
         }
         Ok(())
     }
@@ -164,7 +259,7 @@ impl Job<'_> {
 #[cfg(test)]
 mod tests {
     use crate::cli::testing::{BLUE, Folder, RED, walk};
-    use sprite_core::Document;
+    use sprite_core::{Bounds, Direction, Document, SliceKey, Tag};
 
     #[test]
     fn images_are_numbered() {
@@ -252,6 +347,90 @@ mod tests {
         for value in ["1,2,3", "1,2,0,4", "a,b,c,d"] {
             let (next, _, err) = folder.run(&format!("-b @walk.aseprite --crop {value}"));
             assert!(next == crate::cli::Next::Exit(2) && err.contains("--crop needs"), "{err}");
+        }
+    }
+
+    /// [`walk`] with two tags, two layers in a group, and a slice that moves.
+    fn parts() -> Document {
+        let mut doc = walk();
+        doc.rename_layer(0, "legs");
+        doc.add_layer();
+        doc.rename_layer(1, "hat");
+        doc.stamp(4, 4, 1, BLUE);
+        doc.commit();
+        doc.group_layers(&[0, 1]);
+        doc.rename_layer(2, "hero");
+        for (name, from, to) in [("a", 0, 1), ("b", 2, 2)] {
+            doc.add_tag(Tag { name: name.into(), from, to, ..doc.suggest_tag() });
+        }
+        doc.select_frame(0);
+        let slice = doc.add_slice(Bounds { x: 0, y: 1, width: 1, height: 1 });
+        doc.rename_slice(slice, "foot");
+        doc.select_frame(2);
+        doc.add_slice_key(slice);
+        let key = *doc.sprite().slices()[slice].key(2).unwrap();
+        doc.set_slice_key(slice, SliceKey { bounds: Bounds { x: 2, y: 1, width: 2, height: 2 }, ..key });
+        doc
+    }
+
+    #[test]
+    fn splitting() {
+        let folder = Folder::new("splitting");
+        folder.add("x.aseprite", &parts());
+        for (options, files) in [
+            ("--save-as @out/{tag}.png", "a1.png a2.png b.png"),
+            ("--split-tags --filename-format @out/{tag}.png --save-as @test.png", "a1.png a2.png b.png"),
+            ("--split-tags --save-as @out/t.gif", "t #a.gif|t #b.gif"),
+            ("--split-tags --save-as @out/t.png", "t #a 0.png|t #a 1.png|t #b.png"),
+            ("--save-as @out/{layer}.gif", "hat.gif legs.gif"),
+            ("--save-as @out/{group}.gif", "hero.gif"),
+            ("--save-as @out/{group}-{layer}.gif", "hero-hat.gif hero-legs.gif"),
+            ("--split-layers --ignore-layer hat --frame-range 0,0 --save-as @out/l.png", "l (hero).png|l (legs).png"),
+            ("--split-slices --save-as @out/s.gif", "s [foot].gif"),
+            ("--save-as @out/{slice}.png", "foot1.png foot2.png foot3.png"),
+        ] {
+            folder.batch(&format!("@x.aseprite {options}"));
+            let expected: Vec<&str> = files.split(if files.contains('|') || files.contains(" [") { '|' } else { ' ' }).collect();
+            assert_eq!(folder.files("out"), expected, "{options}");
+            std::fs::remove_dir_all(folder.path("out")).unwrap();
+        }
+    }
+
+    #[test]
+    fn choosing() {
+        let folder = Folder::new("choosing");
+        folder.add("x.aseprite", &parts());
+        folder.batch("@x.aseprite --layer legs --frame-tag b --save-as @a.aseprite");
+        let saved = folder.read("a.aseprite");
+        assert_eq!((saved.frames().len(), saved.tags().len(), saved.flatten(0).get(4, 4).unwrap()[3]), (1, 1, 0));
+        folder.batch("@x.aseprite --tag a --frame-range 1,1 --save-as @b.png --slice foot --save-as @c.png");
+        assert_eq!((folder.size("b.png"), folder.size("c.png")), ((8, 8), (1, 1)));
+        // An animation is as large as the slice ever gets, and goes along.
+        folder.batch("@x.aseprite --slice foot --save-as @d.aseprite --save-as @e1.png");
+        let moving = folder.read("d.aseprite");
+        assert_eq!((moving.width(), moving.height()), (2, 2));
+        assert_eq!([0, 2].map(|frame| moving.flatten(frame).get(0, 0)), [Some(RED); 2]);
+        assert_eq!((folder.size("e1.png"), folder.size("e3.png")), ((1, 1), (2, 2)));
+
+        let mut doc = parts();
+        doc.remove_tag(1);
+        doc.remove_tag(0);
+        let tag = Tag { name: "back".into(), from: 0, to: 2, direction: Direction::PingPong, ..doc.suggest_tag() };
+        doc.add_tag(tag);
+        doc.set_layers_visible(&[1], false);
+        folder.add("y.aseprite", &doc);
+        folder.batch("--all-layers @y.aseprite --play-subtags --save-as @f.aseprite");
+        let played = folder.read("f.aseprite");
+        assert_eq!((played.frames().len(), played.flatten(2).get(4, 4)), (5, Some(BLUE)));
+
+        for (options, error) in [
+            ("--layer nose", "@x.aseprite: There is no layer “nose”."),
+            ("--tag c", "@x.aseprite: There is no tag “c”."),
+            ("--slice c", "@x.aseprite: There is no slice “c”."),
+            ("--frame-range 7,9", "@x.aseprite: It has none of the frames"),
+        ] {
+            let found = folder.fails(&format!("@x.aseprite {options} --save-as @no.png"));
+            assert!(found.contains(error), "{found}");
         }
     }
 

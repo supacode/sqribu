@@ -5,8 +5,8 @@ use std::path::Path;
 use sprite_core::{Sprite, fill_in};
 
 /// Marks that make a file name a pattern for all open files.
-const FOR_ALL: [&str; 9] = [
-    "{fullname}", "{path}", "{name}", "{title}", "{extension}", "{tag}", "{outertag}", "{frame}", "{tagframe}",
+const FOR_ALL: [&str; 12] = [
+    "{fullname}", "{path}", "{name}", "{title}", "{extension}", "{layer}", "{group}", "{slice}", "{tag}", "{outertag}", "{frame}", "{tagframe}",
 ];
 
 pub(super) fn is_pattern(name: &str) -> bool {
@@ -27,6 +27,12 @@ fn split(pattern: &str) -> (&str, &str) {
     }
 }
 
+/// Adds something at the end of the name, before the extension.
+pub(super) fn with_suffix(name: &str, suffix: &str) -> String {
+    let (stem, extension) = split(name);
+    format!("{stem}{suffix}{extension}")
+}
+
 /// Numbers the frames. They go on from a number that is at the end already.
 pub(super) fn with_frame(name: &str) -> String {
     let (stem, extension) = split(name);
@@ -39,6 +45,8 @@ pub(super) fn with_frame(name: &str) -> String {
 /// What an image is of.
 #[derive(Clone, Copy, Default)]
 pub(super) struct About {
+    pub(super) layer: Option<usize>,
+    pub(super) slice: Option<usize>,
     pub(super) tag: Option<usize>,
     /// Which one it is in the sprite, and its number among those written. `None`
     /// for animations.
@@ -65,6 +73,15 @@ pub(super) fn fill(pattern: &str, file: &Path, sprite: &Sprite, about: About) ->
             "extension" => text(file.extension()),
             "tag" | "innertag" => safe(inner.map(|tag| tag.name.as_str())),
             "outertag" => safe(outer.map(|tag| tag.name.as_str())),
+            "layer" => safe(about.layer.map(|layer| sprite.layers()[layer].name.as_str())),
+            "group" => {
+                // A group stands for itself.
+                let group = about.layer.and_then(|layer| {
+                    if sprite.layers()[layer].is_group() { Some(layer) } else { sprite.parents(layer).next() }
+                });
+                safe(group.map(|group| sprite.layers()[group].name.as_str()))
+            }
+            "slice" => safe(about.slice.map(|slice| sprite.slices()[slice].name.as_str())),
             "duration" => about.frame.map_or(String::new(), |(frame, _)| sprite.frames()[frame].duration_ms.to_string()),
             _ => {
                 let (digits, in_tag) = match mark.strip_prefix("tagframe") {

@@ -3,6 +3,12 @@
 use crate::{Bounds, Region, SliceKey, Sprite, Tag};
 
 impl Sprite {
+    /// For taking a sprite apart. Documents have
+    /// [`crate::Document::set_layers_visible`].
+    pub fn show_layer(&mut self, layer: usize, visible: bool) {
+        self.layers[layer].visible = visible;
+    }
+
     /// The smallest bounds around all that can be seen, over all frames.
     pub fn shown_content(&self) -> Option<Bounds> {
         let frames = (0..self.frames.len()).filter_map(|frame| self.flatten(frame).painted_region());

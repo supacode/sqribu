@@ -545,12 +545,24 @@ sprite --help                      # all options
   such as `{title}` or `{frame}` is a pattern for all open files, and other names are for the
   last one. Folders are made as needed. Images with numbers are opened as one animation,
   unless `--oneframe` comes before them.
+- **Choosing**: `--layer`, `--ignore-layer`, `--tag`, `--frame-range` and `--slice` take only a
+  part. Layers in groups have paths such as `arm/hand`, and `arm/*` is all in a group.
+  Hidden layers are left out unless they are named, or `--all-layers` comes before the file.
+  `--split-layers`, `--split-tags` and `--split-slices` save each one in a file of its own, and
+  so do `{layer}`, `{group}`, `{tag}` and `{slice}` in the name. `--play-subtags` saves frames
+  as often and in the order that they play.
+
+  ```sh
+  sprite -b hero.aseprite --ignore-layer sketch --save-as "{title}-{tag}.gif"
+  ```
+
 - **Sprite sheets**: `--sheet` puts the frames of all files in one image, and `--data` says
   in a JSON file where each one is. Both give the same as the export dialog, and have the
   same options: `--sheet-type`, `--trim`, `--extrude`, `--merge-duplicates` and so on. Without
   `--data`, the data is printed. It lists tags, layers and slices with `--list-tags`,
-  `--list-layers` and `--list-slices`. With `--split-layers`, `--split-tags` or
-  `--export-tileset` before a file, each layer or tag is on its own, or its tiles are taken.
+  `--list-layers` and `--list-slices`. What to take of a file has to come before it here:
+  the options above, except for those about slices, and also `--split-grid` for each cell of
+  the grid and `--export-tileset` for the tiles of tilemaps.
 
   ```sh
   sprite -b --list-tags hero.aseprite foe.aseprite --trim --sheet-pack --sheet all.png --data all.json

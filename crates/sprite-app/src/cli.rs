@@ -2,6 +2,7 @@
 //! showing one, which is left to `main`.
 
 mod changing;
+mod choosing;
 mod job;
 mod naming;
 mod options;
