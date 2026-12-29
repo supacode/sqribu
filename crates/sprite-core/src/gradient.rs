@@ -83,18 +83,30 @@ fn bayer(size: u32, x: u32, y: u32) -> u32 {
 }
 
 /// Whether a dithered gradient has the second colour at a position.
-fn is_second(size: u32, progress: f64, (x, y): (i32, i32)) -> bool {
+pub(crate) fn is_second(size: u32, progress: f64, (x, y): (i32, i32)) -> bool {
     let wrap = |at: i32| at.rem_euclid(size as i32) as u32;
     let threshold = f64::from(bayer(size, wrap(x), wrap(y)) + 1);
     progress * f64::from(size * size + 1) >= threshold
 }
 
-fn mix([a, b]: [Color; 2], progress: f64) -> Color {
+pub(crate) fn mix([a, b]: [Color; 2], progress: f64) -> Color {
     let channel = |i| {
         let (a, b) = (f64::from(a[i]), f64::from(b[i]));
         (a + (b - a) * progress).round() as u8
     };
     [channel(0), channel(1), channel(2), channel(3)]
+}
+
+/// Something transparent has no colour that could shine through, so it takes
+/// that of the other end.
+pub(crate) fn meet(mut colors: [Color; 2]) -> [Color; 2] {
+    for (one, other) in [(0, 1), (1, 0)] {
+        if colors[one][3] == 0 {
+            let [r, g, b, _] = colors[other];
+            colors[one] = [r, g, b, 0];
+        }
+    }
+    colors
 }
 
 impl Document {
@@ -125,14 +137,7 @@ impl Document {
         if from == to {
             return;
         }
-        let mut colors = gradient.pixels.map(|pixel| self.sprite().resolve(pixel));
-        // Something transparent has no colour that could shine through.
-        for (one, other) in [(0, 1), (1, 0)] {
-            if colors[one][3] == 0 {
-                let [r, g, b, _] = colors[other];
-                colors[one] = [r, g, b, 0];
-            }
-        }
+        let colors = meet(gradient.pixels.map(|pixel| self.sprite().resolve(pixel)));
         let mut known: HashMap<Color, Pixel> = HashMap::new();
         for (cells, images) in &area.parts {
             for at in cells.pixels() {
