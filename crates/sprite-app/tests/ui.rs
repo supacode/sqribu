@@ -3060,6 +3060,59 @@ fn drawing_on_repetitions() {
 }
 
 #[test]
+fn choosing_what_the_eyedropper_takes() {
+    let mut harness = harness();
+    let [r, g, b, _] = app(&harness).primary();
+    // Something half transparent to pick from.
+    // The layer has an opacity as well, on the right.
+    let strips = harness.query_all_by_label("Opacity").map(|node| node.rect().center());
+    let strip = strips.min_by(|a, b| a.x.total_cmp(&b.x)).unwrap();
+    button(&mut harness, strip, true);
+    button(&mut harness, strip, false);
+    let faint = app(&harness).primary();
+    assert!((1..255).contains(&faint[3]));
+    stroke(&mut harness, (4, 4), (4, 4));
+    press(&mut harness, Modifiers::NONE, Key::X);
+    let other = app(&harness).primary();
+    assert_eq!(other[3], 255);
+
+    let set = |harness: &mut Harness<'_, Option<App>>, what: &str| {
+        press(harness, Modifiers::NONE, Key::I);
+        choose(harness, "Pick");
+        harness.get_by_role_and_label(Role::CheckBox, what).click();
+        harness.run();
+    };
+    set(&mut harness, "Opacity");
+    stroke(&mut harness, (4, 4), (4, 4));
+    assert_eq!(app(&harness).primary(), [other[0], other[1], other[2], faint[3]]);
+    set(&mut harness, "Color and opacity");
+    stroke(&mut harness, (4, 4), (4, 4));
+    assert_eq!(app(&harness).primary(), faint);
+    set(&mut harness, "Closest in palette");
+    stroke(&mut harness, (4, 4), (4, 4));
+    assert!(palette(&harness).contains(&app(&harness).primary()));
+
+    // Where there is nothing, the color stays.
+    set(&mut harness, "Color");
+    let before = app(&harness).primary();
+    stroke(&mut harness, (20, 20), (20, 20));
+    assert_eq!(app(&harness).primary(), before);
+
+    // It goes for picking with other tools, too.
+    set(&mut harness, "Gray");
+    press(&mut harness, Modifiers::NONE, Key::B);
+    harness.event(Event::ModifiersChanged(Modifiers::ALT));
+    stroke(&mut harness, (4, 4), (4, 4));
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    let gray = r.max(g).max(b).midpoint(r.min(g).min(b));
+    let picked = app(&harness).primary();
+    assert!(picked[0] == picked[1] && picked[1] == picked[2]);
+    // Colors that are not opaque may be stored a little less exactly.
+    assert!(picked[0].abs_diff(gray) <= 1);
+    assert_eq!(picked[3], before[3]);
+}
+
+#[test]
 fn round_brushes_and_fill_settings() {
     let mut harness = harness();
     let painted = |harness: &Harness<'_, Option<App>>| {
@@ -3821,6 +3874,10 @@ fn screenshots() {
     }
     click(&mut harness, "What to fill");
     save(&mut harness, "gradient-fill.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press(&mut harness, Modifiers::NONE, Key::I);
+    choose(&mut harness, "Pick");
+    save(&mut harness, "eyedropper.png");
     press(&mut harness, Modifiers::NONE, Key::Escape);
     menu_check(&mut harness, "Repeat Left and Right");
     click(&mut harness, "Tiled mode");

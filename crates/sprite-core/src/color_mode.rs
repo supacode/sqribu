@@ -72,6 +72,19 @@ impl Sprite {
             .map_or(TRANSPARENT, |i| index_pixel(i as u8))
     }
 
+    /// The palette entry that looks most like `color`, leaving out transparent ones.
+    /// `index` settles which one when several look the same.
+    pub(crate) fn closest_entry(&self, color: Color, index: Option<usize>) -> Option<usize> {
+        let palette = self.palette();
+        let usable = |i: &usize| palette[*i][3] != 0 && !self.is_transparent_index(*i);
+        index
+            .filter(|i| palette.get(*i) == Some(&color) && usable(i))
+            .or_else(|| {
+                let entries = (0..palette.len()).filter(usable);
+                entries.min_by_key(|i| distance(palette[*i], color))
+            })
+    }
+
     /// Images holding colours, which leaves out tilemaps.
     pub(crate) fn pictures(&self) -> impl Iterator<Item = &Arc<Image>> {
         let layers = self.layers.iter().filter(|l| l.kind == LayerKind::Image);

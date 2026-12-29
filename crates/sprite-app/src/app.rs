@@ -7,6 +7,7 @@ mod dock;
 mod dynamics;
 mod effects;
 mod export;
+mod eyedropper;
 mod files;
 mod freehand;
 mod gradient;
@@ -49,7 +50,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{
-    Bounds, Brush, Channels, Clip, Color, Combine, Dab, Document, Effect, FillOptions, Image, MAX_BRUSH, MAX_INDEXED, MAX_SIZE, Paint, Pixel, Reshape, Selection, Shape, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
+    Bounds, Brush, Channels, Clip, Color, Combine, Dab, Document, Effect, FillOptions, Image, MAX_BRUSH, MAX_INDEXED, MAX_SIZE, Paint, Picking, Pixel, Reshape, Selection, Shape, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
     decode_aseprite, decode_png, encode_aseprite, encode_png, is_aseprite,
 };
 
@@ -453,6 +454,8 @@ pub struct App {
     /// What the paint bucket fills.
     fill: FillOptions,
     gradient: GradientOptions,
+    /// What the eyedropper takes, also with Alt and from the menu.
+    picking: Picking,
     /// What was copied or pasted last.
     clip: Option<Clip>,
     primary: Ink,
@@ -532,6 +535,7 @@ impl App {
             connected: true,
             fill: FillOptions::default(),
             gradient: GradientOptions::default(),
+            picking: Picking::default(),
             clip: None,
             primary: Ink::from_palette(10),
             secondary: Ink::from_palette(6),
@@ -923,8 +927,7 @@ impl App {
             ) => return self.selection_options(ui),
             (Tool::Fill, _) => return self.fill_options(ui),
             (Tool::Gradient, _) => return self.gradient_options(ui),
-            (Tool::Eyedropper, false) => "Picks a color. With other tools, hold Alt",
-            (Tool::Eyedropper, true) => "Picks a tile. With other tools, hold Alt",
+            (Tool::Eyedropper, _) => return self.eyedropper_options(ui),
             (Tool::Move, _) => return self.move_options(ui),
             (Tool::Slice, _) => "Drag to make a slice, or to move and resize one",
         };
@@ -1760,6 +1763,9 @@ impl App {
         if let Some(color) = sprite.color_at(frame, x, y) {
             let index = sprite.index_at(layer, frame, x, y);
             let index = index.filter(|i| sprite.palette().get(*i) == Some(&color));
+            let current = if secondary { self.secondary } else { self.primary };
+            let current = (current.color, current.index);
+            let (color, index) = sprite.picked(self.picking, (color, index), current);
             self.editing_secondary = secondary;
             *self.edited_ink() = Ink { color, index };
         }
