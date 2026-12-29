@@ -94,6 +94,11 @@ impl App {
 
     fn canvas_settings(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.y = 4.0;
+        let display = &mut self.display;
+        switch_row(ui, &mut display.scroll_bars, "Scroll bars")
+            .on_hover_text("Only while the sprite is larger than what can be seen of it");
+        switch_row(ui, &mut display.edge_scroll, "Scroll at the edges")
+            .on_hover_text("While something is drawn, selected or moved past an edge of the canvas");
         self.brush_preview_row(ui);
         self.cursor_rows(ui);
     }

@@ -233,6 +233,9 @@ often they are made, and turns them off.
 - **Zooming out** mixes the pixels that no longer fit on the screen, so that thin lines get
   fainter instead of vanishing. To leave some of them out instead, turn off View → Show on
   Canvas → Smooth When Zoomed Out.
+- **Scrolling**: when the sprite is larger than what can be seen of it, there are scroll bars
+  at the edges of the canvas. Draw, select or move something past an edge and the view
+  comes along. File → Settings → Canvas turns either of them off.
 - **Zoom and hand** are tools as well (Z and H). Click with the first one to zoom in, with Alt
   or the right button to zoom out, or drag to the sides to go through the levels around
   that place. Drag with the hand to move the view; Space does that with any tool.
