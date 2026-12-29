@@ -130,6 +130,8 @@ pub(crate) enum Merge {
     Opacity(usize),
     CelOpacity(CelRange),
     Duration(usize),
+    /// Of several frames.
+    Durations,
     LayerOrder,
     FrameOrder,
     PaletteColor(usize),
