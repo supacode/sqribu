@@ -6123,6 +6123,20 @@ fn copying_merged_and_pasting_as_something_new() {
     assert_eq!((app(&harness).document().active_layer(), app(&harness).tool()), (1, Tool::Marquee));
     press(&mut harness, Modifiers::COMMAND, Key::Z);
     assert_eq!(layer_names(&harness), ["Layer 1"]);
+
+    // References go below, also when nothing can be drawn.
+    press(&mut harness, Modifiers::SHIFT, Key::L);
+    harness.get_by_role_and_label(Role::Button, "Edit").click();
+    harness.run();
+    entry(&mut harness, "Paste Special");
+    entry(&mut harness, "Paste as Reference Layer");
+    paste(&mut harness);
+    assert_eq!(layer_names(&harness), ["Reference 1", "Layer 1"]);
+    assert_eq!((app(&harness).document().active_layer(), app(&harness).tool()), (0, Tool::Move));
+    let sprite = app(&harness).document().sprite();
+    assert!(sprite.layers()[0].is_reference() && !sprite.layers()[0].cel(0).is_blank());
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(layer_names(&harness), ["Layer 1"]);
 }
 
 #[test]

@@ -1965,7 +1965,9 @@ impl App {
             Command::Cut => self.cut(),
             Command::Copy => self.copy(),
             Command::CopyMerged => self.copy_merged(),
-            Command::Paste | Command::PasteAsSprite | Command::PasteAsLayer => self.request_paste_for(command),
+            Command::Paste | Command::PasteAsSprite | Command::PasteAsLayer | Command::PasteAsReference => {
+                self.request_paste_for(command);
+            }
             Command::FillSelection | Command::StrokeSelection => {
                 self.project.playback = None;
                 let pixel = self.pixel(false);

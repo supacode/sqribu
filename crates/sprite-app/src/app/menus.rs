@@ -116,6 +116,7 @@ impl App {
         let mut special = Menu::default();
         self.item(&mut special, Command::PasteAsSprite);
         self.item(&mut special, Command::PasteAsLayer);
+        self.item(&mut special, Command::PasteAsReference);
         menu.submenu(icon::CLIPBOARD, "Paste Special", special);
         self.item(menu, Command::Clear);
         self.item(menu, Command::FillSelection);

@@ -509,6 +509,12 @@ impl App {
             return self.add_unsaved(sprite, None);
         }
         self.project.playback = None;
+        if command == Command::PasteAsReference {
+            self.project.doc.add_reference("", clip.image());
+            // The one that puts it into place.
+            self.tool = Tool::Move;
+            return self.ctx.request_repaint();
+        }
         let pixel_at = |pos| self.project.canvas.pixel_at(pos, self.canvas_rect);
         let view = Bounds::around(pixel_at(self.canvas_rect.min), pixel_at(self.canvas_rect.max));
         if command == Command::PasteAsLayer {
