@@ -225,6 +225,8 @@ pub(super) enum Command {
     ToggleGrid,
     TogglePixelGrid,
     ToggleSnap,
+    /// Whether pixels are mixed when zoomed out.
+    ToggleSmooth,
     /// Whether there is a line around the artwork of the active cel.
     ToggleArtworkEdges,
     ToggleSelectionEdges,
@@ -745,6 +747,7 @@ impl Command {
             Self::ToggleGrid => "Show Grid",
             Self::TogglePixelGrid => "Show Pixel Grid",
             Self::ToggleSnap => "Snap to Grid",
+            Self::ToggleSmooth => "Smooth When Zoomed Out",
             Self::ToggleArtworkEdges => "Edges of the Artwork",
             Self::ToggleSelectionEdges => "Edges of the Selection",
             Self::ToggleSlices => "Slices with Every Tool",
@@ -917,6 +920,7 @@ impl Command {
             Self::ToggleGrid => icon::HASH_STRAIGHT,
             Self::TogglePixelGrid => icon::GRID_NINE,
             Self::ToggleSnap => icon::MAGNET_STRAIGHT,
+            Self::ToggleSmooth => icon::CIRCLE_HALF,
             Self::ToggleArtworkEdges => icon::RECTANGLE_DASHED,
             Self::ToggleSelectionEdges => icon::SELECTION,
             Self::ToggleSlices => icon::BOUNDING_BOX,

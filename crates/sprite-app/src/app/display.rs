@@ -17,11 +17,13 @@ pub(super) struct Display {
     pub(super) artwork: bool,
     /// Whether there is one around what is selected.
     pub(super) selection: bool,
+    /// Whether pixels are mixed when there are too many of them for the screen.
+    pub(super) smooth: bool,
 }
 
 impl Default for Display {
     fn default() -> Self {
-        Self { slices: false, artwork: false, selection: true }
+        Self { slices: false, artwork: false, selection: true, smooth: true }
     }
 }
 
@@ -38,6 +40,8 @@ impl App {
         self.check_item(&mut show, self.display.artwork, Command::ToggleArtworkEdges);
         self.check_item(&mut show, self.display.selection, Command::ToggleSelectionEdges);
         self.check_item(&mut show, self.display.slices, Command::ToggleSlices);
+        show.separator();
+        self.check_item(&mut show, self.display.smooth, Command::ToggleSmooth);
         menu.submenu(icon::EYE, "Show on Canvas", show);
     }
 

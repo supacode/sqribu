@@ -66,6 +66,7 @@ use sprite_core::{
 };
 
 use crate::{
+    canvas::pixel_size,
     color_picker::ColorPicker,
     theme,
     widgets::{
@@ -835,7 +836,11 @@ impl App {
     fn redraw(&mut self, ctx: &egui::Context) -> bool {
         let changes = self.project.doc.take_changes();
         let dim = self.dim();
-        let dim_changed = self.project.canvas.set_dim(dim);
+        let mut dim_changed = self.project.canvas.set_dim(dim);
+        if self.project.canvas.set_smooth(self.display.smooth) {
+            dim_changed = true;
+            self.project.onion = None;
+        }
         let (sprite, frame) = (self.project.doc.sprite(), self.project.doc.active_frame());
         if changes.region.is_some() || changes.all_frames {
             self.project.edges = None;
@@ -1396,7 +1401,11 @@ impl App {
         self.context_menu(&response, Self::preview_menu);
         let painter = ui.painter().with_clip_rect(rect);
         checker(&painter, rect, 6.0);
-        self.project.canvas.paint_preview(&painter, rect.shrink(4.0));
+        let target = self.project.canvas.preview_rect(rect.shrink(4.0));
+        let (sprite, frame) = (self.project.doc.sprite(), self.project.doc.active_frame());
+        let scale = target.width() / (sprite.width() as f32 * pixel_size(sprite).x) * painter.pixels_per_point();
+        self.project.canvas.prepare(ui.ctx(), sprite, frame, scale);
+        self.project.canvas.paint_sprite(&painter, target);
         let border = egui::Stroke::new(3.0, theme::colors().panel);
         ui.painter()
             .rect_stroke(rect, theme::RADIUS, border, egui::StrokeKind::Outside);
@@ -1463,6 +1472,9 @@ impl App {
 
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, 0.0, theme::colors().canvas);
+        let scale = self.project.canvas.zoom() * painter.pixels_per_point();
+        let (sprite, frame) = (self.project.doc.sprite(), self.project.doc.active_frame());
+        self.project.canvas.prepare(ui.ctx(), sprite, frame, scale);
         let (pixels, lines) = (self.pixel_lines(), self.grid_lines());
         self.project.canvas.paint(&painter, rect, pixels, lines, self.project.doc.tiled());
         if self.tool == Tool::Slice || self.display.slices {
@@ -2205,6 +2217,7 @@ impl App {
             Command::ToggleArtworkEdges => self.display.artwork = !self.display.artwork,
             Command::ToggleSelectionEdges => self.display.selection = !self.display.selection,
             Command::ToggleSlices => self.display.slices = !self.display.slices,
+            Command::ToggleSmooth => self.display.smooth = !self.display.smooth,
             Command::ToggleSnap => self.grid_view.snap = !self.grid_view.snap,
             Command::SelectionAsGrid => self.use_selection_as_grid(),
             Command::ToggleMirror(axis) => self.toggle_mirror(axis),
