@@ -289,6 +289,11 @@ impl Scripts {
     }
 }
 
+/// Which of two versions, such as 1.2 and 1.10-beta, comes first.
+pub(super) fn compare_versions(one: &str, other: &str) -> std::cmp::Ordering {
+    ids::Version::parse(one).compare(&ids::Version::parse(other))
+}
+
 /// Where Lua keeps the functions that the prelude shares with us.
 const HOST: &str = "sprite host";
 

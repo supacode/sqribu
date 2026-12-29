@@ -5,12 +5,12 @@ use std::path::PathBuf;
 use eframe::egui::{Align2, Context, Id, LayerId, Order, Stroke, StrokeKind};
 use sprite_core::PaletteFormat;
 
-use super::{App, Dialog, has_extension, theme};
+use super::{App, Dialog, extensions::is_extension, has_extension, theme};
 
 impl App {
     /// Whether files that are dropped now would be opened. Dialogs come first.
     fn takes_drops(&self) -> bool {
-        matches!(self.dialog, None | Some(Dialog::Message(_)))
+        matches!(self.dialog, None | Some(Dialog::Message(_) | Dialog::Extensions(_)))
     }
 
     /// Opens what was dropped: sprites and images in tabs, folders in the Files
@@ -20,7 +20,12 @@ impl App {
         if dropped.is_empty() || !self.takes_drops() {
             return;
         }
-        self.open_given(dropped.iter().map(|file| file.path().to_owned()).collect());
+        let paths: Vec<PathBuf> = dropped.iter().map(|file| file.path().to_owned()).collect();
+        match self.dialog {
+            // Any zip file is meant to be one there.
+            Some(Dialog::Extensions(_)) => self.offer_extensions(paths),
+            _ => self.open_given(paths),
+        }
         ctx.request_repaint();
     }
 
@@ -29,7 +34,8 @@ impl App {
         let palettes = PaletteFormat::ALL.map(PaletteFormat::extension);
         // They have to be found again in the next run.
         let paths = paths.into_iter().map(|path| std::path::absolute(&path).unwrap_or(path));
-        let (palettes, others): (Vec<PathBuf>, Vec<PathBuf>) = paths.partition(|path| has_extension(path, &palettes));
+        let (extensions, paths): (Vec<PathBuf>, Vec<PathBuf>) = paths.partition(|path| is_extension(path) && path.is_file());
+        let (palettes, others): (Vec<PathBuf>, Vec<PathBuf>) = paths.into_iter().partition(|path| has_extension(path, &palettes));
         let (folders, files): (Vec<PathBuf>, Vec<PathBuf>) = others.into_iter().partition(|path| path.is_dir());
         folders.into_iter().for_each(|path| self.open_folder(path));
         self.open_files(files);
@@ -37,6 +43,7 @@ impl App {
         if let Some(path) = palettes.last() {
             self.load_palette(path);
         }
+        self.offer_extensions(extensions);
     }
 
     /// Shows that files can be dropped while they are held over the window.

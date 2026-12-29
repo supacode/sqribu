@@ -86,7 +86,7 @@ impl Version {
         self.numbers.get(place).copied().unwrap_or(0)
     }
 
-    fn compare(&self, other: &Self) -> Ordering {
+    pub(super) fn compare(&self, other: &Self) -> Ordering {
         let numbers = (0..self.numbers.len().max(other.numbers.len())).map(|place| self.number(place).cmp(&other.number(place)));
         numbers.fold(Ordering::Equal, Ordering::then).then_with(|| {
             // What has a label comes before the finished one.

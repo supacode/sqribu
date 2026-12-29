@@ -22,6 +22,7 @@ mod dock;
 mod dropping;
 mod dynamics;
 mod effects;
+mod extensions;
 mod export;
 mod eyedropper;
 mod files;
@@ -238,6 +239,7 @@ const UNDO_KEY: &str = "undo";
 const COLORS_KEY: &str = "color profiles";
 const START_PAGE_KEY: &str = "start page";
 const SHORTCUTS_KEY: &str = "shortcuts";
+const EXTENSIONS_KEY: &str = "extensions turned off";
 const WHEEL_KEY: &str = "mouse wheel";
 const SCALE_KEY: &str = "interface size";
 const FONT_KEY: &str = "interface font";
@@ -501,6 +503,7 @@ enum Dialog {
     /// The showing sprite's file was changed by something else.
     Outside(Outside),
     Shortcuts(ShortcutsDialog),
+    Extensions(Box<extensions::ExtensionsDialog>),
     Settings(SettingsPage),
     RunCommand(run_command::CommandSearch),
     /// What a run of the app has left that crashed.
@@ -744,6 +747,7 @@ pub struct App {
     works: work::Works,
     scripts: scripts::Scripts,
     script_files: script_files::ScriptFiles,
+    extensions: extensions::Extensions,
     quitting: bool,
     title: String,
 }
@@ -870,6 +874,7 @@ impl App {
             works: Default::default(),
             scripts: Default::default(),
             script_files: Default::default(),
+            extensions: Default::default(),
             quitting: false,
             title: String::new(),
         }
@@ -974,6 +979,9 @@ impl App {
         }
         if let Some(changes) = eframe::get_value(storage, SHORTCUTS_KEY) {
             self.restore_shortcuts(changes);
+        }
+        if let Some(off) = eframe::get_value(storage, EXTENSIONS_KEY) {
+            self.extensions.off = off;
         }
         if let Some(font) = eframe::get_value(storage, FONT_KEY) {
             self.interface_font = font;
@@ -2271,8 +2279,9 @@ impl App {
             Command::Open => {
                 let picked = rfd::FileDialog::new()
                     .add_filter("Sprites and images", &images::extensions())
+                    .add_filter("Extensions", &[extensions::ENDING])
                     .pick_files();
-                self.open_files(picked.unwrap_or_default());
+                self.open_given(picked.unwrap_or_default());
             }
             Command::OpenFolder => {
                 if let Some(path) = rfd::FileDialog::new().pick_folder() {
@@ -2295,6 +2304,7 @@ impl App {
             | Command::RunLastScript
             | Command::OpenScriptsFolder
             | Command::RescanScripts => self.run_for_scripts(command),
+            Command::Extensions => self.dialog = Some(Dialog::Extensions(Box::default())),
             Command::ToggleConsole => self.scripts.console.open ^= true,
             Command::CloseTab => self.close_view(self.position, self.project.views.selected()),
             Command::CloseAllTabs => self.close_tabs(0..self.project_count()),
@@ -2868,7 +2878,7 @@ impl App {
         }
         let modal = modal.show(ctx, |ui| {
                 let wide = matches!(dialog, Dialog::Shortcuts(_) | Dialog::Sheet(_) | Dialog::ImportSheet(_));
-                let list = matches!(dialog, Dialog::Palette(_) | Dialog::Recovery(_) | Dialog::RunCommand(_));
+                let list = matches!(dialog, Dialog::Palette(_) | Dialog::Recovery(_) | Dialog::RunCommand(_) | Dialog::Extensions(_));
                 let data = matches!(dialog, Dialog::UserData(_) | Dialog::Sprite(_) | Dialog::Tileset(_) | Dialog::Tag { .. });
                 let settings = matches!(dialog, Dialog::Settings(_));
                 let width = if data { user_data::WIDTH } else if settings { 380.0 } else { 300.0 };
@@ -2919,6 +2929,7 @@ impl App {
                     Dialog::Unsaved(pending) => self.unsaved_dialog(ui, *pending),
                     Dialog::Outside(about) => self.outside_dialog(ui, *about),
                     Dialog::Shortcuts(dialog) => self.shortcuts_dialog(ui, dialog),
+                    Dialog::Extensions(about) => self.extensions_dialog(ui, about),
                     Dialog::Settings(page) => self.settings_dialog(ui, page),
                     Dialog::RunCommand(search) => self.run_command_dialog(ui, search),
                     Dialog::Recovery(recovery) => self.recovery_dialog(ui, recovery),
@@ -3060,6 +3071,7 @@ impl eframe::App for App {
         eframe::set_value(storage, COLORS_KEY, &self.colors);
         eframe::set_value(storage, START_PAGE_KEY, &self.start_page.on);
         eframe::set_value(storage, SHORTCUTS_KEY, self.changed_shortcuts());
+        eframe::set_value(storage, EXTENSIONS_KEY, &self.extensions.off);
         eframe::set_value(storage, SCALE_KEY, &self.scale);
         eframe::set_value(storage, FONT_KEY, &self.interface_font);
         eframe::set_value(storage, WHEEL_KEY, &self.wheel);

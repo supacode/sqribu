@@ -7747,6 +7747,90 @@ fn scripts_hear_of_what_the_user_does() {
     assert_eq!(app(&harness).document().active_cel().get(3, 30), Some(TRANSPARENT));
 }
 
+/// Writes an extension as a file.
+fn extension(folder: &Folder, name: &str, package: &str, files: &[(&str, &[u8])]) -> std::path::PathBuf {
+    let all: Vec<_> = files.iter().copied().chain([("package.json", package.as_bytes())]).collect();
+    let path = folder.0.join(name);
+    std::fs::write(&path, sprite_core::write_zip(&all)).unwrap();
+    path
+}
+
+#[test]
+fn extensions_are_installed_turned_off_and_removed() {
+    let folder = Folder::new("extensions-window");
+    let installed = folder.0.join("extensions");
+    let package = |version: &str| {
+        format!(
+            r#"{{ "name": "dusk", "displayName": "Dusk Tools", "version": "{version}", "author": {{ "name": "Ada" }}, "description": "For evenings.",
+            "contributes": {{ "scripts": "./main.lua", "palettes": [{{ "id": "Dusk", "path": "./dusk.gpl" }}, {{ "id": "Dawn", "path": "./dawn.gpl" }}] }} }}"#
+        )
+    };
+    let files: &[(&str, &[u8])] = &[("main.lua", b""), ("dusk.gpl", b""), ("dawn.gpl", b"")];
+    let old = extension(&folder, "old.aseprite-extension", &package("1.9"), files);
+    let new = extension(&folder, "new.zip", &package("1.10"), files);
+    let broken = folder.0.join("broken.aseprite-extension");
+    std::fs::write(&broken, "PK").unwrap();
+
+    let mut harness = harness();
+    let save = |harness: &mut Harness<'_, Option<App>>, name: &str| {
+        if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+            harness.render().unwrap().save(std::path::Path::new(&folder).join(name)).unwrap();
+        }
+    };
+    harness.state_mut().as_mut().unwrap().use_extensions(installed.clone());
+    drop_files(&mut harness, std::slice::from_ref(&old));
+    harness.get_by_label("Install Dusk Tools 1.9?");
+    harness.get_by_label("Palettes: Dusk, Dawn");
+    save(&mut harness, "extension-install.png");
+    click(&mut harness, "Cancel");
+    assert!(!installed.exists());
+    harness.get_by_label_contains("None are installed");
+    // Any zip file is one here. Broken ones are skipped.
+    drop_files(&mut harness, &[broken, old.clone()]);
+    click(&mut harness, "Install");
+    harness.get_by_label_contains("Could not install broken.aseprite-extension");
+    harness.get_by_label("By Ada");
+    assert!(installed.join("dusk/main.lua").exists());
+    drop_files(&mut harness, &[new]);
+    harness.get_by_label("Version 1.9 is installed, and this is 1.10.");
+    click(&mut harness, "Update");
+    harness.get_by_label("Dusk Tools 1.10");
+    save(&mut harness, "extensions.png");
+    drop_files(&mut harness, &[old]);
+    harness.get_by_label("Go back to an older version of Dusk Tools?");
+    click(&mut harness, "Cancel");
+
+    let used = |harness: &Harness<'_, Option<App>>| {
+        harness.get_by_role_and_label(Role::CheckBox, "Use Dusk Tools").accesskit_node().toggled() == Some(Toggled::True)
+    };
+    assert!(used(&harness));
+    click(&mut harness, "Use Dusk Tools");
+    assert!(!used(&harness));
+    click(&mut harness, "Done");
+    menu(&mut harness, "File", "Scripts");
+    entry(&mut harness, "Extensions…");
+    assert!(!used(&harness));
+    if std::env::var_os("SPRITE_SCREENSHOTS").is_some() {
+        click(&mut harness, "Done");
+        menu(&mut harness, "View", "Light Mode");
+        menu(&mut harness, "File", "Scripts");
+        save(&mut harness, "extensions-menu.png");
+        entry(&mut harness, "Extensions…");
+        click(&mut harness, "Dusk Tools 1.10");
+        save(&mut harness, "extensions-light.png");
+        click(&mut harness, "Dusk Tools 1.10");
+    }
+
+    click(&mut harness, "Dusk Tools 1.10");
+    click(&mut harness, "Remove…");
+    click(&mut harness, "Cancel");
+    assert!(installed.join("dusk").exists());
+    click(&mut harness, "Remove…");
+    click(&mut harness, "Remove");
+    harness.get_by_label_contains("None are installed");
+    assert!(!installed.join("dusk").exists());
+}
+
 #[test]
 fn scripts_print_to_the_console() {
     let mut harness = harness();
