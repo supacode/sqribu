@@ -24,7 +24,7 @@ pub(super) struct Numbered {
 
 /// The images that go on from this one, with itself. `None` if there are no
 /// others, or if it is animated on its own.
-fn series_of(path: &Path) -> Option<Vec<(u32, PathBuf)>> {
+pub(crate) fn series_of(path: &Path) -> Option<Vec<(u32, PathBuf)>> {
     let format = images::format(path).filter(|_| path.is_file())?;
     let (name, folder) = (path.file_name()?.to_str()?, path.parent()?);
     let here = if folder.as_os_str().is_empty() { Path::new(".") } else { folder };
@@ -41,7 +41,7 @@ fn series_of(path: &Path) -> Option<Vec<(u32, PathBuf)>> {
     Some(series.into_iter().map(|(number, name)| (number, folder.join(name))).collect())
 }
 
-fn read(path: &Path) -> Result<(Sprite, Vec<&'static str>), String> {
+pub(crate) fn read(path: &Path) -> Result<(Sprite, Vec<&'static str>), String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let (_, loaded) = images::decode_other(path, &bytes)?;
     Ok((loaded.sprite, loaded.unsupported))

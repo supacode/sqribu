@@ -532,6 +532,23 @@ sprite hero.aseprite walk_01.png   # opens files, folders and palettes in the wi
 sprite --help                      # all options
 ```
 
+- `--batch` does what the other options say without a window, for scripts. They are followed
+  in order: options for opening come before the files, those for saving behind them.
+
+  ```sh
+  sprite -b walk.aseprite --save-as walk.gif
+  sprite -b walk.aseprite --scale 2 --save-as "large/{title}_{frame01}.png"
+  ```
+
+- **Saving**: `--save-as` goes by the extension. Formats without animation get an image for
+  each frame, numbered from the number at the end of the name, or from 1. A name with marks
+  such as `{title}` or `{frame}` is a pattern for all open files, and other names are for the
+  last one. Folders are made as needed. Images with numbers are opened as one animation,
+  unless `--oneframe` comes before them.
+- Files that are there are replaced, but those that were opened only if you give exactly
+  their name, or `--overwrite` before that.
+- The exit code is 0 if all went well, 1 if something failed and 2 for options that make no
+  sense. Errors go to the standard error. `--verbose` says there what is being done.
 - Options can start with one or two dashes, and have their value behind a space or a `=`.
   What comes after `--` is always a file.
 - On macOS, the program is in the app: `Sprite.app/Contents/MacOS/sprite`.

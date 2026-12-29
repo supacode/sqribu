@@ -72,6 +72,7 @@ mod still;
 mod swatches;
 mod symmetry;
 mod tag;
+mod taking;
 mod tile;
 mod transfer;
 mod tile_drawing;
@@ -129,7 +130,7 @@ pub use shape::Shape;
 pub use shift::Shift;
 pub use slice_moving::SliceGrab;
 pub use sheet::{
-    Sheet, SheetData, SheetError, SheetFrame, SheetLayout, SheetNames, SheetOptions, SheetTrim,
+    Sheet, SheetData, SheetError, SheetFrame, SheetLayout, SheetNames, SheetOptions, SheetTrim, fill_in,
 };
 pub use shrinking::Shrinking;
 pub use slice::{Bounds, Slice, SliceKey};

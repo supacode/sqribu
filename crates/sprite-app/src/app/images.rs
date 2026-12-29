@@ -12,7 +12,7 @@ fn extension(path: &Path) -> &str {
     path.extension().and_then(|extension| extension.to_str()).unwrap_or_default()
 }
 
-pub(super) fn format(path: &Path) -> Option<ImageFormat> {
+pub(crate) fn format(path: &Path) -> Option<ImageFormat> {
     ImageFormat::from_extension(extension(path))
 }
 
@@ -28,7 +28,7 @@ pub(super) fn is_sprite(path: &Path) -> bool {
 }
 
 /// Reads a sprite, and names what in it would not be kept when saving.
-pub(super) fn decode(path: &Path, bytes: &[u8]) -> Result<(Sprite, Vec<&'static str>), String> {
+pub(crate) fn decode(path: &Path, bytes: &[u8]) -> Result<(Sprite, Vec<&'static str>), String> {
     if is_aseprite(bytes) {
         let loaded = decode_aseprite(bytes).map_err(|e| e.to_string())?;
         return Ok((loaded.sprite, loaded.unsupported));

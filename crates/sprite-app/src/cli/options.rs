@@ -6,6 +6,14 @@ use std::{ffi::OsString, path::PathBuf};
 pub(super) enum Flag {
     Help,
     Version,
+    Batch,
+    Verbose,
+    SaveAs,
+    FilenameFormat,
+    IgnoreEmpty,
+    OneFrame,
+    Overwrite,
+    Scale,
 }
 
 /// What there is to say about an option.
@@ -35,16 +43,39 @@ const fn section(section: &'static str, option: Description) -> Description {
 pub(super) const OPTIONS: &[Description] = &[
     section("General", short('?', option(Flag::Help, "help", "", "Show this and exit"))),
     option(Flag::Version, "version", "", "Show the version and exit"),
+    short('b', option(Flag::Batch, "batch", "", "Do what the other options say, without a window")),
+    short('v', option(Flag::Verbose, "verbose", "", "Say what is being done")),
+    section("Opening, before the files it is for", option(Flag::OneFrame, "oneframe", "", "Read only the first frame")),
+    section("Saving, after the files", option(Flag::SaveAs, "save-as", "<file>",
+        "Save the last file, or all with a pattern such as\n{title}_{frame1}.png")),
+    option(Flag::FilenameFormat, "filename-format", "<pattern>",
+        "Names of images. Can have {path}, {title}, {name},\n{extension}, {frame}, {tagframe} and {duration}.\n{frame001} counts from 1 with three digits"),
+    option(Flag::IgnoreEmpty, "ignore-empty", "", "Leave out empty frames"),
+    option(Flag::Overwrite, "overwrite", "", "Allow patterns to replace the opened files"),
+    section("Changing the opened sprites", option(Flag::Scale, "scale", "<factor>", "Resize them, such as 2 or 0.5")),
 ];
 
 /// Other names of options.
 const ALIASES: [(&str, &str); 1] = [("h", "help")];
+
+/// Those that scripts may have, but do not work here, and why.
+const UNSUPPORTED: [(&[&str], &str); 3] = [
+    (&["script", "script-param", "shell"], "There are no scripts."),
+    (&["debug"], "Use --verbose to see what is being done."),
+    (&["noinapp", "disable-wintab"], "Leave it out."),
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Argument {
     File(PathBuf),
     /// The value is empty for those without one.
     Option(Flag, String),
+}
+
+impl Flag {
+    pub(super) fn name(self) -> &'static str {
+        OPTIONS.iter().find(|option| option.flag == self).map_or("", |option| option.name)
+    }
 }
 
 impl Argument {
@@ -82,7 +113,10 @@ pub(super) fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Vec
         let is_short = |option: &&Description| option.short.is_some_and(|short| name.chars().eq([short]));
         let known = OPTIONS.iter().find(|option| option.name == name).or_else(|| OPTIONS.iter().find(is_short));
         let Some(option) = known else {
-            return Err(format!("There is no option --{name}."));
+            return Err(match UNSUPPORTED.iter().find(|(names, _)| names.contains(&name)) {
+                Some((_, reason)) => format!("--{name} is not supported. {reason}"),
+                None => format!("There is no option --{name}."),
+            });
         };
         let value = match (value, option.value.is_empty()) {
             (Some(_), true) => return Err(format!("--{} takes no value.", option.name)),
