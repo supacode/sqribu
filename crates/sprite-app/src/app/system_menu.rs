@@ -444,6 +444,7 @@ fn symbol(icon: &str) -> &'static str {
         icon::STACK_SIMPLE => "square.2.layers.3d",
         icon::EYEGLASSES => "eyeglasses",
         icon::COPY => "doc.on.doc",
+        icon::CAMERA => "camera",
         icon::CLIPBOARD => "doc.on.clipboard",
         icon::ERASER => "eraser",
         icon::SELECTION_ALL => "square.dashed.inset.filled",

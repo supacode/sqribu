@@ -257,6 +257,8 @@ often they are made, and turns them off.
 - **Zoom and hand** are tools as well (Z and H). Click with the first one to zoom in, with Alt
   or the right button to zoom out, or drag to the sides to go through the levels around
   that place. Drag with the hand to move the view; Space does that with any tool.
+- **Screenshots**: File → Screenshot takes a picture of the whole window, without the menu.
+  It can be saved as PNG, copied, or opened as a new sprite.
 - **Full screen** and showing **only the canvas** are in View → Full Screen. The second hides
   all sections, bars and tools, and the shortcuts still work. Escape or Cmd F brings
   everything back.

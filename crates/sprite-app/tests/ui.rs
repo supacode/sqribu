@@ -1,7 +1,7 @@
 //! Drives the real interface headlessly.
 
 use eframe::egui::{
-    ColorImage, Color32, CursorIcon, DroppedFile, Event, HoveredFile, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, TouchPhase, Vec2, ViewportCommand, ViewportId,
+    ColorImage, Color32, CursorIcon, DroppedFile, Event, HoveredFile, Key, Modifiers, MouseWheelSource, MouseWheelUnit, OutputCommand, PointerButton, Pos2, TouchPhase, Vec2, ViewportCommand, ViewportId,
     accesskit::{Role, Toggled},
 };
 use egui_kittest::{
@@ -7024,6 +7024,42 @@ fn full_screen_from_the_menu() {
     harness.step();
     let commands = &harness.output().viewport_output[&ViewportId::ROOT].commands;
     assert!(commands.contains(&ViewportCommand::Fullscreen(true)), "{commands:?}");
+}
+
+#[test]
+fn screenshots_of_the_window() {
+    let mut harness = harness();
+    let expected = harness.render().unwrap();
+    menu(&mut harness, "File", "Screenshot");
+    harness.get_by_label("Copy Screenshot").click();
+    let mut copied = None;
+    for _ in 0..8 {
+        harness.step();
+        for command in &harness.output().platform_output.commands {
+            if let OutputCommand::CopyImage(image) = command {
+                copied = Some(image.clone());
+            }
+        }
+    }
+    let copied = copied.expect("nothing was copied");
+    assert_eq!(copied.resolution(), [1240, 800]);
+    // The menu is not on it. The pointer may be over something, but not here.
+    for (x, y) in [(60, 250), (150, 300), (180, 420), (620, 400)] {
+        assert_eq!(copied[(x, y)].to_array(), expected.get_pixel(x as u32, y as u32).0, "{x} {y}");
+    }
+    assert_eq!(tabs(&harness), ["Untitled.aseprite"]);
+
+    menu(&mut harness, "File", "Screenshot");
+    if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+        harness.render().unwrap().save(std::path::Path::new(&folder).join("screenshot-menu.png")).unwrap();
+    }
+    entry(&mut harness, "Open Screenshot as Sprite");
+    // It takes the place of the empty sprite.
+    assert_eq!(tabs(&harness), ["Screenshot.aseprite"]);
+    let doc = app(&harness).document();
+    assert_eq!((doc.sprite().width(), doc.sprite().height()), (1240, 800));
+    assert!(doc.active_cel().pixels().iter().all(|pixel| pixel[3] == 255));
+    assert!(doc.is_modified());
 }
 
 #[test]
