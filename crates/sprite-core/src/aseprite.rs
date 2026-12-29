@@ -1659,17 +1659,25 @@ mod tests {
             for length in 0..good.len() {
                 assert!(decode_aseprite(&good[..length]).is_err());
             }
-            // Any outcome is fine here, as long as it returns.
-            for position in 0..good.len() {
-                for value in [0, 1, 0x7F, 0xFF] {
-                    let mut bad = good.clone();
-                    bad[position] = value;
-                    if let Ok(loaded) = decode_aseprite(&bad) {
-                        encode_aseprite(&loaded.sprite);
-                        loaded.sprite.flatten(0);
+            // Any outcome is fine here, as long as it returns. This takes a while, so
+            // several threads share the positions.
+            const THREADS: usize = 6;
+            let check = |first: usize| {
+                for position in (first..good.len()).step_by(THREADS) {
+                    for value in [0, 1, 0x7F, 0xFF] {
+                        let mut bad = good.clone();
+                        bad[position] = value;
+                        if let Ok(loaded) = decode_aseprite(&bad) {
+                            encode_aseprite(&loaded.sprite);
+                            loaded.sprite.flatten(0);
+                        }
                     }
                 }
-            }
+            };
+            std::thread::scope(|scope| {
+                let check = &check;
+                (0..THREADS).for_each(|first| drop(scope.spawn(move || check(first))));
+            });
         }
     }
 
