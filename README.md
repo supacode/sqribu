@@ -712,6 +712,9 @@ often run as they are.
   in `data`, and `properties`, which take numbers, texts, tables, points and so on.
   `properties("me/my-script")` are those of an extension. Changing properties is only an undo step
   within `app.transaction`, so scripts can remember things without getting in the way.
+- **Files and programs**: `io` and `os` are those of Lua, and `require`, `dofile` and `loadfile`
+  find other code beside the script. `os.exit` and `os.tmpname` are left out, and native code can't
+  be loaded.
 - Every change can be undone. All pixels that a script draws in a row are one step, and so is
   everything in `app.transaction`.
 
@@ -724,10 +727,12 @@ often run as they are.
   sprite:saveAs("rainbow.png")
   ```
 
-**Scripts ask before they reach outside of the app.** Before one reads or writes a file, you see
-which script it is and the full path, with links followed. Allow it once, always let this script do
+**Scripts ask before they reach outside of the app.** Before one reads or writes a file,
+runs a program or uses code from another file, you see which script it is and the full path or
+command, with links followed. Allow it once, always let this script do
 that, or trust it with everything; or stop it, which it can't get around. The answers are kept for
-the script's file with just what is in it: when it changes, it asks again. File → Settings… can take
+the script's file with just what is in it: when it changes, or code that it
+uses, it asks again. File → Settings… can take
 all of them back. Scripts without a file ask every time. While there is a window, each script
 file has its own global variables, so that no script can change what another one uses. Without a
 window nobody is asked: whoever starts a script there can do all of it anyway.

@@ -11,6 +11,7 @@ mod app_object;
 mod app_parts;
 mod brushes;
 mod cels;
+mod code;
 mod color;
 mod color_space;
 mod commands;
@@ -42,6 +43,7 @@ mod slices;
 mod sprite_parts;
 mod sprites;
 mod surface;
+mod system;
 mod tags;
 mod tilesets;
 mod timers;
@@ -198,7 +200,7 @@ impl Scripts {
         if let Some(lua) = &self.lua {
             return Ok(lua.clone());
         }
-        let lua = new_lua(&self.signals, access::Owner { number: 0, script: None })?;
+        let lua = new_lua(&self.signals, access::Owner { number: 0, script: None }, !self.headless)?;
         self.lua = Some(lua.clone());
         Ok(lua)
     }
@@ -216,7 +218,7 @@ impl Scripts {
             return Ok(lua.clone());
         }
         let owner = access::Owner { number: self.own_luas.len() as u64 + 1, script };
-        let lua = new_lua(&self.signals, owner.clone())?;
+        let lua = new_lua(&self.signals, owner.clone(), true)?;
         self.own_luas.push((owner, lua.clone()));
         Ok(lua)
     }
@@ -291,17 +293,13 @@ fn look_after(lua: &Lua, steps: u32) {
 }
 
 /// Lua with everything that scripts can use.
-fn new_lua(signals: &Rc<Signals>, owner: access::Owner) -> mlua::Result<Lua> {
-    // Not the files, programs and native code that Lua itself would allow.
-    let libraries = StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::UTF8 | StdLib::COROUTINE | StdLib::OS;
+fn new_lua(signals: &Rc<Signals>, owner: access::Owner, has_window: bool) -> mlua::Result<Lua> {
+    // `package` is our own, without native code, and nothing in `debug` may be used.
+    let libraries = StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::UTF8 | StdLib::COROUTINE | StdLib::IO | StdLib::OS;
     // The other choice of `catch_rust_panics` has a `pcall` that can't take breaks.
     let lua = Lua::new_with(libraries, LuaOptions::new().catch_rust_panics(true))?;
     lua.set_app_data(owner);
     let globals = lua.globals();
-    let os: Table = globals.get("os")?;
-    for name in ["execute", "exit", "remove", "rename", "tmpname", "getenv", "setlocale"] {
-        os.set(name, Value::Nil)?;
-    }
     for name in ["dofile", "loadfile"] {
         globals.set(name, Value::Nil)?;
     }
@@ -382,11 +380,13 @@ fn new_lua(signals: &Rc<Signals>, owner: access::Owner) -> mlua::Result<Lua> {
     })?)?;
     access::install(&lua, &host)?;
     saving::install(&lua, &host)?;
+    system::install(&lua, &host, has_window)?;
     host.set("alert", lua.create_function(|_, options: Value| alert(&options))?)?;
     brushes::install(&lua)?;
     commands::install(&lua, &host)?;
     events::install(&lua, &host)?;
     lua.load(include_str!("scripts/prelude.lua")).set_name("=prelude").call::<()>(&host)?;
+    code::install(&lua, &host)?;
     dialogs::install(&lua, &host)?;
     lua.set_named_registry_value(HOST, host)?;
     Ok(lua)
@@ -466,6 +466,9 @@ impl App {
             let lua = self.scripts.lua_of(chunk, source)?;
             let params = lua.create_table_from(parameters.iter().map(|(name, value)| (name.as_str(), value.as_str())))?;
             lua.globals().get::<Value>("app")?.as_userdata().map_or(Ok(()), |app| mlua::ObjectLike::set(app, "params", params))?;
+            if let Some(folder) = chunk.strip_prefix('@').and_then(|path| std::path::absolute(path).ok()?.parent().map(ToOwned::to_owned)) {
+                code::use_folder(&lua, &folder)?;
+            }
             self.scripts.turned_from = None;
             // Some start with a line for the shell.
             let source = if source.starts_with('#') { format!("--{source}") } else { source.to_owned() };
@@ -762,8 +765,8 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn files_and_programs_are_out_of_reach() {
-        assert_eq!(ran("print(io, os.execute, os.remove, package, require, loadfile, debug, load('\\27Lua') == nil)").1, "nil\tnil\tnil\tnil\tnil\tnil\tnil\ttrue");
+    fn native_code_and_what_is_inside_are_out_of_reach() {
+        assert_eq!(ran("print(debug, package.loadlib('x', 'y'), load('\\27Lua') == nil, pcall(require, 'debug') == false)").1, "nil\tnil\ttrue\ttrue");
         assert_eq!(ran("print(os.time() > 0, os.clock() >= 0)").1, "true\ttrue");
     }
 
@@ -889,11 +892,11 @@ pub(super) mod tests {
         for path in paths.iter().filter(|path| path.extension().is_some_and(|extension| extension == "lua")) {
             let name = path.file_name().unwrap().to_string_lossy();
             let mut app = App::without_window();
-            app.run_script(&name, &std::fs::read_to_string(path).unwrap(), &format!("={name}"), &[]);
+            app.run_script(&name, &std::fs::read_to_string(path).unwrap(), &format!("@{}", path.display()), &[]);
             app.finish_scripts();
             failed += usize::from(app.scripts.failed);
             match app.scripts.lines.iter().rfind(|line| line.is_error) {
-                Some(line) => println!("FAILED {}", line.text),
+                Some(line) => println!("FAILED {name}: {}", line.text),
                 None => println!("fine   {name}"),
             }
         }

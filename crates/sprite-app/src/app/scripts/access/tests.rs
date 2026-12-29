@@ -91,6 +91,7 @@ fn everything_that_uses_files_asks() {
     place.run("Palette(3):saveAs('HERE/p.gpl')");
     place.allow();
     std::fs::create_dir(place.path("x")).unwrap();
+    std::fs::write(place.path("code.lua"), "return 7").unwrap();
     std::fs::write(place.path("bad.icc"), "no profile").unwrap();
     for (source, asked, printed) in [
         ("app.sprite:saveAs('HERE/a.aseprite')", "write to this file: HERE/a.aseprite", "true"),
@@ -103,10 +104,28 @@ fn everything_that_uses_files_asks() {
         ("app.open('HERE/b.gif').width", "read this file: HERE/b.gif", "2"),
         ("#Palette{ fromFile='HERE/p.gpl' }", "read this file: HERE/p.gpl", "3"),
         ("app.sprite:loadPalette('HERE/p.gpl')", "read this file: HERE/p.gpl", ""),
+        ("io.open('HERE/t.txt', 'w'):write('x') ~= nil", "write to this file: HERE/t.txt", "true"),
+        ("io.open('HERE/t.txt', 'ab'):write('y') ~= nil", "write to this file: HERE/t.txt", "true"),
+        ("io.open('HERE/t.txt', 'r+'):read()", "read and write this file: HERE/t.txt", ""),
+        ("io.open('HERE/t.txt') ~= nil", "read this file: HERE/t.txt", "true"),
+        ("io.lines('HERE/t.txt') ~= nil", "read this file: HERE/t.txt", "true"),
+        ("io.input('HERE/t.txt') ~= nil", "read this file: HERE/t.txt", "true"),
+        ("io.output('HERE/u.txt') ~= nil", "write to this file: HERE/u.txt", "true"),
+        ("io.close()", "", "true"),
+        ("os.rename('HERE/u.txt', 'HERE/v.txt')", "move or rename this file: HERE/u.txt, to HERE/v.txt", "true"),
+        ("os.rename('HERE/v.txt', 'HERE/t.txt')", "move or rename this file: HERE/v.txt, in place of HERE/t.txt", "true"),
+        ("os.remove('HERE/t.txt')", "write to this file: HERE/t.txt", "true"),
+        ("os.execute('exit 0 # \u{202e}')", "run this command: exit 0 # \\u{202e}", "true"),
+        ("io.popen('exit 0', 'r'):read('a')", "run this command: exit 0", ""),
+        ("dofile('HERE/code.lua')", "run the code in this file: HERE/code.lua", "7"),
+        ("loadfile('HERE/code.lua')()", "run the code in this file: HERE/code.lua", "7"),
+        ("package.searchers[2]('HERE/code')", "", ""),
         ("pcall(ColorSpace, { fromFile='HERE/bad.icc' })", "read this file: HERE/bad.icc", "false"),
     ] {
-        assert_eq!(place.run(&format!("print({source})")).as_deref(), Some(asked), "{source}");
-        assert_eq!(place.allow(), None, "{source}");
+        assert_eq!(place.run(&format!("print({source})")).unwrap_or_default(), asked, "{source}");
+        if !asked.is_empty() {
+            assert_eq!(place.allow(), None, "{source}");
+        }
         assert!(place.text().starts_with(printed) && !place.app.scripts.failed, "{source}: {}", place.text());
     }
     // What is open already is only shown.
@@ -192,6 +211,14 @@ fn there_is_no_way_around_the_question() {
         // As the globals may be spoiled now.
         place.app = App::new(&Context::default());
     }
+    // Files that are open have no way to others, and nobody waits for the keyboard.
+    place.run("local names = {} for name in pairs(getmetatable(io.stdout).__index) do names[#names + 1] = name end
+        table.sort(names) print(table.concat(names, ' ')) print(pcall(io.read), io.type(io.stdin), pcall(io.lines))");
+    assert_eq!(place.text(), "close flush lines read seek setvbuf write\nfalse\tclosed file\tfalse\ttest:2: attempt to use a closed file");
+    for source in ["io.open('HERE/a.gpl\\0.txt', 'w')", "os.execute('true\\0 more')", "os.remove('HERE/code.lua\\0')", "require('HERE/code\\0')"] {
+        assert_eq!(place.run(source), None, "{source}");
+        assert!(place.app.scripts.failed && place.text().contains("can't have a zero"), "{source}: {}", place.text());
+    }
     // A name ends where it is shown to end.
     assert_eq!(place.run("Palette(3):saveAs('HERE/a.gpl\\0.txt')"), None);
     assert!(place.text().contains("can't have a zero"), "{}", place.text());
@@ -255,6 +282,33 @@ fn answers_are_kept_for_the_same_script() {
     place.stop();
     place.app.scripts.access.trusted = kept;
     assert_eq!((place.run_file("one.lua", &both), place.text()), (None, "written\n3".into()));
+}
+
+#[test]
+fn code_from_other_files_is_a_part_of_the_script() {
+    let mut place = Place::new("code");
+    let write = |place: &Place, name: &str, text: &str| std::fs::write(place.path(name), text).unwrap();
+    write(&place, "a.lua", "return 1");
+    write(&place, "b.lua", "return 2");
+    let source = "print((require 'a'), dofile 'b.lua')";
+    assert_eq!(place.run_file("main.lua", source).as_deref(), Some("run the code in this file: HERE/a.lua"));
+    place.ask().unwrap().everything = true;
+    // What it wants for the first time is what the user trusts.
+    assert_eq!((place.allow(), place.text()), (None, "1\t2".into()));
+    write(&place, "a.lua", "return 3");
+    write(&place, "b.lua", "return 4");
+    // It has it already in the same run of the app, but what is read again counts.
+    assert_eq!(place.run_file("main.lua", source).as_deref(), Some("run the code in this file: HERE/b.lua"));
+    // If the file changes while the question is there, that is asked too.
+    write(&place, "b.lua", "return 5");
+    assert_eq!(place.allow().as_deref(), Some("run the code in this file: HERE/b.lua"));
+    place.ask().unwrap().always = true;
+    assert_eq!((place.allow(), place.text()), (None, "1\t5".into()));
+    let kept = place.app.scripts.access.trusted.clone();
+    place.app = App::new(&Context::default());
+    place.app.scripts.access.trusted = kept;
+    assert_eq!(place.run_file("main.lua", source).as_deref(), Some("run the code in this file: HERE/a.lua"));
+    assert_eq!((place.allow(), place.text()), (None, "3\t5".into()));
 }
 
 #[test]
