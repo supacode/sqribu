@@ -4,11 +4,11 @@
 use std::sync::Arc;
 
 use mlua::{MetaMethod, UserData, UserDataFields, UserDataMethods, Value};
-use sprite_core::Image;
+use sprite_core::{Document, Image};
 
 use super::{
     geometry::whole,
-    parts::{SpriteRef, is_same},
+    parts::{CelRef, SpriteRef, is_same},
     tilesets::TilesetRef,
 };
 
@@ -46,13 +46,36 @@ impl UserData for FrameRef {
     }
 }
 
-/// A copy of the pixels of a tile.
+impl UserData for CelRef {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        fields.add_meta_field("__name", "Cel");
+        fields.add_field_method_get("sprite", |_, this| Ok(this.sprite));
+        fields.add_field_method_get("frameNumber", |_, this| Ok(this.frame + 1));
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        super::lenient(methods);
+        methods.add_meta_method(MetaMethod::Eq, |_, this, other: Value| Ok(is_same(this, &other)));
+    }
+}
+
+/// Whether there is anything on a frame of a layer.
+pub(super) fn has_cel(doc: &Document, layer: usize, frame: usize) -> bool {
+    let layer = &doc.sprite().layers()[layer];
+    !layer.is_group() && !layer.cel(frame).is_blank()
+}
+
+/// A copy of the pixels of a tile or a cel.
 #[derive(Clone)]
 pub(super) struct Picture(Arc<Image>);
 
 /// The picture of a tile, or nothing if there is no such tile.
 pub(super) fn tile_image(tileset: TilesetRef, tile: usize) -> mlua::Result<Option<Picture>> {
     tileset.doc(|doc, tileset| Ok(doc.sprite().tilesets()[tileset].tiles().get(tile).cloned().map(Picture)))
+}
+
+pub(super) fn cel_image(cel: CelRef) -> mlua::Result<Picture> {
+    cel.doc(|doc, layer, frame| Ok(Picture(Arc::new(doc.sprite().layers()[layer].cel(frame).clone()))))
 }
 
 /// The pixels of a picture that a script gives to something.

@@ -15,6 +15,8 @@ mod ids;
 mod lists;
 mod palettes;
 mod parts;
+mod ranges;
+mod selections;
 mod slices;
 mod sprite_parts;
 mod stand_in;
@@ -98,6 +100,8 @@ pub(super) struct Scripts {
     /// has failed.
     pub(super) result: i64,
     pub(super) failed: bool,
+    /// What a script has selected in the timeline.
+    range: Option<ranges::Held>,
     /// The other tile, which only scripts know about.
     other_tile: sprite_core::Tile,
 }
@@ -171,6 +175,7 @@ fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
     app_object::install(&lua)?;
     ids::install(&lua)?;
     palettes::install(&lua)?;
+    selections::install(&lua)?;
     tilesets::install(&lua)?;
 
     let host = lua.create_table()?;
@@ -314,7 +319,9 @@ impl App {
         signals.on_break.set(false);
         signals.until.set(slice.map(|slice| Instant::now() + slice));
         let given = std::mem::take(&mut run.given);
+        self.check_script_range();
         let result = host::lend(self, || run.thread.resume::<MultiValue>(given));
+        self.keep_script_range();
         let values = match result {
             Ok(values) => values,
             Err(error) => return self.script_failed(&run.title, &error),

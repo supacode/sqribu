@@ -651,6 +651,10 @@ Scripts in Lua can use these parts of a sprite and of Sprite:
 - **Tilesets**: `sprite.tilesets`, `newTileset` and `deleteTileset` work the same way, and
   `sprite:newTile` and `sprite:deleteTile` are for the tiles in one. `tileset:tile(1)` has the
   picture of a tile. `app.fgTile` is the tile to place, and `sprite.gridBounds` the grid.
+- **Selections**: `sprite.selection` is what is selected, and `Selection(0, 0, 8, 8)` is one on
+  its own. Both can `select`, `add`, `subtract` and `intersect` rectangles and each other.
+- **What is selected elsewhere**: `app.range` has the layers, frames and cels selected in the
+  timeline, and the selected colors, tiles and slices. Scripts can select others there.
 
 ## Command line
 
