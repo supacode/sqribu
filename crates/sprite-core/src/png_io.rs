@@ -1,7 +1,9 @@
-use std::{error::Error, fmt, io::Cursor};
+use std::{error::Error, fmt, io::{Cursor, Write as _}};
+
+use flate2::{Compression, Crc, write::ZlibEncoder};
 
 use crate::{
-    Color, Image, MAX_SIZE,
+    Color, ColorProfile, Image, MAX_SIZE,
     image_file::{Numbers, Picture},
 };
 
@@ -54,20 +56,98 @@ pub fn decode_png(bytes: &[u8]) -> Result<Image, PngError> {
     Ok(Image::from_pixels(width, height, pixels))
 }
 
-/// Reads a PNG the way it is, with its palette if it has one. Also tells whether
-/// it is animated, as only the first frame is read.
-pub(crate) fn read(bytes: &[u8]) -> Result<(Picture, bool), PngError> {
+/// The signature and the first part, which always have the same size. A profile
+/// comes right after that.
+const START: usize = 33;
+
+/// What an image has in 1/100000 that is meant to be sRGB, for programs that only
+/// know this: the gamma, and x and y of white, red, green and blue.
+const SRGB_GAMMA: u32 = 45_455;
+const SRGB_COLORS: [u32; 8] = [31_270, 32_900, 64_000, 33_000, 30_000, 60_000, 15_000, 6_000];
+
+/// What the colors stand for, if the image says anything about that.
+fn read_profile(info: &png::Info<'_>) -> Option<ColorProfile> {
+    if let Some(profile) = &info.icc_profile {
+        let profile = ColorProfile::embedded(profile.to_vec());
+        // Grays need one for grays, and others can't have that. Everybody takes no
+        // notice of the wrong kind.
+        let grays = matches!(info.color_type, png::ColorType::Grayscale | png::ColorType::GrayscaleAlpha);
+        return (profile != ColorProfile::None && profile.is_for_grays() == grays).then_some(profile);
+    }
+    if info.srgb.is_some() {
+        return Some(ColorProfile::Srgb);
+    }
+    let near = |a: u32, b: u32| a.abs_diff(b) <= 100;
+    let gamma = info.gama_chunk.map(png::ScaledFloat::into_scaled).filter(|gamma| *gamma > 0);
+    let own = gamma.map(|gamma| (65536.0 * 100_000.0 / f64::from(gamma)).round() as i32);
+    let Some(colors) = &info.chrm_chunk else {
+        return own.map(ColorProfile::Gamma);
+    };
+    let points = [colors.white, colors.red, colors.green, colors.blue];
+    let numbers = points.iter().flat_map(|(x, y)| [x.into_scaled(), y.into_scaled()]);
+    if numbers.zip(SRGB_COLORS).all(|(a, b)| near(a, b)) {
+        return Some(match own {
+            Some(own) if !near(gamma.unwrap_or(0), SRGB_GAMMA) => ColorProfile::Gamma(own),
+            _ => ColorProfile::Srgb,
+        });
+    }
+    let [white, red, green, blue] = points.map(|(x, y)| [x.into_value(), y.into_value()]);
+    ColorProfile::of_primaries(white, [red, green, blue], own)
+}
+
+/// Adds what the colors stand for to a finished image. Those in sRGB don't say it,
+/// as it is what everybody takes them for.
+pub(crate) fn with_profile(mut image: Vec<u8>, profile: &ColorProfile) -> Vec<u8> {
+    let mut part = Vec::new();
+    match profile {
+        ColorProfile::None | ColorProfile::Srgb => return image,
+        ColorProfile::Gamma(gamma) => {
+            let gamma = (65536.0 * 100_000.0 / f64::from(*gamma)).round() as u32;
+            part.extend(b"gAMA");
+            part.extend(gamma.to_be_bytes());
+        }
+        ColorProfile::Icc(profile) => {
+            // Names can only have some letters, and not several spaces in a row.
+            let name = profile.name().split_whitespace().collect::<Vec<_>>().join(" ");
+            let name: String = name.chars().map(|c| if c.is_ascii() { c } else { '-' }).take(79).collect();
+            part.extend(b"iCCP");
+            part.extend(name.trim().as_bytes());
+            part.extend([0, 0]);
+            let mut encoder = ZlibEncoder::new(part, Compression::default());
+            // Writing to memory can't fail.
+            let _ = encoder.write_all(profile.bytes());
+            part = encoder.finish().unwrap_or_default();
+        }
+    }
+    let mut sum = Crc::new();
+    sum.update(&part);
+    let length = part.len() as u32 - 4;
+    let part = [&length.to_be_bytes()[..], &part, &sum.sum().to_be_bytes()].concat();
+    image.splice(START..START, part);
+    image
+}
+
+/// An image the way it is, with its palette if it has one.
+pub(crate) struct Read {
+    pub(crate) picture: Picture,
+    /// Only the first frame is read.
+    pub(crate) animated: bool,
+    pub(crate) profile: Option<ColorProfile>,
+}
+
+pub(crate) fn read(bytes: &[u8]) -> Result<Read, PngError> {
     let mut decoder = png::Decoder::new(Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::IDENTITY);
     let mut reader = decoder.read_info().map_err(PngError::Decode)?;
     let info = reader.info();
     let animated = info.animation_control().is_some_and(|control| control.num_frames > 1);
+    let profile = read_profile(info);
     match info.color_type {
         png::ColorType::Indexed => {}
         png::ColorType::Grayscale | png::ColorType::GrayscaleAlpha => {
-            return Ok((Picture::Grays(decode_png(bytes)?), animated));
+            return Ok(Read { picture: Picture::Grays(decode_png(bytes)?), animated, profile });
         }
-        _ => return Ok((Picture::Colors(decode_png(bytes)?), animated)),
+        _ => return Ok(Read { picture: Picture::Colors(decode_png(bytes)?), animated, profile }),
     }
     let (width, height) = info.size();
     if width > MAX_SIZE || height > MAX_SIZE {
@@ -89,7 +169,7 @@ pub(crate) fn read(bytes: &[u8]) -> Result<(Picture, bool), PngError> {
     };
     let rows = raw.chunks_exact(length);
     let numbers: Vec<u8> = rows.flat_map(|row| (0..width as usize).map(move |x| number(row, x))).collect();
-    Ok((Picture::indexed((width, height), &numbers, palette), animated))
+    Ok(Read { picture: Picture::indexed((width, height), &numbers, palette), animated, profile })
 }
 
 pub(crate) fn encode_numbers(picture: &Numbers) -> Result<Vec<u8>, PngError> {

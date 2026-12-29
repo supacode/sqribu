@@ -243,7 +243,7 @@ impl Job<'_> {
 }
 
 fn encode(path: &Path, sheet: &Sheet) -> Result<Vec<u8>, String> {
-    Target::of(path)?.encode(&Sprite::from_image(sheet.image()))
+    Target::of(path)?.encode(&sheet.sprite())
 }
 
 /// The tilesets of all visible tilemaps, each one with its tiles as frames.

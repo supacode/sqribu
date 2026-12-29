@@ -133,6 +133,10 @@ pub(super) fn decode(bytes: &[u8]) -> Result<(Sprite, Vec<&'static str>)> {
         build(&header, layers, &mut notes)?
     };
     sprite.slices = resources.slices;
+    // Those with 32 bits have been turned into sRGB.
+    if header.depth <= 16 {
+        sprite.color_profile = resources.profile;
+    }
     Ok((sprite, notes.into_iter().collect()))
 }
 

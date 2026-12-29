@@ -9,6 +9,9 @@ publish.workspace = true
 png = "0.18"
 flate2 = "1.1"
 getrandom = "0.4"
+# For color profiles. Pure Rust, and part of the app anyway, as egui's clipboard
+# brings it along.
+moxcms = { version = "0.8", default-features = false, features = ["lut"] }
 # For reading only. Both are pure Rust.
 image-webp = "0.2"
 weezl = "0.1"

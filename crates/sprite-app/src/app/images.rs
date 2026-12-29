@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use sprite_core::{
-    Image, ImageFormat, Loaded, PixelShape, Sprite, decode_aseprite, decode_image, decode_still, encode_aseprite, is_aseprite,
+    Clip, Image, ImageFormat, Loaded, PixelShape, Sprite, decode_aseprite, decode_image, decode_still, encode_aseprite, is_aseprite,
 };
 
 use super::{ASEPRITE, has_extension};
@@ -33,7 +33,7 @@ pub(crate) fn decode(path: &Path, bytes: &[u8]) -> Result<(Sprite, Vec<&'static 
         let loaded = decode_aseprite(bytes).map_err(|e| e.to_string())?;
         return Ok((loaded.sprite, loaded.unsupported));
     }
-    let (found, Loaded { sprite, mut unsupported }) = decode_other(path, bytes)?;
+    let (found, Loaded { sprite, mut unsupported, .. }) = decode_other(path, bytes)?;
     // The name would allow to save over it in another format.
     if !found.can_write() && format(path).is_none_or(ImageFormat::can_write) {
         unsupported.push("a format that is not the one in its name");
@@ -46,15 +46,19 @@ pub(super) fn decode_other(path: &Path, bytes: &[u8]) -> Result<(ImageFormat, Lo
     decode_image(bytes, extension(path)).map_err(|e| e.to_string())
 }
 
-/// Reads only the first frame, without its palette, and the shape of its pixels.
-pub(super) fn read_picture(path: &Path) -> Result<(Image, PixelShape), String> {
+/// Reads what is needed for a picture of the first frame.
+pub(super) fn read_still(path: &Path) -> Result<Sprite, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     if is_aseprite(&bytes) {
-        let sprite = decode_aseprite(&bytes).map_err(|e| e.to_string())?.sprite;
-        return Ok((sprite.flatten(0), sprite.pixel_shape()));
+        return Ok(decode_aseprite(&bytes).map_err(|e| e.to_string())?.sprite);
     }
-    let sprite = decode_still(&bytes, extension(path)).map_err(|e| e.to_string())?;
-    Ok((sprite.flatten(0), PixelShape::Square))
+    decode_still(&bytes, extension(path)).map_err(|e| e.to_string())
+}
+
+/// That picture in sRGB, and the shape of its pixels.
+pub(super) fn read_picture(path: &Path) -> Result<(Image, PixelShape), String> {
+    let sprite = read_still(path)?;
+    Ok((Clip::from_frame(&sprite, 0).image_in_srgb().into_owned(), sprite.pixel_shape()))
 }
 
 /// Whether a file with that name can hold everything in a sprite.

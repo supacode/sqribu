@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, error::Error, fmt, sync::Arc};
 
-use crate::{Bounds, Frame, Image, Properties, Region, Sprite, TRANSPARENT, UserData, Value, cels::Cels, progress::counted};
+use crate::{Bounds, ColorProfile, Frame, Image, ProfileConversion, Properties, Region, Sprite, TRANSPARENT, UserData, Value, cels::Cels, progress::counted};
 
 /// Largest width or height.
 const MAX_SIDE: u32 = 16_384;
@@ -166,6 +166,8 @@ pub struct Sheet {
     pictures: Vec<Image>,
     padding: u32,
     extrude: bool,
+    /// What the colors stand for. If the sprites do not agree, they are in sRGB.
+    color_profile: ColorProfile,
 }
 
 impl Sprite {
@@ -260,8 +262,14 @@ impl Sheet {
         let mut frames = Vec::new();
         let mut pictures = Pictures::new(options.merge_duplicates);
         let mut pixels = 0;
+        let color_profile = common_profile(parts.iter().map(|part| part.sprite));
         for (index, part) in parts.iter().enumerate() {
-            for (mut frame, image, _) in part.draw(index, options, &mut pixels)? {
+            let sprite = part.sprite;
+            let conversion = ProfileConversion::new(&sprite.color_profile, &color_profile, sprite.is_gray()).ok().flatten();
+            for (mut frame, mut image, _) in part.draw(index, options, &mut pixels)? {
+                if let Some(conversion) = &conversion {
+                    image = conversion.image(&image);
+                }
                 frame.picture = pictures.add(image);
                 frames.push(frame);
             }
@@ -299,8 +307,17 @@ impl Sheet {
             pictures,
             padding: options.padding,
             extrude: options.extrude,
+            color_profile,
         })
     }
+}
+
+/// The color profile for pictures of several sprites in one: theirs if they all
+/// have the same, and otherwise sRGB. The pictures are not grayscale any more.
+fn common_profile<'a>(mut sprites: impl Iterator<Item = &'a Sprite>) -> ColorProfile {
+    let first = sprites.next().map(|sprite| &sprite.color_profile);
+    let first = first.filter(|first| !first.is_for_grays() && sprites.all(|sprite| sprite.color_profile == **first));
+    first.cloned().unwrap_or_default()
 }
 
 impl Sprite {
@@ -313,6 +330,7 @@ impl Sprite {
         tiles.layers[0].name = set.name.clone();
         tiles.layers[0].cels = Cels::of(set.tiles.clone());
         tiles.color_mode = self.color_mode;
+        tiles.color_profile = self.color_profile.clone();
         tiles.palette = Arc::clone(&self.palette);
         tiles
     }
@@ -588,6 +606,11 @@ impl Sheet {
             }
         }
         Image::from_pixels(self.width, self.height, pixels)
+    }
+
+    /// The same as a sprite, which also has the color profile.
+    pub fn sprite(&self) -> Sprite {
+        Sprite { color_profile: self.color_profile.clone(), ..Sprite::from_image(self.image()) }
     }
 
     /// How many places are taken, which is less than there are frames if some

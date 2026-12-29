@@ -88,7 +88,10 @@ pub fn encode_gif(
     if frames.is_empty() {
         return Err(GifError::NoFrames);
     }
-    let table = shared_table(sprite, frames, options.background);
+    // Its colors are always taken for sRGB.
+    let background = options.background.map(|color| sprite.color_in_srgb(color));
+    let sprite = &*sprite.in_srgb();
+    let table = shared_table(sprite, frames, background);
     let mut writer = Writer {
         out: b"GIF89a".to_vec(),
         width: sprite.width,
@@ -101,7 +104,7 @@ pub fn encode_gif(
 
     let render = |frame: &usize| {
         let duration = u64::from(sprite.frames[*frame].duration_ms);
-        (render(sprite, *frame, options.background), duration)
+        (render(sprite, *frame, background), duration)
     };
     let mut rendered = counted(frames.iter(), LOOKING..1.0).map(render);
     let mut waiting = rendered.next();

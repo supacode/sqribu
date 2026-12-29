@@ -2,7 +2,7 @@
 //! one.
 
 use super::{Notes, Reader, Result, be16, be32, be_i32, wide_text};
-use crate::{Bounds, Color, Properties, Slice, slice::{MAX_EXTENT, SliceKey}};
+use crate::{Bounds, Color, ColorProfile, Properties, Slice, slice::{MAX_EXTENT, SliceKey}};
 
 const SLICE_COLOR: Color = [90, 141, 224, 255];
 
@@ -13,6 +13,7 @@ pub(super) struct Resources {
     /// The palette entry that is transparent.
     pub(super) clear: Option<usize>,
     pub(super) slices: Vec<Slice>,
+    pub(super) profile: ColorProfile,
 }
 
 impl Resources {
@@ -43,6 +44,7 @@ impl Resources {
                 }
                 _ => {}
             },
+            1039 => self.profile = ColorProfile::embedded(bytes.to_vec()),
             1064 => {
                 data.take(4)?;
                 let ratio = data.array().map(f64::from_be_bytes)?;

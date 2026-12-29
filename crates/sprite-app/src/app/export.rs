@@ -14,7 +14,7 @@ use eframe::egui::{
 };
 use sprite_core::{
     AnimationOptions, Color, Direction, GifOptions, Image, ImageFormat, PixelShape, Sheet, SheetData, SheetLayout, SheetNames, SheetOptions,
-    SheetTrim, Sprite, WriteOptions, encode_gif, encode_png, gif_frame,
+    SheetTrim, Sprite, WriteOptions, encode_gif, gif_frame,
 };
 
 use super::{
@@ -797,7 +797,7 @@ fn sheet_files(sprite: &Sprite, file: &str, path: &Path, settings: &SheetSetting
     let SheetSettings { options, data, pattern, tag_pattern, .. } = settings;
     let failed = |path: &Path, error: &dyn ToString| (path.to_owned(), error.to_string());
     let sheet = sprite.sheet(options).map_err(|e| failed(path, &e))?;
-    let bytes = encode_png(&sheet.image()).map_err(|e| failed(path, &e))?;
+    let bytes = ImageFormat::Png.export(&sheet.sprite(), &WriteOptions::default()).map_err(|e| failed(path, &e))?;
     let Some(format) = data else {
         return Ok(vec![(path.to_owned(), bytes)]);
     };

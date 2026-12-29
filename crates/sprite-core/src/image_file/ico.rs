@@ -25,7 +25,7 @@ impl Entry {
     fn read(&self, bytes: &[u8]) -> Result<Picture> {
         let content = Reader::at(bytes, self.start)?.take(self.length)?;
         if content.starts_with(b"\x89PNG") {
-            return Ok(png_io::read(content)?.0);
+            return Ok(png_io::read(content)?.picture);
         }
         bmp::decode_icon(content)
     }

@@ -242,6 +242,7 @@ impl Sprite {
         if self.is_indexed() {
             return;
         }
+        self.leave_gray_profile();
         let (palettes, transparent) = self.indexed_palettes(how.add_colors);
         let new = |(number, palette): &(usize, Vec<Color>)| (*number, Converter::new(palette, transparent, how));
         let mut converters: HashMap<usize, Converter> = palettes.iter().map(new).collect();
@@ -375,6 +376,7 @@ impl Sprite {
     /// Switches to plain colours, which changes nothing visible.
     pub(crate) fn make_rgb(&mut self) {
         if self.is_gray() {
+            self.leave_gray_profile();
             self.color_mode = ColorMode::Rgb;
         }
         if self.is_indexed() {

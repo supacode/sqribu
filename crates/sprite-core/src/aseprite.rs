@@ -6,7 +6,7 @@ use std::{collections::BTreeSet, error::Error, fmt, io::Read as _, io::Write, sy
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 
 use crate::{
-    Area, BlendMode, Bounds, Color, ColorMode, Direction, Frame, Grid, Image, LABEL_COLORS, Layer, LayerKind,
+    Area, BlendMode, Bounds, Color, ColorMode, ColorProfile, Direction, Frame, Grid, Image, LABEL_COLORS, Layer, LayerKind,
     MAX_INDEXED, MAX_SIZE, MAX_TILES, Pixel, PixelShape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
     Tile, TileFlips, Tileset, UserData, Uuid, canvas::{picture_at, picture_of}, cels::Cels, color_mode::index_pixel, color_names::ColorNames, progress::{counted, is_stopped}, slice::MAX_EXTENT,
 };
@@ -28,6 +28,9 @@ const PALETTE: u16 = 0x2019;
 const USER_DATA: u16 = 0x2020;
 const SLICE: u16 = 0x2022;
 const TILESET: u16 = 0x2023;
+
+/// Says that a color profile has a gamma of its own.
+const FIXED_GAMMA: u16 = 1;
 
 // Parts of a tile in a tilemap, as this module writes them.
 const TILE_INDEX: u32 = 0x1FFF_FFFF;
@@ -73,6 +76,9 @@ pub struct Loaded {
     /// Features the file uses that were converted or dropped. If this is not
     /// empty, saving over the original would lose something.
     pub unsupported: Vec<&'static str>,
+    /// Whether the file says what its colors stand for. If not, the profile of the
+    /// sprite is just what is usual for such files.
+    pub has_profile: bool,
 }
 
 /// Whether the data looks like an Aseprite file, whatever its name.
@@ -238,6 +244,7 @@ pub fn decode_aseprite(bytes: &[u8]) -> Result<Loaded> {
             layer_ids: flags & 4 != 0,
             grid,
             pixel_shape,
+            color_profile: ColorProfile::None,
             ..Sprite::new(1, 1)
         },
         blank: Arc::new(Image::new(width, height)),
@@ -313,17 +320,35 @@ impl Loader {
             PALETTE => self.new_palette(&mut data)?,
             OLD_PALETTE => self.old_palette(&mut data, false)?,
             OLDER_PALETTE => self.old_palette(&mut data, true)?,
-            COLOR_PROFILE => {
-                let (profile, flags) = (data.u16()?, data.u16()?);
-                if profile > 1 || flags != 0 {
-                    self.note("a color profile");
-                }
-            }
+            COLOR_PROFILE => self.color_profile(&mut data)?,
             TAGS => self.tags(&mut data)?,
             SLICE => self.slice(&mut data)?,
             TILESET => self.tileset(&mut data)?,
             USER_DATA => self.user_data(&mut data)?,
             _ => self.note("other extra data"),
+        }
+        Ok(())
+    }
+
+    fn color_profile(&mut self, data: &mut Reader<'_>) -> Result<()> {
+        let (kind, flags, gamma) = (data.u16()?, data.u16()?, data.i32()?);
+        self.sprite.color_profile = match kind {
+            // The gamma also counts if there is nothing else.
+            0 | 1 if flags & FIXED_GAMMA != 0 => ColorProfile::Gamma(gamma),
+            0 => ColorProfile::None,
+            1 => ColorProfile::Srgb,
+            2 => {
+                data.bytes(8)?;
+                let length = data.u32()? as usize;
+                ColorProfile::embedded(data.bytes(length)?.to_vec())
+            }
+            _ => {
+                self.note("an unknown kind of color profile");
+                return Ok(());
+            }
+        };
+        if flags & !FIXED_GAMMA != 0 || kind == 2 && flags != 0 {
+            self.note("an unknown kind of color profile");
         }
         Ok(())
     }
@@ -858,6 +883,7 @@ impl Loader {
         }
         self.sprite.settle_layer_ids();
         Loaded {
+            has_profile: self.sprite.color_profile != ColorProfile::None,
             sprite: self.sprite,
             unsupported: self.unsupported.into_iter().collect(),
         }
@@ -920,7 +946,7 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
     for (index, frame) in sprite.frames.iter().enumerate() {
         let mut chunks = Vec::new();
         if index == 0 {
-            chunks.push(color_profile_chunk());
+            chunks.push(color_profile_chunk(&sprite.color_profile));
             chunks.push(palette_chunk(sprite, 0));
             if !sprite.user_data.is_empty() {
                 chunks.push(user_data::write(&sprite.user_data));
@@ -1023,11 +1049,22 @@ fn chunk(kind: u16, body: &[u8]) -> Vec<u8> {
     out
 }
 
-fn color_profile_chunk() -> Vec<u8> {
+fn color_profile_chunk(profile: &ColorProfile) -> Vec<u8> {
+    let (kind, gamma) = match profile {
+        ColorProfile::None => (0, None),
+        ColorProfile::Srgb => (1, None),
+        ColorProfile::Gamma(gamma) => (1, Some(*gamma)),
+        ColorProfile::Icc(_) => (2, None),
+    };
     let mut body = Vec::new();
-    // sRGB, no special gamma.
-    put16(&mut body, 1);
+    put16(&mut body, kind);
+    put16(&mut body, if gamma.is_some() { FIXED_GAMMA } else { 0 });
+    body.extend(gamma.unwrap_or(0).to_le_bytes());
     body.resize(16, 0);
+    if let ColorProfile::Icc(profile) = profile {
+        put32(&mut body, profile.bytes().len() as u32);
+        body.extend(profile.bytes());
+    }
     chunk(COLOR_PROFILE, &body)
 }
 

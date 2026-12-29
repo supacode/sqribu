@@ -3160,6 +3160,7 @@ dependencies = [
  "flate2",
  "getrandom",
  "image-webp",
+ "moxcms",
  "png",
  "weezl",
  "zune-jpeg",

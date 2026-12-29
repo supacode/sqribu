@@ -3,7 +3,7 @@
 
 use std::{collections::HashSet, path::{Path, PathBuf}};
 
-use sprite_core::{Color, Image, Progress, Sprite, Stills, counted, encode_png};
+use sprite_core::{Color, ImageFormat, Progress, Sprite, Stills, WriteOptions, counted};
 
 use super::{App, GifSettings, SheetSettings, gif_bytes, repeat::{Export, Failure, NewFile}, sheet_files, stills::StillSettings};
 use crate::app::{outside::Known, slices::on_canvas, writing::Part};
@@ -16,7 +16,7 @@ pub(super) enum Work {
     /// `tell` is whether to say so if there is no palette.
     Frame { stills: Box<Stills>, settings: StillSettings, frame: usize, tell: bool },
     Frames { stills: Box<Stills>, settings: StillSettings, first: usize, names: Vec<String>, there: HashSet<PathBuf>, tell: bool },
-    Slice(Image),
+    Slice(Box<Sprite>),
 }
 
 /// How it went.
@@ -69,7 +69,7 @@ impl App {
                 let sprite = doc.sprite();
                 let key = sprite.slices()[*slice].key(*frame);
                 let region = key.and_then(|key| on_canvas(key.bounds, sprite)).ok_or("Nothing of the slice is on the canvas.")?;
-                (Work::Slice(sprite.flatten_region(*frame, region)), size(sprite, 1, 1))
+                (Work::Slice(Box::new(sprite.region_as_sprite(*frame, region))), size(sprite, 1, 1))
             }
         })
     }
@@ -125,7 +125,7 @@ impl Work {
                 }
                 return Ok([(place.to_owned(), file.bytes)].into_iter().chain(settings.page(place)).collect());
             }
-            Self::Slice(image) => encode_png(&image).map_err(|e| failed(e.to_string()))?,
+            Self::Slice(sprite) => ImageFormat::Png.export(&sprite, &WriteOptions::default()).map_err(|e| failed(e.to_string()))?,
             Self::Frames { .. } => return Ok(Vec::new()),
         };
         Ok(vec![(place.to_owned(), bytes)])
