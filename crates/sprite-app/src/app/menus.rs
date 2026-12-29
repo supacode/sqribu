@@ -412,7 +412,10 @@ impl App {
     pub(super) fn opens_menu(&self, pos: Pos2) -> bool {
         // Moving, slices and selections have no use for a second color, nor does what is
         // around the sprite.
-        let colorless = matches!(self.tool, Tool::Move | Tool::Slice | Tool::Text) || self.tool.selects();
+        let colorless = matches!(self.tool, Tool::Move | Tool::Slice | Tool::Text | Tool::Hand) || self.tool.selects();
+        if self.tool == Tool::Zoom {
+            return false;
+        }
         let at = self.project.canvas.pixel_at(pos, self.canvas_rect);
         let (x, y) = self.project.doc.wrap_pixel(at);
         self.right_click_menus || colorless || !self.project.doc.sprite().contains(x, y)

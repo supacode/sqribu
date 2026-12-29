@@ -6289,6 +6289,62 @@ fn zooming_with_the_buttons() {
 }
 
 #[test]
+fn zooming_and_panning_with_tools() {
+    let mut harness = harness();
+    let rect = |harness: &Harness<'_, Option<App>>| app(harness).sprite_rect();
+    let fitted = rect(&harness);
+    press(&mut harness, Modifiers::NONE, Key::Z);
+    assert_eq!(app(&harness).tool(), Tool::Zoom);
+    // The pixel that is clicked stays where it is, up to rounding.
+    let pos = at(&harness, 8, 8);
+    button(&mut harness, pos, true);
+    button(&mut harness, pos, false);
+    let larger = rect(&harness);
+    assert!(larger.width() > fitted.width());
+    assert!((at(&harness, 8, 8) - pos).length() < 2.0);
+    // There is no menu in the way.
+    right_click(&mut harness, pos);
+    assert_eq!(rect(&harness).width(), fitted.width());
+    assert!(harness.query_by_label_contains("Pick as Left Color").is_none());
+    hold(&mut harness, Modifiers::ALT);
+    button(&mut harness, pos, true);
+    button(&mut harness, pos, false);
+    hold(&mut harness, Modifiers::NONE);
+    assert!(rect(&harness).width() < fitted.width());
+
+    // Dragging goes through the levels and back.
+    click(&mut harness, "Fit");
+    button(&mut harness, pos, true);
+    harness.event(Event::PointerMoved(pos + Vec2::new(36.0, 0.0)));
+    harness.run();
+    assert!(rect(&harness).width() > larger.width());
+    harness.event(Event::PointerMoved(pos - Vec2::new(20.0, 0.0)));
+    harness.run();
+    assert!(rect(&harness).width() < fitted.width());
+    harness.event(Event::PointerMoved(pos));
+    harness.run();
+    button(&mut harness, pos, false);
+    assert_eq!(rect(&harness).width(), fitted.width());
+    click(&mut harness, "Actual size");
+    assert_eq!(rect(&harness).width(), 32.0);
+
+    click(&mut harness, "Fit");
+    press(&mut harness, Modifiers::NONE, Key::H);
+    assert_eq!(app(&harness).tool(), Tool::Hand);
+    let before = rect(&harness);
+    stroke(&mut harness, (4, 4), (6, 5));
+    let step = before.width() / 32.0;
+    assert!((rect(&harness).min - before.min - Vec2::new(2.0, 1.0) * step).length() < 2.0);
+    // Neither has drawn anything.
+    assert!(!app(&harness).document().is_modified());
+    // The two share a button.
+    click(&mut harness, "Pencil");
+    click(&mut harness, "Hand");
+    click(&mut harness, "Zoom");
+    assert_eq!(app(&harness).tool(), Tool::Zoom);
+}
+
+#[test]
 fn the_size_and_colors_of_the_checkerboard() {
     let mut harness = harness();
     let open = |harness: &mut Harness<'_, Option<App>>| {

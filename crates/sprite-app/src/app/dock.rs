@@ -13,7 +13,7 @@ const DOCK_PADDING: f32 = 5.0;
 /// Between the dock and the strip above it.
 const STRIP_GAP: f32 = 6.0;
 
-const GROUPS: [&[Tool]; 13] = [
+const GROUPS: [&[Tool]; 14] = [
     &[Tool::Pencil, Tool::Spray],
     &[Tool::Eraser],
     &[Tool::Line, Tool::Curve],
@@ -33,6 +33,7 @@ const GROUPS: [&[Tool]; 13] = [
     ],
     &[Tool::Move],
     &[Tool::Slice],
+    &[Tool::Zoom, Tool::Hand],
 ];
 
 pub(super) struct Dock {

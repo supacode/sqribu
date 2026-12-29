@@ -226,6 +226,9 @@ often they are made, and turns them off.
 - **Zooming out** mixes the pixels that no longer fit on the screen, so that thin lines get
   fainter instead of vanishing. To leave some of them out instead, turn off View → Show on
   Canvas → Smooth When Zoomed Out.
+- **Zoom and hand** are tools as well (Z and H). Click with the first one to zoom in, with Alt
+  or the right button to zoom out, or drag to the sides to go through the levels around
+  that place. Drag with the hand to move the view; Space does that with any tool.
 - **Full screen** and showing **only the canvas** are in View → Full Screen. The second hides
   all sections, bars and tools, and the shortcuts still work. Escape or Cmd F brings
   everything back.
@@ -570,6 +573,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | New brush from the sprite         | Cmd B                                     |
 | Use a saved brush                 | Alt 1 to 9                                |
 | Flip / turn your own brush        | Shift H, Shift V / Shift R                |
+| Zoom tool / hand tool             | Z / H                                     |
 | Zoom                              | Mouse wheel, pinch, Cmd + / −, Cmd 0 fits |
 | Full screen                       | F11, or Ctrl Cmd F on macOS               |
 | Only the canvas                   | Cmd F, Escape goes back                   |
