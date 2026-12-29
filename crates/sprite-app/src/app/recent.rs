@@ -92,7 +92,7 @@ impl App {
 
     pub(super) fn open_recent(&mut self, place: usize) {
         if let Some(path) = self.recent.files.get(place).cloned() {
-            self.open(path);
+            self.open_later(path, false);
         }
     }
 

@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, error::Error, fmt, sync::Arc};
 
-use crate::{Bounds, Frame, Image, Properties, Region, Sprite, TRANSPARENT, UserData, Value, cels::Cels};
+use crate::{Bounds, Frame, Image, Properties, Region, Sprite, TRANSPARENT, UserData, Value, cels::Cels, progress::counted};
 
 /// Largest width or height.
 const MAX_SIDE: u32 = 16_384;
@@ -202,12 +202,14 @@ impl SheetPart<'_> {
 
         // What each frame shows is looked at before knowing what to cut off.
         let mut drawn = Vec::new();
-        for layer in layers {
+        let part_of_work = 1.0 / (layers.len() * tags.len()) as f32;
+        for (round, layer) in layers.into_iter().enumerate() {
             let single = layer.map(|layer| whole.only_layer(layer));
             let sprite = single.as_ref().unwrap_or(whole);
-            for tag in &tags {
+            for (index, tag) in tags.iter().enumerate() {
                 let (from, to) = original.frame_range(*tag);
-                for frame in from..=to {
+                let before = (round * tags.len() + index) as f32 * part_of_work;
+                for frame in counted(from..to + 1, before..before + part_of_work) {
                     let image = sprite.flatten(frame);
                     let painted = image.painted_region();
                     if painted.is_none() && options.ignore_empty {

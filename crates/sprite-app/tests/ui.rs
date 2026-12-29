@@ -9083,6 +9083,39 @@ fn export_menu(harness: &mut Harness<'_, Option<App>>, label: &str) {
 }
 
 #[test]
+fn long_exports_can_be_stopped() {
+    let folder = Folder::new("stopped");
+    let file = folder.0.join("large.gif");
+    std::fs::write(&file, "mine").unwrap();
+    let mut harness = harness();
+    let mut doc = sprite_core::Document::from_sprite(sprite_core::Sprite::new(1200, 1200));
+    (0..40).for_each(|_| doc.add_frame(false));
+    let sprite = folder.0.join("large.aseprite");
+    std::fs::write(&sprite, sprite_core::encode_aseprite(doc.sprite())).unwrap();
+    harness.state_mut().as_mut().unwrap().open(sprite);
+    harness.run();
+    harness.state_mut().as_mut().unwrap().write_gif(&file);
+    harness.step();
+    harness.get_by_role_and_label(Role::ProgressIndicator, "Progress");
+    harness.get_by_label_contains("Exporting large.gif");
+    // Other things go on meanwhile.
+    harness.key_press_modifiers(Modifiers::NONE, Key::E);
+    harness.step();
+    assert_eq!(app(&harness).tool(), Tool::Eraser);
+    harness.get_by_label("Stop").click();
+    for _ in 0..2000 {
+        harness.step();
+        if harness.query_by_role(Role::ProgressIndicator).is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(harness.query_by_label_contains("large.gif").is_none());
+    assert_eq!(std::fs::read(&file).unwrap(), b"mine");
+    assert_eq!(std::fs::read_dir(&folder.0).unwrap().count(), 2);
+}
+
+#[test]
 fn exporting_a_series_of_images() {
     let folder = Folder::new("series");
     let mut harness = animated();

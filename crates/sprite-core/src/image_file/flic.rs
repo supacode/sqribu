@@ -272,7 +272,7 @@ pub(super) fn decode(bytes: &[u8], most: usize) -> Result<Sprite> {
 fn shared_palette(animated: &Animated<'_>) -> Option<Vec<Color>> {
     let mut seen = HashSet::new();
     let mut colors = Vec::new();
-    for (image, _) in animated.frames() {
+    for (image, _) in animated.frames(0.0..0.25) {
         for run in image.pixels().chunk_by(|a, b| a == b) {
             let color = in_front(run[0], animated.options.background);
             if seen.insert(color) {
@@ -450,8 +450,8 @@ pub(super) fn encode(animated: &Animated<'_>) -> Result<Vec<u8>> {
     let mut before: Option<(Vec<u8>, Vec<Color>)> = None;
     let mut second = None;
     // The first one comes again at the end, for players that start over.
-    let again = animated.frames().take(1).map(|(image, _)| (image, 1));
-    let frames = animated.frames().map(|(image, _)| image).zip(counts);
+    let again = animated.frames(1.0..1.0).take(1).map(|(image, _)| (image, 1));
+    let frames = animated.frames(0.25..1.0).map(|(image, _)| image).zip(counts);
     for (image, count) in frames.chain(again) {
         let image = image.on_background(animated.options.background);
         if !is_shared {

@@ -71,7 +71,7 @@ impl App {
                     let (from, to) = (files[0].0, files[files.len() - 1].0);
                     waiting.push(Numbered { chosen: vec![path], files, from, to, duration: 100 });
                 }
-                None => self.open(path),
+                None => self.open_later(path, false),
             }
         }
         waiting.reverse();
@@ -112,7 +112,7 @@ impl App {
             cancel = ui.button("Cancel").clicked();
         });
         if alone {
-            std::mem::take(&mut images.chosen).into_iter().for_each(|path| self.open(path));
+            std::mem::take(&mut images.chosen).into_iter().for_each(|path| self.open_later(path, false));
         } else if animate && !cancel {
             self.open_animation(images);
         }

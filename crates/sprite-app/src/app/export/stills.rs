@@ -2,7 +2,6 @@
 
 use std::{
     collections::HashSet,
-    io::Write as _,
     path::{Path, PathBuf},
 };
 
@@ -14,8 +13,8 @@ use super::{
     picture_box, reduced, shape_box, shape_of, stem, theme,
 };
 use super::choices::{Behind, Part};
-use super::repeat::{Export, Failure, NewFile, Replacing};
-use crate::{app::outside::Known, widgets::check_box};
+use super::repeat::{Export, NewFile, Replacing};
+use crate::widgets::check_box;
 
 /// Those that can be written.
 fn formats() -> impl Iterator<Item = ImageFormat> {
@@ -70,6 +69,11 @@ impl StillSettings {
     pub(super) fn page(&self, image: &Path) -> Option<NewFile> {
         let name = image.file_name()?.to_string_lossy();
         (self.page && self.format == ImageFormat::Css).then(|| (image.with_extension("html"), css_page(&name)))
+    }
+
+    /// How many times as large the images are.
+    pub(super) fn times(&self) -> u32 {
+        if let StillScale::Times(times) = self.scale { times } else { 1 }
     }
 
     /// All files that there will be for these images.
@@ -326,12 +330,7 @@ impl App {
             return self.fail("export", &page, "This file is there already. Choose another name for the CSS file.");
         }
         let frame = self.project.doc.active_frame();
-        // The dialog has told about the format that was chosen there.
-        let loses_palette = settings.format != self.project.stills.format
-            && self.stills(&settings).is_ok_and(|stills| stills.loses_palette(frame, settings.scale, settings.format));
-        if self.export_to(Export::Frame(settings, frame), &path, &HashSet::new(), false) && loses_palette {
-            self.message(format!("{} was exported without the palette, which did not fit in that format.", path.display()));
-        }
+        self.export_to(Export::Frame(settings, frame), &path, &HashSet::new(), false);
     }
 
     /// Writes a series of images into a folder the way the dialog was set last.
@@ -354,62 +353,6 @@ impl App {
             Err((path, error)) => self.fail("export", &path, &error),
         }
     }
-
-    /// Replaces only the files that are known to be `there`.
-    pub(super) fn write_series(
-        &mut self,
-        settings: &StillSettings,
-        folder: &Path,
-        there: &HashSet<PathBuf>,
-        again: bool,
-    ) -> Result<Vec<(PathBuf, Known)>, Failure> {
-        let names = self.still_names(settings).map_err(|e| (folder.to_owned(), e))?;
-        let stills = self.stills(settings).map_err(|e| (folder.to_owned(), e))?;
-        let first = settings.frames.range(self.project.doc.sprite()).0;
-        let (mut plain, mut noted) = (0, again);
-        let mut files = Vec::new();
-        // One after the other, as all of them together can be large.
-        for (index, name) in names.iter().enumerate() {
-            let path = folder.join(name);
-            let written = stills.file(first + index, settings.scale, settings.format).map_err(|e| e.to_string());
-            let written = written.and_then(|file| {
-                write_file(&path, &file.bytes, there.contains(&path)).map_err(|e| e.to_string())?;
-                if let Some((page, bytes)) = settings.page(&path) {
-                    write_file(&page, &bytes, there.contains(&page)).map_err(|e| e.to_string())?;
-                    files.push((page, Known::new(&bytes)));
-                }
-                Ok((Known::new(&file.bytes), file.lost_palette))
-            });
-            match written {
-                Ok((known, lost)) => {
-                    plain += usize::from(lost);
-                    // The dialog has shown the first one, and told about it.
-                    noted |= index == 0 && lost;
-                    files.push((path, known));
-                }
-                Err(e) => {
-                    let done = format!("{index} of {} images were exported before that.", names.len());
-                    self.wrote(&path);
-                    return Err((path, format!("{e}\n\n{done}")));
-                }
-            }
-        }
-        if plain > 0 && !noted {
-            self.message(format!(
-                "{plain} of {} images were exported without the palette, which did not fit in that format or has not all of their colors.",
-                names.len(),
-            ));
-        }
-        Ok(files)
-    }
-}
-
-/// Files that nobody has agreed to replace stay as they are.
-fn write_file(path: &Path, bytes: &[u8], replace: bool) -> std::io::Result<()> {
-    if replace {
-        return std::fs::write(path, bytes);
-    }
-    std::fs::OpenOptions::new().write(true).create_new(true).open(path)?.write_all(bytes)
 }
 
 /// Says so if the palette can't be kept.

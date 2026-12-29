@@ -11,7 +11,7 @@ use weezl::{BitOrder, encode::Encoder};
 
 use crate::{
     BlendMode, Color, ColorMode, Image, MAX_INDEXED, PixelShape, Region, Sprite, TRANSPARENT, blend::blend,
-    palette_change::reduced,
+    palette_change::reduced, progress::counted,
 };
 
 /// Colours that are less opaque than this are left out, unless there is a
@@ -20,6 +20,8 @@ const OPAQUE_FROM: u8 = 128;
 /// In hundredths of a second. Viewers slow down anything faster.
 const SHORTEST: u64 = 2;
 const LONGEST: u64 = u16::MAX as u64;
+/// How much of the time it takes to look for the colors.
+const LOOKING: f32 = 0.25;
 /// Most pixels of a picture.
 const MAX_PIXELS: u64 = 1 << 28;
 
@@ -101,7 +103,7 @@ pub fn encode_gif(
         let duration = u64::from(sprite.frames[*frame].duration_ms);
         (render(sprite, *frame, options.background), duration)
     };
-    let mut rendered = frames.iter().map(render);
+    let mut rendered = counted(frames.iter(), LOOKING..1.0).map(render);
     let mut waiting = rendered.next();
     let mut clock = Clock::default();
     let mut first = true;
@@ -231,7 +233,7 @@ fn shared_table(sprite: &Sprite, frames: &[usize], background: Option<Color>) ->
     let mut colors = Vec::new();
     let mut see_through = false;
     let mut frames_seen = HashSet::new();
-    for frame in frames.iter().filter(|frame| frames_seen.insert(**frame)) {
+    for frame in counted(frames.iter(), 0.0..LOOKING).filter(|frame| frames_seen.insert(**frame)) {
         let picture = render(sprite, *frame, background);
         for run in picture.chunk_by(|a, b| a == b) {
             if run[0][3] == 0 {

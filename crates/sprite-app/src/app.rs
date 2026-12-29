@@ -92,6 +92,8 @@ mod value_drag;
 mod view_tools;
 mod viewer;
 mod wheel;
+mod work;
+mod writing;
 
 use std::path::{Path, PathBuf};
 
@@ -474,6 +476,8 @@ enum Dialog {
     Sprite(Box<SpriteDialog>),
     Tileset(Box<TilesetDialog>),
     Tilesets,
+    /// Something still goes on in the background while quitting.
+    Working,
     Unsaved(Pending),
     /// The showing sprite's file was changed by something else.
     Outside(Outside),
@@ -710,6 +714,8 @@ pub struct App {
     screenshot: Option<screenshot::Wanted>,
     /// What two fingers have moved since the last step.
     wheel_rest: f32,
+    /// What goes on in the background.
+    works: work::Works,
     quitting: bool,
     title: String,
 }
@@ -827,6 +833,7 @@ impl App {
             value_drags: DragSettings::default(),
             screenshot: None,
             wheel_rest: 0.0,
+            works: Default::default(),
             quitting: false,
             title: String::new(),
         }
@@ -1013,6 +1020,7 @@ impl App {
         self.limit_undo();
         self.follow_scale(&ctx);
         self.follow_screenshot(&ctx);
+        self.follow_work(&ctx);
 
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
             // Asking about unsaved changes may lead to closing after all.
@@ -1495,7 +1503,8 @@ impl App {
             Fact::new(3, format!("Frame {}", self.frame_of_all(" of "))),
         ];
         self.more_facts(&mut facts);
-        Self::show_facts(ui, facts);
+        let work = if self.works.is_running() { work::WIDTH } else { 0.0 };
+        Self::show_facts(ui, facts, status::BUTTONS + work);
         // With an id of its own, or the popups would close whenever the number of
         // facts changes.
         let buttons = egui::UiBuilder::new()
@@ -1512,6 +1521,7 @@ impl App {
             self.grid_button(ui);
             self.tiled_button(ui);
             self.symmetry_button(ui);
+            self.work_status(ui);
         });
     }
 
@@ -2548,6 +2558,7 @@ impl App {
                         let from = index + 1;
                         self.dialog = Some(Dialog::Unsaved(Pending::Quit { from }));
                     }
+                    None if self.works.is_busy() => self.dialog = Some(Dialog::Working),
                     None => {
                         self.quitting = true;
                         ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -2576,18 +2587,53 @@ impl App {
             }
             return;
         }
-        let bytes = match std::fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(e) => {
-                if e.kind() == std::io::ErrorKind::NotFound {
+        let read = read_file(&path);
+        self.take_in(path, preview, read);
+    }
+
+    /// The same as [`Self::open`] or [`Self::preview`], but large files are read in
+    /// the background and come when they are ready.
+    fn open_later(&mut self, path: PathBuf, preview: bool) {
+        // Only the last one is worth a look.
+        self.works.stop_reading();
+        let is_large = std::fs::metadata(&path).is_ok_and(|about| about.len() > work::LARGE_FILE);
+        if !is_large || self.tab_of(&path).is_some() {
+            return self.open_as(path, preview);
+        }
+        self.work(work::Task {
+            doing: if preview { work::READING } else { work::OPENING },
+            place: path.clone(),
+            size: u64::MAX,
+            run: Box::new(move |progress| {
+                let read = read_file(&path);
+                let stopped = progress.is_stopped();
+                Box::new(move |app| {
+                    if !stopped {
+                        app.take_in(path, preview, read);
+                    }
+                })
+            }),
+        });
+    }
+
+    /// Shows what was read from a file.
+    fn take_in(&mut self, path: PathBuf, preview: bool, read: Result<ReadFile, FileFailure>) {
+        // It may have been opened while it was read.
+        if let Some(index) = self.tab_of(&path) {
+            self.select_project(index);
+            if !preview {
+                self.keep_open();
+            }
+            return;
+        }
+        let ReadFile { sprite, unsupported, known } = match read {
+            Ok(read) => read,
+            Err(FileFailure { error, missing }) => {
+                if missing {
                     self.recent.forget(&path);
                 }
-                return self.fail("open", &path, &e.to_string());
+                return self.fail("open", &path, &error);
             }
-        };
-        let (sprite, unsupported) = match images::decode(&path, &bytes) {
-            Ok(loaded) => loaded,
-            Err(e) => return self.fail("open", &path, &e),
         };
         // Without a path, saving cannot overwrite the original.
         let copy = !unsupported.is_empty();
@@ -2601,7 +2647,7 @@ impl App {
             }
             self.add_project(sprite, own, name);
         }
-        self.project.known = (!copy).then(|| Known::new(&bytes));
+        self.project.known = (!copy).then_some(known);
     }
 
     fn explain_copy(&mut self, path: &Path, unsupported: &[&'static str]) {
@@ -2647,8 +2693,9 @@ impl App {
         }
 
         let written = images::encode(self.project.doc.sprite(), &path).and_then(|bytes| {
-            std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
-            Ok(Known::new(&bytes))
+            let known = Known::new(&bytes);
+            writing::replace(&path, bytes).map_err(|e| e.to_string())?;
+            Ok(known)
         });
         match written {
             Ok(known) => {
@@ -2746,6 +2793,7 @@ impl App {
                     Dialog::Tilesets => self.tilesets_dialog(ui),
                     Dialog::Tileset(about) => self.tileset_dialog(ui, about),
                     Dialog::Sprite(about) => self.sprite_properties_dialog(ui, about),
+                    Dialog::Working => self.working_dialog(ui),
                     Dialog::Unsaved(pending) => self.unsaved_dialog(ui, *pending),
                     Dialog::Outside(about) => self.outside_dialog(ui, *about),
                     Dialog::Shortcuts(dialog) => self.shortcuts_dialog(ui, dialog),
@@ -2886,6 +2934,7 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self) {
+        self.works.end();
         self.end_backups();
     }
 
@@ -2898,6 +2947,25 @@ impl eframe::App for App {
 fn corners_switch(ui: &mut egui::Ui, fill: &mut FillOptions) {
     switch_row(ui, &mut fill.corners, "Go through corners")
         .on_hover_text("Pixels that only touch at a corner are connected too");
+}
+
+/// What was read from a file.
+struct ReadFile {
+    sprite: sprite_core::Sprite,
+    unsupported: Vec<&'static str>,
+    known: Known,
+}
+
+struct FileFailure {
+    error: String,
+    missing: bool,
+}
+
+fn read_file(path: &Path) -> Result<ReadFile, FileFailure> {
+    let bytes = std::fs::read(path)
+        .map_err(|e| FileFailure { error: e.to_string(), missing: e.kind() == std::io::ErrorKind::NotFound })?;
+    let (sprite, unsupported) = images::decode(path, &bytes).map_err(|error| FileFailure { error, missing: false })?;
+    Ok(ReadFile { sprite, unsupported, known: Known::new(&bytes) })
 }
 
 /// The settings for filling pixels that are needed less often.
