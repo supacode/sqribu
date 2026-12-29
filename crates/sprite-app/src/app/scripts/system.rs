@@ -3,10 +3,11 @@
 
 use std::{path::Path, time::Instant};
 
-use mlua::{Function, IntoLuaMulti, Lua, MultiValue, Table, Value};
+use mlua::{Function, IntoLuaMulti, Lua, MultiValue, Table, UserData, UserDataFields, UserDataMethods, Value};
 
 use super::{
     access::{Need, READ, WRITE, guard, name_in, real, real_name},
+    ids::Version,
     parts::error,
 };
 
@@ -115,7 +116,7 @@ fn install_os(lua: &Lua, host: &Table) -> mlua::Result<()> {
             return result_of(lua, Path::new(&name), Err(problem));
         }
         let path = real_name(Path::new(&name))?;
-        guard(lua, Need::entry(&path), || result_of(lua, &path, remove(&path)))
+        guard(lua, Need::removing(&path), || result_of(lua, &path, remove(&path)))
     })?)?;
     asking.set("rename", lua.create_function(|lua, (from, to): (Value, Value)| {
         let from = name_in(&from)?.ok_or_else(|| needs_text("rename"))?;
@@ -141,7 +142,50 @@ fn install_os(lua: &Lua, host: &Table) -> mlua::Result<()> {
     })?)
 }
 
+/// `app.os`: what the app runs on.
+struct System;
+
+/// The version of the system, as far as that is easy to find out.
+fn system_version() -> String {
+    let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
+    if cfg!(target_os = "macos") {
+        let about = read("/System/Library/CoreServices/SystemVersion.plist");
+        let version = about.split("<key>ProductVersion</key>").nth(1).and_then(|rest| rest.split("<string>").nth(1)?.split('<').next());
+        return version.unwrap_or_default().to_owned();
+    }
+    if cfg!(target_os = "linux") { read("/proc/sys/kernel/osrelease").trim().to_owned() } else { String::new() }
+}
+
+fn system_name() -> &'static str {
+    match std::env::consts::OS {
+        "macos" => "macOS",
+        "windows" => "Windows",
+        "linux" => "Linux",
+        other => other,
+    }
+}
+
+impl UserData for System {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        fields.add_meta_field("__name", "AppOS");
+        fields.add_field_method_get("name", |_, _| Ok(system_name()));
+        fields.add_field_method_get("version", |_, _| Ok(Version::parse(&system_version())));
+        fields.add_field_method_get("fullName", |_, _| Ok(format!("{} {}", system_name(), system_version()).trim_end().to_owned()));
+        for (name, system) in [("windows", "windows"), ("macos", "macos"), ("linux", "linux")] {
+            fields.add_field_method_get(name, move |_, _| Ok(std::env::consts::OS == system));
+        }
+        for (name, processor) in [("x64", "x86_64"), ("x86", "x86"), ("arm64", "aarch64")] {
+            fields.add_field_method_get(name, move |_, _| Ok(std::env::consts::ARCH == processor));
+        }
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        super::lenient(methods);
+    }
+}
+
 pub(super) fn install(lua: &Lua, host: &Table, has_window: bool) -> mlua::Result<()> {
+    host.set("system", System)?;
     install_io(lua, host, has_window)?;
     install_os(lua, host)
 }
@@ -193,6 +237,16 @@ mod tests {
             "false\ttest:1: unsupported function 'exit'\nfalse\ttest:1: unsupported function 'tmpname'\n\
              C\tC\tnil\ttrue\ttrue\n1970\ttrue\ttrue\t2.0"
         );
+    }
+
+    #[test]
+    fn scripts_know_the_system() {
+        let (_, text) = ran(
+            "local os, n = app.os, 0 for _, name in ipairs{ 'windows', 'macos', 'linux' } do if os[name] then n = n + 1 end end
+             print(n, os.name ~= '', os.fullName:sub(1, #os.name) == os.name, os.x64 ~= os.arm64, os.other)
+             print(os.windows or os.version > Version('1.0'))",
+        );
+        assert_eq!(text, "1\ttrue\ttrue\ttrue\tnil\ntrue");
     }
 
     #[cfg(unix)]

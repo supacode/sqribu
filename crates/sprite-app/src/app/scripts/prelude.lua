@@ -197,6 +197,11 @@ local guarded, methods = host.guarded, host.methods
 for name, f in pairs(host.asking_io) do io[name] = guarded(f) end
 for name, f in pairs(host.asking_os) do os[name] = guarded(f) end
 
+app.fs, app.os = host.fs, host.system
+methods("AppFS").makeDirectory = guarded(host.make_folder)
+methods("AppFS").makeAllDirectories = guarded(host.make_folders)
+methods("AppFS").removeDirectory = guarded(host.remove_folder)
+
 app.open = guarded(host.open_sprite)
 methods("Sprite").saveAs = guarded(host.save_sprite)
 methods("Sprite").saveCopyAs = guarded(host.save_copy)

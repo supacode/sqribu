@@ -715,6 +715,10 @@ often run as they are.
 - **Files and programs**: `io` and `os` are those of Lua, and `require`, `dofile` and `loadfile`
   find other code beside the script. `os.exit` and `os.tmpname` are left out, and native code can't
   be loaded.
+- **Folders**: `app.fs` takes names of files apart and puts them together, lists what is in a
+  folder, and makes and removes folders. `app.os` tells what the app runs on.
+- **JSON**: `json.decode` turns a text into something to look through and change, and
+  `json.encode` turns that or a table into a text.
 - Every change can be undone. All pixels that a script draws in a row are one step, and so is
   everything in `app.transaction`.
 
