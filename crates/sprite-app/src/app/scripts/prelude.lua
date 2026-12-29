@@ -15,6 +15,8 @@ local function pass(thread, ok, first, ...)
     yield()
     return pass(thread, resume(thread))
   end
+  -- Nothing catches it when a script is stopped.
+  if not ok and host.is_stopping() then error(first, 0) end
   return ok, first, ...
 end
 
@@ -44,14 +46,24 @@ local function readable(ok, problem, ...)
   return ok, host.error_text(problem) or problem, ...
 end
 
-function pcall(...)
+function host.catch(...)
   return readable(catch(...))
 end
 
+local function unlessStopped(ok, problem, ...)
+  if not ok and host.is_stopping() then error(problem, 0) end
+  return ok, problem, ...
+end
+
+function pcall(...)
+  return unlessStopped(host.catch(...))
+end
+
 function xpcall(f, handler, ...)
-  return catchWith(f, function(problem)
+  return unlessStopped(catchWith(f, function(problem)
+    if host.is_stopping() then return problem end
     return handler(host.error_text(problem) or problem)
-  end, ...)
+  end, ...))
 end
 
 function print(...)
@@ -69,7 +81,7 @@ function app.transaction(label, f)
   if f == nil then label, f = nil, label end
   if type(f) ~= "function" then error("app.transaction() needs a function", 2) end
   local group = host.start_group()
-  local results = pack(pcall(f))
+  local results = pack(host.catch(f))
   host.end_group(group, results[1], label)
   if not results[1] then error(results[2], 0) end
   return unpack(results, 2, results.n)
@@ -85,7 +97,7 @@ end
 function host.tell(listener, event)
   if event.tileIndex and event.layer then event.tileset = event.layer.tileset end
   local ok, problem = pcall(listener, event)
-  if host.is_stopped() then error(problem, 0) end
+  if host.is_stopping() then error(problem, 0) end
   if not ok then host.print_error(problem) end
 end
 
@@ -96,8 +108,11 @@ local function tell(before, event)
   local listeners = not telling[before] and host.listeners(before)
   if not listeners then return end
   telling[before] = true
-  for _, listener in ipairs(listeners) do host.tell(listener, event) end
+  local ok, problem = host.catch(function()
+    for _, listener in ipairs(listeners) do host.tell(listener, event) end
+  end)
   telling[before] = nil
+  if not ok then error(problem, 0) end
 end
 
 -- Returns whether a listener has stopped the command.
@@ -112,9 +127,29 @@ local function tellAfter(name, params)
 end
 
 -- The user wants to run a command that has listeners.
-function host.user_command(name)
-  host.end_command(not tellBefore(name))
+function host.user_command(name, number)
+  host.end_command(number, not tellBefore(name))
 end
+
+-- For functions of the app that reach outside of it: instead of doing something
+-- that is not allowed, they return what to ask the user, and are called again after
+-- that. They look again themselves whether it is allowed.
+local isRequest = host.is_request
+
+function host.guarded(f)
+  local function settle(given, first, ...)
+    if isRequest(first) then
+      yield(first)
+      return settle(given, f(unpack(given, 1, given.n)))
+    end
+    return first, ...
+  end
+  return function(...)
+    return settle(pack(...), f(...))
+  end
+end
+
+local runCommand = host.guarded(host.run_command)
 
 -- What the app can do. A dialog that this opens is waited for.
 local function command(name)
@@ -126,7 +161,7 @@ local function command(name)
     __call = function(_, params)
       if tellBefore(name, params) then return false end
       local can = host.can_command(name)
-      local worked, request = host.run_command(name, params)
+      local worked, request = runCommand(name, params)
       if request then host.ask(request) end
       if can then tellAfter(name, params) end
       return worked
@@ -156,3 +191,16 @@ function host.run_line(line, quiet)
   if results.n == 0 or quiet and results.n == 1 and (results[1] == nil or results[1] == true) then return end
   print(unpack(results, 1, results.n))
 end
+
+local guarded, methods = host.guarded, host.methods
+
+app.open = guarded(host.open_sprite)
+methods("Sprite").saveAs = guarded(host.save_sprite)
+methods("Sprite").saveCopyAs = guarded(host.save_copy)
+methods("Sprite").loadPalette = guarded(host.load_palette)
+methods("Image").saveAs = guarded(host.save_image)
+methods("Palette").saveAs = guarded(host.save_palette)
+
+-- They can be made from files.
+Sprite, Image = guarded(Sprite), guarded(Image)
+Palette, ColorSpace = guarded(Palette), guarded(ColorSpace)

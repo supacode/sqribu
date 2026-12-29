@@ -5,14 +5,16 @@
 //! once in every frame for what the user does. A script that has caused an event
 //! takes a break, so that the listeners are done before it goes on.
 
-use std::{collections::{HashMap, VecDeque}, path::PathBuf};
+use std::{collections::HashMap, path::PathBuf};
 
 use mlua::{Function, IntoLua, Lua, MetaMethod, Table, UserData, UserDataFields, UserDataMethods, Value};
 use sprite_core::BlendMode;
 
 use super::{
     super::{App, Command, Ink, projects::Project},
-    HOST, Run, commands, host,
+    HOST, Run,
+    access::number_of,
+    commands, host,
     parts::{LayerRef, SpriteRef, is_same},
 };
 
@@ -123,6 +125,15 @@ struct SeenSprite {
     tiles: Vec<usize>,
 }
 
+/// A command that waits for listeners.
+struct Held {
+    number: u64,
+    command: Command,
+    /// How many scripts have not heard of it yet, and whether all others let it run.
+    left: usize,
+    runs: bool,
+}
+
 /// What everything was like that is listened to.
 #[derive(Default)]
 struct Seen {
@@ -146,7 +157,8 @@ pub(super) struct Events {
     /// Sprites in the middle of a transaction, which is one change.
     grouping: HashMap<u64, usize>,
     /// Commands of the user whose listeners come first, and those that may run now.
-    held: VecDeque<Command>,
+    held: Vec<Held>,
+    last_held: u64,
     allowed: Vec<Command>,
 }
 
@@ -335,7 +347,7 @@ impl App {
         }
         self.notice_events();
         if self.scripts.heard.is_waiting()
-            && let Some(lua) = &self.scripts.lua
+            && let Some(lua) = &self.scripts.running_lua
         {
             self.scripts.signals.tells.set(true);
             super::look_after(lua, 1);
@@ -366,8 +378,8 @@ impl App {
         }
     }
 
-    fn listener_run(&mut self, function: Function, event: &Event) -> mlua::Result<Run> {
-        let lua = self.scripts.lua()?;
+    fn listener_run(&self, function: Function, event: &Event) -> mlua::Result<Run> {
+        let lua = function.weak_lua().upgrade();
         let told = lua.create_table()?;
         if let Some(from_undo) = event.from_undo {
             told.set("fromUndo", from_undo)?;
@@ -408,11 +420,23 @@ impl App {
             self.run(command, ctx);
             return self.scripts.heard.ran(name);
         };
-        events.held.push_back(command);
-        let start = self.scripts.lua().and_then(|lua| lua.named_registry_value::<Table>(HOST)?.get::<Function>("user_command"));
-        match start {
-            Ok(start) => self.run_function("Script", start, name),
-            Err(error) => self.script_failed(&error),
+        // Each script has its listeners where it runs.
+        let mut luas: Vec<Lua> = Vec::new();
+        for listener in events.listeners.iter().filter(|listener| listener.kind == Kind::BeforeCommand) {
+            let lua = listener.function.weak_lua().upgrade();
+            if !luas.iter().any(|other| number_of(other) == number_of(&lua)) {
+                luas.push(lua);
+            }
+        }
+        events.last_held += 1;
+        let number = events.last_held;
+        events.held.push(Held { number, command, left: luas.len(), runs: true });
+        for lua in luas {
+            let start = lua.named_registry_value::<Table>(HOST).and_then(|host| host.get::<Function>("user_command"));
+            match start {
+                Ok(start) => self.run_function("Script", start, (name, number)),
+                Err(error) => self.script_failed(&error),
+            }
         }
         ctx.request_repaint();
     }
@@ -500,9 +524,11 @@ impl UserData for EventsRef {
 pub(super) fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
     // For the prelude, which tells about commands of scripts itself.
     host.set("listeners", lua.create_function(|lua, before: bool| {
-        let kind = if before { Kind::BeforeCommand } else { Kind::AfterCommand };
+        let (kind, own) = (if before { Kind::BeforeCommand } else { Kind::AfterCommand }, number_of(lua));
         let functions = host::with(|app| {
             let heard = app.scripts.heard.listeners.iter().filter(|listener| listener.kind == kind);
+            // Functions can't go from one Lua to another.
+            let heard = heard.filter(|listener| number_of(&listener.function.weak_lua().upgrade()) == own);
             Ok(heard.map(|listener| listener.function.clone()).collect::<Vec<_>>())
         })?;
         if functions.is_empty() { Ok(Value::Nil) } else { functions.into_lua(lua) }
@@ -514,10 +540,18 @@ pub(super) fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
             Ok(())
         })
     })?)?;
-    host.set("end_command", lua.create_function(|_, runs: bool| {
+    host.set("end_command", lua.create_function(|_, (number, runs): (u64, bool)| {
         host::with(|app| {
             let events = &mut app.scripts.heard;
-            events.allowed.extend(events.held.pop_front().filter(|_| runs));
+            if let Some(place) = events.held.iter().position(|held| held.number == number) {
+                let held = &mut events.held[place];
+                held.left -= 1;
+                held.runs &= runs;
+                if held.left == 0 {
+                    let held = events.held.remove(place);
+                    events.allowed.extend(Some(held.command).filter(|_| held.runs));
+                }
+            }
             Ok(())
         })
     })?)

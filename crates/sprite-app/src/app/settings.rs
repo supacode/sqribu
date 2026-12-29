@@ -151,5 +151,6 @@ impl App {
         if undo.limited {
             number_row(ui, "Use at most", &mut undo.megabytes, 1..=100_000, "MB");
         }
+        self.trusted_scripts_row(ui);
     }
 }

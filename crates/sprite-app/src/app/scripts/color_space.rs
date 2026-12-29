@@ -2,10 +2,11 @@
 
 use std::path::Path;
 
-use mlua::{Lua, MetaMethod, UserData, UserDataFields, UserDataMethods, Value};
+use mlua::{IntoLuaMulti, Lua, MetaMethod, MultiValue, UserData, UserDataFields, UserDataMethods, Value};
 use sprite_core::ColorProfile;
 
 use super::{
+    access::{Need, READ, guard, name_in},
     super::color_profiles::read_profile,
     parts::error,
     values::{is_true, text, thing},
@@ -24,19 +25,20 @@ impl ColorSpace {
     }
 
     /// From what the function was given: another one, a file or a choice.
-    fn of(value: &Value) -> mlua::Result<Self> {
+    fn of(lua: &Lua, value: &Value) -> mlua::Result<MultiValue> {
         if let Some(other) = thing::<Self>(value) {
-            return Ok(other);
+            return other.into_lua_multi(lua);
         }
         let mut profile = ColorProfile::None;
         if let Value::Table(table) = value {
-            if let Some(path) = text(&table.get("fromFile")?) {
-                profile = read_profile(Path::new(&path), true).map_err(error)?;
-            } else if is_true(&table.get("sRGB")?) {
+            if let Some(path) = name_in(&table.get("fromFile")?)? {
+                return guard(lua, Need::files(READ, [&path])?, || read_profile(Path::new(&path), true).map(Self::new).map_err(error));
+            }
+            if is_true(&table.get("sRGB")?) {
                 profile = ColorProfile::Srgb;
             }
         }
-        Ok(Self::new(profile))
+        Self::new(profile).into_lua_multi(lua)
     }
 }
 
@@ -59,5 +61,5 @@ impl UserData for ColorSpace {
 }
 
 pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
-    lua.globals().set("ColorSpace", lua.create_function(|_, value: Value| ColorSpace::of(&value))?)
+    lua.globals().set("ColorSpace", lua.create_function(|lua, value: Value| ColorSpace::of(lua, &value))?)
 }

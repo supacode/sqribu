@@ -1,10 +1,10 @@
 //! Sprites for scripts, with what can be done to all of their artwork.
 
-use mlua::{Lua, MetaMethod, MultiValue, UserData, UserDataFields, UserDataMethods, Value};
+use mlua::{IntoLuaMulti, Lua, MetaMethod, MultiValue, UserData, UserDataFields, UserDataMethods, Value};
 use sprite_core::{Bounds, ColorMode, Document, Image, PixelShape, Scaling, Sprite, SpriteProperties, gray_palette};
 
 use super::{
-    super::palettes::read_palette,
+    access::name_in,
     cels::{image_for, unit_at},
     color_space::ColorSpace,
     events::{About, EventsRef},
@@ -59,7 +59,7 @@ fn blank(spec: &ImageSpec, palette: &[sprite_core::Color]) -> mlua::Result<Sprit
 }
 
 /// `Sprite(…)`: a new one in a tab of its own.
-fn new_sprite(values: &MultiValue) -> mlua::Result<Option<SpriteRef>> {
+fn new_sprite(lua: &Lua, values: &MultiValue) -> mlua::Result<MultiValue> {
     let first = values.front().unwrap_or(&Value::Nil);
     let sprite = if let Some(other) = thing::<SpriteRef>(first) {
         other.change(|doc| Ok(doc.sprite().clone()))?
@@ -69,8 +69,8 @@ fn new_sprite(values: &MultiValue) -> mlua::Result<Option<SpriteRef>> {
         } else {
             let mut spec = ImageSpec { width: 0, height: 0, ..ImageSpec::default() };
             if let Value::Table(table) = first {
-                if let Some(path) = text(&table.get("fromFile")?) {
-                    return saving::open(&path, is_true(&table.get("oneFrame")?), true);
+                if let Some(path) = name_in(&table.get("fromFile")?)? {
+                    return saving::open(lua, &path, is_true(&table.get("oneFrame")?), true);
                 }
                 let mode: Value = table.get("colorMode")?;
                 (spec.width, spec.height) = (short(&table.get("width")?), short(&table.get("height")?));
@@ -87,8 +87,9 @@ fn new_sprite(values: &MultiValue) -> mlua::Result<Option<SpriteRef>> {
     host::with(|app| {
         app.add_project(sprite, None, None);
         app.scripts.turned_from = None;
-        Ok(Some(SpriteRef(app.project.id())))
-    })
+        Ok(SpriteRef(app.project.id()))
+    })?
+    .into_lua_multi(lua)
 }
 
 impl SpriteRef {
@@ -313,32 +314,17 @@ impl UserData for SpriteRef {
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        super::lenient(methods);
+        super::lenient_with(methods, "Sprite");
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: Value| Ok(is_same(this, &other)));
         methods.add_method("resize", |lua, this, values: MultiValue| {
             let size = Size::of(&values, lua)?;
             this.change(|doc| doc.resize_sprite(size.width.max(1) as u32, size.height.max(1) as u32, Scaling::Nearest).map_err(error))
         });
         methods.add_method("crop", |lua, this, values: MultiValue| this.crop(&values, lua));
-        for (name, copy) in [("saveAs", false), ("saveCopyAs", true)] {
-            methods.add_method(name, move |_, this, path: Value| {
-                let path = text(&path).ok_or_else(|| error("The sprite needs a file name to be saved."))?;
-                saving::save(*this, &path, copy)?;
-                Ok(true)
-            });
-        }
         methods.add_method("close", |_, this, ()| {
             this.with(|_| Ok(()))?;
             host::with(|app| {
                 app.close_without_asking(this.0);
-                Ok(())
-            })
-        });
-        methods.add_method("loadPalette", |_, this, path: Value| {
-            let path = saving::absolute(&text(&path).ok_or_else(|| error("loadPalette() needs a file name"))?)?;
-            let (colors, _) = read_palette(&path).map_err(|e| error(format!("Could not load {}: {e}", path.display())))?;
-            this.change(|doc| {
-                doc.exchange_palette(&colors);
                 Ok(())
             })
         });
@@ -388,7 +374,7 @@ fn assign(sprite: SpriteRef, space: &Value) -> mlua::Result<()> {
 }
 
 pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
-    lua.globals().set("Sprite", lua.create_function(|_, values: MultiValue| new_sprite(&values))?)
+    lua.globals().set("Sprite", lua.create_function(|lua, values: MultiValue| new_sprite(lua, &values))?)
 }
 
 #[cfg(test)]

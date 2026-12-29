@@ -1177,7 +1177,6 @@ pub(super) fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
     host.set("functions", lua.create_function(|lua, owner: AnyUserData| functions(lua, &owner))?)?;
     host.set("show", lua.create_function(|lua, (dialog, options): (AnyUserData, Value)| show(lua, &dialog, &options, false))?)?;
     host.set("show_menu", lua.create_function(|lua, (dialog, options): (AnyUserData, Value)| show(lua, &dialog, &options, true))?)?;
-    host.set("is_stopping", lua.create_function(|_, ()| host::with(|app| Ok(app.scripts.signals.stop.get())))?)?;
     host.set("pass_key", lua.create_function(|_, key: mlua::UserDataRef<Key>| {
         host::with(|app| {
             app.pass_script_key(&key);

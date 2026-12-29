@@ -84,6 +84,7 @@ impl App {
             if event.window.as_ref().is_some_and(|window| window.borrow().open.is_none()) {
                 continue;
             }
+            let lua = event.owner.weak_lua().upgrade();
             let given = |lua: &Lua| -> mlua::Result<(mlua::Function, MultiValue)> {
                 let facts = lua.create_table()?;
                 for (name, fact) in event.facts {
@@ -92,7 +93,7 @@ impl App {
                 let key = event.key.map_or(Ok(Value::Nil), |key| lua.create_userdata(key).map(Value::UserData))?;
                 Ok((lua.named_registry_value(DISPATCH)?, (event.owner, event.name, facts, key).into_lua_multi(lua)?))
             };
-            match self.scripts.lua().and_then(|lua| given(&lua)) {
+            match given(&lua) {
                 Ok((function, given)) => self.run_function("Script", function, given),
                 Err(error) => self.script_failed(&error),
             }

@@ -194,8 +194,8 @@ impl App {
         let Some(function) = function else {
             return;
         };
-        let event = self.scripts.lua().and_then(|lua| {
-            let event = lua.create_table()?;
+        let lua = function.weak_lua().upgrade();
+        let event = lua.create_table().and_then(|event| {
             if let Some((x, y)) = at {
                 event.set("point", Point { x, y })?;
             }
