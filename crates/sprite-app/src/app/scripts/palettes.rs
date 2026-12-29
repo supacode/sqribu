@@ -2,10 +2,11 @@
 
 use std::path::Path;
 
-use mlua::{Lua, MetaMethod, MultiValue, Table, UserData, UserDataFields, UserDataMethods, Value};
+use mlua::{IntoLuaMulti, Lua, MetaMethod, MultiValue, UserData, UserDataFields, UserDataMethods, Value};
 use sprite_core::{Color, ColorNames, MAX_INDEXED, palette::PRESETS};
 
 use super::{
+    access::{Need, READ, WRITE, guard, name_in},
     frames::FrameRef,
     super::palettes::{read_palette, write_palette},
     color,
@@ -30,14 +31,24 @@ impl Listed for Palette {
     const STRICT: bool = true;
 }
 
-/// All files with palettes that scripts read go through here.
-fn read(path: &str) -> Option<(Vec<Color>, ColorNames)> {
-    read_palette(Path::new(path)).ok()
+/// The palette in a file, for something that is made with it. All files with
+/// palettes that scripts read go through here.
+fn read<R: IntoLuaMulti>(lua: &Lua, path: &str, make: impl FnOnce(Option<(Vec<Color>, ColorNames)>) -> mlua::Result<R>) -> mlua::Result<MultiValue> {
+    guard(lua, Need::files(READ, [path])?, || make(read_palette(Path::new(path)).ok()))
 }
 
-/// All files with palettes that scripts write go through here.
-fn write(path: &str, colors: &[Color], names: &ColorNames) -> mlua::Result<()> {
-    write_palette(Path::new(path), colors, names).map_err(|e| mlua::Error::runtime(format!("Could not save {path}: {e}")))
+/// Has a sprite use the palette in a file. Nothing changes if there is none.
+pub(super) fn load(lua: &Lua, sprite: SpriteRef, path: &Value) -> mlua::Result<MultiValue> {
+    let path = name_in(path)?.ok_or_else(|| mlua::Error::runtime("loadPalette() needs a file name"))?;
+    read(lua, &path, |found| {
+        let Some((colors, names)) = found else {
+            return Ok(());
+        };
+        sprite.change(|doc| {
+            doc.put_palette(0, &colors, &names);
+            Ok(())
+        })
+    })
 }
 
 /// A palette that comes with the app, by its name. Case, spaces and signs make no
@@ -61,6 +72,15 @@ impl Palette {
             Self::Own(colors, names) => Ok((colors.clone(), names.clone())),
             Self::Of(..) => self.read(|colors, names| (colors.to_vec(), names.clone())),
         }
+    }
+
+    /// All files with palettes that scripts write go through here.
+    pub(super) fn save(&self, lua: &Lua, path: &Value) -> mlua::Result<MultiValue> {
+        let path = name_in(path)?.ok_or_else(|| mlua::Error::runtime("saveAs() needs a file name"))?;
+        let (colors, names) = self.colors()?;
+        guard(lua, Need::files(WRITE, [&path])?, || {
+            write_palette(Path::new(&path), &colors, &names).map_err(|e| mlua::Error::runtime(format!("Could not save {path}: {e}")))
+        })
     }
 
     fn read<R>(&self, read: impl FnOnce(&[Color], &ColorNames) -> R) -> mlua::Result<R> {
@@ -107,30 +127,36 @@ impl Palette {
     }
 }
 
-fn new(value: &Value) -> mlua::Result<Option<Palette>> {
-    let file = |table: &Table, name: &str| table.get::<Option<String>>(name);
+/// `Palette(…)`, which is nil if there is no such file.
+fn new(lua: &Lua, value: &Value) -> mlua::Result<MultiValue> {
+    if let Value::Table(table) = value
+        && let Some(path) = name_in(&table.get("fromFile")?)?
+    {
+        return read(lua, &path, |found| Ok(found.map(|(colors, names)| Palette::Own(colors, names))));
+    }
+    without_file(value)?.into_lua_multi(lua)
+}
+
+fn without_file(value: &Value) -> mlua::Result<Palette> {
     match value {
-        Value::Nil => Ok(Some(Palette::Own(vec![BLACK; MAX_INDEXED], ColorNames::default()))),
+        Value::Nil => Ok(Palette::Own(vec![BLACK; MAX_INDEXED], ColorNames::default())),
         Value::UserData(_) => {
             let (colors, names) = Palette::given(value)?.colors()?;
-            Ok(Some(Palette::Own(colors, names)))
+            Ok(Palette::Own(colors, names))
         }
         Value::Table(table) => {
-            if let Some(path) = file(table, "fromFile")? {
-                return Ok(read(&path).map(|(colors, names)| Palette::Own(colors, names)));
-            }
-            if let Some(name) = file(table, "fromResource")? {
+            if let Some(name) = table.get::<Option<String>>("fromResource")? {
                 let found = preset(&name);
-                return found.map(Some).ok_or_else(|| mlua::Error::runtime(format!("palette resource with ID {name} not found")));
+                return found.ok_or_else(|| mlua::Error::runtime(format!("palette resource with ID {name} not found")));
             }
-            new(&Value::Nil)
+            without_file(&Value::Nil)
         }
         number => match whole(number).map(usize::try_from) {
             Some(Ok(count @ 1..)) if count > MOST => {
                 Err(mlua::Error::runtime(format!("A palette can have up to {MOST} colors.")))
             }
-            Some(Ok(count @ 1..)) => Ok(Some(Palette::Own(vec![BLACK; count], ColorNames::default()))),
-            _ => new(&Value::Nil),
+            Some(Ok(count @ 1..)) => Ok(Palette::Own(vec![BLACK; count], ColorNames::default())),
+            _ => without_file(&Value::Nil),
         },
     }
 }
@@ -152,7 +178,7 @@ impl UserData for Palette {
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        super::lenient(methods);
+        super::lenient_with(methods, "Palette");
         methods.add_meta_method(MetaMethod::Len, |_, this, ()| this.read(|colors, _| colors.len()));
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: Value| {
             Ok(Self::given(&other)?.colors()?.0 == this.colors()?.0)
@@ -176,10 +202,6 @@ impl UserData for Palette {
             let (place, color) = (this.place(&place)?, color::Color::of(&color, lua)?.rgba()?);
             this.change(|colors| colors[place] = color)
         });
-        methods.add_method("saveAs", |_, this, path: String| {
-            let (colors, names) = this.colors()?;
-            write(&path, &colors, &names)
-        });
     }
 }
 
@@ -201,19 +223,10 @@ pub(super) fn sprite_methods<M: UserDataMethods<SpriteRef>>(methods: &mut M) {
             Ok(())
         })
     });
-    methods.add_method("loadPalette", |_, this, path: String| {
-        let Some((colors, names)) = read(&path) else {
-            return Ok(());
-        };
-        this.change(|doc| {
-            doc.put_palette(0, &colors, &names);
-            Ok(())
-        })
-    });
 }
 
 pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
-    lua.globals().set("Palette", lua.create_function(|lua, value: Value| or_nil(lua, new(&value)?))?)
+    lua.globals().set("Palette", lua.create_function(|lua, value: Value| new(lua, &value))?)
 }
 
 #[cfg(test)]

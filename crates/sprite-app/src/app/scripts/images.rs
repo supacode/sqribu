@@ -8,10 +8,11 @@ use std::{
     sync::atomic::{AtomicI64, Ordering},
 };
 
-use mlua::{Lua, MetaMethod, MultiValue, UserData, UserDataFields, UserDataMethods, Value};
+use mlua::{IntoLuaMulti, Lua, MetaMethod, MultiValue, UserData, UserDataFields, UserDataMethods, Value};
 use sprite_core::{Bounds, Color as Rgba, Document, Image, LayerKind, Scaling, Sprite};
 
 use super::{
+    access::{Need, READ, WRITE, guard, name_in},
     color::Color,
     geometry::{Point, Rectangle, Size},
     host,
@@ -408,12 +409,13 @@ impl ImageRef {
         self.0.write(resized, (by(pivot.x, width, old.width), by(pivot.y, height, old.height)))
     }
 
-    fn save(&self, to: &Value) -> mlua::Result<()> {
+    pub(super) fn save(&self, lua: &Lua, to: &Value) -> mlua::Result<MultiValue> {
         let (path, given) = match to {
-            Value::Table(options) => (text(&options.get("filename")?), palette_in(&options.get("palette")?)?),
-            path => (text(path), None),
+            Value::Table(options) => (name_in(&options.get("filename")?)?, palette_in(&options.get("palette")?)?),
+            path => (name_in(path)?, None),
         };
         let path = path.filter(|path| !path.is_empty()).ok_or_else(|| error("missing filename in Image:saveAs()"))?;
+        let path = saving::absolute(&path)?;
         let picture = match self.tiles_shown()? {
             Some(shown) => shown,
             None => self.0.read()?,
@@ -424,7 +426,7 @@ impl ImageRef {
             // Nobody knows the colors.
             None => (0..256).map(|entry| if entry == 0 { [0; 4] } else { [0, 0, 0, 255] }).collect(),
         };
-        saving::write(&picture.sprite(&palette)?, &saving::absolute(&path)?)
+        guard(lua, Need::files(WRITE, [&path])?, || saving::write(&picture.sprite(&palette)?, &path).map(|()| true))
     }
 }
 
@@ -515,7 +517,7 @@ impl UserData for ImageRef {
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        super::lenient(methods);
+        super::lenient_with(methods, "Image");
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: Value| {
             Ok(match thing::<Self>(&other) {
                 Some(other) => this.0.id()? == other.0.id()?,
@@ -589,10 +591,6 @@ impl UserData for ImageRef {
             })
         });
         methods.add_method("resize", |lua, this, values: MultiValue| this.resize(&values, lua));
-        methods.add_method("saveAs", |_, this, to: Value| {
-            this.save(&to)?;
-            Ok(true)
-        });
         methods.add_method("pixels", |lua, this, values: MultiValue| {
             let spec = this.0.spec()?;
             let whole = Bounds { x: 0, y: 0, width: spec.width, height: spec.height };
@@ -651,7 +649,7 @@ impl UserData for PixelAt {
 }
 
 /// `Image(…)`, which is nil for an empty part of another one.
-fn new_image(values: &MultiValue) -> mlua::Result<Option<ImageRef>> {
+fn new_image(lua: &Lua, values: &MultiValue) -> mlua::Result<MultiValue> {
     let first = values.front().unwrap_or(&Value::Nil);
     if let Some(image) = thing::<ImageRef>(first) {
         let picture = image.0.read()?;
@@ -659,19 +657,21 @@ fn new_image(values: &MultiValue) -> mlua::Result<Option<ImageRef>> {
             Some(part) => picture.part(part.0)?,
             None => Some(picture),
         };
-        return Ok(part.map(ImageRef::own));
+        return part.map(ImageRef::own).into_lua_multi(lua);
     }
     if let Some(sprite) = thing::<SpriteRef>(first) {
-        return sprite.look(|sprite| Ok(Some(ImageRef::own(Picture::of_frame(sprite, 0)))));
+        return sprite.look(|sprite| Ok(ImageRef::own(Picture::of_frame(sprite, 0))))?.into_lua_multi(lua);
     }
     let mut spec = ImageSpec::default();
     if let Some(given) = thing::<ImageSpec>(first) {
         spec = given;
     } else if let Value::Table(table) = first {
-        if let Some(path) = text(&table.get("fromFile")?) {
+        if let Some(path) = name_in(&table.get("fromFile")?)? {
             let path: PathBuf = saving::absolute(&path)?;
-            let loaded = host::with(|app| Ok(saving::read(app, &path, true)))?;
-            return loaded.map(|loaded| Some(ImageRef::own(Picture::of_frame(&loaded.sprite, 0)))).or_else(saving::explain);
+            return guard(lua, Need::files(READ, [&path])?, || {
+                let loaded = host::with(|app| Ok(saving::read(app, &path, true)))?;
+                loaded.map(|loaded| Some(ImageRef::own(Picture::of_frame(&loaded.sprite, 0)))).or_else(saving::explain)
+            });
         }
         spec = ImageSpec { mask: 0, ..ImageSpec::of(first)? };
     } else if !first.is_nil() {
@@ -679,11 +679,11 @@ fn new_image(values: &MultiValue) -> mlua::Result<Option<ImageRef>> {
         spec.height = values.get(1).map_or(0, short);
         spec.mode = values.get(2).map_or(Ok(Mode::Rgb), Mode::of)?;
     }
-    Picture::new(spec).map(|picture| Some(ImageRef::own(picture)))
+    ImageRef::own(Picture::new(spec)?).into_lua_multi(lua)
 }
 
 pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
-    lua.globals().set("Image", lua.create_function(|_, values: MultiValue| new_image(&values))?)
+    lua.globals().set("Image", lua.create_function(|lua, values: MultiValue| new_image(lua, &values))?)
 }
 
 #[cfg(test)]

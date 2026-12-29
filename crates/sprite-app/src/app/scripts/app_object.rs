@@ -14,11 +14,10 @@ use super::{
     parts::{CelRef, LayerRef, SpriteRef, error, or_nil},
     pixel_color,
     preferences::Section,
-    saving,
     site::Site,
     tips,
     tools::{self, ToolRef},
-    values::{List, frame_place, text, thing},
+    values::{List, frame_place, thing},
 };
 
 /// What `app` is made of. Values that are not from here can be added to it, which
@@ -182,10 +181,6 @@ impl UserData for AppObject {
             })
         });
         methods.add_function("tip", |_, values: MultiValue| tips::tip(&values));
-        methods.add_function("open", |lua, path: Value| {
-            let path = text(&path).ok_or_else(|| error("app.open() needs a file name"))?;
-            or_nil(lua, saving::open(&path, false, false)?)
-        });
         methods.add_function("exit", |_, ()| {
             host::with(|app| {
                 app.scripts.ends = true;

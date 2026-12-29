@@ -243,6 +243,7 @@ const SCALE_KEY: &str = "interface size";
 const FONT_KEY: &str = "interface font";
 const RIGHT_BUTTON_KEY: &str = "right mouse button";
 const VALUE_DRAGS_KEY: &str = "value drags";
+const SCRIPT_ACCESS_KEY: &str = "trusted scripts";
 /// The open folder and its tabs.
 const FOLDER_KEY: &str = "folder";
 
@@ -986,6 +987,9 @@ impl App {
         }
         if let Some(drags) = eframe::get_value(storage, VALUE_DRAGS_KEY) {
             self.value_drags = drags;
+        }
+        if let Some(trusted) = eframe::get_value(storage, SCRIPT_ACCESS_KEY) {
+            self.scripts.access.trusted = trusted;
         }
         if let Some(button) = eframe::get_value(storage, RIGHT_BUTTON_KEY) {
             self.right_button = button;
@@ -3060,6 +3064,7 @@ impl eframe::App for App {
         eframe::set_value(storage, FONT_KEY, &self.interface_font);
         eframe::set_value(storage, WHEEL_KEY, &self.wheel);
         eframe::set_value(storage, VALUE_DRAGS_KEY, &self.value_drags);
+        eframe::set_value(storage, SCRIPT_ACCESS_KEY, &self.scripts.access.trusted);
         eframe::set_value(storage, RIGHT_BUTTON_KEY, &self.right_button);
         eframe::set_value(storage, FOLDER_KEY, &self.session());
     }

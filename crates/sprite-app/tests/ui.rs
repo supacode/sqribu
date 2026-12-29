@@ -9256,6 +9256,71 @@ fn scripts_make_dialogs_with_every_widget() {
 }
 
 #[test]
+fn scripts_ask_before_they_use_files() {
+    let folder = std::env::temp_dir().join(format!("sprite script questions {}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = std::fs::canonicalize(folder).unwrap();
+    let mut harness = harness();
+    let script = folder.join("write a palette.lua");
+    let file = folder.join("colors.gpl");
+    std::fs::write(&script, "Palette(4):saveAs(app.params.to or folder .. '/colors.gpl')".replace("folder", &format!("{:?}", folder.to_string_lossy()))).unwrap();
+    let run = |harness: &mut Harness<'_, Option<App>>| {
+        harness.state_mut().as_mut().unwrap().run_script_file(&script);
+        harness.run();
+        harness.run();
+    };
+    let asks = |harness: &Harness<'_, Option<App>>| harness.query_by_label("Allow this?").is_some();
+    run(&mut harness);
+    assert!(asks(&harness) && !file.exists());
+    harness.get_by_label(&script.to_string_lossy());
+    harness.get_by_label("wants to write to this file:");
+    harness.get_by_label(&file.to_string_lossy());
+    if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+        harness.render().unwrap().save(std::path::Path::new(&folder).join("script-asks-dark.png")).unwrap();
+    }
+    // No key allows it by accident, and Escape stops the script.
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    press(&mut harness, Modifiers::NONE, Key::Space);
+    assert!(asks(&harness));
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    assert!(!asks(&harness) && !file.exists());
+    run(&mut harness);
+    click(&mut harness, "Stop Script");
+    assert!(!asks(&harness) && !file.exists());
+
+    run(&mut harness);
+    click(&mut harness, "Allow");
+    assert!(!asks(&harness) && file.exists());
+    menu(&mut harness, "View", "Light Mode");
+    run(&mut harness);
+    click(&mut harness, "Trust this script with everything");
+    if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+        harness.render().unwrap().save(std::path::Path::new(&folder).join("script-asks-light.png")).unwrap();
+    }
+    assert!(harness.get_by_label("Always let it write files").accesskit_node().is_disabled());
+    click(&mut harness, "Allow Everything");
+    run(&mut harness);
+    assert!(!asks(&harness));
+    // It is remembered, until that is taken back.
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut second = self::harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    run(&mut second);
+    assert!(!asks(&second));
+    menu(&mut second, "File", "Settings…");
+    second.get_by_label("1 trusted script");
+    if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+        second.render().unwrap().save(std::path::Path::new(&folder).join("script-trust.png")).unwrap();
+    }
+    click(&mut second, "Ask Again");
+    click(&mut second, "Done");
+    run(&mut second);
+    assert!(asks(&second));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn scripts_wait_for_their_dialogs() {
     let mut harness = harness();
     new_sprite(&mut harness, "32");

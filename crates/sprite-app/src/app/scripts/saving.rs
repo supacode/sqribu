@@ -1,12 +1,16 @@
-//! The files that scripts read and write. All of them go through here.
+//! The sprites and images that scripts read and write. All of them go through here.
 
 use std::path::{Path, PathBuf};
 
+use mlua::{IntoLuaMulti, Lua, MultiValue, Table, UserDataRef, Value};
 use sprite_core::{ImageSeries, Loaded, PixelShape, Sprite, StillScale, Stills};
 
 use super::{
+    access::{Need, READ, WRITE, guard, name_in},
     super::{App, images, numbered, outside::Known, writing},
     host,
+    images::ImageRef,
+    palettes::{self, Palette},
     parts::{SpriteRef, error},
 };
 use crate::cli::Target;
@@ -55,8 +59,19 @@ pub(super) fn explain<T>(problem: String) -> mlua::Result<Option<T>> {
 
 /// Opens a file in a tab. One that is open already is only shown, unless it is to
 /// be read `anew`.
-pub(super) fn open(path: &str, only_one: bool, anew: bool) -> mlua::Result<Option<SpriteRef>> {
+pub(super) fn open(lua: &Lua, path: &str, only_one: bool, anew: bool) -> mlua::Result<MultiValue> {
     let path = absolute(path)?;
+    if !anew && host::with(|app| Ok(app.tab_of(&path).is_some()))? {
+        return open_now(path, only_one, anew)?.into_lua_multi(lua);
+    }
+    let series = if only_one { None } else { numbered::series_of(&path) };
+    // The one that was asked for comes first.
+    let others = series.into_iter().flatten().map(|(_, file)| file).filter(|file| *file != path);
+    let need = Need::files(READ, std::iter::once(path.clone()).chain(others))?;
+    guard(lua, need, || open_now(path, only_one, anew))
+}
+
+fn open_now(path: PathBuf, only_one: bool, anew: bool) -> mlua::Result<Option<SpriteRef>> {
     let opened = host::with(|app| {
         let tab = app.tab_of(&path);
         if let Some(tab) = tab.filter(|_| !anew) {
@@ -103,32 +118,35 @@ fn numbered_paths(path: &Path, count: usize) -> Vec<PathBuf> {
 
 /// Saves a sprite, in several files if the format has only one frame. The sprite
 /// goes on with the new file, unless it is a `copy`.
-pub(super) fn save(sprite: SpriteRef, path: &str, copy: bool) -> mlua::Result<()> {
-    if path.is_empty() {
-        return Err(error("The sprite needs a file name to be saved."));
-    }
-    let path = absolute(path)?;
+fn save(lua: &Lua, sprite: SpriteRef, path: &Value, copy: bool) -> mlua::Result<MultiValue> {
+    let path = name_in(path)?.filter(|path| !path.is_empty()).ok_or_else(|| error("The sprite needs a file name to be saved."))?;
+    let path = absolute(&path)?;
     let target = Target::of(&path).map_err(|e| error(format!("Could not save {}: {e}", path.display())))?;
     let picture = sprite.change(|doc| Ok(doc.sprite().clone()))?;
     let count = picture.frames().len();
+    let paths = if target.is_still() && count > 1 { numbered_paths(&path, count) } else { vec![path.clone()] };
+    guard(lua, Need::files(WRITE, &paths)?, || save_now(sprite, &picture, path, target, paths, copy).map(|()| true))
+}
+
+fn save_now(sprite: SpriteRef, picture: &Sprite, path: PathBuf, target: Target, paths: Vec<PathBuf>, copy: bool) -> mlua::Result<()> {
+    let count = picture.frames().len();
     let first = if target.is_still() && count > 1 {
         let format = images::format(&path).ok_or_else(|| error("There is no such format."))?;
-        let stills = Stills::new(&picture, None, PixelShape::Square);
-        let paths = numbered_paths(&path, count);
+        let stills = Stills::new(picture, None, PixelShape::Square);
         for (frame, path) in paths.iter().enumerate() {
             let failed = |e: String| error(format!("Could not save {}: {e}", path.display()));
             let file = stills.file(frame, StillScale::default(), format).map_err(|e| failed(e.to_string()))?;
             writing::replace(path, file.bytes).map_err(|e| failed(e.to_string()))?;
         }
         paths.into_iter().next().unwrap_or(path)
-    } else if images::fits(&picture, &path) {
+    } else if images::fits(picture, &path) {
         // Just as it is, where the other way only keeps the look.
-        let bytes = images::encode(&picture, &path);
+        let bytes = images::encode(picture, &path);
         let written = bytes.and_then(|bytes| writing::replace(&path, bytes).map_err(|e| e.to_string()));
         written.map_err(|e| error(format!("Could not save {}: {e}", path.display())))?;
         path
     } else {
-        write(&picture, &path)?;
+        write(picture, &path)?;
         path
     };
     if copy {
@@ -151,7 +169,7 @@ pub(super) fn save(sprite: SpriteRef, path: &str, copy: bool) -> mlua::Result<()
         if let Some(project) = app.project_with(sprite.0) {
             project.known = known;
             // What the file could not take is still only here.
-            if count == 1 && images::fits(&picture, &first) || images::format(&first).is_none() {
+            if count == 1 && images::fits(picture, &first) || images::format(&first).is_none() {
                 project.doc.mark_saved();
             }
             project.path = Some(first);
@@ -160,6 +178,20 @@ pub(super) fn save(sprite: SpriteRef, path: &str, copy: bool) -> mlua::Result<()
         app.scripts.heard.saved(sprite.0);
         Ok(())
     })
+}
+
+/// What the prelude makes functions of that ask first.
+pub(super) fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
+    host.set("open_sprite", lua.create_function(|lua, path: Value| {
+        let path = name_in(&path)?.ok_or_else(|| error("app.open() needs a file name"))?;
+        open(lua, &path, false, false)
+    })?)?;
+    for (name, copy) in [("save_sprite", false), ("save_copy", true)] {
+        host.set(name, lua.create_function(move |lua, (sprite, path): (UserDataRef<SpriteRef>, Value)| save(lua, *sprite, &path, copy))?)?;
+    }
+    host.set("save_image", lua.create_function(|lua, (image, to): (UserDataRef<ImageRef>, Value)| image.save(lua, &to))?)?;
+    host.set("load_palette", lua.create_function(|lua, (sprite, path): (UserDataRef<SpriteRef>, Value)| palettes::load(lua, *sprite, &path))?)?;
+    host.set("save_palette", lua.create_function(|lua, (palette, path): (UserDataRef<Palette>, Value)| palette.save(lua, &path))?)
 }
 
 #[cfg(test)]

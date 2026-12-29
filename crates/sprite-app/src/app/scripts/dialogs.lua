@@ -1,5 +1,7 @@
 -- What of dialogs calls functions of the script, or waits for them to close.
 local host, methods = ..., (...).dialog_methods
+-- One that also catches that the script is stopped, to clean up.
+local pcall = host.catch
 
 -- Calls a function that a dialog or timer has for an event. If it fails, that is
 -- said once and not again and again.

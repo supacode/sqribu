@@ -724,6 +724,14 @@ often run as they are.
   sprite:saveAs("rainbow.png")
   ```
 
+**Scripts ask before they reach outside of the app.** Before one reads or writes a file, you see
+which script it is and the full path, with links followed. Allow it once, always let this script do
+that, or trust it with everything; or stop it, which it can't get around. The answers are kept for
+the script's file with just what is in it: when it changes, it asks again. File → Settings… can take
+all of them back. Scripts without a file ask every time. While there is a window, each script
+file has its own global variables, so that no script can change what another one uses. Without a
+window nobody is asked: whoever starts a script there can do all of it anyway.
+
 Scripts can put together dialogs of their own: `Dialog("Title")` with labels, fields for text
 and numbers, sliders, lists, colors, shades, files, boxes to check, buttons, separators and tabs.
 What is added in a row of the same kind shares a line, and labels are at the left.

@@ -6,6 +6,7 @@
 //! ours that call into Lua would be in the way of that, so those are written in Lua
 //! themselves, in `prelude.lua`.
 
+mod access;
 mod app_object;
 mod app_parts;
 mod brushes;
@@ -51,6 +52,7 @@ mod values;
 use std::{
     cell::Cell,
     collections::VecDeque,
+    path::PathBuf,
     rc::{Rc, Weak},
     time::{Duration, Instant},
 };
@@ -79,6 +81,8 @@ pub(super) enum Request {
     Window(dialogs::Shared),
     /// A dialog of the app itself is open, or it waits for the clipboard.
     Dialog,
+    /// Whether it may do something outside of the app.
+    Access(Box<access::Ask>),
 }
 
 impl UserData for Request {}
@@ -132,7 +136,12 @@ impl Run {
 #[derive(Default)]
 pub(super) struct Scripts {
     lua: Option<Lua>,
+    /// Those of scripts with a file, while there is a window.
+    own_luas: Vec<(access::Owner, Lua)>,
     signals: Rc<Signals>,
+    /// The one of the script that is running, or was last.
+    running_lua: Option<Lua>,
+    pub(super) access: access::Access,
     /// The one that is in the middle of something. No other one goes on before it
     /// has ended or asks for something.
     busy: Option<Run>,
@@ -183,13 +192,32 @@ pub(super) struct Scripts {
 }
 
 impl Scripts {
-    /// The Lua of all scripts, which share what is global.
+    /// The Lua of all scripts without a file, which share what is global. Without a
+    /// window it is that of all scripts.
     pub(super) fn lua(&mut self) -> mlua::Result<Lua> {
         if let Some(lua) = &self.lua {
             return Ok(lua.clone());
         }
-        let lua = new_lua(&self.signals)?;
+        let lua = new_lua(&self.signals, access::Owner { number: 0, script: None })?;
         self.lua = Some(lua.clone());
+        Ok(lua)
+    }
+
+    /// The Lua of a script by its name for errors, which is its path after `@` if it
+    /// has one. It finds what it has left there, for as long as it is the same.
+    fn lua_of(&mut self, chunk: &str, source: &str) -> mlua::Result<Lua> {
+        let path = chunk.strip_prefix('@').filter(|_| !self.headless);
+        let path = path.and_then(|path| access::real(&PathBuf::from(path)).ok());
+        let Some(path) = path else {
+            return self.lua();
+        };
+        let script = Some((path, access::hash(source.as_bytes())));
+        if let Some((_, lua)) = self.own_luas.iter().find(|(owner, _)| owner.script == script) {
+            return Ok(lua.clone());
+        }
+        let owner = access::Owner { number: self.own_luas.len() as u64 + 1, script };
+        let lua = new_lua(&self.signals, owner.clone())?;
+        self.own_luas.push((owner, lua.clone()));
         Ok(lua)
     }
 
@@ -263,11 +291,12 @@ fn look_after(lua: &Lua, steps: u32) {
 }
 
 /// Lua with everything that scripts can use.
-fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
+fn new_lua(signals: &Rc<Signals>, owner: access::Owner) -> mlua::Result<Lua> {
     // Not the files, programs and native code that Lua itself would allow.
     let libraries = StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::UTF8 | StdLib::COROUTINE | StdLib::OS;
     // The other choice of `catch_rust_panics` has a `pcall` that can't take breaks.
     let lua = Lua::new_with(libraries, LuaOptions::new().catch_rust_panics(true))?;
+    lua.set_app_data(owner);
     let globals = lua.globals();
     let os: Table = globals.get("os")?;
     for name in ["execute", "exit", "remove", "rename", "tmpname", "getenv", "setlocale"] {
@@ -316,8 +345,6 @@ fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
     host.set("is_request", lua.create_function(|_, value: Value| Ok(value.as_userdata().is_some_and(|data| data.is::<Request>())))?)?;
     let own = Rc::clone(signals);
     host.set("takes_break", lua.create_function(move |_, ()| Ok(own.on_break.get()))?)?;
-    let own = Rc::clone(signals);
-    host.set("is_stopped", lua.create_function(move |_, ()| Ok(own.stop.get()))?)?;
     host.set("print", lua.create_function(|_, text: mlua::LuaString| {
         host::with(|app| {
             app.scripts.print(text.to_string_lossy(), false);
@@ -353,6 +380,8 @@ fn new_lua(signals: &Rc<Signals>) -> mlua::Result<Lua> {
         Value::Error(error) => Ok(Some(error_text(&error))),
         _ => Ok(None),
     })?)?;
+    access::install(&lua, &host)?;
+    saving::install(&lua, &host)?;
     host.set("alert", lua.create_function(|_, options: Value| alert(&options))?)?;
     brushes::install(&lua)?;
     commands::install(&lua, &host)?;
@@ -405,6 +434,11 @@ fn lenient<T, M: UserDataMethods<T>>(methods: &mut M) {
     methods.add_meta_function(MetaMethod::Index, |_, (_, _): (Value, Value)| Ok(Value::Nil));
 }
 
+/// The same for a type that has methods in the prelude, by the name of that table.
+fn lenient_with<T, M: UserDataMethods<T>>(methods: &mut M, kind: &'static str) {
+    methods.add_meta_function(MetaMethod::Index, |lua, (_, name): (Value, Value)| access::methods(lua, kind)?.raw_get::<Value>(name));
+}
+
 /// An error in words, and where in the script it was, without what called it.
 fn error_text(error: &mlua::Error) -> String {
     let text = error.to_string();
@@ -429,7 +463,7 @@ impl App {
     /// in `app.params`.
     pub(super) fn run_script(&mut self, title: &str, source: &str, chunk: &str, parameters: &[(String, String)]) {
         let start = || -> mlua::Result<Run> {
-            let lua = self.scripts.lua()?;
+            let lua = self.scripts.lua_of(chunk, source)?;
             let params = lua.create_table_from(parameters.iter().map(|(name, value)| (name.as_str(), value.as_str())))?;
             lua.globals().get::<Value>("app")?.as_userdata().map_or(Ok(()), |app| mlua::ObjectLike::set(app, "params", params))?;
             self.scripts.turned_from = None;
@@ -455,10 +489,9 @@ impl App {
 
     /// Runs a function that a script has left to be called later.
     pub(super) fn run_function(&mut self, title: &str, function: Function, given: impl IntoLuaMulti) {
-        let start = self.scripts.lua().and_then(|lua| {
-            let thread = lua.create_thread(function)?;
-            Run::new(title, thread, given, &lua)
-        });
+        // Each function belongs to one Lua.
+        let lua = function.weak_lua().upgrade();
+        let start = lua.create_thread(function).and_then(|thread| Run::new(title, thread, given, &lua));
         match start {
             Ok(run) => self.scripts.ready.push_back(run),
             Err(error) => self.script_failed(&error),
@@ -496,6 +529,7 @@ impl App {
         signals.on_break.set(false);
         signals.until.set(slice.map(|slice| Instant::now() + slice));
         let given = std::mem::take(&mut run.given);
+        self.scripts.running_lua = Some(run.thread.weak_lua().upgrade());
         self.check_script_range();
         self.scripts.heard.chain.clone_from(&run.chain);
         let result = host::lend(self, || run.thread.resume::<MultiValue>(given));
@@ -517,6 +551,8 @@ impl App {
             }
         };
         if is_over {
+            // It is not for the next one.
+            signals.stop.set(false);
             if run.is_script {
                 self.scripts.result = values.front().and_then(Value::as_integer).unwrap_or(0);
             }
@@ -620,11 +656,18 @@ impl App {
             }
             return false;
         }
+        if let Some(Request::Access(ask)) = self.scripts.asking.last_mut().and_then(|run| run.waits.as_mut()) {
+            let answer = ask.show(ui);
+            if let Some(allow) = answer {
+                self.answer_access(allow);
+            }
+            return answer.is_some();
+        }
         let mut clicked = None;
         match self.scripts.asking.last().and_then(|run| run.waits.as_ref()) {
             None | Some(Request::Dialog) => return true,
             // It is not in here.
-            Some(Request::Window(_)) => return false,
+            Some(Request::Window(_) | Request::Access(_)) => return false,
             Some(Request::Alert(alert)) => {
                 if !alert.title.is_empty() {
                     ui.heading(alert.title.as_str());
@@ -660,6 +703,8 @@ impl App {
     pub(super) fn close_script_dialog(&mut self) {
         if self.scripts.busy.is_some() {
             self.scripts.signals.stop.set(true);
+        } else if matches!(self.scripts.asking.last().and_then(|run| run.waits.as_ref()), Some(Request::Access(_))) {
+            self.answer_access(false);
         } else {
             self.answer_script(None);
         }
