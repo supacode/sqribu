@@ -1,6 +1,7 @@
 //! The dialogs for exporting animated GIFs, sprite sheets and tilesets, and frames as
 //! images.
 
+mod choices;
 mod repeat;
 mod stills;
 

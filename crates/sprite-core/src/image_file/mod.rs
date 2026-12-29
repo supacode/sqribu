@@ -5,11 +5,13 @@ mod bmp;
 mod gif;
 mod ico;
 mod jpeg;
+mod jpeg_writer;
 mod pcx;
 mod qoi;
 mod reader;
 mod tga;
 mod webp;
+mod writing;
 
 use std::{fmt, sync::Arc};
 
@@ -17,6 +19,9 @@ use crate::{
     Color, ColorMode, Frame, Image, Loaded, MAX_FRAMES, MAX_INDEXED, MAX_SIZE, Pixel, PngError, Sprite, TRANSPARENT,
     cels::Cels, color_mode::index_pixel, encode_png, png_io,
 };
+
+pub use writing::WriteOptions;
+pub(crate) use writing::on_background;
 
 /// Most pixels of all frames together.
 const MAX_PIXELS: u64 = 1 << 27;
@@ -153,7 +158,7 @@ impl ImageFormat {
         })
     }
 
-    /// Whether sprites can be saved in it.
+    /// Whether sprites can be saved in it. See also [`Self::can_export`].
     pub fn can_write(self) -> bool {
         matches!(self, Self::Png | Self::Bmp | Self::Tga | Self::Qoi)
     }

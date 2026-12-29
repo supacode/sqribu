@@ -451,10 +451,11 @@ often they are made, and turns them off.
 - **Swatch size**: small, medium or large, with "Swatch Size" in the Palette menu.
 - **Number of colors**: "Number of Colors" in the Palette menu adds black at the end of the
   palette or removes the last colors.
-- **Frames as images** (File → Export): export the current frame as PNG, BMP, TGA or QOI, with
-  everything visible or a single layer. It can be enlarged up to 20 times, or reduced to
+- **Frames as images** (File → Export): export the current frame as PNG, JPEG, BMP, TGA or QOI,
+  with everything visible or a single layer. It can be enlarged up to 20 times, or reduced to
   a half or less. Indexed sprites keep their palette where the format allows it, and the
-  dialog says so where it does not.
+  dialog says so where it does not. JPEG has a quality to choose, and a color for what is
+  transparent.
 - **Series of images** (File → Export): all frames, a tag or a range, each as an image of its
   own, in the same formats and sizes. Their names follow a pattern such as
   `{title}_{tag}_{frame01}`. If some of the files are there already, Sprite says how many and
