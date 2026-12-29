@@ -644,6 +644,74 @@ fn the_wheel_has_hues_around_white() {
 }
 
 #[test]
+fn choosing_from_a_spectrum() {
+    let mut harness = harness();
+    set_hex(&mut harness, "FF0000");
+    choose_colors_with(&mut harness, &[(Role::Button, "Spectrum")]);
+    close_popup(&mut harness);
+    let picked = |harness: &Harness<'_, Option<App>>| app(harness).primary();
+    click_at(&mut harness, "Hue and lightness", 0.5, 0.5);
+    let [r, g, b, _] = picked(&harness);
+    assert!(r < 3 && g > 252 && b > 252, "{r} {g} {b}");
+    // It gets lighter to the top, and gray to the left of the strip.
+    click_at(&mut harness, "Hue and lightness", 0.5, 0.25);
+    let [r, g, b, _] = picked(&harness);
+    assert!(r.abs_diff(128) < 4 && g > 252 && b > 252, "{r} {g} {b}");
+    click_at(&mut harness, "Saturation", 0.0, 0.5);
+    let [r, g, b, _] = picked(&harness);
+    assert!(r == g && g == b && r.abs_diff(191) < 4, "{r} {g} {b}");
+    // The hue is still known.
+    click_at(&mut harness, "Saturation", 1.0, 0.5);
+    let [r, g, b, _] = picked(&harness);
+    assert!(r.abs_diff(128) < 4 && g > 252 && b > 252, "{r} {g} {b}");
+}
+
+#[test]
+fn choosing_directions_for_normal_maps() {
+    let mut harness = harness();
+    choose_colors_with(&mut harness, &[(Role::Button, "Normal Map")]);
+    close_popup(&mut harness);
+    let picked = |harness: &Harness<'_, Option<App>>| app(harness).primary();
+    let wheel = "Direction of the surface";
+    click_at(&mut harness, wheel, 0.5, 0.5);
+    assert_eq!(picked(&harness), [128, 128, 255, 255]);
+    click_at(&mut harness, wheel, 1.0, 0.5);
+    assert_eq!(picked(&harness), [255, 128, 128, 255]);
+    click_at(&mut harness, wheel, 0.5, 0.0);
+    assert_eq!(picked(&harness), [128, 255, 128, 255]);
+
+    choose_colors_with(&mut harness, &[(Role::Switch, "In steps")]);
+    close_popup(&mut harness);
+    // Three of five steps to the right.
+    click_at(&mut harness, wheel, 0.8, 0.52);
+    assert_eq!(picked(&harness), [204, 128, 230, 255]);
+
+    // It is there again the next time.
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut second = self::harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    second.run();
+    second.get_by_label(wheel);
+}
+
+#[test]
+fn hues_can_match_the_color() {
+    let mut harness = harness();
+    set_hex(&mut harness, "996666");
+    let middle = harness.get_by_label("Hue").rect().center();
+    let shown = |harness: &mut Harness<'_, Option<App>>| colors_at(harness, &[middle])[0];
+    let pure = shown(&mut harness);
+    choose_colors_with(&mut harness, &[(Role::Switch, "Hues match the color")]);
+    close_popup(&mut harness);
+    assert_ne!(shown(&mut harness), pure);
+    // Picking one still only changes the hue.
+    click_at(&mut harness, "Hue", 0.5, 0.5);
+    let [r, g, b, _] = app(&harness).primary();
+    assert!(r == 102 && g == 153 && b.abs_diff(153) < 3, "{r} {g} {b}");
+}
+
+#[test]
 fn harmonies_are_swatches_for_both_buttons() {
     let mut harness = harness();
     set_hex(&mut harness, "FF0000");

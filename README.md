@@ -200,8 +200,11 @@ often they are made, and turns them off.
   the list until something else is changed. A disk marks what the file has. All steps are kept,
   unless File → Settings limits the memory they take; then the oldest ones go first.
 - **Choosing colors**: the button at the bottom of the Color section switches between a
-  square, a wheel and sliders. The sliders are for RGB, HSV, HSL or gray, with numbers to
-  type. The wheel can be that of light or of paint, where red is across from green, and
+  square, a spectrum, two wheels and sliders. The square has all tints, shades and tones of
+  a hue; the hues below it can be as pale and dark as the color. The spectrum has all hues
+  from light to dark. The wheel for normal maps has a color for each direction that a surface
+  can face, if wanted in steps. The sliders are for RGB, HSV, HSL or gray, with numbers to
+  type. The other wheel can be that of light or of paint, where red is across from green, and
   can have steps. It also shows colors that go together, such as complementary or triadic
   ones, as swatches. Click them like those of the palette; they stay as they are until you
   choose another color. All of this is remembered.

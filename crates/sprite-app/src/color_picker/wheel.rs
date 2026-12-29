@@ -53,7 +53,9 @@ impl ColorPicker {
         }
         let hsv = self.shade.hsv();
         if view.stepped {
-            paint_fields(ui, rect, &view, hsv[2]);
+            paint_fields(ui, rect, TURN, |turn, saturation| {
+                from_hsv([view.wheel().hue(turn), saturation, hsv[2]])
+            });
         } else {
             paint_wheel(ui, rect, &view, hsv[2]);
         }
@@ -121,28 +123,34 @@ impl ColorPicker {
 
 /// The hue and saturation at a point. Those around the wheel are like its edge.
 fn at(pos: Pos2, rect: Rect, view: &View) -> (f64, f64) {
+    let (turn, share) = direction(pos, rect, view.stepped);
+    (view.wheel().hue(turn - TURN), share)
+}
+
+/// Degrees counterclockwise from the right, and the share of the way to the edge.
+pub(super) fn direction(pos: Pos2, rect: Rect, stepped: bool) -> (f64, f64) {
     let from = pos - rect.center();
     let mut share = f64::from(from.length() / (rect.width() / 2.0)).min(1.0);
-    let mut turn = f64::from(-from.y).atan2(f64::from(from.x)).to_degrees() - TURN;
-    if view.stepped {
+    let mut turn = f64::from(-from.y).atan2(f64::from(from.x)).to_degrees();
+    if stepped {
         let ring = (share * RINGS as f64).floor().min((RINGS - 1) as f64);
         share = ring / (RINGS - 1) as f64;
         turn = (turn / 30.0).round() * 30.0;
     }
-    (view.wheel().hue(turn), share)
+    (turn, share)
 }
 
 /// Where a colour is on the wheel.
 fn place([hue, saturation, _]: [f64; 3], rect: Rect, view: &View) -> Pos2 {
-    let share = if view.stepped {
-        // The middle of the ring.
-        let ring = saturation * (RINGS - 1) as f64;
-        (ring + 0.5 * ring.min(1.0)) / RINGS as f64
-    } else {
-        saturation
-    };
+    let share = if view.stepped { in_ring(saturation) } else { saturation };
     let turn = view.wheel().place(hue) + TURN;
     on_circle(rect.center(), rect.width() / 2.0 * share as f32, turn as f32)
+}
+
+/// The middle of the ring that stands for a share.
+pub(super) fn in_ring(share: f64) -> f64 {
+    let ring = share * (RINGS - 1) as f64;
+    (ring + 0.5 * ring.min(1.0)) / RINGS as f64
 }
 
 fn paint_wheel(ui: &Ui, rect: Rect, view: &View, value: f64) {
@@ -161,8 +169,9 @@ fn paint_wheel(ui: &Ui, rect: Rect, view: &View, value: f64) {
     smooth_edge(ui, rect);
 }
 
-/// A field for each colour that can be picked in steps.
-fn paint_fields(ui: &Ui, rect: Rect, view: &View, value: f64) {
+/// A field for each colour that can be picked in steps. Those are asked for by
+/// degrees from `start` and by the share of the way to the edge.
+pub(super) fn paint_fields(ui: &Ui, rect: Rect, start: f64, shown: impl Fn(f64, f64) -> [u8; 3]) {
     // For each field, so that it looks round.
     const PARTS: usize = 6;
     let (center, radius) = (rect.center(), rect.width() / 2.0);
@@ -173,12 +182,12 @@ fn paint_fields(ui: &Ui, rect: Rect, view: &View, value: f64) {
     for ring in (0..RINGS).rev() {
         for field in 0..HUES {
             let turn = field as f64 * 30.0;
-            let saturation = ring as f64 / (RINGS - 1) as f64;
-            let color = opaque(from_hsv([view.wheel().hue(turn), saturation, value]));
+            let share = ring as f64 / (RINGS - 1) as f64;
+            let color = opaque(shown(turn, share));
             let first = mesh.vertices.len() as u32;
             mesh.colored_vertex(center, color);
             for part in 0..=PARTS {
-                let turn = turn + TURN - 15.0 + 30.0 * part as f64 / PARTS as f64;
+                let turn = turn + start - 15.0 + 30.0 * part as f64 / PARTS as f64;
                 mesh.colored_vertex(on_circle(center, edge(ring), turn as f32), color);
             }
             for part in 1..=PARTS as u32 {
@@ -192,7 +201,7 @@ fn paint_fields(ui: &Ui, rect: Rect, view: &View, value: f64) {
         painter.circle_stroke(center, edge(ring), line);
     }
     for field in 0..HUES {
-        let turn = (field as f64 * 30.0 + 15.0 + TURN) as f32;
+        let turn = (field as f64 * 30.0 + 15.0 + start) as f32;
         let ends = [edge(0), radius].map(|radius| on_circle(center, radius, turn));
         painter.line_segment(ends, line);
     }
@@ -200,7 +209,7 @@ fn paint_fields(ui: &Ui, rect: Rect, view: &View, value: f64) {
 }
 
 /// Hides the jagged edge of a mesh behind a panel-coloured border.
-fn smooth_edge(ui: &Ui, rect: Rect) {
+pub(super) fn smooth_edge(ui: &Ui, rect: Rect) {
     let border = Stroke::new(3.0, theme::colors().panel);
     ui.painter().circle_stroke(rect.center(), rect.width() / 2.0, border);
 }
