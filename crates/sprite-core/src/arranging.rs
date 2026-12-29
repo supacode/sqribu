@@ -1,0 +1,234 @@
+//! Changing several tiles of a tileset at once. The first one is empty and
+//! always stays where it is.
+
+use std::sync::Arc;
+
+use crate::{
+    Bounds, Clip, Document, Image, MAX_TILES, Rearranged, Region, Sprite, TRANSPARENT,
+};
+
+/// Most tiles next to each other in the picture of copied ones.
+const COLUMNS: usize = 32;
+
+/// A tile, and its index if it was there before.
+type Entry = (Arc<Image>, Option<usize>);
+
+/// What a picture of copied tiles consists of. They are next to each other, in
+/// rows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CopiedTiles {
+    size: (u32, u32),
+    count: usize,
+}
+
+impl Sprite {
+    fn tile_entries(&self, tileset: usize) -> Vec<Entry> {
+        let tiles = self.tilesets[tileset].tiles.iter().enumerate();
+        tiles.map(|(index, tile)| (Arc::clone(tile), Some(index))).collect()
+    }
+
+    /// Uses other tiles, given with the index they had before. Cells follow
+    /// theirs, or become empty if it is gone.
+    fn rebuild_tileset(&mut self, tileset: usize, entries: Vec<Entry>) -> Rearranged {
+        let mut places = vec![None; self.tilesets[tileset].tiles.len()];
+        for (new, (_, before)) in entries.iter().enumerate() {
+            if let Some(before) = before {
+                places[*before] = Some(new);
+            }
+        }
+        let added = (0..entries.len()).filter(|new| entries[*new].1.is_none()).collect();
+        self.tilesets[tileset].tiles = entries.into_iter().map(|(tile, _)| tile).collect();
+        self.map_tiles(tileset, |tile| places[tile].unwrap_or(0));
+        Rearranged { places, added }
+    }
+
+    /// Cuts something copied into tiles, from left to right and top to bottom.
+    /// Unless those are what was `copied`, empty ones are left out.
+    fn tiles_of(&self, tileset: usize, clip: &Clip, copied: Option<&CopiedTiles>) -> Vec<Arc<Image>> {
+        let set = &self.tilesets[tileset];
+        let (width, height) = (set.tile_width, set.tile_height);
+        let pixels = clip.pixels_for(self);
+        let grid = set.grid_size(pixels.width(), pixels.height());
+        let cells = (0..grid.1).flat_map(|row| (0..grid.0).map(move |column| (column, row)));
+        let tiles = cells.map(|(column, row)| {
+            let bounds = Region { x: column * width, y: row * height, width, height };
+            Arc::new(Image::from_fn(Bounds::from(bounds), |x, y| {
+                pixels.get(x, y).filter(|pixel| pixel[3] != 0).unwrap_or(TRANSPARENT)
+            }))
+        });
+        match copied.filter(|copied| copied.size == (width, height)) {
+            Some(copied) => tiles.take(copied.count).collect(),
+            None => tiles.filter(|tile| !tile.is_blank()).collect(),
+        }
+    }
+}
+
+impl Document {
+    fn rearrange_tiles(&mut self, tileset: usize, entries: Vec<Entry>) -> Rearranged {
+        let same = entries.len() == self.sprite().tilesets()[tileset].tiles().len()
+            && entries.iter().enumerate().all(|(index, (_, before))| *before == Some(index));
+        if same {
+            return Rearranged { places: (0..entries.len()).map(Some).collect(), added: Vec::new() };
+        }
+        let mut rearranged = Rearranged::default();
+        self.edit(None, |state| rearranged = state.sprite.rebuild_tileset(tileset, entries));
+        rearranged
+    }
+
+    /// Removes tiles. Cells that used them become empty.
+    pub fn remove_tiles(&mut self, tileset: usize, which: &[usize]) -> Rearranged {
+        let mut entries = self.sprite().tile_entries(tileset);
+        let mut gone = vec![false; entries.len()];
+        which.iter().filter(|index| **index < entries.len()).for_each(|index| gone[*index] = true);
+        entries.retain(|(_, index)| index.is_none_or(|index| index == 0 || !gone[index]));
+        self.rearrange_tiles(tileset, entries)
+    }
+
+    /// Tiles as something to paste, into a tileset or anywhere else.
+    pub fn copy_tiles(&self, tileset: usize, which: &[usize]) -> Option<(Clip, CopiedTiles)> {
+        let sprite = self.sprite();
+        let set = &sprite.tilesets()[tileset];
+        let which: Vec<usize> = which.iter().copied().filter(|index| *index < set.tiles().len()).collect();
+        let (count, columns) = (which.len(), which.len().min(COLUMNS));
+        if count == 0 {
+            return None;
+        }
+        let (width, height) = (set.tile_width(), set.tile_height());
+        let bounds = Region {
+            x: 0,
+            y: 0,
+            width: columns as u32 * width,
+            height: count.div_ceil(columns) as u32 * height,
+        };
+        let pixels = Image::from_fn(Bounds::from(bounds), |x, y| {
+            let (x, y) = (x as u32, y as u32);
+            let place = (y / height) as usize * columns + (x / width) as usize;
+            let tile = which.get(place).map(|index| &set.tiles()[*index]);
+            tile.and_then(|tile| tile.get((x % width) as i32, (y % height) as i32)).unwrap_or(TRANSPARENT)
+        });
+        Some((Clip::from_pixels(sprite, pixels), CopiedTiles { size: (width, height), count }))
+    }
+
+    /// Adds as many tiles as there is room for, before the one at an index.
+    /// Also returns how many there were. Unless it is what was `copied`, with tiles
+    /// as large as those of the tileset, the picture is cut into tiles.
+    pub fn paste_tiles(
+        &mut self,
+        tileset: usize,
+        clip: &Clip,
+        copied: Option<&CopiedTiles>,
+        before: usize,
+    ) -> (Rearranged, usize) {
+        let tiles = self.sprite().tiles_of(tileset, clip, copied);
+        let wanted = tiles.len();
+        let mut entries = self.sprite().tile_entries(tileset);
+        let room = MAX_TILES - entries.len().min(MAX_TILES);
+        let end = entries.split_off(before.clamp(1, entries.len()));
+        entries.extend(tiles.into_iter().take(room).map(|tile| (tile, None)));
+        entries.extend(end);
+        (self.rearrange_tiles(tileset, entries), wanted)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{CelRange, Color, Tile, decode_aseprite, encode_aseprite};
+
+    const COLORS: [Color; 4] = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [9, 9, 9, 100]];
+
+    /// Two layers with the same four tiles, on three frames of which two are
+    /// linked. Some are flipped.
+    pub(super) fn sample() -> Document {
+        let mut doc = Document::new(8, 4);
+        doc.add_tilemap(None, 2, 2);
+        for (x, color) in COLORS.into_iter().enumerate() {
+            doc.stamp(2 * x as i32, 0, 1, color);
+        }
+        doc.add_frame(true);
+        doc.add_frame(true);
+        doc.link_cels(&CelRange::between((1, 0), (1, 1)));
+        doc.add_tilemap(Some(0), 0, 0);
+        doc.set_tile_mode(true);
+        for x in 0..4 {
+            let tile = Tile { index: 4 - x as u16, flip_x: x == 1, flip_y: x > 1, swap_axes: x == 3 };
+            doc.stamp(x, 1, 1, tile.to_pixel());
+        }
+        doc.set_tile_mode(false);
+        doc.commit();
+        assert_eq!(doc.sprite().tilesets()[0].tiles().len(), 5);
+        doc
+    }
+
+    pub(super) fn pictures(doc: &Document) -> Vec<Image> {
+        (0..doc.sprite().frames().len()).map(|frame| doc.sprite().flatten(frame)).collect()
+    }
+
+    fn first_pixels(doc: &Document) -> Vec<Color> {
+        let tiles = doc.sprite().tilesets()[0].tiles();
+        tiles.iter().map(|tile| doc.sprite().resolve(tile.pixels()[0])).collect()
+    }
+
+    #[test]
+    fn removed_tiles_leave_the_others_in_place() {
+        let mut doc = sample();
+        let (before, shown) = (doc.sprite().clone(), pictures(&doc));
+        let moved = doc.remove_tiles(0, &[2, 3, 0, 99]);
+        assert_eq!(moved.places, [Some(0), Some(1), None, None, Some(2)]);
+        for (new, old) in pictures(&doc).iter().zip(&shown) {
+            for (new, old) in new.pixels().iter().zip(old.pixels()) {
+                let gone = COLORS[1..3].contains(old);
+                assert_eq!(*new, if gone { TRANSPARENT } else { *old });
+            }
+        }
+        assert!(doc.sprite().layers()[1].are_linked(0, 1));
+        let loaded = decode_aseprite(&encode_aseprite(doc.sprite())).unwrap();
+        assert_eq!(&loaded.sprite, doc.sprite());
+        doc.undo();
+        assert_eq!(doc.sprite(), &before);
+        // The empty one always stays.
+        doc.remove_tiles(0, &[0]);
+        assert_eq!(doc.sprite(), &before);
+    }
+
+    #[test]
+    fn pasted_tiles_push_the_others_on() {
+        for indexed in [false, true] {
+            let mut doc = sample();
+            if indexed {
+                doc.convert_to_indexed();
+            }
+            let (before, shown) = (doc.sprite().clone(), pictures(&doc));
+            let (clip, copied) = doc.copy_tiles(0, &[2, 4]).unwrap();
+            assert_eq!((clip.image().width(), clip.image().height()), (4, 2));
+            let (moved, wanted) = doc.paste_tiles(0, &clip, Some(&copied), 0);
+            assert_eq!((moved.added, wanted), (vec![1, 2], 2));
+            assert_eq!(pictures(&doc), shown);
+            let first = first_pixels(&doc);
+            assert_eq!([first[1], first[2], first[3]], [first[4], first[6], first[3]]);
+            doc.undo();
+            assert_eq!(doc.sprite(), &before);
+        }
+    }
+
+    #[test]
+    fn tiles_go_to_other_sprites_and_sizes() {
+        let doc = sample();
+        let (clip, copied) = doc.copy_tiles(0, &[0, 1, 2, 3]).unwrap();
+        let mut other = Document::new(8, 8);
+        other.add_tilemap(None, 2, 2);
+        other.add_palette_color(COLORS[1]);
+        other.convert_to_indexed();
+        // Even an empty one.
+        assert_eq!(other.paste_tiles(0, &clip, Some(&copied), 9).0.added, [1, 2, 3, 4]);
+        assert_eq!(first_pixels(&other)[3], COLORS[1]);
+
+        // As a picture, it is cut into tiles of the size there.
+        let mut other = Document::new(8, 8);
+        other.add_tilemap(None, 3, 3);
+        let (moved, wanted) = other.paste_tiles(0, &clip, Some(&copied), 1);
+        assert_eq!((moved.added, wanted), (vec![1, 2, 3], 3));
+        assert_eq!(other.sprite().tilesets()[0].tiles()[2].get(1, 0), Some(COLORS[1]));
+        assert!(doc.copy_tiles(0, &[9]).is_none());
+    }
+}

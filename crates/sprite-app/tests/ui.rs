@@ -1493,6 +1493,126 @@ fn flipped_tiles_are_reused_if_wanted() {
     assert_eq!(tiles(&harness), 4);
 }
 
+/// A tilemap with tiles of different colors, from those of the palette on.
+fn tiles_to_arrange(harness: &mut Harness<'static, Option<App>>, count: usize) -> Vec<[u8; 4]> {
+    let colors = palette(harness)[8..8 + count].to_vec();
+    click(harness, "New tilemap layer");
+    click(harness, "8");
+    click(harness, "Create");
+    for place in 0..count {
+        click_color(harness, 8 + place, Modifiers::NONE);
+        let at = (8 * (place as i32 % 4), 8 * (place as i32 / 4));
+        stroke(harness, at, at);
+    }
+    click(harness, "Tiles");
+    assert_eq!(tile_colors(harness), colors);
+    colors
+}
+
+/// Those of the first pixels.
+fn tile_colors(harness: &Harness<'_, Option<App>>) -> Vec<[u8; 4]> {
+    let tiles = app(harness).document().sprite().tilesets()[0].tiles();
+    tiles[1..].iter().map(|tile| tile.pixels()[0]).collect()
+}
+
+fn click_tile(harness: &mut Harness<'_, Option<App>>, number: usize, modifiers: Modifiers) {
+    let pos = harness.get_by_label(&format!("Tile {number}")).rect().center();
+    harness.event(Event::ModifiersChanged(modifiers));
+    for pressed in [true, false] {
+        harness.event(Event::PointerMoved(pos));
+        harness.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers });
+        harness.run();
+    }
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    harness.run();
+}
+
+#[test]
+fn selecting_several_tiles() {
+    let mut harness = harness();
+    let colors = tiles_to_arrange(&mut harness, 8);
+    let chosen = |harness: &Harness<'_, Option<App>>| app(harness).selected_tiles();
+    // A click is for placing, and the first of several.
+    click_tile(&mut harness, 2, Modifiers::NONE);
+    assert_eq!(chosen(&harness), []);
+    click_tile(&mut harness, 4, Modifiers::COMMAND);
+    assert_eq!(chosen(&harness), [2, 4]);
+    click_tile(&mut harness, 7, Modifiers::SHIFT);
+    assert_eq!(chosen(&harness), [4, 5, 6, 7]);
+    let from = harness.get_by_label("Tile 3").rect().center();
+    let to = harness.get_by_label("Tile 1").rect().center();
+    drag_to(&mut harness, from, to);
+    assert_eq!(chosen(&harness), [1, 2, 3]);
+    let below = harness.get_by_label("Tile 6").rect().center() + Vec2::new(0.0, 60.0);
+    button(&mut harness, below, true);
+    button(&mut harness, below, false);
+    assert_eq!(chosen(&harness), []);
+
+    // Deleting takes them off the canvas. After drawing, the keys are for that.
+    click_tile(&mut harness, 1, Modifiers::COMMAND);
+    click_tile(&mut harness, 3, Modifiers::COMMAND);
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert_eq!(tile_colors(&harness), [&colors[1..2], &colors[3..]].concat());
+    let shown = |harness: &Harness<'_, Option<App>>, x| app(harness).document().sprite().color_at(0, x, 0);
+    assert_eq!([shown(&harness, 0), shown(&harness, 8)], [Some(TRANSPARENT), Some(colors[1])]);
+    // Not even the artwork, by pressing it once more.
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert_eq!(tile_colors(&harness).len(), 6);
+    assert!(!app(&harness).document().active_cel().is_blank());
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!((tile_colors(&harness), shown(&harness, 0)), (colors.clone(), Some(colors[0])));
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    assert_eq!(chosen(&harness).len(), 8);
+    press(&mut harness, Modifiers::COMMAND, Key::D);
+    assert_eq!(chosen(&harness), []);
+    click_tile(&mut harness, 5, Modifiers::COMMAND);
+    stroke(&mut harness, (2, 26), (2, 26));
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert_eq!(tile_colors(&harness), colors);
+    assert!(app(&harness).document().active_cel().is_blank());
+}
+
+#[test]
+fn tiles_on_the_clipboard() {
+    let mut harness = harness();
+    let colors = tiles_to_arrange(&mut harness, 5);
+    let paste = |harness: &mut Harness<'_, Option<App>>| {
+        harness.event(Event::Paste(String::new()));
+        harness.run();
+    };
+    click_tile(&mut harness, 2, Modifiers::COMMAND);
+    click_tile(&mut harness, 3, Modifiers::COMMAND);
+    harness.event(Event::Cut);
+    harness.run();
+    assert_eq!(tile_colors(&harness), [colors[0], colors[3], colors[4]]);
+    click_tile(&mut harness, 1, Modifiers::COMMAND);
+    paste(&mut harness);
+    assert_eq!(tile_colors(&harness), colors);
+    assert_eq!(app(&harness).selected_tiles(), [2, 3]);
+
+    // From the menu, and what is no tile is cut into some.
+    let pos = harness.get_by_label("Tile 5").rect().center();
+    right_click(&mut harness, pos);
+    entry(&mut harness, "Copy Tile");
+    assert_eq!(app(&harness).selected_tiles(), []);
+    let mut image = ColorImage::filled([24, 9], Color32::TRANSPARENT);
+    image[(16, 0)] = Color32::RED;
+    image[(0, 8)] = Color32::GREEN;
+    click(&mut harness, "Tileset menu");
+    harness.get_by_role_and_label(Role::Button, "Selected Tiles").click();
+    harness.run();
+    entry(&mut harness, "Paste Tiles");
+    harness.event(Event::PasteImage(std::sync::Arc::new(image)));
+    harness.run();
+    let last = [[255, 0, 0, 255], [0, 255, 0, 255]];
+    assert_eq!(tile_colors(&harness), [&colors[..], &last].concat());
+    // Drawing takes the clipboard back to the artwork.
+    stroke(&mut harness, (2, 26), (2, 26));
+    assert!(app(&harness).document().selection().is_none());
+    paste(&mut harness);
+    assert!(app(&harness).document().selection().is_some());
+}
+
 #[test]
 fn exporting_a_tileset() {
     let folder = Folder::new("tileset");

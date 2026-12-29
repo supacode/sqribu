@@ -250,11 +250,15 @@ pub(super) enum Command {
     SliceProperties,
     DeleteSlice,
 
-    // These are about the selected tile.
+    // These are about the tile to place, or several that are selected.
     FlipTileX,
     FlipTileY,
     SwapTileAxes,
-    DeleteTile,
+    CutTiles,
+    CopyTiles,
+    /// After what is selected, or at the end.
+    PasteTiles,
+    DeleteTiles,
     /// What drawing pixels does to the tiles.
     TilesetMode(TilesetMode),
     TilesetProperties,
@@ -860,7 +864,10 @@ impl Command {
             Self::FlipTileX => "Flip Tile Horizontally",
             Self::FlipTileY => "Flip Tile Vertically",
             Self::SwapTileAxes => "Swap Tile Rows and Columns",
-            Self::DeleteTile => "Delete Tile",
+            Self::CutTiles => "Cut Tiles",
+            Self::CopyTiles => "Copy Tiles",
+            Self::PasteTiles => "Paste Tiles",
+            Self::DeleteTiles => "Delete Tiles",
             Self::TilesetMode(mode) => tilesets::mode_name(mode),
             Self::TilesetProperties => "Tileset Properties…",
             Self::ZoomIn => "Zoom In",
@@ -979,9 +986,9 @@ impl Command {
             Self::SavePalette | Self::SaveSelection => icon::FLOPPY_DISK,
             Self::PaletteFromSprite => icon::IMAGE_SQUARE,
             Self::PaletteSize => icon::HASH_STRAIGHT,
-            Self::CutColors => icon::SCISSORS,
-            Self::CopyColors => icon::COPY,
-            Self::PasteColors { .. } => icon::CLIPBOARD,
+            Self::CutColors | Self::CutTiles => icon::SCISSORS,
+            Self::CopyColors | Self::CopyTiles => icon::COPY,
+            Self::PasteColors { .. } | Self::PasteTiles => icon::CLIPBOARD,
             Self::ToggleKeepArtwork => icon::LINK_SIMPLE,
             Self::RemapArtwork => icon::PAINT_ROLLER,
             Self::ColorGradient { by_hue: false } => icon::GRADIENT,
@@ -1073,7 +1080,7 @@ impl Command {
             | Self::DeleteFrame
             | Self::DeleteTag(_)
             | Self::DeleteSlice
-            | Self::DeleteTile => icon::TRASH,
+            | Self::DeleteTiles => icon::TRASH,
             Self::ZoomIn => icon::MAGNIFYING_GLASS_PLUS,
             Self::ZoomOut => icon::MAGNIFYING_GLASS_MINUS,
             Self::Fit => icon::CORNERS_OUT,
@@ -1215,10 +1222,16 @@ impl App {
         None
     }
 
+    /// Whether a command would do anything for the section that has the keys, if any.
+    fn can_run_on_lists(&self, command: Command) -> Option<bool> {
+        let files = self.can_run_on_files(command);
+        files.or_else(|| self.can_run_on_swatches(command)).or_else(|| self.can_run_on_tiles(command))
+    }
+
     /// Some keys depend on the tool. With the slice tool they are for the slices
     /// instead of the layers.
     fn in_context(&self, command: Command) -> Command {
-        if self.can_run_on_files(command).or_else(|| self.can_run_on_swatches(command)).is_some() {
+        if self.can_run_on_lists(command).is_some() {
             return command;
         }
         let any_selected = self.project.doc.selection().is_some();
@@ -1278,7 +1291,7 @@ impl App {
 
     /// Whether a command would do anything.
     pub(super) fn can_run(&self, command: Command) -> bool {
-        if let Some(can) = self.can_run_on_files(command).or_else(|| self.can_run_on_swatches(command)) {
+        if let Some(can) = self.can_run_on_lists(command) {
             return can;
         }
         let doc = &self.project.doc;
@@ -1379,9 +1392,9 @@ impl App {
                 self.slice_key().is_some_and(|key| key.frame != doc.active_frame())
             }
             Command::ExportSlice => self.slice_region().is_some(),
-            Command::FlipTileX | Command::FlipTileY | Command::DeleteTile => {
-                self.current_tile() != Tile::EMPTY
-            }
+            Command::FlipTileX | Command::FlipTileY => self.current_tile() != Tile::EMPTY,
+            Command::CutTiles | Command::CopyTiles | Command::DeleteTiles => !self.chosen_tiles().is_empty(),
+            Command::PasteTiles => self.has_room_for_tiles(),
             Command::TilesetMode(_) | Command::TilesetProperties => doc.active_tileset().is_some(),
             Command::SwapTileAxes => {
                 let square = doc.active_tileset().is_some_and(|i| {

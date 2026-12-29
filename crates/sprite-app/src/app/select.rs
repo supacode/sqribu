@@ -457,6 +457,7 @@ impl App {
         let pixels = image.pixels().as_flattened();
         self.ctx.copy_image(ColorImage::from_rgba_unmultiplied(size, pixels));
         self.clip = Some(clip);
+        self.tile_picks.copied = None;
         self.files.forget_copied();
         self.timeline_clipboard.forget_copied();
         self.pasting = None;
@@ -485,7 +486,8 @@ impl App {
         if !known {
             self.timeline_clipboard.forget_copied();
         }
-        if !self.can_run(command) || command == Command::Paste && self.paste_part() {
+        let for_tiles = self.tile_picks.picks.has_keys;
+        if !self.can_run(command) || command == Command::Paste && !for_tiles && self.paste_part() {
             return;
         }
         if let Some(image) = image.filter(|_| !known) {
@@ -502,6 +504,7 @@ impl App {
             let pixels = image.pixels().iter().map(|pixel| pixel.to_srgba_unmultiplied());
             let image = Image::from_pixels(width as u32, height as u32, pixels.collect());
             self.clip = Some(Clip::from_image(image));
+            self.tile_picks.copied = None;
         }
         let Some(clip) = &self.clip else {
             return;
@@ -509,6 +512,9 @@ impl App {
         if command == Command::PasteAsSprite {
             let sprite = clip.to_sprite();
             return self.add_unsaved(sprite, None);
+        }
+        if command == Command::PasteTiles || (command == Command::Paste && for_tiles) {
+            return self.paste_tiles();
         }
         self.project.playback = None;
         if command == Command::PasteAsReference {

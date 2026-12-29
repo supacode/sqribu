@@ -724,7 +724,7 @@ impl App {
         self.item(menu, Command::TilesetProperties);
         self.item(menu, Command::ExportTileset);
         menu.separator();
-        self.item(menu, Command::DeleteTile);
+        self.tiles_menu(menu);
     }
 
     // Colors.

@@ -7,7 +7,7 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 use sprite_core::{MAX_TILE_SIZE, NewTileset, Sprite, Tile, TileFlips};
 
-use super::{App, dialog_buttons, enter_pressed, size_fields, theme, menu::Menu, tilesets};
+use super::{App, Command, dialog_buttons, enter_pressed, size_fields, theme, menu::Menu, picks::Grid, tilesets};
 use crate::{canvas::pixel_size, widgets::{checker, choices, icon_button, toggle_button, trash_button}};
 
 /// Tiles in a row, or more if there is room.
@@ -127,24 +127,16 @@ impl App {
         let Some(tileset) = self.project.doc.active_tileset() else {
             return;
         };
-        let current = self.current_tile();
-        let chosen = current != Tile::EMPTY;
         let menu = icon_button(ui, icon::GRID_FOUR, "Tileset menu", "", true);
         self.button_menu(&menu, Self::tileset_menu);
         ui.add_space(6.0);
         let name = &self.project.doc.sprite().tilesets()[tileset].name;
         let name = egui::RichText::new(name).color(theme::colors().muted);
         ui.add(egui::Label::new(name).truncate());
-        if trash_button(ui, "Delete tile", chosen) {
-            self.delete_tile();
-        }
-    }
-
-    pub(super) fn delete_tile(&mut self) {
-        let current = self.current_tile();
-        if let Some(tileset) = self.project.doc.active_tileset().filter(|_| current != Tile::EMPTY) {
-            self.project.doc.remove_tile(tileset, current.index.into());
-            self.project.tile.index = (current.index - 1).max(1);
+        let several = self.chosen_tiles().len() > 1;
+        let label = if several { "Delete selected tiles" } else { "Delete tile" };
+        if trash_button(ui, label, self.can_run(Command::DeleteTiles)) {
+            self.delete_tiles();
         }
     }
 
@@ -197,6 +189,9 @@ impl App {
             .auto_shrink(false)
             .show_rows(ui, side, rows, |ui, rows| {
                 ui.spacing_mut().interact_size.y = side;
+                let corner = ui.cursor().min - vec2(0.0, rows.start as f32 * (side + GAP));
+                let grid = Grid { corner, columns, size: side, gap: GAP, count: count - 1 };
+                self.tile_picks.picks.begin(ui, &grid);
                 for row in rows {
                     ui.horizontal(|ui| {
                         for index in (row * columns + 1..count).take(columns) {
@@ -204,11 +199,15 @@ impl App {
                         }
                     });
                 }
+                self.tile_picks.picks.follow_free_space(ui, &grid, "next to the tiles");
+                if let Some(place) = self.tile_picks.picks.follow_sweep(ui, &grid) {
+                    self.click_tile(place, None, egui::Modifiers::NONE);
+                }
             });
     }
 
     fn tile_button(&mut self, ui: &mut Ui, index: u16, side: f32, size: Vec2) {
-        let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click_and_drag());
         let selected = self.project.tile.index == index;
         checker(ui.painter(), rect, side / 6.0);
         let tile = Tile {
@@ -217,21 +216,30 @@ impl App {
         };
         self.project.atlas.paint(ui.painter(), fit(rect, size), tile);
         if selected || response.hovered() {
-            let color = if selected { theme::ACCENT } else { theme::colors().muted };
+            // Not the color of the band around several that are selected.
+            let color = if selected { theme::colors().text } else { theme::colors().muted };
             let ring = Stroke::new(2.0, color);
             ui.painter().rect_stroke(rect, 2.0, ring, StrokeKind::Inside);
         }
+        let place = usize::from(index) - 1;
+        let chosen = self.tile_picks.picks.selected.contains(&place);
         if response.clicked() {
-            self.project.tile.index = index;
-            self.project.doc.set_tile_mode(true);
+            let ring = usize::from(self.project.tile.index).checked_sub(1);
+            self.click_tile(place, ring, ui.input(|i| i.modifiers));
         }
-        if response.secondary_clicked() {
+        self.tile_picks.picks.follow_drag(ui, &response, place, selected);
+        if response.secondary_clicked() && !chosen {
+            self.tile_picks.picks.deselect();
             self.project.tile.index = index;
         }
-        self.context_menu(&response, Self::tile_menu);
+        if chosen && self.tile_picks.picks.selected.len() > 1 {
+            self.context_menu(&response, Self::tiles_menu);
+        } else {
+            self.context_menu(&response, Self::tile_menu);
+        }
         let set = self.project.doc.active_tileset().map(|tileset| &self.project.doc.sprite().tilesets()[tileset]);
         let label = format!("Tile {}", set.map_or(0, |set| set.number(index.into())));
-        response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &label));
+        response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected || chosen, &label));
         response.on_hover_text(label);
     }
 

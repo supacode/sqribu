@@ -53,6 +53,7 @@ impl App {
     pub(super) fn tileset_menu(&self, menu: &mut Menu) {
         self.tileset_mode_menu(menu);
         menu.separator();
+        self.add_selected_tiles_menu(menu);
         self.item(menu, Command::TilesetProperties);
         self.item(menu, Command::ExportTileset);
     }
