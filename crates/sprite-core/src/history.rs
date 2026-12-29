@@ -12,6 +12,15 @@ pub(crate) fn plain_name(merge: Option<Merge>) -> &'static str {
     }
 }
 
+/// How the states in the list of undo steps belong together. The first one is the
+/// start.
+pub struct Branches {
+    /// Which state each was made from. The start has itself.
+    pub origins: Vec<usize>,
+    /// Whether undoing or redoing from the present state leads to it.
+    pub way: Vec<bool>,
+}
+
 impl Document {
     /// Names the undo step that the next edit makes.
     pub(crate) fn named(&mut self, name: &'static str) -> &mut Self {
@@ -48,6 +57,14 @@ impl Document {
 
     pub fn step_count(&self) -> usize {
         self.steps.len()
+    }
+
+    /// `None` if there is just one way.
+    pub fn branches(&self) -> Option<Branches> {
+        self.steps.has_branches().then(|| {
+            let origins = self.steps.origins();
+            Branches { way: self.steps.way(&origins), origins }
+        })
     }
 
     /// Which of the steps led to the present state, counted from 1, or 0 for the
@@ -277,6 +294,9 @@ mod tests {
         let layers = doc.sprite().clone();
         assert_eq!(names(&doc), ["Pencil", "Pencil", "New Layer"]);
         assert_eq!((doc.current_step(), doc.can_redo()), (3, false));
+        let branches = doc.branches().unwrap();
+        assert_eq!((branches.origins, branches.way), (vec![0, 0, 1, 1], vec![true, true, false, true]));
+        assert!(drawing().branches().is_none());
         doc.go_to_step(2);
         assert!(doc.sprite().layers().len() == 1 && doc.active_cel().get(1, 0) == Some(RED));
         // Redo goes where it was last.
