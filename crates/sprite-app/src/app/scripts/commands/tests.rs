@@ -283,8 +283,13 @@ fn sheets_masks_and_palettes() {
         print(app.command.ExportSpriteSheet{{ui=false, type='vertical', textureFilename='{png}', dataFilename='{json}', shapePadding=1}})"));
     let sheet = images::decode(png.as_ref(), &std::fs::read(&png).unwrap()).unwrap().0;
     assert_eq!((sheet.width(), sheet.height()), (8, 13));
-    let data = std::fs::read_to_string(&json).unwrap();
-    assert!(data.contains("\"slices\"") && !data.contains("\"layers\""), "{data}");
+    let lists = || {
+        let data = std::fs::read_to_string(&json).unwrap();
+        ["\"layers\"", "\"frameTags\"", "\"slices\""].map(|list| data.contains(list))
+    };
+    assert_eq!(lists(), [true; 3]);
+    done(&mut app, &format!("app.command.ExportSpriteSheet{{ui=false, dataFilename='{json}', listLayers=false, listTags=false}}"));
+    assert_eq!(lists(), [false, false, true]);
     done(&mut app, &format!("app.command.OpenFile{{filename='{png}'}}
         app.command.ImportSpriteSheet{{ui=false, type=2, frameBounds=Rectangle(0, 0, 8, 6), padding=Size(0, 1)}}"));
     assert_eq!((size(&app), app.document().sprite().frames().len(), color_at(&app, 1, 1)), ((8, 6), 2, RED));

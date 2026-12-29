@@ -294,7 +294,6 @@ pub(super) fn export_sheet(app: &mut App, params: &Params) -> bool {
         ("inner-padding", number("innerPadding")),
         ("layer", params.text("layer").filter(|layer| !layer.starts_with("**"))),
         ("tag", params.text("tag").filter(|tag| !tag.starts_with("**"))),
-        ("list-slices", None),
     ]);
     let flags = switches(params, [
         ("trimSprite", "trim-sprite"),
@@ -305,14 +304,16 @@ pub(super) fn export_sheet(app: &mut App, params: &Params) -> bool {
         ("splitLayers", "split-layers"),
         ("splitTags", "split-tags"),
         ("splitGrid", "split-grid"),
-        ("listLayers", "list-layers"),
-        ("listTags", "list-tags"),
         ("fromTilesets", "export-tileset"),
     ]);
+    // The data lists everything that is not turned off.
+    let lists = |name| data.is_some() && params.flag(name).unwrap_or(true);
     let more = [
         (trim && !by_grid, "--trim"),
         (by_grid, "--trim-by-grid"),
-        (data.is_some() && params.flag("listSlices").unwrap_or(true), "--list-slices"),
+        (lists("listLayers"), "--list-layers"),
+        (lists("listTags"), "--list-tags"),
+        (lists("listSlices"), "--list-slices"),
     ];
     let more = more.into_iter().filter(|(on, _)| *on).map(|(_, option)| option.to_owned());
     let before: Vec<String> = before.chain(flags).chain(more).collect();
