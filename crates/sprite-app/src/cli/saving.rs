@@ -246,6 +246,7 @@ impl Job<'_> {
 
     /// Writes a file, and the folders it is in, unless it is a preview.
     pub(super) fn put(&mut self, path: &Path, bytes: &[u8], what: &str) -> Done {
+        self.written.push(path.to_owned());
         let replaced = if path.exists() { ", instead of what is there" } else { "" };
         if self.preview {
             self.say(&format!("Would save {}: {what}{replaced}", path.display()));
