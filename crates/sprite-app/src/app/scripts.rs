@@ -18,6 +18,7 @@ mod color_space;
 mod commands;
 mod constants;
 mod context;
+mod debug;
 mod dialogs;
 mod editor;
 mod events;
@@ -46,6 +47,7 @@ mod site;
 mod slices;
 mod sprite_parts;
 mod sprites;
+mod stack;
 mod surface;
 mod system;
 mod tags;
@@ -389,6 +391,7 @@ fn new_lua(signals: &Rc<Signals>, owner: access::Owner, has_window: bool) -> mlu
     selections::install(&lua)?;
     tilesets::install(&lua)?;
     timers::install(&lua)?;
+    debug::install(&lua)?;
 
     let host = lua.create_table()?;
     host.set("is_request", lua.create_function(|_, value: Value| Ok(value.as_userdata().is_some_and(|data| data.is::<Request>())))?)?;
@@ -825,7 +828,7 @@ pub(super) mod tests {
 
     #[test]
     fn native_code_and_what_is_inside_are_out_of_reach() {
-        assert_eq!(ran("print(debug, package.loadlib('x', 'y'), load('\\27Lua') == nil, pcall(require, 'debug') == false)").1, "nil\tnil\ttrue\ttrue");
+        assert_eq!(ran("print(debug.sethook, package.loadlib('x', 'y'), load('\\27Lua') == nil, pcall(require, 'debug') == false)").1, "nil\tnil\ttrue\ttrue");
         assert_eq!(ran("print(os.time() > 0, os.clock() >= 0)").1, "true\ttrue");
     }
 

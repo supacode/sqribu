@@ -674,6 +674,9 @@ Scripts in Lua work on the sprite and on Sprite itself.
   files, layers and new tiles, for the active layer and frame and the two colors with
   `app.events:on("sitechange", …)`, for commands, which `ev.stopPropagation()` stops before they run,
   and for the size of the window. `off` ends it. A function never hears of what it does itself.
+- **Where a script is**: `debug.traceback()` and `debug.getinfo()` say that, such as
+  `debug.getinfo(1, "S").source` for its file. The rest of `debug` is left out, as it would lead
+  around what scripts have to ask for.
 
 The names and constants are the ones that many scripts for pixel art use already, so those
 often run as they are.
