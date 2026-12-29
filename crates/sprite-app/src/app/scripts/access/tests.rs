@@ -293,7 +293,8 @@ fn there_is_no_way_around_the_question() {
     assert_eq!(place.run("Palette(3):saveAs('HERE/a.gpl\\0.txt')"), None);
     assert!(place.text().contains("can't have a zero"), "{}", place.text());
     // Nothing leads to the functions of the app, or to code that is not text.
-    place.run("print(debug, getmetatable(Palette(3)), getmetatable(app), pcall(load, string.dump(function() end)))
+    place.run("for name in pairs(debug) do assert(name == 'getinfo' or name == 'traceback', name) end assert(debug.getinfo(io.open, 'f').func == nil)
+        print(debug.getregistry, getmetatable(Palette(3)), getmetatable(app), pcall(load, string.dump(function() end)))
         print(load(string.dump(function() end), 'x', 'b'))");
     assert!(place.text().starts_with("nil\tfalse\tfalse\ttrue\tnil\t") && place.text().ends_with("(mode is 't')"), "{}", place.text());
 }
