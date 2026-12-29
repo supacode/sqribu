@@ -60,7 +60,7 @@ pub(super) fn apply(app: &mut App, _: &Params) -> bool {
 }
 
 pub(super) fn cancel(app: &mut App, params: &Params) -> bool {
-    if params.text("type").as_deref() == Some("all") {
+    if params.text("type").as_deref() != Some("noop") {
         app.try_command(Command::Deselect);
     }
     true

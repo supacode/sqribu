@@ -327,3 +327,13 @@ fn views_and_tools_follow_with_a_window() {
     let center = app.project.canvas.pixel_at(app.canvas_rect.center(), app.canvas_rect);
     assert_eq!(center, (4, 3));
 }
+
+#[test]
+fn canceling_ends_the_selection() {
+    let mut app = app();
+    app.project.doc.select_all();
+    done(&mut app, "app.command.Cancel{type='noop'}");
+    assert!(app.document().selection().is_some());
+    done(&mut app, "app.command.Cancel()");
+    assert!(app.document().selection().is_none());
+}
