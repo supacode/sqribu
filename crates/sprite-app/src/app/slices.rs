@@ -6,7 +6,7 @@ use eframe::egui::{
 };
 use sprite_core::{Bounds, Region, Slice, SliceKey};
 
-use super::{App, Section, theme};
+use super::{App, Section, Tool, theme};
 use crate::widgets::{color32, divider, numbers, trash_button};
 
 /// How far from a handle the pointer may be, in points.
@@ -220,8 +220,10 @@ impl App {
 
     pub(super) fn paint_slices(&self, painter: &Painter) {
         let frame = self.project.doc.active_frame();
+        // Only that tool can do something with the selected one.
+        let marked = self.selected_slice().filter(|_| self.tool == Tool::Slice);
         for (index, slice) in self.project.doc.sprite().slices().iter().enumerate() {
-            let selected = self.selected_slice() == Some(index);
+            let selected = marked == Some(index);
             if let Some(key) = slice.visible_key(frame) {
                 self.paint_slice(painter, slice, key, selected);
             }

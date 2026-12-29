@@ -1661,6 +1661,48 @@ fn slices_with_the_slice_tool() {
     assert_eq!(bounds(&harness), None);
 }
 
+/// The colors of the screen at a few places.
+fn colors_at(harness: &mut Harness<'_, Option<App>>, places: &[Pos2]) -> Vec<[u8; 3]> {
+    let image = harness.render().unwrap();
+    let color = |pos: &Pos2| image.get_pixel(pos.x as u32, pos.y as u32).0;
+    places.iter().map(color).map(|[r, g, b, _]| [r, g, b]).collect()
+}
+
+#[test]
+fn slices_show_with_every_tool_if_wanted() {
+    let mut harness = harness();
+    press(&mut harness, Modifiers::NONE, Key::S);
+    stroke(&mut harness, (8, 8), (20, 20));
+    // On its left edge, away from the handles.
+    let edge = at(&harness, 8, 11) - Vec2::new((at(&harness, 1, 0).x - at(&harness, 0, 0).x) / 2.0 + 0.5, 0.0);
+    let away = at(&harness, 2, 2);
+    harness.event(Event::PointerMoved(away));
+    harness.run();
+    let shown = colors_at(&mut harness, &[edge])[0];
+    press(&mut harness, Modifiers::NONE, Key::B);
+    let hidden = colors_at(&mut harness, &[edge])[0];
+    assert_ne!(shown, hidden);
+
+    menu(&mut harness, "View", "Show on Canvas");
+    click(&mut harness, "Slices with Every Tool");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    harness.event(Event::PointerMoved(away));
+    harness.run();
+    assert_eq!(colors_at(&mut harness, &[edge])[0], shown);
+    // The pencil still draws, right through them.
+    stroke(&mut harness, (8, 14), (10, 14));
+    assert_eq!(app(&harness).document().sprite().slices()[0].keys()[0].bounds, Bounds::around((8, 8), (20, 20)));
+    assert!(!app(&harness).document().active_cel().is_blank());
+
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut second = self::harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    menu(&mut second, "View", "Show on Canvas");
+    let entry = second.get_by_role_and_label(Role::CheckBox, "Slices with Every Tool");
+    assert_eq!(entry.accesskit_node().toggled(), Some(Toggled::True));
+}
+
 #[test]
 fn tags_and_their_playback() {
     let mut harness = harness();
