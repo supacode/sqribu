@@ -69,7 +69,7 @@ pub use cels::CelRange;
 pub use clip::{Clip, FillOptions};
 pub use color_mode::{ColorMode, MAX_INDEXED};
 pub use curve::Curve;
-pub use dithering::{Conversion, Dithering};
+pub use dithering::{Conversion, Dithering, Matching};
 pub use document::{Changes, Document, LABEL_COLORS, Tiled, copy_name as name_of_copy};
 pub use dynamics::{Dab, Paint, Speed};
 pub use effect::{Adjustment, Channels, Effect};

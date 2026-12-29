@@ -21,17 +21,32 @@ pub enum Dithering {
     Diffusion(u8),
 }
 
+/// What makes one colour look like another.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Matching {
+    /// Red, green and blue, each as much as the eye reacts to it.
+    #[default]
+    Weighted,
+    /// Red, green and blue alike.
+    Rgb,
+    /// The same with the amounts of light they stand for.
+    Linear,
+    /// CIELAB, which is made to be the way people see differences.
+    Lab,
+}
+
 /// How to convert a sprite to indexed colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Conversion {
     pub dithering: Dithering,
+    pub matching: Matching,
     /// Whether the palette gets the colours it lacks, if there is room for all.
     pub add_colors: bool,
 }
 
 impl Default for Conversion {
     fn default() -> Self {
-        Self { dithering: Dithering::None, add_colors: true }
+        Self { dithering: Dithering::None, matching: Matching::Weighted, add_colors: true }
     }
 }
 
@@ -41,12 +56,53 @@ const FAINT: u8 = 8;
 /// A colour as a position. The closer two of them are, the more they look alike.
 type Point = [f64; 4];
 
-fn point(color: Color) -> Point {
-    std::array::from_fn(|i| color[i].into())
+impl Matching {
+    fn point(self, color: Color) -> Point {
+        let plain = color.map(f64::from);
+        match self {
+            Self::Weighted | Self::Rgb => plain,
+            Self::Linear => {
+                let [r, g, b] = linear(color);
+                [r, g, b, plain[3] / 255.0]
+            }
+            Self::Lab => {
+                let [l, a, b] = lab(color);
+                [l, a, b, plain[3] / 2.55]
+            }
+        }
+    }
+
+    fn weights(self) -> Point {
+        match self {
+            Self::Weighted => WEIGHTS.map(f64::from),
+            Self::Rgb | Self::Linear | Self::Lab => [1.0; 4],
+        }
+    }
+
+    fn distance(self, a: Point, b: Point) -> f64 {
+        let weights = self.weights();
+        (0..4).map(|i| weights[i] * (a[i] - b[i]).powi(2)).sum()
+    }
 }
 
-fn distance(a: Point, b: Point) -> f64 {
-    (0..4).map(|i| f64::from(WEIGHTS[i]) * (a[i] - b[i]).powi(2)).sum()
+/// The light in red, green and blue, from 0 to 1.
+fn linear(color: Color) -> [f64; 3] {
+    [color[0], color[1], color[2]].map(|value| {
+        let value = f64::from(value) / 255.0;
+        if value <= 0.04045 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
+    })
+}
+
+/// CIELAB for sRGB, whose white is D65.
+fn lab(color: Color) -> [f64; 3] {
+    let [r, g, b] = linear(color);
+    let x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.9505;
+    let y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    let z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.089;
+    let [x, y, z] = [x, y, z].map(|value: f64| {
+        if value > 216.0 / 24389.0 { value.cbrt() } else { (value * 24389.0 / 27.0 + 16.0) / 116.0 }
+    });
+    [116.0 * y - 16.0, 500.0 * (x - y), 200.0 * (y - z)]
 }
 
 /// Two entries that look like a colour together.
@@ -73,17 +129,17 @@ impl Converter {
         let entries = entries.filter(|(index, color)| *index != transparent && color[3] != 0);
         Self {
             how,
-            entries: entries.map(|(index, color)| (index, *color, point(*color))).collect(),
+            entries: entries.map(|(index, color)| (index, *color, how.matching.point(*color))).collect(),
             closest: HashMap::new(),
             mixes: HashMap::new(),
         }
     }
 
     fn closest(&mut self, color: Color) -> usize {
-        let entries = &self.entries;
+        let (entries, by) = (&self.entries, self.how.matching);
         *self.closest.entry(color).or_insert_with(|| {
-            let at = point(color);
-            let far = |i: &usize| distance(entries[*i].2, at);
+            let at = by.point(color);
+            let far = |i: &usize| by.distance(entries[*i].2, at);
             (0..entries.len()).min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(0)
         })
     }
@@ -95,22 +151,23 @@ impl Converter {
             return *mix;
         }
         let first = self.closest(color);
-        let (at, start) = (point(color), self.entries[first].2);
+        let by = self.how.matching;
+        let (weights, at, start) = (by.weights(), by.point(color), self.entries[first].2);
         let mut best = Mix { pair: [first; 2], second: 0 };
-        let mut least = distance(at, start).sqrt();
+        let mut least = by.distance(at, start).sqrt();
         for (index, (_, _, end)) in self.entries.iter().enumerate() {
-            let length = distance(start, *end);
+            let length = by.distance(start, *end);
             if length == 0.0 {
                 continue;
             }
             // How far it is to the place on the line between both that is
             // closest to the colour.
-            let along: f64 = (0..4).map(|i| f64::from(WEIGHTS[i]) * (at[i] - start[i]) * (end[i] - start[i])).sum();
+            let along: f64 = (0..4).map(|i| weights[i] * (at[i] - start[i]) * (end[i] - start[i])).sum();
             let second = (along / length * f64::from(cells)).round().clamp(0.0, cells.into());
             let share = second / f64::from(cells);
             let mixed = std::array::from_fn(|i| start[i] + (end[i] - start[i]) * share);
             // Colours that are far apart make a rougher pattern.
-            let cost = distance(at, mixed).sqrt() + length.sqrt() / 10.0;
+            let cost = by.distance(at, mixed).sqrt() + length.sqrt() / 10.0;
             if second > 0.0 && cost < least {
                 least = cost;
                 best = Mix { pair: [first, index], second: second as u32 };
@@ -193,7 +250,7 @@ impl Converter {
                 if row[x][3] == 0 {
                     continue;
                 }
-                let wanted: Point = std::array::from_fn(|i| {
+                let wanted: [f64; 4] = std::array::from_fn(|i| {
                     (f64::from(row[x][i]) + missing[0][x + 1][i]).clamp(0.0, 255.0)
                 });
                 let color = wanted.map(|value| value.round() as u8);
@@ -202,7 +259,7 @@ impl Converter {
                 } else {
                     let entry = self.closest(color);
                     pixels[y * width + x] = self.pixel(entry);
-                    point(self.entries[entry].1)
+                    self.entries[entry].1.map(f64::from)
                 };
                 let (ahead, behind) = if back { (x, x + 2) } else { (x + 2, x) };
                 for i in 0..4 {
@@ -258,7 +315,7 @@ mod tests {
     }
 
     fn with(dithering: Dithering) -> Conversion {
-        Conversion { dithering, add_colors: false }
+        Conversion { dithering, add_colors: false, ..Conversion::default() }
     }
 
     /// A sprite of one color for each column, with a palette.
@@ -315,6 +372,40 @@ mod tests {
     }
 
     #[test]
+    fn matching_settles_what_is_closest() {
+        let closest = |matching, color: Color, palette: &[Color]| {
+            let mut doc = columns(&[color], 1, palette);
+            doc.convert_to_indexed_with(&Conversion { matching, ..with(Dithering::None) });
+            doc.sprite().color_at(0, 0, 0).unwrap()
+        };
+        // Green counts more than red.
+        let (color, redder, greener) = ([100, 100, 100, 255], [122, 100, 100, 255], [100, 120, 100, 255]);
+        assert_eq!(closest(Matching::Rgb, color, &[redder, greener]), greener);
+        assert_eq!(closest(Matching::Weighted, color, &[redder, greener]), redder);
+        // Half the light is a lighter gray than half the number.
+        assert_eq!(closest(Matching::Rgb, gray(150), &[BLACK, WHITE]), WHITE);
+        assert_eq!(closest(Matching::Linear, gray(150), &[BLACK, WHITE]), BLACK);
+        assert_eq!(closest(Matching::Lab, gray(150), &[BLACK, WHITE]), WHITE);
+        for matching in [Matching::Weighted, Matching::Rgb, Matching::Linear, Matching::Lab] {
+            for color in [color, BLACK, WHITE, [1, 2, 3, 40]] {
+                assert_eq!(closest(matching, color, &[BLACK, WHITE, [1, 2, 3, 40], color]), color);
+            }
+        }
+    }
+
+    #[test]
+    fn lab_has_the_known_values() {
+        let near = |color, wanted: [f64; 3]| {
+            let lab = lab(color);
+            assert!((0..3).all(|i| (lab[i] - wanted[i]).abs() < 0.1), "{color:?} {lab:?}");
+        };
+        near(BLACK, [0.0; 3]);
+        near(WHITE, [100.0, 0.0, 0.0]);
+        near([255, 0, 0, 255], [53.24, 80.09, 67.2]);
+        near([0, 0, 255, 255], [32.3, 79.19, -107.86]);
+    }
+
+    #[test]
     fn colors_of_the_palette_and_nothing_stay() {
         let red = [200, 40, 30, 255];
         for dithering in [Dithering::None, Dithering::Ordered(4), Dithering::Diffusion(100)] {
@@ -342,7 +433,7 @@ mod tests {
         let mut doc = columns(&[light, dark], 1, &[BLACK, WHITE]);
         assert!(doc.fits_palette());
         let kept = doc.sprite().clone();
-        doc.convert_to_indexed_with(&Conversion { dithering: Dithering::Ordered(4), add_colors: true });
+        doc.convert_to_indexed_with(&Conversion { add_colors: true, ..with(Dithering::Ordered(4)) });
         assert_eq!(doc.sprite().palette(), [TRANSPARENT, BLACK, WHITE, light, dark]);
         assert_eq!(doc.sprite().flatten(0).pixels(), [light, dark]);
         // One step.
