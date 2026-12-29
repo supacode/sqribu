@@ -10,7 +10,9 @@ use sprite_core::CelRange;
 use super::{App, Reorder, theme, timeline_clipboard::Part, user_data::paint_label};
 use crate::widgets::{color32, small_icon};
 
-pub(super) const ROW: f32 = 24.0;
+const ROW: f32 = 24.0;
+/// What is around the picture of a cel, together on both sides.
+const AROUND: f32 = 6.0;
 /// How much further in each group moves its contents, up to a few.
 const INDENT: f32 = 8.0;
 const MAX_INDENT: u16 = 5;
@@ -39,19 +41,21 @@ pub(super) struct Grid {
     pub(super) names: Rect,
     /// The distance from one frame to the next.
     pub(super) pitch: f32,
+    /// The height of a row.
+    pub(super) row: f32,
     /// The layers from top to bottom.
     pub(super) rows: Vec<usize>,
 }
 
 impl Grid {
     fn cell(&self, row: usize, frame: usize) -> Rect {
-        let min = self.corner + vec2(frame as f32 * self.pitch, row as f32 * ROW);
-        Rect::from_min_size(min, vec2(self.pitch, ROW))
+        let min = self.corner + vec2(frame as f32 * self.pitch, row as f32 * self.row);
+        Rect::from_min_size(min, vec2(self.pitch, self.row))
     }
 
     /// The rows that can be seen.
     fn visible_rows(&self) -> std::ops::Range<usize> {
-        let row = |y: f32| ((y - self.corner.y) / ROW).max(0.0);
+        let row = |y: f32| ((y - self.corner.y) / self.row).max(0.0);
         let last = row(self.cells.bottom()).ceil() as usize;
         row(self.cells.top()) as usize..last.min(self.rows.len())
     }
@@ -71,7 +75,7 @@ impl Grid {
     /// The same, as if the frames went on forever.
     fn closest_place(&self, pos: Pos2) -> Option<(usize, usize)> {
         let at = (pos - self.corner).max(Vec2::ZERO);
-        let row = ((at.y / ROW) as usize).min(self.rows.len().checked_sub(1)?);
+        let row = ((at.y / self.row) as usize).min(self.rows.len().checked_sub(1)?);
         Some((self.rows[row], (at.x / self.pitch) as usize))
     }
 
@@ -86,6 +90,12 @@ impl Grid {
 }
 
 impl App {
+    /// The least width and the height of a cel in the timeline.
+    pub(super) fn cel_size(&self) -> Vec2 {
+        let picture = self.cel_picture_size().map_or(0.0, |size| size + AROUND);
+        vec2(picture, picture.max(ROW))
+    }
+
     fn active_cel(&self) -> (usize, usize) {
         (self.project.doc.active_layer(), self.project.doc.active_frame())
     }
@@ -135,6 +145,7 @@ impl App {
     }
 
     pub(super) fn cel_grid(&mut self, ui: &mut Ui, grid: &Grid) {
+        self.begin_cel_pictures();
         let count = self.project.doc.sprite().frames().len();
         let mut names = ui.new_child(UiBuilder::new().max_rect(grid.names).id_salt("cel names"));
         names.set_clip_rect(grid.names.intersect(ui.clip_rect()));
@@ -247,7 +258,7 @@ impl App {
         let selected = self.selected_layers().contains(&index);
         let showing = self.project.doc.sprite().is_visible(index);
         let top = grid.cell(row, 0).top();
-        let rect = Rect::from_min_size(pos2(grid.names.left(), top), vec2(grid.names.width() - 6.0, ROW));
+        let rect = Rect::from_min_size(pos2(grid.names.left(), top), vec2(grid.names.width() - 6.0, grid.row));
 
         let id = ui.scope_id().with(("name", index));
         let response = ui.interact(rect, id, Sense::click());
@@ -337,7 +348,17 @@ impl App {
             let line = Stroke::new(1.0, color);
             painter.rect_stroke(place, CornerRadius::same(4), line, StrokeKind::Inside);
         }
-        if !layer.is_group() {
+        let is_group = layer.is_group();
+        let blank = is_group || layer.cel(frame).is_blank();
+        let opacity = f32::from(layer.cel_opacity(frame)) / 255.0;
+        // While that is still to come, there is the usual dot.
+        let picture = self.cel_picture_size().filter(|_| !blank).and_then(|size| {
+            let space = Rect::from_center_size(rect.center(), Vec2::splat(size));
+            self.paint_cel(ui, space, (index, frame), opacity)
+        });
+        let layer = &self.project.doc.sprite().layers()[index];
+        let painter = ui.painter();
+        if !is_group {
             let center = rect.center();
             let (active_layer, active_frame) = self.active_cel();
             let linked = layer.is_linked(frame);
@@ -346,11 +367,15 @@ impl App {
             let own = label.or(layer.user_data.color.map(color32));
             // The bars show links as well, so its own color can stay.
             let color = if same && label.is_none() { theme::ACCENT_HOVER } else { own.unwrap_or(colors.text) };
-            if layer.cel(frame).is_blank() {
+            if let Some(picture) = picture {
+                if own.is_some() || same {
+                    painter.rect_stroke(picture, 0.0, Stroke::new(1.5, color), StrokeKind::Outside);
+                }
+            } else if blank {
                 painter.circle(center, 2.0, colors.panel, Stroke::new(1.0, label.unwrap_or(colors.muted)));
             } else {
                 // Fainter ones are fainter here too, but never gone.
-                let strength = 0.35 + 0.65 * f32::from(layer.cel_opacity(frame)) / 255.0;
+                let strength = 0.35 + 0.65 * opacity;
                 painter.circle_filled(center, 5.0, colors.panel);
                 painter.circle_filled(center, 5.0, color.gamma_multiply(strength));
                 if own.is_some() {
@@ -418,8 +443,16 @@ impl App {
         if !text.is_empty() {
             notes.push(text.clone());
         }
-        if !layer.is_group() && !notes.is_empty() && self.reorder.is_none() {
-            response.on_hover_text(notes.join("\n"));
+        let enlarged = self.timeline_settings.enlarged && !blank;
+        if !is_group && (enlarged || !notes.is_empty()) && self.reorder.is_none() {
+            response.on_hover_ui(|ui| {
+                if enlarged {
+                    self.enlarged_cel(ui, (index, frame));
+                }
+                if !notes.is_empty() {
+                    ui.label(notes.join("\n"));
+                }
+            });
         }
     }
 
