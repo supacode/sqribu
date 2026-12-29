@@ -47,6 +47,15 @@ pub(super) struct Item {
     pub(super) stamp: Stamp,
 }
 
+impl Item {
+    /// One that is not from a list, if it is there and a sprite or an image.
+    pub(super) fn of_file(path: &Path) -> Option<Self> {
+        let data = fs::metadata(path).ok().filter(|data| data.is_file() && images::is_sprite(path))?;
+        let stamp = Stamp { length: data.len(), modified: data.modified().ok() };
+        Some(Self { path: path.to_owned(), name: name(path), search: String::new(), depth: 0, kind: Kind::Sprite, stamp })
+    }
+}
+
 /// Every folder is followed by what is in it.
 #[derive(Debug, Default)]
 pub(super) struct Listing {

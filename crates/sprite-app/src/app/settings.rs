@@ -135,6 +135,8 @@ impl App {
     fn general_settings(&mut self, ui: &mut Ui) {
         self.scale_row(ui);
         self.font_rows(ui);
+        switch_row(ui, &mut self.start_page.on, "Start page")
+            .on_hover_text("While nothing is open. Without it there is an empty sprite to draw on");
         let backups = &mut self.backups.settings;
         switch_row(ui, &mut backups.on, "Back up unsaved changes")
             .on_hover_text("After a crash, the next start offers to open them");

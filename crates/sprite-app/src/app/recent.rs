@@ -25,6 +25,10 @@ impl Recent {
         put_first(&mut self.folders, path);
     }
 
+    pub(super) fn files(&self) -> &[PathBuf] {
+        &self.files
+    }
+
     pub(super) fn folders(&self) -> &[PathBuf] {
         &self.folders
     }

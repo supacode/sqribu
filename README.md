@@ -40,6 +40,11 @@ They can have different sizes, and any format that opens will do. Indexed ones k
 Files can also be dropped on the window, several at once: sprites and images open in tabs,
 folders in the Files section, and a palette gives its colors to the sprite you see.
 
+While nothing is open, a start page has buttons for a new sprite, a file or a folder, and the
+last files and folders, with small pictures of the files. After a crash it also has the
+unsaved work that you put off. File → Settings turns it off, and then there is an empty
+sprite to draw on right away.
+
 File → Open Recent has the last files and folders. File → Reopen Closed Tab (Cmd Shift T)
 brings back the tab closed last, with its undo history, and then those before it.
 
