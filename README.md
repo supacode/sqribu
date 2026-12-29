@@ -385,7 +385,8 @@ Reloading is an undo step, so nothing that was drawn is lost.
   selection, everything on the layer is copied. What you paste can be dragged
   into place right away.
   Cmd Shift C copies what all visible layers show together.
-  Edit → Paste Special makes a new sprite or a new layer of what was copied.
+  Edit → Paste Special makes a new sprite, a new layer or a reference layer of what was
+  copied.
 - **Copies of a sprite**: the Sprite menu opens a copy of the sprite in a new tab, with all
   its layers or with everything visible merged into one. It also makes a new sprite of
   what is selected. They are not saved until you do.
