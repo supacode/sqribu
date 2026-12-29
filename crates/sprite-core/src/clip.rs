@@ -68,12 +68,22 @@ impl Clip {
         }
     }
 
+    /// The same for pixels of a sprite.
+    pub(crate) fn from_pixels(sprite: &Sprite, pixels: Image) -> Self {
+        let colors = pixels.map(|pixel| sprite.resolve(pixel));
+        Self {
+            indexed: sprite.is_indexed().then_some(pixels),
+            origin: Some((Arc::clone(&sprite.palette), sprite.color_mode())),
+            ..Self::from_image(colors)
+        }
+    }
+
     pub fn image(&self) -> &Image {
         &self.colors
     }
 
     /// The colours as pixels for a sprite, which may have another palette.
-    fn pixels_for(&self, sprite: &Sprite) -> Image {
+    pub(crate) fn pixels_for(&self, sprite: &Sprite) -> Image {
         fit(&self.colors, self.indexed.as_ref(), sprite)
     }
 

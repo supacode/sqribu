@@ -1,6 +1,7 @@
 //! The sprite document model. Knows nothing about windows or UI.
 
 mod around;
+mod arranging;
 mod aseprite;
 mod background;
 mod blend;
@@ -77,6 +78,7 @@ mod uuid;
 mod wrapping;
 
 pub use around::{Directions, MAX_DESPECKLE};
+pub use arranging::CopiedTiles;
 pub use aseprite::{AsepriteError, Loaded, decode_aseprite, encode_aseprite, is_aseprite};
 pub use blend::BlendMode;
 pub use canvas::CanvasError;

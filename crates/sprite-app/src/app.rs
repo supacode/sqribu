@@ -39,6 +39,7 @@ mod numbered;
 mod onion;
 mod outside;
 mod palettes;
+mod picks;
 mod playback;
 mod projects;
 mod recent;
@@ -60,6 +61,7 @@ mod system_menu;
 mod tags;
 mod text;
 mod tiled;
+mod tile_picks;
 mod tiles;
 mod tilesets;
 mod timeline;
@@ -130,6 +132,7 @@ use shapes::{Held, RADIUS_WIDTH, ShapeDrag, shape_hint};
 use slices::SliceDrag;
 use spray::SpraySettings;
 use text::TextTool;
+use tile_picks::TilePicks;
 use tilesets::TilesetDialog;
 use stabilizer::Stabilizer;
 use symmetry::Axis;
@@ -606,6 +609,7 @@ pub struct App {
     /// What new sprites start with.
     default_palette: Vec<Color>,
     swatches: Swatches,
+    tile_picks: TilePicks,
     swatch_size: SwatchSize,
     /// What drawing on a tilemap does to its tiles.
     tileset_mode: TilesetMode,
@@ -709,6 +713,7 @@ impl App {
             presets: Vec::new(),
             default_palette: sprite_core::palette::DEFAULT.to_vec(),
             swatches: Swatches::default(),
+            tile_picks: TilePicks::default(),
             swatch_size: SwatchSize::default(),
             tileset_mode: TilesetMode::default(),
             keeps_artwork: true,
@@ -878,6 +883,7 @@ impl App {
         self.follow_file_keys(&ctx, popup_open);
         self.follow_swatch_keys(&ctx, popup_open);
         self.follow_timeline_keys(&ctx, popup_open);
+        self.follow_tile_keys(&ctx, popup_open);
         let mut command = self.system_choice();
         if self.shows_only_preview() {
             if self.dialog.is_none() {
@@ -1961,7 +1967,7 @@ impl App {
     }
 
     fn run(&mut self, command: Command, ctx: &egui::Context) {
-        if self.run_for_files(command) || self.run_for_swatches(command) {
+        if self.run_for_files(command) || self.run_for_swatches(command) || self.run_for_tiles(command) {
             return;
         }
         let command = self.as_part_command(command);
@@ -2255,7 +2261,10 @@ impl App {
             Command::FlipTileX => self.project.tile.flip_x ^= true,
             Command::FlipTileY => self.project.tile.flip_y ^= true,
             Command::SwapTileAxes => self.project.tile.swap_axes ^= true,
-            Command::DeleteTile => self.delete_tile(),
+            Command::CutTiles => self.cut_tiles(),
+            Command::CopyTiles => self.copy_tiles(),
+            Command::PasteTiles => self.request_paste_for(command),
+            Command::DeleteTiles => self.delete_tiles(),
             Command::TilesetMode(mode) => self.tileset_mode = mode,
             Command::TilesetProperties => self.edit_tileset(),
             Command::Play => self.toggle_playback(ctx, false),

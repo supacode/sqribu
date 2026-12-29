@@ -901,17 +901,6 @@ impl Document {
         layer.collapsed = layer.is_group() && !layer.collapsed;
     }
 
-    /// Removes a tile. Cells that used it become empty.
-    pub fn remove_tile(&mut self, tileset: usize, tile: usize) {
-        let count = self.state.sprite.tilesets[tileset].tiles.len();
-        if !(1..count).contains(&tile) {
-            return;
-        }
-        self.edit(None, |state| {
-            state.sprite.drop_tiles(tileset, &[tile]);
-        });
-    }
-
     // Colours.
 
     /// Makes pixels refer to palette entries. The palette gains the colours it
@@ -2139,7 +2128,7 @@ mod tests {
         doc.undo();
         assert_eq!(doc.sprite().tilesets()[1].tiles().len(), 1);
         doc.redo();
-        doc.remove_tile(1, 1);
+        doc.remove_tiles(1, &[1]);
         assert_eq!(doc.sprite().color_at(0, 0, 5), Some(BLUE));
         assert!(doc.sprite().color_at(0, 0, 0) != Some(BLUE));
         doc.remove_layer();
@@ -2439,7 +2428,15 @@ mod tests {
                 19 => doc.set_layer_blend(layer, BlendMode::ALL[random(19)]),
                 20 => {
                     if let Some(tileset) = doc.active_tileset() {
-                        doc.remove_tile(tileset, random(5));
+                        let which = [random(5), random(9)];
+                        match random(3) {
+                            0 => _ = doc.remove_tiles(tileset, &which),
+                            _ => {
+                                if let Some((clip, copied)) = doc.copy_tiles(tileset, &which) {
+                                    doc.paste_tiles(tileset, &clip, Some(&copied), random(9));
+                                }
+                            }
+                        }
                     }
                 }
                 21 if random(3) == 0 => doc.convert_to_indexed(),
