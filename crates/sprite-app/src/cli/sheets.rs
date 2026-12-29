@@ -125,6 +125,14 @@ impl SheetSettings {
 /// An unusual border or sizes would overflow otherwise.
 const MOST: u32 = 16_384;
 
+impl SheetSettings {
+    /// Has the parts of the sheet follow the open files to other places. Those
+    /// that were closed are left out.
+    pub(super) fn follow_places(&mut self, place: impl Fn(usize) -> Option<usize>) {
+        self.items.retain_mut(|item| place(item.open).map(|now| item.open = now).is_some());
+    }
+}
+
 impl Job<'_> {
     /// Notes what the file that was just opened adds to the sheet.
     pub(super) fn add_to_sheet(&mut self) -> Done {

@@ -56,6 +56,9 @@ pub(super) enum Flag {
     ListLayers,
     ListLayerHierarchy,
     ListSlices,
+    Script,
+    ScriptParam,
+    Shell,
 }
 
 /// What there is to say about an option.
@@ -138,14 +141,16 @@ pub(super) const OPTIONS: &[Description] = &[
     option(Flag::ListLayers, "list-layers", "", "List the visible layers"),
     option(Flag::ListLayerHierarchy, "list-layer-hierarchy", "", "List them with the groups they are in"),
     option(Flag::ListSlices, "list-slices", "", "List the slices"),
+    section("Scripts, for the files before them", option(Flag::Script, "script", "<file>", "Run a script in Lua")),
+    option(Flag::ScriptParam, "script-param", "<name>=<value>", "Give the scripts after it something in app.params"),
+    option(Flag::Shell, "shell", "", "Run Lua line by line from the standard input,\nafter everything else"),
 ];
 
 /// Other names of options.
 const ALIASES: [(&str, &str); 3] = [("h", "help"), ("import-layer", "layer"), ("frame-tag", "tag")];
 
-/// Those that scripts may have, but do not work here, and why.
-const UNSUPPORTED: [(&[&str], &str); 3] = [
-    (&["script", "script-param", "shell"], "There are no scripts."),
+/// Those that some may be used to, but do not work here, and why.
+const UNSUPPORTED: [(&[&str], &str); 2] = [
     (&["debug"], "Use --verbose to see what is being done."),
     (&["noinapp", "disable-wintab"], "Leave it out."),
 ];

@@ -3,7 +3,7 @@
 use mlua::{Lua, MetaMethod, MultiValue, UserData, UserDataFields, UserDataMethods, Value};
 
 use super::{
-    super::App,
+    super::{App, Command},
     color::Color,
     host,
     images::ImageRef,
@@ -156,6 +156,15 @@ impl UserData for AppObject {
         methods.add_function("open", |lua, path: Value| {
             let path = text(&path).ok_or_else(|| error("app.open() needs a file name"))?;
             or_nil(lua, saving::open(&path, false, false)?)
+        });
+        methods.add_function("exit", |_, ()| {
+            host::with(|app| {
+                app.scripts.ends = true;
+                if !app.scripts.headless {
+                    app.command = Some(Command::Quit);
+                }
+                Ok(())
+            })
         });
         // What scripts and the prelude have added themselves.
         methods.add_meta_function(MetaMethod::Index, |lua, (_, name): (Value, Value)| added(lua)?.raw_get::<Value>(name));

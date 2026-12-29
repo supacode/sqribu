@@ -1,4 +1,5 @@
 mod backups;
+pub(crate) mod batch;
 mod branches;
 mod brush_preview;
 mod brushes;
