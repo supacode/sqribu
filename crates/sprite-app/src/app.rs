@@ -16,6 +16,7 @@ mod effects;
 mod export;
 mod eyedropper;
 mod files;
+mod flash;
 mod frame_selection;
 mod freehand;
 mod gradient;
@@ -1494,6 +1495,7 @@ impl App {
             self.paint_slices(&painter);
         }
         self.paint_artwork_edges(&painter);
+        self.paint_flash(&painter);
         self.paint_symmetry(&painter);
         if let Some(Drag::Gradient(drag)) = &self.drag {
             self.paint_gradient(&painter, drag);
@@ -2129,7 +2131,7 @@ impl App {
             Command::ToggleGroupCollapsed => self.project.doc.toggle_group_collapsed(layer),
             Command::LayerAbove => self.step_layer(true),
             Command::LayerBelow => self.step_layer(false),
-            Command::SelectLayer(layer) => self.project.doc.select_layer(layer),
+            Command::SelectLayer(layer) => self.go_to_layer(layer),
             Command::Group => self.project.doc.group_layers(&layers),
             Command::Ungroup => self.project.doc.ungroup(),
             Command::DeleteLayer => self.project.doc.remove_layers(&layers),
@@ -2267,6 +2269,7 @@ impl App {
             Command::ToggleSelectionEdges => self.display.selection = !self.display.selection,
             Command::ToggleSlices => self.display.slices = !self.display.slices,
             Command::Checkerboard => self.set_up_checkerboard(),
+            Command::ToggleFlash => self.display.flash = !self.display.flash,
             Command::ToggleSmooth => self.display.smooth = !self.display.smooth,
             Command::ToggleSnap => self.grid_view.snap = !self.grid_view.snap,
             Command::SelectionAsGrid => self.use_selection_as_grid(),

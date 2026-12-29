@@ -17,6 +17,8 @@ pub(super) struct Display {
     pub(super) artwork: bool,
     /// Whether there is one around what is selected.
     pub(super) selection: bool,
+    /// Whether a layer flashes when it gets selected.
+    pub(super) flash: bool,
     /// Whether pixels are mixed when there are too many of them for the screen.
     pub(super) smooth: bool,
     /// Behind the sprite, on the canvas and in the preview.
@@ -30,6 +32,7 @@ impl Default for Display {
             slices: false,
             artwork: false,
             selection: true,
+            flash: false,
             smooth: true,
             canvas: Board::CANVAS,
             preview: Board::PREVIEW,
@@ -50,6 +53,7 @@ impl App {
         self.check_item(&mut show, self.display.artwork, Command::ToggleArtworkEdges);
         self.check_item(&mut show, self.display.selection, Command::ToggleSelectionEdges);
         self.check_item(&mut show, self.display.slices, Command::ToggleSlices);
+        self.check_item(&mut show, self.display.flash, Command::ToggleFlash);
         show.separator();
         self.check_item(&mut show, self.display.smooth, Command::ToggleSmooth);
         self.item(&mut show, Command::Checkerboard);
