@@ -1,8 +1,9 @@
-//! The dialogs for exporting animated GIFs and sprite sheets, and frames as images.
+//! The dialogs for exporting animated GIFs, sprite sheets and tilesets, and frames as
+//! images.
 
 mod stills;
 
-use std::{path::{Path, PathBuf}, time::Duration};
+use std::{path::{Path, PathBuf}, rc::Rc, time::Duration};
 
 use eframe::egui::{
     self, Align2, Color32, ColorImage, FontId, Rect, Sense, TextureHandle, TextureOptions, Ui,
@@ -30,6 +31,8 @@ const TAG_NAME: &str = "{tag}";
 /// What names of frames can have in them.
 const MARKS: &str = "Can have {title}, {layer}, {group}, {tag}, {frame}, {tagframe}, {duration} \
                      and {extension}. {frame001} counts from 1 with three digits.";
+const EXTRUDE: &str = "Repeats the outermost pixels around each frame, against seams in games";
+const POWER_OF_TWO: &str = "Rounds the width and height up to 64, 128, 256…";
 /// Most times that a GIF can be enlarged.
 const MAX_SCALE: u32 = 20;
 /// Longest side of the picture of a sheet in the dialog, in pixels.
@@ -56,6 +59,8 @@ pub(super) struct GifSettings {
 /// The same for sprite sheets.
 #[derive(Clone, Default, PartialEq)]
 pub(super) struct SheetSettings {
+    /// The one whose tiles are in it, instead of frames.
+    tileset: Option<usize>,
     options: SheetOptions,
     data: Option<SheetData>,
     /// What frames are called in the data. Empty for the usual.
@@ -80,10 +85,19 @@ pub(super) struct GifPreview {
 }
 
 /// A picture of the sheet, or why there is none.
-#[derive(Default)]
 pub(super) struct SheetPreview {
+    /// What it is about: the open sprite, or one with tiles for its frames.
+    sprite: Rc<Sprite>,
+    /// Whether there are tiles.
+    tiles: bool,
     made_for: Option<SheetOptions>,
     result: Option<Result<(TextureHandle, String), String>>,
+}
+
+impl SheetPreview {
+    fn new(sprite: Sprite, tiles: bool) -> Self {
+        Self { sprite: Rc::new(sprite), tiles, made_for: None, result: None }
+    }
 }
 
 impl GifSettings {
@@ -123,7 +137,35 @@ impl App {
         let options = &mut self.project.sheet.options;
         options.layer = options.layer.filter(|layer| *layer < sprite.layers().len());
         options.tag = options.tag.filter(|tag| *tag < sprite.tags().len());
-        self.dialog = Some(Dialog::Sheet(SheetPreview::default()));
+        self.dialog = Some(Dialog::Sheet(SheetPreview::new(sprite.clone(), false)));
+    }
+
+    /// Exports the tiles of the active layer, or else those of last time.
+    pub(super) fn ask_about_tileset(&mut self) {
+        self.project.playback = None;
+        let count = self.project.doc.sprite().tilesets().len();
+        let old = self.project.tile_sheet.tileset;
+        let tileset = self.project.doc.active_tileset().or(old).filter(|tileset| *tileset < count);
+        if count > 0 {
+            self.choose_tileset(tileset.unwrap_or(0));
+        }
+    }
+
+    fn choose_tileset(&mut self, tileset: usize) {
+        let sprite = self.project.doc.sprite().tiles_as_frames(tileset);
+        let sheet = &mut self.project.tile_sheet;
+        let options = &mut sheet.options;
+        if sheet.tileset.is_none() {
+            (options.layout, options.count) = (SheetLayout::Rows, Some(1));
+        }
+        if sheet.tileset.replace(tileset) != Some(tileset) && options.count.is_some() {
+            options.count = Some(squarish_count(&sprite, None));
+        }
+        self.dialog = Some(Dialog::Sheet(SheetPreview::new(sprite, true)));
+    }
+
+    fn sheet_settings(&mut self, tiles: bool) -> &mut SheetSettings {
+        if tiles { &mut self.project.tile_sheet } else { &mut self.project.sheet }
     }
 
     pub(super) fn gif_dialog(&mut self, ui: &mut Ui, preview: &mut GifPreview) -> bool {
@@ -275,8 +317,9 @@ impl App {
 
     pub(super) fn sheet_dialog(&mut self, ui: &mut Ui, preview: &mut SheetPreview) -> bool {
         let enter = enter_pressed(ui.ctx());
-        let mut settings = self.project.sheet.clone();
-        ui.heading("Export sprite sheet");
+        let mut settings = self.sheet_settings(preview.tiles).clone();
+        let (sprite, tiles) = (Rc::clone(&preview.sprite), preview.tiles);
+        ui.heading(if tiles { "Export tileset" } else { "Export sprite sheet" });
         ui.add_space(4.0);
         let gap = 20.0;
         let half = (ui.available_width() - gap) / 2.0;
@@ -284,54 +327,53 @@ impl App {
             ui.spacing_mut().item_spacing.x = gap;
             ui.vertical(|ui| {
                 ui.set_width(half);
-                self.sheet_preview(ui, preview);
+                sheet_preview(ui, &settings.options, preview);
                 ui.add_space(4.0);
-                self.sheet_source(ui, &mut settings.options);
+                if tiles {
+                    self.tileset_source(ui, &mut settings);
+                } else {
+                    self.sheet_source(ui, &mut settings.options);
+                }
             });
             ui.vertical(|ui| {
                 ui.set_width(half);
-                self.sheet_arrangement(ui, &mut settings.options);
+                self.sheet_arrangement(ui, &sprite, tiles, &mut settings.options);
                 ui.add_space(4.0);
-                self.sheet_data(ui, &mut settings);
+                sheet_data(ui, &sprite, tiles, &mut settings);
             });
         });
         ui.add_space(12.0);
 
-        self.project.sheet = settings;
+        if tiles && settings.tileset != self.project.tile_sheet.tileset {
+            // The dialog goes on with the other one.
+            let tileset = settings.tileset.unwrap_or(0);
+            settings.tileset = self.project.tile_sheet.tileset;
+            self.project.tile_sheet = settings;
+            self.choose_tileset(tileset);
+            return true;
+        }
+        *self.sheet_settings(tiles) = settings;
         let (export, cancel) = dialog_buttons(ui, "Export…", enter);
         let possible = !matches!(preview.result, Some(Err(_)));
         if export && possible {
-            let suffix = format!("{}-sheet", self.tag_suffix(self.project.sheet.options.tag));
+            let suffix = if tiles {
+                match file_safe(&sprite.layers()[0].name) {
+                    name if name.is_empty() => "-tiles".to_owned(),
+                    name => format!("-{name}"),
+                }
+            } else {
+                format!("{}-sheet", self.tag_suffix(self.project.sheet.options.tag))
+            };
             if let Some(path) = self.ask_where(&suffix, "PNG image", PNG) {
-                self.write_sheet(&path);
+                if tiles {
+                    self.write_tileset(&path);
+                } else {
+                    self.write_sheet(&path);
+                }
                 return true;
             }
         }
         cancel
-    }
-
-    fn sheet_preview(&self, ui: &mut Ui, preview: &mut SheetPreview) {
-        let options = &self.project.sheet.options;
-        if preview.made_for.as_ref() != Some(options) {
-            preview.made_for = Some(options.clone());
-            let sheet = self.project.doc.sprite().sheet(options);
-            preview.result = Some(sheet.map_err(|e| e.to_string()).map(|sheet| {
-                let image = reduced(&sheet.image());
-                let texture = ui.ctx().load_texture("sheet", image, TextureOptions::NEAREST);
-                (texture, caption(&sheet))
-            }));
-        }
-        match &preview.result {
-            Some(Ok((texture, caption))) => {
-                let room = picture_box(ui, 220.0, caption);
-                paint_picture(ui, room, texture);
-            }
-            Some(Err(error)) => {
-                let room = picture_box(ui, 220.0, "");
-                explain(ui, room, error);
-            }
-            None => {}
-        }
     }
 
     /// What goes into the sheet.
@@ -360,8 +402,8 @@ impl App {
                 (&mut options.ignore_empty, "Skip empty frames", ""),
             ],
             [
-                (&mut options.extrude, "Extrude edges", "Repeats the outermost pixels around each frame, against seams in games"),
-                (&mut options.power_of_two, "Power of two", "Rounds the width and height up to 64, 128, 256…"),
+                (&mut options.extrude, "Extrude edges", EXTRUDE),
+                (&mut options.power_of_two, "Power of two", POWER_OF_TWO),
             ],
         ] {
             ui.horizontal(|ui| {
@@ -378,7 +420,27 @@ impl App {
         }
     }
 
-    fn sheet_arrangement(&mut self, ui: &mut Ui, options: &mut SheetOptions) {
+    /// What goes into a sheet of tiles.
+    fn tileset_source(&mut self, ui: &mut Ui, settings: &mut SheetSettings) {
+        let sets = self.project.doc.sprite().tilesets();
+        let names: Vec<String> = sets.iter().enumerate().map(|(index, set)| {
+            if set.name.is_empty() { format!("Tileset {}", index + 1) } else { set.name.clone() }
+        }).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let chosen = settings.tileset.unwrap_or(0);
+        if let Some(chosen) = self.list_field(ui, ui.available_width(), "Tileset", &names, chosen) {
+            settings.tileset = Some(chosen);
+        }
+        ui.add_space(4.0);
+        let options = &mut settings.options;
+        check_box(ui, &mut options.merge_duplicates, "Merge duplicates").on_hover_text("Equal tiles share a place");
+        check_box(ui, &mut options.ignore_empty, "Skip empty tiles")
+            .on_hover_text("The first tile is always empty. Without it, the others have other places than in the tileset");
+        check_box(ui, &mut options.extrude, "Extrude edges").on_hover_text(EXTRUDE);
+        check_box(ui, &mut options.power_of_two, "Power of two").on_hover_text(POWER_OF_TWO);
+    }
+
+    fn sheet_arrangement(&mut self, ui: &mut Ui, sprite: &Sprite, tiles: bool, options: &mut SheetOptions) {
         let whole = ui.available_width();
         let column = (whole - DIALOG_GAP) / 2.0;
         let names = SheetLayout::ALL.map(SheetLayout::name);
@@ -388,10 +450,10 @@ impl App {
             (options.count, options.width, options.height) = (None, None, None);
             let split = options.split_layers || options.split_tags;
             if matches!(options.layout, SheetLayout::Rows | SheetLayout::Columns) && !split {
-                options.count = Some(self.squarish_count(options.tag));
+                options.count = Some(squarish_count(sprite, options.tag));
             }
         }
-        self.sheet_limits(ui, column, options);
+        self.sheet_limits(ui, column, sprite, tiles, options);
         ui.add_space(4.0);
 
         let third = (whole - 2.0 * DIALOG_GAP) / 3.0;
@@ -410,6 +472,9 @@ impl App {
                 });
             }
         });
+        if tiles {
+            return;
+        }
         ui.add_space(4.0);
         let trims = [SheetTrim::None, SheetTrim::Sprite, SheetTrim::Frames];
         let names = ["Nothing", "What is empty in every frame", "Each frame on its own"];
@@ -424,30 +489,20 @@ impl App {
         }
     }
 
-    /// So many that rows and columns get about equally long.
-    fn squarish_count(&self, tag: Option<usize>) -> u32 {
-        let sprite = self.project.doc.sprite();
-        let count = tag.map_or(sprite.frames().len(), |tag| {
-            let tag = &sprite.tags()[tag];
-            tag.to - tag.from + 1
-        });
-        (count as f64).sqrt().ceil() as u32
-    }
-
     /// Where rows or columns end, or how large the sheet gets.
-    fn sheet_limits(&mut self, ui: &mut Ui, column: f32, options: &mut SheetOptions) {
+    fn sheet_limits(&mut self, ui: &mut Ui, column: f32, sprite: &Sprite, tiles: bool, options: &mut SheetOptions) {
         let SheetOptions { count, width, height, .. } = *options;
         // Which of the count, the width and the height each choice sets.
         let limits: &[(&str, [bool; 3])] = match options.layout {
             SheetLayout::Horizontal | SheetLayout::Vertical => return,
             SheetLayout::Rows => &[
                 ("None", [false; 3]),
-                ("Frames per row", [true, false, false]),
+                (if tiles { "Tiles per row" } else { "Frames per row" }, [true, false, false]),
                 ("Sheet width", [false, true, false]),
             ],
             SheetLayout::Columns => &[
                 ("None", [false; 3]),
-                ("Frames per column", [true, false, false]),
+                (if tiles { "Tiles per column" } else { "Frames per column" }, [true, false, false]),
                 ("Sheet height", [false, false, true]),
             ],
             SheetLayout::Packed => &[
@@ -467,9 +522,9 @@ impl App {
                 let [counts, wide, high] = limits[chosen].1;
                 // Starts with what there is without a limit.
                 let free = SheetOptions { count: None, width: None, height: None, ..options.clone() };
-                let size = self.project.doc.sprite().sheet(&free);
+                let size = sprite.sheet(&free);
                 let size = size.map_or((256, 256), |sheet| (sheet.width, sheet.height));
-                options.count = counts.then(|| count.unwrap_or(self.squarish_count(options.tag)));
+                options.count = counts.then(|| count.unwrap_or(squarish_count(sprite, options.tag)));
                 options.width = wide.then(|| width.unwrap_or(size.0));
                 options.height = high.then(|| height.unwrap_or(size.1));
             }
@@ -477,7 +532,7 @@ impl App {
             let width = if sizes == 2 { (column - DIALOG_GAP) / 2.0 } else { column };
             if let Some(count) = &mut options.count {
                 let field = egui::DragValue::new(count).range(1..=MAX_SHEET).speed(0.1);
-                number_field(ui, width, "Frames", field);
+                number_field(ui, width, if tiles { "Tiles" } else { "Frames" }, field);
             }
             for (label, side) in [("Width", &mut options.width), ("Height", &mut options.height)] {
                 if let Some(side) = side {
@@ -488,41 +543,29 @@ impl App {
         });
     }
 
-    fn sheet_data(&mut self, ui: &mut Ui, settings: &mut SheetSettings) {
-        ui.colored_label(theme::colors().muted, "JSON data with tags, layers and slices");
-        let kinds = [None, Some(SheetData::Hash), Some(SheetData::Array)];
-        let selected = kinds.iter().position(|kind| *kind == settings.data);
-        if let Some(chosen) = choices(ui, &["No data", "Hash", "Array"], selected, 6.0) {
-            settings.data = kinds[chosen];
-        }
-        if settings.data.is_some() {
-            ui.add_space(4.0);
-            let usual = Sheet::name_pattern(self.project.doc.sprite(), &settings.options);
-            let whole = ui.available_width();
-            let tagged = !self.project.doc.sprite().tags().is_empty();
-            let column = if tagged { (whole - DIALOG_GAP) / 2.0 } else { whole };
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = DIALOG_GAP;
-                pattern_field(ui, column, "Names of frames", &mut settings.pattern, &usual).on_hover_text(MARKS);
-                if tagged {
-                    pattern_field(ui, column, "Names of tags", &mut settings.tag_pattern, TAG_NAME)
-                        .on_hover_text("Can have {tag}, {title} and {extension}");
-                }
-            });
-        }
-    }
-
     /// Writes a sprite sheet the way the dialog was set last, and its data next
     /// to it.
     pub fn write_sheet(&mut self, path: &Path) {
-        if let Err((path, error)) = self.try_write_sheet(path) {
+        let settings = self.project.sheet.clone();
+        self.write_sheet_with(path, &settings);
+    }
+
+    /// The same for a tileset.
+    pub fn write_tileset(&mut self, path: &Path) {
+        let settings = self.project.tile_sheet.clone();
+        self.write_sheet_with(path, &settings);
+    }
+
+    fn write_sheet_with(&mut self, path: &Path, settings: &SheetSettings) {
+        if let Err((path, error)) = self.try_write_sheet(path, settings) {
             self.fail("export", &path, &error);
         }
     }
 
-    fn try_write_sheet(&self, path: &Path) -> Result<(), (PathBuf, String)> {
-        let sprite = self.project.doc.sprite();
-        let SheetSettings { options, data, pattern, tag_pattern } = &self.project.sheet;
+    fn try_write_sheet(&self, path: &Path, settings: &SheetSettings) -> Result<(), (PathBuf, String)> {
+        let SheetSettings { tileset, options, data, pattern, tag_pattern } = settings;
+        let tiles = tileset.map(|tileset| self.project.doc.sprite().tiles_as_frames(tileset));
+        let sprite = tiles.as_ref().unwrap_or(self.project.doc.sprite());
         let failed = |path: &Path, error: &dyn ToString| (path.to_owned(), error.to_string());
         let sheet = sprite.sheet(options).map_err(|e| failed(path, &e))?;
         let bytes = encode_png(&sheet.image()).map_err(|e| failed(path, &e))?;
@@ -552,7 +595,7 @@ impl App {
     /// For the name of a file with only a tag in it.
     fn tag_suffix(&self, tag: Option<usize>) -> String {
         let tag = tag.map(|tag| self.project.doc.sprite().tags()[tag].name.as_str());
-        let name = tag.unwrap_or_default().replace(['/', '\\', ':'], "-");
+        let name = file_safe(tag.unwrap_or_default());
         if name.is_empty() { name } else { format!("-{name}") }
     }
 
@@ -610,6 +653,68 @@ impl App {
         })
         .inner
     }
+}
+
+fn sheet_preview(ui: &mut Ui, options: &SheetOptions, preview: &mut SheetPreview) {
+    if preview.made_for.as_ref() != Some(options) {
+        preview.made_for = Some(options.clone());
+        let sheet = preview.sprite.sheet(options);
+        let what = if preview.tiles { "tile" } else { "frame" };
+        preview.result = Some(sheet.map_err(|e| e.to_string()).map(|sheet| {
+            let image = reduced(&sheet.image());
+            let texture = ui.ctx().load_texture("sheet", image, TextureOptions::NEAREST);
+            (texture, caption(&sheet, what))
+        }));
+    }
+    match &preview.result {
+        Some(Ok((texture, caption))) => {
+            let room = picture_box(ui, 220.0, caption);
+            paint_picture(ui, room, texture);
+        }
+        Some(Err(error)) => {
+            let room = picture_box(ui, 220.0, "");
+            explain(ui, room, error);
+        }
+        None => {}
+    }
+}
+
+/// So many that rows and columns get about equally long.
+fn squarish_count(sprite: &Sprite, tag: Option<usize>) -> u32 {
+    let count = tag.map_or(sprite.frames().len(), |tag| {
+        let tag = &sprite.tags()[tag];
+        tag.to - tag.from + 1
+    });
+    (count as f64).sqrt().ceil() as u32
+}
+
+fn sheet_data(ui: &mut Ui, sprite: &Sprite, tiles: bool, settings: &mut SheetSettings) {
+    ui.colored_label(theme::colors().muted, if tiles { "JSON data" } else { "JSON data with tags, layers and slices" });
+    let kinds = [None, Some(SheetData::Hash), Some(SheetData::Array)];
+    let selected = kinds.iter().position(|kind| *kind == settings.data);
+    if let Some(chosen) = choices(ui, &["No data", "Hash", "Array"], selected, 6.0) {
+        settings.data = kinds[chosen];
+    }
+    if settings.data.is_some() {
+        ui.add_space(4.0);
+        let usual = Sheet::name_pattern(sprite, &settings.options);
+        let whole = ui.available_width();
+        let tagged = !sprite.tags().is_empty();
+        let column = if tagged { (whole - DIALOG_GAP) / 2.0 } else { whole };
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = DIALOG_GAP;
+            pattern_field(ui, column, if tiles { "Names of tiles" } else { "Names of frames" }, &mut settings.pattern, &usual).on_hover_text(MARKS);
+            if tagged {
+                pattern_field(ui, column, "Names of tags", &mut settings.tag_pattern, TAG_NAME)
+                    .on_hover_text("Can have {tag}, {title} and {extension}");
+            }
+        });
+    }
+}
+
+/// Names may have characters that files cannot.
+fn file_safe(name: &str) -> String {
+    name.replace(['/', '\\', ':'], "-")
 }
 
 pub(super) fn number_field(ui: &mut Ui, width: f32, label: &str, field: egui::DragValue<'_>) -> egui::Response {
@@ -683,9 +788,9 @@ pub(super) fn paint_picture(ui: &Ui, room: Rect, texture: &TextureHandle) -> Rec
     target
 }
 
-fn caption(sheet: &Sheet) -> String {
+fn caption(sheet: &Sheet, what: &str) -> String {
     let (frames, places) = (sheet.frames.len(), sheet.places());
-    let mut text = format!("{} × {} px, {frames} frame", sheet.width, sheet.height);
+    let mut text = format!("{} × {} px, {frames} {what}", sheet.width, sheet.height);
     if frames != 1 {
         text.push('s');
     }

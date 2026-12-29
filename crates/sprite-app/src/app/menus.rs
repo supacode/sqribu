@@ -92,6 +92,7 @@ impl App {
         self.item(&mut export, Command::ExportFrames);
         self.item(&mut export, Command::ExportGif);
         self.item(&mut export, Command::ExportSheet);
+        self.item(&mut export, Command::ExportTileset);
         menu.submenu(icon::EXPORT, "Export", export);
         menu.separator();
         self.item(menu, Command::CloseTab);
@@ -703,6 +704,8 @@ impl App {
         self.item(menu, Command::FlipTileX);
         self.item(menu, Command::FlipTileY);
         self.item(menu, Command::SwapTileAxes);
+        menu.separator();
+        self.item(menu, Command::ExportTileset);
         menu.separator();
         self.item(menu, Command::DeleteTile);
     }

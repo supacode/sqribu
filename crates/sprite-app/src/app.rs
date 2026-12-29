@@ -2089,6 +2089,7 @@ impl App {
             Command::ExportFrames => self.ask_about_frames(),
             Command::ExportGif => self.ask_about_gif(),
             Command::ExportSheet => self.ask_about_sheet(),
+            Command::ExportTileset => self.ask_about_tileset(),
             Command::NewLayer => self.project.doc.add_layer(),
             Command::NewTilemap => self.tilemap_settings(false),
             Command::NewReference => self.ask_for_reference(),
