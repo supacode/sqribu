@@ -7692,6 +7692,37 @@ fn showing_only_the_preview() {
 }
 
 #[test]
+fn scripts_ask_for_a_point() {
+    let mut harness = harness();
+    stroke(&mut harness, (1, 1), (1, 1));
+    let before = app(&harness).document().sprite().clone();
+    let ask = |harness: &mut Harness<'_, Option<App>>| {
+        let source = "last = nil
+            app.editor:askPoint{ title='Pick a corner', point=Point(4, 4), decorate={ rulers=true, dimmed=true },
+              onclick=function(ev) print('clicked ' .. ev.point.x .. ' ' .. ev.point.y .. ' ' .. last) end,
+              onchange=function(ev) last = ev.point.x end,
+              oncancel=function(ev) print('cancelled ' .. tostring(ev.point)) end }";
+        harness.state_mut().as_mut().unwrap().run_lua(source);
+        harness.run();
+        harness.get_by_label("Pick a corner. Esc cancels");
+    };
+    ask(&mut harness);
+    stroke(&mut harness, (7, 9), (10, 12));
+    harness.run();
+    harness.get_by_label("clicked 10 12 10");
+    assert!(harness.query_by_label("Pick a corner. Esc cancels").is_none());
+    ask(&mut harness);
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    harness.run();
+    harness.get_by_label("cancelled nil");
+    assert!(harness.query_by_label("Pick a corner. Esc cancels").is_none());
+    // None of that has drawn anything, but the next stroke does.
+    assert_eq!(*app(&harness).document().sprite(), before);
+    stroke(&mut harness, (3, 30), (3, 30));
+    assert_ne!(*app(&harness).document().sprite(), before);
+}
+
+#[test]
 fn scripts_print_to_the_console() {
     let mut harness = harness();
     let save = |harness: &mut Harness<'_, Option<App>>, name: &str| {

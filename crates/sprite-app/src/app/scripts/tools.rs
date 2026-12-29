@@ -269,9 +269,12 @@ impl App {
             _ => self.fill,
         };
         if by.tool == Tool::Wand {
-            fill = FillOptions::default();
+            fill = self.scripts.preferences.wand;
         }
-        fill = FillOptions { tolerance: by.tolerance, connected: by.connected, ..self.stopping(&fill) };
+        if !self.scripts.preferences.always_stops(by.tool) {
+            fill = self.stopping(&fill);
+        }
+        fill = FillOptions { tolerance: by.tolerance, connected: by.connected, ..fill };
         let mut spray = Vec::new();
         if by.tool == Tool::Spray {
             self.spray.start();

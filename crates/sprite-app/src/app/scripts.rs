@@ -16,6 +16,7 @@ mod commands;
 mod constants;
 mod context;
 mod dialogs;
+mod editor;
 mod frames;
 mod geometry;
 mod host;
@@ -30,6 +31,7 @@ mod parts;
 mod picture;
 mod pictures;
 mod pixel_color;
+mod preferences;
 mod ranges;
 mod saving;
 mod selections;
@@ -160,6 +162,9 @@ pub(super) struct Scripts {
     other_tile: sprite_core::Tile,
     /// Whether one wants the program to end.
     pub(super) ends: bool,
+    preferences: preferences::Preferences,
+    /// What the next click on the canvas is for.
+    point: Option<editor::Asked>,
 }
 
 impl Scripts {

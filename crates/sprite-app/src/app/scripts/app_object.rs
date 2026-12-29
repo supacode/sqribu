@@ -7,13 +7,15 @@ use super::{
     color::Color,
     host,
     brushes::{self, Brush},
+    editor::{EditorRef, Window},
     images::ImageRef,
-    looks::{AppWindow, Theme},
+    looks::Theme,
     parts::{CelRef, LayerRef, SpriteRef, error, or_nil},
     pixel_color, saving,
     site::Site,
     tips,
     values::{List, frame_place, text, thing},
+    preferences::Section,
     tools::{self, ToolRef},
 };
 
@@ -147,14 +149,13 @@ impl UserData for AppObject {
                 })
             });
         }
+        fields.add_field_method_get("editor", |lua, _| or_nil(lua, host::with(|app| Ok(EditorRef::active(app)))?));
+        fields.add_field_method_get("window", |lua, _| or_nil(lua, host::with(|app| Ok((!app.scripts.headless).then_some(Window)))?));
+        fields.add_field_method_get("preferences", |_, _| Ok(Section::ALL));
         fields.add_field_method_get("isUIAvailable", |_, _| host::with(|app| Ok(!app.scripts.headless)));
         fields.add_field_method_get("theme", |_, _| Ok(Theme));
         // Dialogs have the same units as the interface, whatever its scale.
         fields.add_field_method_get("uiScale", |_, _| Ok(1));
-        fields.add_field_method_get("window", |lua, _| {
-            let headless = host::with(|app| Ok(app.scripts.headless))?;
-            or_nil(lua, (!headless).then_some(AppWindow))
-        });
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {

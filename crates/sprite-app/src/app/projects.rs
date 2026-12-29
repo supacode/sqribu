@@ -337,7 +337,9 @@ impl App {
         let name = name.unwrap_or_else(|| self.untitled());
         let animated = sprite.frames().len() > 1;
         let id = self.next_id();
-        let project = Project::new(&self.ctx, id, sprite, path, name);
+        let sprite = self.sprite_with_preferences(sprite);
+        let mut project = Project::new(&self.ctx, id, sprite, path, name);
+        self.recall_preferences(&mut project);
         self.leave_project();
         let old = std::mem::replace(&mut self.project, project);
         if !old.is_unused() {
@@ -489,6 +491,7 @@ impl App {
         if project.is_unused() {
             return;
         }
+        self.remember_preferences(&project);
         if self.closed.len() == MOST_CLOSED {
             self.closed.remove(0);
         }

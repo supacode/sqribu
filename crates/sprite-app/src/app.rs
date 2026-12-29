@@ -246,7 +246,7 @@ const VALUE_DRAGS_KEY: &str = "value drags";
 /// The open folder and its tabs.
 const FOLDER_KEY: &str = "folder";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tool {
     Pencil,
     Spray,
@@ -557,7 +557,7 @@ struct ContourDrag {
 }
 
 /// What a mouse button draws with.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Ink {
     color: Color,
     /// The palette entry it was taken from, if any.
@@ -1094,6 +1094,7 @@ impl App {
             self.toggle_only_preview(&ctx);
         }
         if self.dialog.is_none() && command.is_none() {
+            self.cancel_point(&ctx);
             if self.brushes.taking && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
                 self.brushes.taking = false;
                 self.drag = None;
@@ -1344,6 +1345,10 @@ impl App {
             let name = egui::RichText::new(tool.name()).font(theme::semibold(13.0));
             ui.add(egui::Label::new(name).extend());
         });
+        if let Some(hint) = self.point_hint() {
+            tool_hint(ui, &hint);
+            return;
+        }
         if self.brushes.taking {
             tool_hint(ui, "Drag over what to make a brush of. The right button cuts it out. Esc cancels");
             return;
@@ -1686,8 +1691,11 @@ impl App {
         if hovered {
             self.navigate(ui);
         }
-        let taking = self.brushes.taking;
-        if self.project.typing.is_some() {
+        let asks = self.asks_for_point();
+        let taking = self.brushes.taking || asks;
+        if asks {
+            self.ask_for_point(ui, hovered && !popup_open);
+        } else if self.project.typing.is_some() {
             self.drag_text(ui, hovered && !popup_open);
         } else {
             self.drag_canvas(ui, hovered && !popup_open);
@@ -1701,7 +1709,7 @@ impl App {
         let painter = ui.painter().with_clip_rect(rect);
         self.prepare_view(&painter);
         let frame = self.project.doc.active_frame();
-        let trial = ui.input(|i| i.pointer.hover_pos()).filter(|_| hovered && !popup_open && !tool_wanted);
+        let trial = ui.input(|i| i.pointer.hover_pos()).filter(|_| hovered && !popup_open && !tool_wanted && !asks);
         let trial = trial.and_then(|pos| self.brush_trial(pos, ui.input(|i| i.modifiers)));
         let tried = trial.is_some();
         self.project.canvas.set_trial(ui.ctx(), self.project.doc.sprite(), frame, trial.as_ref());
@@ -1724,6 +1732,8 @@ impl App {
             let changes = self.value_drag_cursor(held).filter(|_| !space);
             if matches!(self.drag, Some(Drag::Pan)) {
                 ui.set_cursor_icon(egui::CursorIcon::Grabbing);
+            } else if asks {
+                self.hover = self.pixel_on_sprite(pos);
             } else if let Some(cursor) = changes {
                 ui.set_cursor_icon(cursor);
             } else if let Some(cursor) = self.view_cursor(ui.input(|i| i.modifiers)) {
@@ -1798,6 +1808,7 @@ impl App {
             }
             self.paint_crosshair(ui, &painter, pos);
         }
+        self.paint_point(ui, &painter, hovered && self.drag.is_none());
         self.paint_guides(&painter, pointer.filter(|_| hovered), ui.input(|i| i.modifiers));
         self.scroll_bars(ui);
         self.other_view(ui);

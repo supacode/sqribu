@@ -15,7 +15,7 @@ use crate::{
 pub(super) struct Dimming {
     pub(super) on: bool,
     /// The opacity of the other layers.
-    percent: u8,
+    pub(super) percent: u8,
 }
 
 impl Default for Dimming {

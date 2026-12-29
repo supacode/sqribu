@@ -13,15 +13,15 @@ const STILL: f32 = 0.005;
 /// What changes with the speed. The brush is as usual when fast, and has values
 /// from here when slow.
 pub(super) struct Dynamics {
-    size: bool,
-    slow_size: i32,
-    angle: bool,
-    slow_angle: i32,
-    color: bool,
+    pub(super) size: bool,
+    pub(super) slow_size: i32,
+    pub(super) angle: bool,
+    pub(super) slow_angle: i32,
+    pub(super) color: bool,
     dither: Option<u32>,
     /// The speeds in percent up to which it is slow, and from which it is fast.
-    slow: i32,
-    fast: i32,
+    pub(super) slow: i32,
+    pub(super) fast: i32,
     speed: Speed,
 }
 
