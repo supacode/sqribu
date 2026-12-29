@@ -1,0 +1,53 @@
+//! Files dropped on the window from other programs.
+
+use std::path::PathBuf;
+
+use eframe::egui::{Align2, Context, Id, LayerId, Order, Stroke, StrokeKind};
+use sprite_core::PaletteFormat;
+
+use super::{App, Dialog, has_extension, theme};
+
+impl App {
+    /// Whether files that are dropped now would be opened. Dialogs come first.
+    fn takes_drops(&self) -> bool {
+        matches!(self.dialog, None | Some(Dialog::Message(_)))
+    }
+
+    /// Opens what was dropped: sprites and images in tabs, folders in the Files
+    /// section. The colors of a palette go to the sprite that is showing then.
+    pub(super) fn take_drops(&mut self, ctx: &Context) {
+        let dropped = ctx.input_mut(|i| std::mem::take(&mut i.raw.dropped_files));
+        if dropped.is_empty() || !self.takes_drops() {
+            return;
+        }
+        let palettes = PaletteFormat::ALL.map(PaletteFormat::extension);
+        let paths = dropped.iter().map(|file| file.path().to_owned());
+        let (palettes, others): (Vec<PathBuf>, Vec<PathBuf>) = paths.partition(|path| has_extension(path, &palettes));
+        for path in others {
+            if path.is_dir() {
+                self.open_folder(path);
+            } else {
+                self.open(path);
+            }
+        }
+        // Each would replace the one before.
+        if let Some(path) = palettes.last() {
+            self.load_palette(path);
+        }
+        ctx.request_repaint();
+    }
+
+    /// Shows that files can be dropped while they are held over the window.
+    pub(super) fn paint_drop_hint(&self, ctx: &Context) {
+        if !self.takes_drops() || ctx.input(|i| i.raw.hovered_files.is_empty()) {
+            return;
+        }
+        let painter = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::unique("drop hint")));
+        let rect = self.canvas_rect.shrink(4.0);
+        painter.rect_stroke(rect, theme::RADIUS, Stroke::new(2.0, theme::ACCENT), StrokeKind::Inside);
+        let text = painter.layout_no_wrap("Drop to open".to_owned(), theme::semibold(13.0), theme::ON_ACCENT);
+        let label = Align2::CENTER_CENTER.anchor_size(rect.center(), text.size());
+        painter.rect_filled(label.expand2([12.0, 8.0].into()), theme::RADIUS, theme::ACCENT);
+        painter.galley(label.min, text, theme::ON_ACCENT);
+    }
+}
