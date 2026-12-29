@@ -109,8 +109,7 @@ struct Use {
     tileset_mode: Option<TilesetMode>,
     /// The color of the left button and of the right one.
     colors: [super::super::Ink; 2],
-    /// Whether these were given.
-    has_colors: [bool; 2],
+    /// The same for whole tiles.
     tiles: [Tile; 2],
     brush: Brush,
     opacity: u8,
@@ -173,7 +172,6 @@ impl Use {
             },
         };
         let mut colors = host::with(|app| Ok([app.primary, app.secondary]))?;
-        let mut has_colors = [false; 2];
         let mut tiles = host::with(|app| Ok([app.project.tile, app.scripts.other_tile]))?;
         for (place, name) in ["color", "bgColor"].into_iter().enumerate() {
             let color = get(name)?;
@@ -189,7 +187,6 @@ impl Use {
                     _ => tiles[place],
                 };
                 colors[place] = commands::ink(color)?;
-                has_colors[place] = true;
             }
         }
         let brush = match get("brush")? {
@@ -234,7 +231,6 @@ impl Use {
                 _ => TilesetMode::Automatic,
             }),
             colors,
-            has_colors,
             tiles,
             brush,
             opacity: amount("opacity", 255)?,
@@ -393,7 +389,9 @@ fn draw(doc: &mut Document, by: &Use, settings: &Settings) {
     doc.set_brush_angle(by.brush.angle.rem_euclid(360));
     let own_colors = !by.secondary && by.tool != Tool::Eraser && !by.tool.mixes();
     let paints = !by.tool.selects() && by.tool != Tool::Gradient;
-    doc.set_image_brush(by.brush.image_brush(doc.sprite(), on_background, own_colors).filter(|_| paints));
+    let picture = by.brush.image_brush(doc.sprite(), on_background, own_colors).filter(|_| paints);
+    let fills = by.tool.is_filled() || matches!(by.tool, Tool::Contour | Tool::Polygon | Tool::Fill);
+    doc.set_image_brush(picture.or_else(|| by.brush.line_brush().filter(|_| paints && !fills && !tiles)));
 
     // Points are on pixels, also for whole tiles.
     let (width, height) = doc.cell_size();
@@ -591,6 +589,8 @@ false\ttest:4: 1073741824, 0 is too far away to draw there.");
         assert_eq!(draw("Brush{ size=2, type=1 }"), ["rr..", "rr..", "...."]);
         assert_eq!(draw("Brush{ size=2, type=1, center=Point(0, 0) }"), ["....", ".rr.", ".rr."]);
         assert_eq!(draw("Brush{ size=3, type=2, angle=90 }"), [".r..", ".r..", ".r.."]);
+        assert_eq!(draw("Brush{ size=3, type=2, angle=45 }"), ["..r.", ".r..", "r..."]);
+        assert_eq!(draw("Brush{ size=3, type=2 }"), ["....", "rrr.", "...."]);
         let text = run(&mut app, "local b = Brush{ size=4, type=1, angle=30, pattern=1, patternOrigin=Point(2, 3) }
             print(b.type, b.size, b.angle, b.center.x, b.center.y, b.pattern, b.patternOrigin.y, b.image, b.other)
             b = Brush() print(b.type, b.size, b.center.x, b.pattern) print(Brush(-3).size, app.brush.type, app.brush.size)");

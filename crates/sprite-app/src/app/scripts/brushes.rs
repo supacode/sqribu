@@ -248,6 +248,25 @@ impl Brush {
         Some(ImageBrush { image: Arc::new(image), pattern: self.pattern, own_colors })
     }
 
+    /// A line as a shape to draw with. It goes from the middle to both sides by whole
+    /// pixels, so that it is as wide at any angle.
+    pub(super) fn line_brush(&self) -> Option<ImageBrush> {
+        let size = self.drawn_size();
+        if self.kind != Kind::Line || size < 2 {
+            return None;
+        }
+        let (sin, cos) = f64::from(self.angle).to_radians().sin_cos();
+        let reach = |by: f64| (f64::from(size) / 2.0 * by) as i32;
+        let (right, down) = (reach(cos), reach(-sin));
+        let steps = right.abs().max(down.abs());
+        let along = |far: i32, step: i32| size / 2 + (f64::from(far * step) / f64::from(steps.max(1))).round() as i32;
+        let line: std::collections::HashSet<_> = (-steps..=steps).map(|step| (along(right, step), along(down, step))).collect();
+        let shape = Selection::from_fn(Bounds { x: 0, y: 0, width: size, height: size }, |x, y| line.contains(&(x, y)))?;
+        let white = Image::from_pixels(size as u32, size as u32, vec![[255; 4]; (size * size) as usize]);
+        let image = BrushImage::with_indices(white, None, shape, (0, 0));
+        Some(ImageBrush { image: Arc::new(image), pattern: Pattern::Plain, own_colors: false })
+    }
+
     fn set_color(&mut self, values: &MultiValue, lua: &Lua, main: bool) -> mlua::Result<()> {
         if let Some(painted) = &mut self.painted {
             let color = pixel_number(values, painted.original.mode, lua)?;
