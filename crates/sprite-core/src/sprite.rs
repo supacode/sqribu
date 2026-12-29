@@ -1,7 +1,7 @@
 use std::{cmp::Reverse, ops::Range, sync::Arc};
 
 use crate::{
-    BlendMode, Color, ColorMode, Grid, Image, Pixel, PixelShape, Region, Slice, TRANSPARENT, Tag, Tile, Tileset, UserData, Uuid,
+    BlendMode, Color, ColorMode, Grid, Image, Pixel, PixelShape, Region, Slice, TRANSPARENT, Tag, Tile, Tileset, Trial, UserData, Uuid,
     blend::{blend, scale_u8}, cels::Cels, palette,
 };
 
@@ -416,7 +416,7 @@ impl Sprite {
     /// Like [`Self::flatten`], for the pixels where the given columns and rows
     /// meet. They must lie within the sprite.
     pub fn sample(&self, frame: usize, xs: &[u32], ys: &[u32]) -> Image {
-        self.sample_with(frame, xs, ys, None)
+        self.sample_with(frame, xs, ys, None, None)
     }
 
     /// Like [`Self::flatten_region`], with a picture as large as the sprite right
@@ -424,10 +424,17 @@ impl Sprite {
     pub fn flatten_region_with(&self, frame: usize, region: Region, picture: &Image) -> Image {
         let xs: Vec<u32> = (region.x..region.x + region.width).collect();
         let ys: Vec<u32> = (region.y..region.y + region.height).collect();
-        self.sample_with(frame, &xs, &ys, Some(picture))
+        self.sample_with(frame, &xs, &ys, Some(picture), None)
     }
 
-    fn sample_with(&self, frame: usize, xs: &[u32], ys: &[u32], above_background: Option<&Image>) -> Image {
+    pub(crate) fn sample_with(
+        &self,
+        frame: usize,
+        xs: &[u32],
+        ys: &[u32],
+        above_background: Option<&Image>,
+        trial: Option<&Trial>,
+    ) -> Image {
         // The picture so far, then one for each group being put together.
         // They stay `None` until something gets drawn.
         let mut pictures: Vec<Option<Vec<Color>>> = vec![None];
@@ -454,7 +461,8 @@ impl Sprite {
                 continue;
             }
             let cel = &layer.cels[frame];
-            if !visible || cel.is_blank() || layer.is_reference() {
+            let trial = trial.filter(|trial| trial.is_on(index));
+            if !visible || (cel.is_blank() && trial.is_none()) || layer.is_reference() {
                 continue;
             }
             if pictures.len() <= level {
@@ -468,7 +476,11 @@ impl Sprite {
                 }
             };
             for (y, target) in ys.iter().zip(target.chunks_exact_mut(xs.len())) {
-                if let Some(tileset) = layer.tileset() {
+                if let Some(trial) = trial {
+                    for (x, target) in xs.iter().zip(target) {
+                        draw(target, trial.pixel(self, frame, *x as i32, *y as i32));
+                    }
+                } else if let Some(tileset) = layer.tileset() {
                     let tileset = &self.tilesets[tileset];
                     let (width, height) = (tileset.tile_width, tileset.tile_height);
                     let start = (y / height * cel.width()) as usize;

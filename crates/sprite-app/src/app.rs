@@ -1,4 +1,5 @@
 mod backups;
+mod brush_preview;
 mod brushes;
 mod cel_pictures;
 mod cels;
@@ -1588,6 +1589,10 @@ impl App {
         let scale = self.project.canvas.zoom() * painter.pixels_per_point();
         let (sprite, frame) = (self.project.doc.sprite(), self.project.doc.active_frame());
         self.project.canvas.prepare(ui.ctx(), sprite, frame, scale);
+        let trial = ui.input(|i| i.pointer.hover_pos()).filter(|_| hovered && !popup_open && !tool_wanted);
+        let trial = trial.and_then(|pos| self.brush_trial(pos, ui.input(|i| i.modifiers)));
+        let tried = trial.is_some();
+        self.project.canvas.set_trial(ui.ctx(), self.project.doc.sprite(), frame, trial.as_ref());
         let (pixels, lines) = (self.pixel_lines(), self.grid_lines());
         let board = self.canvas_board(self.project.canvas.scale());
         self.project.canvas.paint(&painter, rect, board, pixels, lines, self.project.doc.tiled());
@@ -1664,9 +1669,6 @@ impl App {
                         let bounds = Bounds { x, y, width, height };
                         Selection::rect(bounds).map_or_else(Vec::new, |cell| cell.outline())
                     } else if self.uses_brush() {
-                        if self.custom_brush().is_some() && self.drag.is_none() && self.tool != Tool::Eraser && !self.tool.mixes() {
-                            self.paint_picture(&painter, cell);
-                        }
                         let dab = match self.drag {
                             Some(Drag::Draw { last, .. }) => Dab { at: cell, ..last },
                             // As a click would leave it.
@@ -1678,7 +1680,9 @@ impl App {
                     } else {
                         self.project.doc.cell_outline(cell)
                     };
-                    self.project.canvas.paint_brush(&painter, rect, &outline);
+                    if picking || self.shows_brush_edges(tried) {
+                        self.project.canvas.paint_brush(&painter, rect, &outline);
+                    }
                     if self.tool == Tool::Spray && !picking {
                         self.paint_spray(&painter, cell);
                     }

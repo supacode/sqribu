@@ -112,11 +112,11 @@ impl App {
         self.tool == Tool::Eraser && secondary && !self.project.doc.places_tiles()
     }
 
-    /// Prepares drawing with a button.
-    pub(super) fn dip_ink(&mut self, secondary: bool) {
+    /// What drawing with a button does.
+    pub(super) fn ink_for(&self, secondary: bool) -> Ink {
         let part = |percent: u8| (u32::from(percent) * 255 / 100) as u8;
         let opacity = part(self.ink.opacity);
-        let ink = match self.ink_kind() {
+        match self.ink_kind() {
             _ if self.replaces_color(secondary) => {
                 Ink::Replace { color: self.project.doc.sprite().resolve(self.pixel(false)) }
             }
@@ -130,8 +130,12 @@ impl App {
                 colors: self.shading_colors(),
                 back: !secondary,
             },
-        };
-        self.project.doc.set_ink(ink);
+        }
+    }
+
+    /// Prepares drawing with a button.
+    pub(super) fn dip_ink(&mut self, secondary: bool) {
+        self.project.doc.set_ink(self.ink_for(secondary));
         self.prepare_brush(Some(secondary));
     }
 

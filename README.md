@@ -162,6 +162,10 @@ often they are made, and turns them off.
   how strokes go on: connected, pixel-perfect, which leaves out the corners of steps, or
   as dots, with gaps where the pointer is fast. Brushes are square, round
   or a thin line, up to 64 pixels wide. Lines and squares can be turned by an angle.
+- **Brush preview**: before you click, the canvas shows what a click would do, with the ink,
+  the symmetry and everything else that matters. File → Settings → Canvas chooses between
+  that, only the edges of the brush, both, or nothing. With only the result, tools that take
+  something away still have edges.
 - **Symmetry**: the butterfly at the bottom right, or the View menu, mirrors
   everything you draw, erase and fill: left and right, top and bottom, and at both
   diagonals. Drag the lines by their round handles, or type in where they meet. A
