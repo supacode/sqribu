@@ -8,13 +8,13 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{
-    Color, PaletteFormat, PaletteOrder, decode_aseprite, decode_png,
+    Color, PaletteFormat, PaletteOrder, decode_aseprite, decode_still,
     palette::PRESETS,
     palette_from_image,
 };
 
 use super::{
-    ASEPRITE, App, Command, Dialog, PNG, dialog_buttons, enter_pressed, has_extension, menu::Menu,
+    ASEPRITE, App, Command, Dialog, dialog_buttons, enter_pressed, has_extension, images, menu::Menu,
     stem, theme,
 };
 use crate::widgets::{checker, choices, color32, small_icon};
@@ -67,7 +67,7 @@ impl App {
 
     pub(super) fn ask_for_palette(&mut self) {
         let extensions = PaletteFormat::ALL.map(PaletteFormat::extension);
-        let all: Vec<&str> = [&extensions[..], ASEPRITE, PNG].concat();
+        let all: Vec<&str> = [&extensions[..], &images::extensions()].concat();
         let picked = rfd::FileDialog::new()
             .set_title("Load palette")
             .add_filter("Palettes, sprites and images", &all)
@@ -332,8 +332,17 @@ pub(super) fn read_palette(path: &Path) -> Result<Vec<Color>, String> {
         let loaded = decode_aseprite(&bytes).map_err(|e| e.to_string())?;
         return Ok(loaded.sprite.palette().to_vec());
     }
-    let image = decode_png(&bytes).map_err(|e| e.to_string())?;
-    palette_from_image(&image).map_err(|e| e.to_string())
+    let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or_default();
+    let sprite = decode_still(&bytes, extension).map_err(|e| e.to_string())?;
+    if !sprite.is_indexed() {
+        return palette_from_image(&sprite.flatten(0)).map_err(|e| e.to_string());
+    }
+    // Images have palettes too, where the last entry may only be there for what
+    // is transparent.
+    let colors = sprite.palette();
+    let last = colors.len() - 1;
+    let extra = last > 0 && sprite.is_transparent_index(last) && colors[last][3] == 0;
+    Ok(colors[..if extra { last } else { last + 1 }].to_vec())
 }
 
 #[cfg(test)]

@@ -9,10 +9,10 @@ use std::{
 use eframe::egui::{
     ColorImage, Context, TextureFilter, TextureHandle, TextureOptions, TextureWrapMode,
 };
-use sprite_core::{Color, Image, decode_aseprite, decode_png, is_aseprite};
+use sprite_core::{Color, Image};
 
 use super::listing::{Item, Kind, Stamp};
-use crate::app::palettes::read_palette;
+use crate::app::{images, palettes::read_palette};
 
 /// Larger pictures are made smaller than this, in pixels.
 const SIZE: u32 = 64;
@@ -119,13 +119,7 @@ fn make(path: &Path, kind: Kind) -> Option<Made> {
         colors.truncate(COLORS);
         return Some(Made::Palette(colors));
     }
-    let bytes = std::fs::read(path).ok()?;
-    let image = if is_aseprite(&bytes) {
-        decode_aseprite(&bytes).ok()?.sprite.flatten(0)
-    } else {
-        decode_png(&bytes).ok()?
-    };
-    Some(Made::Picture(shrink(&image)))
+    Some(Made::Picture(shrink(&images::read_picture(path).ok()?)))
 }
 
 /// Small enough for a list. Each pixel is the average of those it stands for.

@@ -49,6 +49,12 @@ impl Cels {
         }
     }
 
+    /// One for each frame.
+    pub(crate) fn of(images: Vec<Arc<Image>>) -> Self {
+        let frames = (0..images.len()).map(|cel| Place { cel, z_index: 0 }).collect();
+        Self { cels: images.into_iter().map(|image| Cel::new(image, 255)).collect(), frames }
+    }
+
     #[cfg(test)]
     pub(crate) fn frame_count(&self) -> usize {
         assert_eq!(self.firsts().len(), self.cels.len());
