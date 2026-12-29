@@ -19,6 +19,7 @@ use super::{
     corners::Corners,
     frame_selection::FrameSelection,
     display::ArtworkEdges,
+    second_view::SecondView,
     text::Typing,
     export::{GifSettings, LastExport, SheetSettings, StillSettings},
     menu::{Entry, Menu},
@@ -68,6 +69,7 @@ pub(super) struct Project {
     /// Until it is kept open.
     pub(super) preview: Option<Preview>,
     pub(super) canvas: Canvas,
+    pub(super) second: Option<SecondView>,
     pub(super) flash: Option<super::flash::Flash>,
     pub(super) cel_pictures: super::cel_pictures::CelPictures,
     pub(super) thumbnails: Thumbnails,
@@ -117,6 +119,7 @@ impl Project {
         Self {
             id,
             canvas: Canvas::new(ctx, doc.sprite()),
+            second: None,
             doc,
             path,
             known: None,

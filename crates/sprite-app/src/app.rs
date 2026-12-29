@@ -62,6 +62,7 @@ mod settings;
 mod shapes;
 mod shortcuts;
 mod slice_picks;
+mod second_view;
 mod slices;
 mod spray;
 mod sprite_properties;
@@ -579,6 +580,8 @@ pub struct App {
     closing: Vec<u64>,
     /// Images to ask about, the next one last.
     numbered: Vec<Numbered>,
+    /// All of the space for views of the sprite, and where the one in use is.
+    canvas_space: Rect,
     canvas_rect: Rect,
     tool: Tool,
     brush: Brush,
@@ -719,6 +722,7 @@ impl App {
             ctrl_click: false,
             closing: Vec::new(),
             numbered: Vec::new(),
+            canvas_space: Rect::ZERO,
             canvas_rect: Rect::ZERO,
             tool: Tool::Pencil,
             brush: Brush::Square,
@@ -1543,20 +1547,11 @@ impl App {
     }
 
     fn canvas_area(&mut self, ui: &mut egui::Ui, popup_open: bool) {
-        let rect = ui.available_rect_before_wrap();
+        self.canvas_space = ui.available_rect_before_wrap();
+        let rect = self.choose_view(ui, popup_open);
         self.canvas_rect = rect;
         self.prepare_brush(None);
-        // The tools cover the rest.
-        let mut clear = rect.shrink(GAP);
-        if !self.shows_only_canvas() {
-            clear.max.y -= self.dock_height() + GAP;
-        }
-        // Changing the zoom while something is being resized would be jumpy.
-        let settled = !ui.input(|i| i.pointer.any_down());
-        let dt = ui.input(|i| i.stable_dt);
-        if self.project.canvas.apply_fit(rect, clear, settled, dt) {
-            ui.ctx().request_repaint();
-        }
+        self.fit_view(ui);
 
         // Not reachable with Tab, as it needs the pointer.
         let response = ui.allocate_rect(rect, Sense::CLICK | Sense::DRAG);
@@ -1579,28 +1574,13 @@ impl App {
         self.canvas_context_menu(&response, tool_wanted || taking);
 
         let painter = ui.painter().with_clip_rect(rect);
-        painter.rect_filled(rect, 0.0, theme::colors().canvas);
-        let scale = self.project.canvas.zoom() * painter.pixels_per_point();
-        let (sprite, frame) = (self.project.doc.sprite(), self.project.doc.active_frame());
-        self.project.canvas.prepare(ui.ctx(), sprite, frame, scale);
+        self.prepare_view(&painter);
+        let frame = self.project.doc.active_frame();
         let trial = ui.input(|i| i.pointer.hover_pos()).filter(|_| hovered && !popup_open && !tool_wanted);
         let trial = trial.and_then(|pos| self.brush_trial(pos, ui.input(|i| i.modifiers)));
         let tried = trial.is_some();
         self.project.canvas.set_trial(ui.ctx(), self.project.doc.sprite(), frame, trial.as_ref());
-        let (pixels, lines) = (self.pixel_lines(), self.grid_lines());
-        let board = self.canvas_board(self.project.canvas.scale());
-        self.project.canvas.paint(&painter, rect, board, pixels, lines, self.project.doc.tiled());
-        if self.tool == Tool::Slice || self.display.slices {
-            self.paint_slices(&painter);
-        }
-        self.paint_tile_numbers(&painter);
-        self.paint_artwork_edges(&painter);
-        self.paint_flash(&painter);
-        self.paint_symmetry(&painter);
-        if let Some(Drag::Gradient(drag)) = &self.drag {
-            self.paint_gradient(&painter, drag);
-        }
-        self.paint_selection(ui, &painter);
+        self.paint_view(ui, &painter);
         self.paint_handles(ui, &painter, hovered);
         self.paint_reference_handles(&painter);
         self.paint_corners(ui, &painter, hovered);
@@ -1690,11 +1670,50 @@ impl App {
         }
         self.paint_guides(&painter, pointer.filter(|_| hovered), ui.input(|i| i.modifiers));
         self.scroll_bars(ui);
+        self.other_view(ui);
         if self.shows_only_canvas() {
             self.only_canvas_hint(ui);
         } else {
             self.dock(ui);
         }
+    }
+
+    /// Fits the sprite into the view if that is wanted.
+    fn fit_view(&mut self, ui: &egui::Ui) {
+        let (rect, clear) = (self.canvas_rect, self.clear_part(self.canvas_rect));
+        // Changing the zoom while something is being resized would be jumpy.
+        let settled = !ui.input(|i| i.pointer.any_down());
+        let dt = ui.input(|i| i.stable_dt);
+        if self.project.canvas.apply_fit(rect, clear, settled, dt) {
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// Has a picture ready that suits the zoom.
+    fn prepare_view(&mut self, painter: &egui::Painter) {
+        let scale = self.project.canvas.zoom() * painter.pixels_per_point();
+        let (sprite, frame) = (self.project.doc.sprite(), self.project.doc.active_frame());
+        self.project.canvas.prepare(painter.ctx(), sprite, frame, scale);
+    }
+
+    /// The sprite and what belongs to it, but nothing about the pointer.
+    fn paint_view(&mut self, ui: &egui::Ui, painter: &egui::Painter) {
+        let rect = self.canvas_rect;
+        painter.rect_filled(rect, 0.0, theme::colors().canvas);
+        let (pixels, lines) = (self.pixel_lines(), self.grid_lines());
+        let board = self.canvas_board(self.project.canvas.scale());
+        self.project.canvas.paint(painter, rect, board, pixels, lines, self.project.doc.tiled());
+        if self.tool == Tool::Slice || self.display.slices {
+            self.paint_slices(painter);
+        }
+        self.paint_tile_numbers(painter);
+        self.paint_artwork_edges(painter);
+        self.paint_flash(painter);
+        self.paint_symmetry(painter);
+        if let Some(Drag::Gradient(drag)) = &self.drag {
+            self.paint_gradient(painter, drag);
+        }
+        self.paint_selection(ui, painter);
     }
 
     /// The pixel of the sprite, or of a repetition, at a screen position.
@@ -2410,6 +2429,7 @@ impl App {
             Command::ToggleGrid => self.grid_view.grid.on = !self.grid_view.grid.on,
             Command::TogglePixelGrid => self.grid_view.pixels.on = !self.grid_view.pixels.on,
             Command::ToggleGuides => self.display.guides = !self.display.guides,
+            Command::ToggleSecondView(side) => self.toggle_second_view(side),
             Command::ToggleArtworkEdges => self.display.artwork = !self.display.artwork,
             Command::ToggleSelectionEdges => self.display.selection = !self.display.selection,
             Command::ToggleSlices => self.display.slices = !self.display.slices,

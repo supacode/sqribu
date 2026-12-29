@@ -121,6 +121,33 @@ struct Patch {
     pictures: Vec<TextureHandle>,
 }
 
+/// Where a view of the sprite is. The pictures are the same for all views.
+pub struct Look {
+    zoom: f32,
+    pan: Vec2,
+    fit_next_frame: bool,
+    fitted: bool,
+    gliding: bool,
+    space: [Vec2; 2],
+    /// How large the sprite was at a zoom of one, if that is known.
+    shape: Option<Vec2>,
+}
+
+/// One that shows all of the sprite.
+impl Default for Look {
+    fn default() -> Self {
+        Self {
+            zoom: 1.0,
+            pan: Vec2::ZERO,
+            fit_next_frame: true,
+            fitted: true,
+            gliding: false,
+            space: [Vec2::ZERO; 2],
+            shape: None,
+        }
+    }
+}
+
 impl Canvas {
     pub fn new(ctx: &egui::Context, sprite: &Sprite) -> Self {
         // Every other cell, to be tinted and laid over the colour of the rest.
@@ -322,6 +349,20 @@ impl Canvas {
     /// Screen points per sprite pixel in both directions.
     pub fn scale(&self) -> Vec2 {
         self.pixel * self.zoom
+    }
+
+    /// Goes on with another view of the sprite, and keeps this one in its place.
+    pub fn swap_look(&mut self, look: &mut Look) {
+        let shape = self.size * self.pixel;
+        // That view was about another size.
+        look.fit_next_frame |= look.shape != Some(shape);
+        look.shape = Some(shape);
+        std::mem::swap(&mut self.zoom, &mut look.zoom);
+        std::mem::swap(&mut self.pan, &mut look.pan);
+        std::mem::swap(&mut self.fit_next_frame, &mut look.fit_next_frame);
+        std::mem::swap(&mut self.fitted, &mut look.fitted);
+        std::mem::swap(&mut self.gliding, &mut look.gliding);
+        std::mem::swap(&mut self.space, &mut look.space);
     }
 
     /// Centre the sprite at the largest zoom that shows all of it.

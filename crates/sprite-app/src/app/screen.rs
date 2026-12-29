@@ -87,7 +87,7 @@ impl App {
             .order(egui::Order::Foreground)
             .interactable(false)
             .pivot(Align2::CENTER_TOP)
-            .fixed_pos(self.canvas_rect.center_top() + vec2(0.0, GAP))
+            .fixed_pos(self.canvas_space.center_top() + vec2(0.0, GAP))
             .show(ui.ctx(), |ui| {
                 theme::floating(theme::CARD_RADIUS, 10).show(ui, |ui| ui.label(text));
             });

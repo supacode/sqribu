@@ -5729,6 +5729,75 @@ fn dots_leave_gaps() {
     assert_eq!(colored(&harness).len(), 4);
 }
 
+/// Two views of a sprite, which both work like the canvas.
+#[test]
+fn a_second_view_of_the_same_sprite() {
+    let mut harness = harness();
+    let rect = |harness: &Harness<'_, Option<App>>| app(harness).sprite_rect();
+    let alone = rect(&harness);
+    menu(&mut harness, "View", "Show on Canvas");
+    click(&mut harness, "Second View Beside");
+    let divider = harness.get_by_label("Size of the views").rect();
+    harness.event(Event::PointerMoved(divider.center() - Vec2::new(150.0, 0.0)));
+    harness.run();
+    let first = rect(&harness);
+    assert!(first.width() < alone.width() && first.right() < divider.left());
+
+    // The one under the pointer is the canvas.
+    harness.event(Event::PointerMoved(divider.center() + Vec2::new(150.0, 0.0)));
+    harness.run();
+    let second = rect(&harness);
+    assert!(second.left() > divider.right());
+    stroke(&mut harness, (3, 4), (3, 4));
+    press(&mut harness, Modifiers::COMMAND, Key::Equals);
+    assert!(rect(&harness).width() > second.width());
+    let color = app(&harness).primary();
+    let place = first.min + Vec2::new(3.5, 4.5) * first.width() / 32.0;
+    // What was drawn in one shows in the other, which has kept its zoom.
+    assert_eq!(colors_at(&mut harness, &[place])[0][..], color[..3]);
+    harness.event(Event::PointerMoved(first.center()));
+    harness.run();
+    assert_eq!(rect(&harness), first);
+    stroke(&mut harness, (20, 20), (21, 20));
+    assert_eq!(colored(&harness).len(), 3);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(colored(&harness).len(), 1);
+
+    // Dragging goes on in the view where it started.
+    let start = at(&harness, 20, 10);
+    button(&mut harness, start, true);
+    harness.event(Event::PointerMoved(divider.center() + Vec2::new(100.0, 0.0)));
+    harness.run_steps(2);
+    assert!(rect(&harness).left() < divider.left());
+    harness.event(Event::PointerButton {
+        pos: divider.center() + Vec2::new(100.0, 0.0),
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run();
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+
+    // Elsewhere, it is the one that was used last.
+    stroke(&mut harness, (5, 5), (5, 5));
+    let last = rect(&harness);
+    harness.event(Event::PointerMoved(harness.get_by_label("Layer 1").rect().center()));
+    harness.run();
+    assert_eq!(rect(&harness), last);
+
+    // The line between them can be moved, and they can be one above the other.
+    drag_to(&mut harness, divider.center(), divider.center() - Vec2::new(100.0, 0.0));
+    let moved = harness.get_by_label("Size of the views").rect();
+    assert!((moved.center().x - divider.center().x + 100.0).abs() < 2.0);
+    menu(&mut harness, "View", "Show on Canvas");
+    click(&mut harness, "Second View Below");
+    let below = harness.get_by_label("Size of the views").rect();
+    assert!(below.width() > below.height());
+    menu(&mut harness, "View", "Show on Canvas");
+    click(&mut harness, "Second View Below");
+    assert!(harness.query_by_label("Size of the views").is_none());
+}
+
 /// The line at the bottom: what is under the pointer and what is measured.
 #[test]
 fn facts_about_the_pointer_and_what_is_dragged() {
