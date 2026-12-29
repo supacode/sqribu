@@ -526,7 +526,7 @@ impl App {
     /// Has every sprite keep to the limit for its undo steps.
     pub(super) fn limit_undo(&mut self) {
         // While it is being typed, it may be a small one for a moment.
-        if matches!(self.dialog, Some(Dialog::Settings)) {
+        if matches!(self.dialog, Some(Dialog::Settings(_))) {
             return;
         }
         let limit = self.undo_settings.limit();

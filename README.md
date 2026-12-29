@@ -176,6 +176,11 @@ often they are made, and turns them off.
   Import and Export use a text file with a line such as `Undo = Cmd+Z` for each command,
   where Cmd is Ctrl on Windows and Linux. Lines that make no sense are left out and shown.
   Keys to hold, such as Space and Alt, stay as they are.
+- **Mouse wheel**: it zooms the canvas, pans to the sides with Shift, and changes the size of
+  the brush with Cmd, the frame with Shift Cmd, and the left or right color with Alt or
+  Shift Alt. File → Settings → Mouse has other things for each of these, such as the layer,
+  its opacity, or the angle of the brush. Two fingers on a trackpad pan as long as no key
+  is held.
 - **Undo history**: the clock next to the undo buttons, or File → Undo History, shows the
   steps by name. Click one to go back or forward to it; those that are undone stay in
   the list until something else is changed. A disk marks what the file has. All steps are kept,

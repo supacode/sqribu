@@ -251,7 +251,8 @@ impl App {
         let skipped = usize::from(!sums_up(&ARROWS));
         let shown = if sums_up_all { SELECTION_TOOLS.len() } else { 1 };
         lists.push(("Selection tools", fixed(&SELECTION_TOOLS[skipped.min(shown)..shown])));
-        lists.push(("Mouse", fixed(MOUSE)));
+        let wheel: Vec<_> = self.wheel.rows().collect();
+        lists.push(("Mouse", fixed(MOUSE).into_iter().chain(fixed(&wheel)).collect()));
         lists.retain(|(_, rows)| !rows.is_empty());
 
         let mut clicked = None;

@@ -7592,6 +7592,62 @@ fn settings_are_kept_between_runs() {
 }
 
 #[test]
+fn the_wheel_does_what_was_chosen() {
+    let mut harness = harness();
+    let wheel = |harness: &mut Harness<'_, Option<App>>, modifiers: Modifiers, y: f32| {
+        harness.hover_at(at(harness, 8, 8));
+        harness.event(Event::MouseWheel {
+            unit: MouseWheelUnit::Line,
+            delta: Vec2::new(0.0, y),
+            source: MouseWheelSource::Unknown,
+            phase: TouchPhase::Move,
+            modifiers,
+        });
+        harness.run();
+    };
+    let zoom = |harness: &Harness<'_, Option<App>>| (at(harness, 9, 8) - at(harness, 8, 8)).x;
+    press(&mut harness, Modifiers::ALT, Key::B);
+    let before = zoom(&harness);
+    wheel(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, 1.0);
+    assert_eq!(app(&harness).document().active_frame(), 0);
+    wheel(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, -1.0);
+    assert_eq!(app(&harness).document().active_frame(), 1);
+    // This would be a pinch elsewhere.
+    wheel(&mut harness, Modifiers::COMMAND, 1.0);
+    assert_eq!(zoom(&harness), before);
+    wheel(&mut harness, Modifiers::NONE, -1.0);
+    let smaller = zoom(&harness);
+    assert!(smaller < before);
+    harness.event(Event::Zoom(2.0));
+    harness.run();
+    assert!(zoom(&harness) > smaller);
+
+    menu(&mut harness, "File", "Settings…");
+    click(&mut harness, "Mouse");
+    choose(&mut harness, "Wheel");
+    click(&mut harness, "Layer opacity");
+    click(&mut harness, "Done");
+    let before = zoom(&harness);
+    wheel(&mut harness, Modifiers::NONE, -1.0);
+    assert_eq!(app(&harness).document().sprite().layers()[0].opacity, 242);
+    assert_eq!(zoom(&harness), before);
+
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut harness = self::harness();
+    harness.state_mut().as_mut().unwrap().restore(&storage);
+    wheel(&mut harness, Modifiers::NONE, -1.0);
+    assert_eq!(app(&harness).document().sprite().layers()[0].opacity, 242);
+    menu(&mut harness, "File", "Settings…");
+    click(&mut harness, "Mouse");
+    click(&mut harness, "Reset Wheel");
+    click(&mut harness, "Done");
+    let before = zoom(&harness);
+    wheel(&mut harness, Modifiers::NONE, 1.0);
+    assert!(zoom(&harness) > before);
+}
+
+#[test]
 fn the_memory_for_undo_can_be_limited() {
     let mut harness = harness();
     menu(&mut harness, "Sprite", "Resize Canvas");

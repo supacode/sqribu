@@ -76,11 +76,12 @@ mod timeline_clipboard;
 mod timeline_settings;
 mod user_data;
 mod viewer;
+mod wheel;
 
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{
-    self, Align, Align2, Id, Key, MouseWheelUnit, PointerButton, Popup, PopupCloseBehavior, Pos2, Rect, Sense, Vec2,
+    self, Align, Align2, Id, Key, PointerButton, Popup, PopupCloseBehavior, Pos2, Rect, Sense, Vec2,
     ViewportCommand, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
@@ -127,6 +128,7 @@ use corners::CORNERS_HINT;
 use dimming::Dimming;
 use display::Display;
 use viewer::ViewerSettings;
+use wheel::WheelSettings;
 use dock::Dock;
 use dynamics::Dynamics;
 use import::SheetImport;
@@ -137,7 +139,7 @@ use new_sprite::NewSettings;
 use numbered::Numbered;
 use select::{EdgeSettings, MoveDrag, SelectDrag};
 use selection_settings::SelectionSettings;
-use settings::UndoSettings;
+use settings::{SettingsPage, UndoSettings};
 use shapes::{Held, RADIUS_WIDTH, ShapeDrag, shape_hint};
 use shortcuts::ShortcutsDialog;
 use slices::SliceDrag;
@@ -196,6 +198,7 @@ const NEW_KEY: &str = "new sprite";
 const BACKUPS_KEY: &str = "backups";
 const UNDO_KEY: &str = "undo";
 const SHORTCUTS_KEY: &str = "shortcuts";
+const WHEEL_KEY: &str = "mouse wheel";
 /// The open folder and its tabs.
 const FOLDER_KEY: &str = "folder";
 
@@ -429,7 +432,7 @@ enum Dialog {
     /// The showing sprite's file was changed by something else.
     Outside(Outside),
     Shortcuts(ShortcutsDialog),
-    Settings,
+    Settings(SettingsPage),
     RunCommand(run_command::CommandSearch),
     /// What a run of the app has left that crashed.
     Recovery(backups::Recovery),
@@ -642,6 +645,9 @@ pub struct App {
     backups: Backups,
     undo_settings: UndoSettings,
     keymap: Keymap,
+    wheel: WheelSettings,
+    /// What two fingers have moved since the last step.
+    wheel_rest: f32,
     quitting: bool,
     title: String,
 }
@@ -747,6 +753,8 @@ impl App {
             backups: Backups::default(),
             undo_settings: UndoSettings::default(),
             keymap: Keymap::default(),
+            wheel: WheelSettings::default(),
+            wheel_rest: 0.0,
             quitting: false,
             title: String::new(),
         }
@@ -842,6 +850,9 @@ impl App {
         }
         if let Some(changes) = eframe::get_value(storage, SHORTCUTS_KEY) {
             self.restore_shortcuts(changes);
+        }
+        if let Some(wheel) = eframe::get_value(storage, WHEEL_KEY) {
+            self.wheel = wheel;
         }
         if let Some(session) = eframe::get_value(storage, FOLDER_KEY) {
             self.restore_folder(session);
@@ -1661,21 +1672,20 @@ impl App {
 
     /// Mouse wheel and pinch zoom; trackpad scrolling pans.
     fn navigate(&mut self, ui: &egui::Ui) {
-        let (events, pinch, pointer) =
-            ui.input(|i| (i.events.clone(), i.zoom_delta(), i.pointer.hover_pos()));
+        // Not the pinch that a wheel with Cmd would be.
+        let pinch = |i: &egui::InputState| {
+            let zoom = |event: &egui::Event| if let egui::Event::Zoom(by) = event { Some(*by) } else { None };
+            i.multi_touch().map_or_else(|| i.events.iter().filter_map(zoom).product(), |touch| touch.zoom_delta)
+        };
+        let (events, pinch, pointer) = ui.input(|i| (i.events.clone(), pinch(i), i.pointer.hover_pos()));
         let anchor = pointer.unwrap_or(self.canvas_rect.center());
         if pinch != 1.0 {
             self.project.canvas.zoom_by(pinch, self.canvas_rect, anchor);
             return;
         }
         for event in events {
-            if let egui::Event::MouseWheel { unit, delta, .. } = event {
-                if unit == MouseWheelUnit::Point {
-                    self.project.canvas.pan_by(delta);
-                } else if delta.y != 0.0 {
-                    self.project.canvas
-                        .zoom_step(delta.y > 0.0, self.canvas_rect, anchor);
-                }
+            if let egui::Event::MouseWheel { unit, delta, modifiers, .. } = event {
+                self.turn_wheel(unit, delta, modifiers, anchor);
             }
         }
     }
@@ -2369,7 +2379,7 @@ impl App {
             Command::ToggleLightMode => theme::set_light(ctx, !theme::is_light()),
             Command::Shortcuts => self.dialog = Some(Dialog::Shortcuts(self.open_shortcuts())),
             Command::RunByName => self.search_commands(),
-            Command::Settings => self.dialog = Some(Dialog::Settings),
+            Command::Settings => self.dialog = Some(Dialog::Settings(SettingsPage::General)),
             Command::RecoverWork => self.offer_recovery(),
         }
         ctx.request_repaint();
@@ -2587,7 +2597,7 @@ impl App {
                     Dialog::Unsaved(pending) => self.unsaved_dialog(ui, *pending),
                     Dialog::Outside(about) => self.outside_dialog(ui, *about),
                     Dialog::Shortcuts(dialog) => self.shortcuts_dialog(ui, dialog),
-                    Dialog::Settings => self.settings_dialog(ui),
+                    Dialog::Settings(page) => self.settings_dialog(ui, page),
                     Dialog::RunCommand(search) => self.run_command_dialog(ui, search),
                     Dialog::Recovery(recovery) => self.recovery_dialog(ui, recovery),
                     Dialog::Message(message) => {
@@ -2715,6 +2725,7 @@ impl eframe::App for App {
         eframe::set_value(storage, BACKUPS_KEY, &self.backups.settings);
         eframe::set_value(storage, UNDO_KEY, &self.undo_settings);
         eframe::set_value(storage, SHORTCUTS_KEY, self.changed_shortcuts());
+        eframe::set_value(storage, WHEEL_KEY, &self.wheel);
         eframe::set_value(storage, FOLDER_KEY, &self.session());
     }
 

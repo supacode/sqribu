@@ -1,0 +1,344 @@
+//! What the mouse wheel does on the canvas, which depends on the keys that are
+//! held. Two fingers on a trackpad always pan if there are none.
+
+use eframe::egui::{Modifiers, MouseWheelUnit, Pos2, Ui, Vec2, vec2};
+use serde::{Deserialize, Serialize};
+use sprite_core::Tile;
+
+use super::{App, Command, menu::Menu};
+
+/// How far a step of the wheel pans.
+const PAN: f32 = 40.0;
+/// How far two fingers have to move for a step.
+const STEP: f32 = 24.0;
+/// How much a step changes an opacity, in percent.
+const FADE: i32 = 5;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) enum WheelAction {
+    Nothing,
+    Zoom,
+    PanVertically,
+    PanHorizontally,
+    BrushSize,
+    BrushAngle,
+    Frame,
+    Layer,
+    LeftColor,
+    RightColor,
+    LayerOpacity,
+    CelOpacity,
+}
+
+impl WheelAction {
+    const ALL: [Self; 12] = [
+        Self::Zoom,
+        Self::PanVertically,
+        Self::PanHorizontally,
+        Self::BrushSize,
+        Self::BrushAngle,
+        Self::LeftColor,
+        Self::RightColor,
+        Self::Frame,
+        Self::Layer,
+        Self::LayerOpacity,
+        Self::CelOpacity,
+        Self::Nothing,
+    ];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Nothing => "Nothing",
+            Self::Zoom => "Zoom",
+            Self::PanVertically => "Pan vertically",
+            Self::PanHorizontally => "Pan horizontally",
+            Self::BrushSize => "Brush size",
+            Self::BrushAngle => "Brush angle",
+            Self::Frame => "Frame",
+            Self::Layer => "Layer",
+            Self::LeftColor => "Left color",
+            Self::RightColor => "Right color",
+            Self::LayerOpacity => "Layer opacity",
+            Self::CelOpacity => "Cel opacity",
+        }
+    }
+}
+
+const COMBINATIONS: usize = 8;
+
+/// The keys of each combination, see [`combination`].
+const KEYS: [&str; COMBINATIONS] = if cfg!(target_os = "macos") {
+    [
+        "Wheel",
+        "Shift wheel",
+        "Cmd wheel",
+        "Shift Cmd wheel",
+        "Alt wheel",
+        "Shift Alt wheel",
+        "Alt Cmd wheel",
+        "Shift Alt Cmd wheel",
+    ]
+} else {
+    [
+        "Wheel",
+        "Shift wheel",
+        "Ctrl wheel",
+        "Ctrl Shift wheel",
+        "Alt wheel",
+        "Shift Alt wheel",
+        "Ctrl Alt wheel",
+        "Ctrl Shift Alt wheel",
+    ]
+};
+
+fn combination(modifiers: Modifiers) -> usize {
+    let command = modifiers.command || modifiers.ctrl || modifiers.mac_cmd;
+    usize::from(modifiers.shift) + 2 * usize::from(command) + 4 * usize::from(modifiers.alt)
+}
+
+/// What the wheel does with each combination of keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct WheelSettings([WheelAction; COMBINATIONS]);
+
+impl Default for WheelSettings {
+    fn default() -> Self {
+        Self([
+            WheelAction::Zoom,
+            WheelAction::PanHorizontally,
+            WheelAction::BrushSize,
+            WheelAction::Frame,
+            WheelAction::LeftColor,
+            WheelAction::RightColor,
+            WheelAction::Nothing,
+            WheelAction::Nothing,
+        ])
+    }
+}
+
+impl WheelSettings {
+    /// For the list of shortcuts.
+    pub(super) fn rows(self) -> impl Iterator<Item = (&'static str, &'static str)> {
+        let rows = self.0.into_iter().zip(KEYS);
+        rows.filter(|(action, _)| *action != WheelAction::Nothing).map(|(action, keys)| (action.name(), keys))
+    }
+}
+
+impl App {
+    /// Follows a wheel, or two fingers on a trackpad.
+    pub(super) fn turn_wheel(&mut self, unit: MouseWheelUnit, delta: Vec2, modifiers: Modifiers, anchor: Pos2) {
+        let action = self.wheel.0[combination(modifiers)];
+        let pans = matches!(action, WheelAction::PanVertically | WheelAction::PanHorizontally);
+        if unit == MouseWheelUnit::Point {
+            if modifiers.is_none() || pans {
+                self.project.canvas.pan_by(delta);
+                return;
+            }
+            // Turning around counts right away.
+            let along = if delta.y.abs() >= delta.x.abs() { delta.y } else { delta.x };
+            if along * self.wheel_rest < 0.0 {
+                self.wheel_rest = 0.0;
+            }
+            self.wheel_rest += along;
+            let steps = (self.wheel_rest / STEP).trunc();
+            self.wheel_rest -= steps * STEP;
+            for _ in 0..steps.abs() as usize {
+                self.wheel_step(action, steps > 0.0, anchor);
+            }
+            return;
+        }
+        // Trackpads on Windows pinch with this, in fractions of a step.
+        if cfg!(windows) && modifiers.ctrl && delta.y.fract() != 0.0 {
+            self.project.canvas.zoom_by(delta.y.exp2(), self.canvas_rect, anchor);
+            return;
+        }
+        if delta.y == 0.0 && !modifiers.shift {
+            // Some wheels can be pushed to the sides.
+            self.project.canvas.pan_by(vec2(delta.x * PAN, 0.0));
+            return;
+        }
+        // Shift makes some systems turn it.
+        let along = if delta.y == 0.0 { delta.x } else { delta.y };
+        match action {
+            _ if along == 0.0 => {}
+            WheelAction::PanVertically => self.project.canvas.pan_by(vec2(0.0, along * PAN)),
+            WheelAction::PanHorizontally => self.project.canvas.pan_by(vec2(along * PAN, 0.0)),
+            action => self.wheel_step(action, along > 0.0, anchor),
+        }
+    }
+
+    fn wheel_step(&mut self, action: WheelAction, up: bool, anchor: Pos2) {
+        let command = match action {
+            WheelAction::Nothing | WheelAction::PanVertically | WheelAction::PanHorizontally => return,
+            WheelAction::Zoom => return self.project.canvas.zoom_step(up, self.canvas_rect, anchor),
+            WheelAction::LeftColor => return self.step_color(!up, false),
+            WheelAction::RightColor => return self.step_color(!up, true),
+            WheelAction::LayerOpacity | WheelAction::CelOpacity => {
+                // Not in the middle of a stroke.
+                if self.drag.is_none() {
+                    self.step_opacity(up, action == WheelAction::CelOpacity);
+                }
+                return;
+            }
+            WheelAction::BrushSize if up => Command::LargerBrush,
+            WheelAction::BrushSize => Command::SmallerBrush,
+            WheelAction::BrushAngle => Command::TurnBrush { clockwise: !up },
+            WheelAction::Frame if up => Command::NextFrame,
+            WheelAction::Frame => Command::PreviousFrame,
+            WheelAction::Layer if up => Command::LayerAbove,
+            WheelAction::Layer => Command::LayerBelow,
+        };
+        if self.can_run(command) {
+            let ctx = self.ctx.clone();
+            self.run(command, &ctx);
+        }
+    }
+
+    /// Goes through the palette, or through the tiles when placing those.
+    fn step_color(&mut self, forward: bool, secondary: bool) {
+        let next = |at: Option<usize>, count: usize| match at {
+            _ if count == 0 => None,
+            None => Some(0),
+            Some(at) => Some((at + if forward { 1 } else { count - 1 }) % count),
+        };
+        let doc = &self.project.doc;
+        if doc.places_tiles() {
+            let count = doc.active_tileset().map_or(0, |i| doc.sprite().tilesets()[i].tiles().len());
+            // The first one is empty.
+            let at = usize::from(self.current_tile().index).checked_sub(1);
+            if let Some(next) = next(at, count.saturating_sub(1)) {
+                self.project.tile = Tile { index: next as u16 + 1, ..self.current_tile() };
+            }
+            return;
+        }
+        let ink = if secondary { self.secondary } else { self.primary };
+        let palette = doc.sprite().palette();
+        let index = ink.index.filter(|index| *index < palette.len());
+        let at = index.or_else(|| palette.iter().position(|color| *color == ink.color));
+        if let Some(next) = next(at, palette.len()) {
+            self.use_palette_color(next, secondary);
+        }
+    }
+
+    fn step_opacity(&mut self, up: bool, cel: bool) {
+        let doc = &self.project.doc;
+        let layer = &doc.sprite().layers()[doc.active_layer()];
+        let opacity = if cel { layer.cel_opacity(doc.active_frame()) } else { layer.opacity };
+        let percent = (i32::from(opacity) * 100 + 127) / 255;
+        let next = (percent + if up { FADE } else { -FADE }).clamp(0, 100);
+        let next = ((next * 255 + 50) / 100) as u8;
+        if cel {
+            let cels = self.selected_cels();
+            if self.project.doc.can_arrange_cels(&cels) {
+                self.project.doc.set_cel_opacity(&cels, next);
+            }
+        } else {
+            let layers = self.selected_layers();
+            self.project.doc.set_layers_opacity(&layers, next);
+        }
+    }
+
+    pub(super) fn wheel_rows(&mut self, ui: &mut Ui) {
+        for (index, keys) in KEYS.iter().enumerate() {
+            let mut menu = Menu::default();
+            for (place, action) in WheelAction::ALL.iter().enumerate() {
+                menu.choice(action.name(), *action == self.wheel.0[index], place);
+            }
+            if let Some(place) = self.choice_row(ui, keys, menu) {
+                self.wheel.0[index] = WheelAction::ALL[place];
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::Context;
+
+    fn turn(app: &mut App, action: WheelAction, steps: i32) {
+        app.wheel.0[0] = action;
+        for _ in 0..steps.abs() {
+            let delta = vec2(0.0, steps.signum() as f32);
+            app.turn_wheel(MouseWheelUnit::Line, delta, Modifiers::NONE, Pos2::ZERO);
+        }
+    }
+
+    #[test]
+    fn every_action_can_be_chosen_once() {
+        let names: std::collections::BTreeSet<_> = WheelAction::ALL.iter().map(|action| action.name()).collect();
+        assert_eq!(names.len(), WheelAction::ALL.len());
+        let keys = [Modifiers::NONE, Modifiers::SHIFT, Modifiers::COMMAND, Modifiers::ALT];
+        assert_eq!(keys.map(combination), [0, 1, 2, 4]);
+        assert_eq!(combination(Modifiers::CTRL), 2);
+    }
+
+    #[test]
+    fn colors_go_around_the_palette() {
+        let mut app = App::new(&Context::default());
+        let count = app.project.doc.sprite().palette().len();
+        app.use_palette_color(count - 1, false);
+        turn(&mut app, WheelAction::LeftColor, -1);
+        assert_eq!(app.primary.index, Some(0));
+        turn(&mut app, WheelAction::LeftColor, 2);
+        assert_eq!(app.primary.index, Some(count - 2));
+        // One that is not in there goes to the first.
+        app.use_color([1, 2, 3, 255], true);
+        turn(&mut app, WheelAction::RightColor, -1);
+        assert_eq!(app.secondary.index, Some(0));
+        assert_eq!(app.primary.index, Some(count - 2));
+    }
+
+    #[test]
+    fn tiles_instead_of_colors() {
+        let mut app = App::new(&Context::default());
+        app.project.doc.add_tilemap(None, 8, 8);
+        for x in 0..2 {
+            app.project.doc.stamp(x * 8 + x, 0, 1, [255, 0, 0, 255]);
+            app.project.doc.commit();
+        }
+        app.project.doc.set_tile_mode(true);
+        let color = app.primary.index;
+        app.project.tile.index = 2;
+        turn(&mut app, WheelAction::LeftColor, -1);
+        // Without the empty one.
+        assert_eq!((app.project.tile.index, app.primary.index), (1, color));
+        turn(&mut app, WheelAction::LeftColor, 1);
+        assert_eq!(app.project.tile.index, 2);
+    }
+
+    #[test]
+    fn opacity_stays_between_its_ends() {
+        let mut app = App::new(&Context::default());
+        let opacity = |app: &App| app.project.doc.sprite().layers()[0].opacity;
+        turn(&mut app, WheelAction::LayerOpacity, 3);
+        assert!(!app.project.doc.is_modified());
+        turn(&mut app, WheelAction::LayerOpacity, -10);
+        assert_eq!(opacity(&app), 128);
+        turn(&mut app, WheelAction::LayerOpacity, -20);
+        assert_eq!(opacity(&app), 0);
+        turn(&mut app, WheelAction::CelOpacity, -20);
+        assert_eq!(app.project.doc.sprite().layers()[0].cel_opacity(0), 0);
+        turn(&mut app, WheelAction::LayerOpacity, 20);
+        assert_eq!(opacity(&app), 255);
+    }
+
+    #[test]
+    fn two_fingers_take_steps_with_keys() {
+        let mut app = App::new(&Context::default());
+        let size = app.brush_size;
+        let move_by = |app: &mut App, y: f32| {
+            app.turn_wheel(MouseWheelUnit::Point, vec2(0.0, y), Modifiers::COMMAND, Pos2::ZERO);
+            app.brush_size - size
+        };
+        assert_eq!(move_by(&mut app, 20.0), 0);
+        assert_eq!(move_by(&mut app, 10.0), 1);
+        assert_eq!(move_by(&mut app, 50.0), 3);
+        // Going back starts over.
+        assert_eq!(move_by(&mut app, -23.0), 3);
+        assert_eq!(move_by(&mut app, -2.0), 2);
+        // Without keys they pan, whatever the wheel does.
+        app.wheel.0[0] = WheelAction::BrushSize;
+        app.turn_wheel(MouseWheelUnit::Point, vec2(0.0, 90.0), Modifiers::NONE, Pos2::ZERO);
+        assert_eq!(app.brush_size - size, 2);
+    }
+}
