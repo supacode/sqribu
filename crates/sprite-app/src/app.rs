@@ -2,6 +2,7 @@ mod brushes;
 mod cels;
 mod color_range;
 mod commands;
+mod converting;
 mod copies;
 mod corners;
 mod dimming;
@@ -70,6 +71,7 @@ use crate::{
 };
 use brushes::Brushes;
 use commands::Command;
+use converting::{ConversionDialog, ConversionSettings};
 use export::{GifPreview, SheetPreview};
 use files::{Files, FolderColors, MoveFiles, RenameSeveral};
 use freehand::Freehand;
@@ -139,6 +141,7 @@ const RECENT_KEY: &str = "recent";
 const FOLDER_COLORS_KEY: &str = "folder colors";
 const MOVING_KEY: &str = "move files without asking";
 const TEXT_KEY: &str = "text";
+const CONVERSION_KEY: &str = "conversion";
 /// The open folder and its tabs.
 const FOLDER_KEY: &str = "folder";
 
@@ -328,6 +331,7 @@ enum Dialog {
     PaletteFromSprite(usize),
     ReshapeSelection(Reshape),
     ColorRange(Box<ColorRange>),
+    Conversion(ConversionDialog),
     /// Settings for a tilemap layer, a new one or the active layer turned into
     /// one. The size is for a new tileset.
     Tilemap {
@@ -497,6 +501,7 @@ pub struct App {
     combine: Combine,
     edge: EdgeSettings,
     color_range: RangeSettings,
+    conversion: ConversionSettings,
     /// How different colors the magic wand takes for the same.
     tolerance: u8,
     turning: Turning,
@@ -593,6 +598,7 @@ impl App {
             combine: Combine::Replace,
             edge: EdgeSettings::default(),
             color_range: RangeSettings::default(),
+            conversion: ConversionSettings::default(),
             tolerance: 0,
             turning: Turning::default(),
             connected: true,
@@ -647,6 +653,9 @@ impl App {
         }
         if let Some(settings) = eframe::get_value(storage, TEXT_KEY) {
             self.text.settings = settings;
+        }
+        if let Some(settings) = eframe::get_value(storage, CONVERSION_KEY) {
+            self.conversion = settings;
         }
         if let Some(presets) = eframe::get_value(storage, PRESETS_KEY) {
             self.presets = presets;
@@ -2104,7 +2113,7 @@ impl App {
                 let on = self.project.doc.sprite().has_layer_ids();
                 self.project.doc.set_layer_ids(!on);
             }
-            Command::ConvertToIndexed => self.project.doc.convert_to_indexed(),
+            Command::ConvertToIndexed => self.start_conversion(),
             Command::ConvertToRgb => self.project.doc.convert_to_rgb(),
             Command::NewFrame => self.add_frame(true),
             Command::NewEmptyFrame => self.add_frame(false),
@@ -2370,7 +2379,7 @@ impl App {
             return;
         };
         let mut modal = egui::Modal::new(egui::Id::unique("dialog")).frame(theme::floating(16, 20));
-        if matches!(dialog, Dialog::Effect(_) | Dialog::ColorRange(_)) {
+        if matches!(dialog, Dialog::Effect(_) | Dialog::ColorRange(_) | Dialog::Conversion(_)) {
             // At the side, where the canvas can be seen.
             modal.area = modal.area.anchor(egui::Align2::RIGHT_CENTER, vec2(-GAP, 0.0));
             modal = modal.backdrop_color(egui::Color32::TRANSPARENT);
@@ -2396,6 +2405,7 @@ impl App {
                     Dialog::PaletteFromSprite(limit) => self.palette_from_sprite_dialog(ui, limit),
                     Dialog::ReshapeSelection(reshape) => self.reshape_dialog(ui, *reshape),
                     Dialog::ColorRange(range) => self.color_range_dialog(ui, range),
+                    Dialog::Conversion(about) => self.conversion_dialog(ui, about),
                     Dialog::Tilemap {
                         convert,
                         tileset,
@@ -2424,6 +2434,9 @@ impl App {
         if let Dialog::ColorRange(range) = &mut dialog {
             close &= !modal.backdrop_response.clicked();
             self.pick_for_range(range, &modal.backdrop_response);
+        }
+        if let Dialog::Conversion(_) = &dialog {
+            close &= !modal.backdrop_response.clicked();
         }
         // A button may have opened a follow-up dialog; that one wins.
         if !modal.inner && !close && self.dialog.is_none() {
@@ -2546,6 +2559,7 @@ impl eframe::App for App {
         eframe::set_value(storage, GRID_KEY, &self.grid_view);
         eframe::set_value(storage, PICKER_KEY, &self.picker.view);
         eframe::set_value(storage, TEXT_KEY, &self.text.settings);
+        eframe::set_value(storage, CONVERSION_KEY, &self.conversion);
         eframe::set_value(storage, PRESETS_KEY, &self.presets);
         eframe::set_value(storage, SHADES_KEY, &self.ink.saved);
         eframe::set_value(storage, BRUSHES_KEY, &self.brushes.saved);

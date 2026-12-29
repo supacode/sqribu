@@ -341,10 +341,16 @@ impl Document {
     /// Shows what [`Self::adjust`] would do to the active frame, until
     /// [`Self::end_preview`]. That has to come before any other change.
     pub fn preview(&mut self, by: &Adjustment) {
+        self.show_instead(|doc| doc.adjusted(by, Some(doc.active_frame())));
+    }
+
+    /// Shows another sprite until [`Self::end_preview`]. It has to be as large, with
+    /// the same layers and frames.
+    pub(crate) fn show_instead(&mut self, make: impl FnOnce(&Self) -> Sprite) {
         if self.previewed.is_none() {
             self.commit();
         }
-        let sprite = self.adjusted(by, Some(self.active_frame()));
+        let sprite = make(self);
         let before = std::mem::replace(&mut self.state.sprite, sprite);
         self.previewed.get_or_insert_with(|| Box::new(before));
         self.everything_changed();

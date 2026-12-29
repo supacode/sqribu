@@ -319,8 +319,10 @@ Reloading is an undo step, so nothing that was drawn is lost.
   9-slice center and a pivot, and can change during the animation.
 - **Indexed color** (Sprite menu) makes pixels refer to palette entries, so with
   the palette's pencil button on, changing a color changes the artwork. Converting
-  adds missing colors to the palette, up to 256 in total. Beyond that, pixels
-  take the closest color.
+  adds missing colors to the palette, up to 256 in total. Beyond that, or if you turn
+  that off, pixels take the closest color. Dithering makes up for missing colors: with a
+  pattern of 2 × 2, 4 × 4 or 8 × 8 pixels, or by diffusion, as strong as you like. The
+  canvas shows the result while you choose.
 
 ## Build and run
 

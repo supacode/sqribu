@@ -886,7 +886,7 @@ fn images_of_other_formats() {
     }
 
     // Indexed ones keep their palette, with what is transparent.
-    menu(&mut harness, "Sprite", "Convert to Indexed Color");
+    convert_to_indexed(&mut harness);
     let indexed = app(&harness).document().sprite().clone();
     for extension in ["png", "tga"] {
         let file = folder.join(format!("indexed.{extension}"));
@@ -1744,12 +1744,18 @@ fn reversing_the_selected_frames() {
     assert_eq!(drawn(&harness), before);
 }
 
+/// Converts with the settings that the dialog has.
+fn convert_to_indexed(harness: &mut Harness<'_, Option<App>>) {
+    menu(harness, "Sprite", "Convert to Indexed Color…");
+    click(harness, "Convert");
+}
+
 #[test]
 fn indexed_color_and_palette_editing() {
     let mut harness = harness();
     let color = app(&harness).primary();
     stroke(&mut harness, (3, 3), (3, 3));
-    menu(&mut harness, "Sprite", "Convert to Indexed Color");
+    convert_to_indexed(&mut harness);
     let shown = |harness: &Harness<'_, Option<App>>| {
         app(harness).document().sprite().color_at(0, 3, 3).unwrap()
     };
@@ -1773,6 +1779,55 @@ fn indexed_color_and_palette_editing() {
     menu(&mut harness, "Sprite", "Convert to RGB Color");
     assert!(!app(&harness).document().sprite().is_indexed());
     assert_eq!(shown(&harness), color);
+}
+
+#[test]
+fn converting_shows_the_result_and_mixes_colors() {
+    let mut harness = harness();
+    let shown = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().flatten(0);
+    let add = "Add missing colors to the palette";
+    harness.get_by_label_contains("Fill").click();
+    harness.run();
+    stroke(&mut harness, (0, 0), (0, 0));
+    let before = shown(&harness);
+    menu(&mut harness, "Palette", "Palette Presets");
+    click(&mut harness, "PICO-8 palette");
+    click(&mut harness, "Use Palette");
+
+    menu(&mut harness, "Sprite", "Convert to Indexed Color…");
+    assert_eq!(shown(&harness), before);
+    click(&mut harness, add);
+    let plain = shown(&harness);
+    assert_ne!(plain, before);
+    click(&mut harness, "Pattern");
+    click(&mut harness, "2 × 2");
+    let mixed = shown(&harness);
+    assert!(mixed.get(0, 0) != mixed.get(1, 0) || mixed.get(0, 0) != mixed.get(0, 1));
+    assert!(!app(&harness).document().sprite().is_indexed());
+    click(&mut harness, "Show on canvas");
+    assert_eq!(shown(&harness), before);
+    click(&mut harness, "Cancel");
+    assert_eq!(shown(&harness), before);
+
+    // The settings are still there.
+    menu(&mut harness, "Sprite", "Convert to Indexed Color…");
+    click(&mut harness, "Convert");
+    assert_eq!(shown(&harness), mixed);
+    assert_eq!(palette(&harness).len(), 17);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(shown(&harness), before);
+    assert!(!app(&harness).document().sprite().is_indexed());
+
+    // Also in the next run.
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut second = self::harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    menu(&mut second, "Sprite", "Convert to Indexed Color…");
+    second.get_by_label("2 × 2");
+    click(&mut second, "Convert");
+    let transparent = 1;
+    assert_eq!(palette(&second).len(), sprite_core::palette::DEFAULT.len() + transparent);
 }
 
 /// Presses the right button, moves it, and lets go.
@@ -4135,7 +4190,7 @@ fn palette_presets_and_sorting() {
     assert_eq!(palette(&harness), [color]);
 
     // Indexed artwork can change along with the palette.
-    menu(&mut harness, "Sprite", "Convert to Indexed Color");
+    convert_to_indexed(&mut harness);
     menu(&mut harness, "Palette", "Palette Presets");
     click(&mut harness, "DB16 palette");
     click(&mut harness, "Colors at the same positions");
@@ -4206,7 +4261,7 @@ fn palettes_in_files() {
     assert_eq!(palette(&harness), [app(&harness).primary()]);
 
     // Indexed sprites have a question first.
-    menu(&mut harness, "Sprite", "Convert to Indexed Color");
+    convert_to_indexed(&mut harness);
     app_mut(&mut harness, &|app| app.load_palette(&folder.join("colors.hex")));
     assert_eq!(palette(&harness).len(), 2);
     click(&mut harness, "Use Palette");
@@ -5212,7 +5267,7 @@ fn screenshots() {
     right_click_on(&mut harness, "Layer 1");
     save(&mut harness, "layers-menu.png");
     press(&mut harness, Modifiers::NONE, Key::Escape);
-    menu(&mut harness, "Sprite", "Convert to Indexed Color");
+    convert_to_indexed(&mut harness);
     click(&mut harness, "Pixels");
     save(&mut harness, "indexed.png");
     press(&mut harness, Modifiers::NONE, Key::S);

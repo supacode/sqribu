@@ -72,7 +72,7 @@ impl GradientKind {
 
 /// The value of Bryce Bayer's pattern at a position, from 0 up to the number of
 /// its cells.
-fn bayer(size: u32, x: u32, y: u32) -> u32 {
+pub(crate) fn bayer(size: u32, x: u32, y: u32) -> u32 {
     let (x, y) = (x % size, y % size);
     if size == 1 {
         return 0;
