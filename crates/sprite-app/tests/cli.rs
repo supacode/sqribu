@@ -48,6 +48,17 @@ fn saving_from_the_folder_it_is_started_in() {
 }
 
 #[test]
+fn data_of_a_sheet_is_printed() {
+    let folder = Folder::new("sheet");
+    let doc = sprite_core::Document::new(4, 6);
+    std::fs::write(folder.0.join("a.aseprite"), sprite_core::encode_aseprite(doc.sprite())).unwrap();
+    let done = sprite(&folder.0, &["-b", "a.aseprite", "a.aseprite", "--sheet", "out/sheet.png"]);
+    assert!(done.status.success() && done.stderr.is_empty(), "{done:?}");
+    assert!(text(&done.stdout).contains("\"a.aseprite (2)\""));
+    assert!(folder.0.join("out/sheet.png").exists());
+}
+
+#[test]
 fn help_version_and_mistakes() {
     let here = PathBuf::from(".");
     let help = sprite(&here, &["--help"]);

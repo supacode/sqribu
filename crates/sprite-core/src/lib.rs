@@ -130,7 +130,8 @@ pub use shape::Shape;
 pub use shift::Shift;
 pub use slice_moving::SliceGrab;
 pub use sheet::{
-    Sheet, SheetData, SheetError, SheetFrame, SheetLayout, SheetNames, SheetOptions, SheetTrim, fill_in,
+    Sheet, SheetData, SheetError, SheetFrame, SheetLayout, SheetLists, SheetNames, SheetOptions,
+    SheetPart, SheetTrim, fill_in,
 };
 pub use shrinking::Shrinking;
 pub use slice::{Bounds, Slice, SliceKey};

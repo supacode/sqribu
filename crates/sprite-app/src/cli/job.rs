@@ -9,7 +9,7 @@ use std::{
 
 use sprite_core::{Document, ImageSeries, Sprite};
 
-use super::{Failure, options::{Argument, Flag}};
+use super::{Failure, options::{Argument, Flag}, sheets::SheetSettings};
 use crate::app::{images, numbered};
 
 pub(super) type Done<T = ()> = Result<T, Failure>;
@@ -34,14 +34,24 @@ pub(super) struct Settings {
     pub(super) ignore_empty: bool,
     pub(super) one_frame: bool,
     pub(super) overwrite: bool,
+    pub(super) trim: bool,
+    pub(super) trim_sprite: bool,
+    pub(super) trim_by_grid: bool,
+    pub(super) split_layers: bool,
+    pub(super) split_tags: bool,
+    pub(super) export_tileset: bool,
 }
 
 pub(super) struct Job<'a> {
-    pub(super) err: &'a mut dyn Write,
+    out: &'a mut dyn Write,
+    err: &'a mut dyn Write,
     pub(super) opened: Vec<Opened>,
     /// The real places of all that was read.
     pub(super) sources: HashSet<PathBuf>,
     pub(super) settings: Settings,
+    /// Whether there will be a sheet or data about one.
+    pub(super) exporting: bool,
+    pub(super) sheet: SheetSettings,
     /// Options that were not needed for anything yet.
     waiting: Vec<&'static str>,
     verbose: bool,
@@ -53,13 +63,16 @@ pub(super) fn real(path: &Path) -> Option<PathBuf> {
 }
 
 impl<'a> Job<'a> {
-    pub(super) fn new(arguments: &[Argument], err: &'a mut dyn Write) -> Self {
+    pub(super) fn new(arguments: &[Argument], out: &'a mut dyn Write, err: &'a mut dyn Write) -> Self {
         let has = |flag: Flag| arguments.iter().any(|argument| argument.flag() == Some(flag));
         Self {
+            out,
             err,
             opened: Vec::new(),
             sources: HashSet::new(),
             settings: Settings::default(),
+            exporting: has(Flag::Sheet) || has(Flag::Data),
+            sheet: SheetSettings::new(),
             waiting: Vec::new(),
             verbose: has(Flag::Verbose),
         }
@@ -72,6 +85,7 @@ impl<'a> Job<'a> {
                 Argument::Option(flag, value) => self.follow(flag, &value)?,
             }
         }
+        self.finish_sheet()?;
         for name in std::mem::take(&mut self.waiting) {
             self.note(&format!("--{name} changed nothing, as it has to come before what it is for."));
         }
@@ -85,17 +99,36 @@ impl<'a> Job<'a> {
             Flag::SaveAs => return self.save_as(value),
             Flag::Scale => return self.scale(value),
             Flag::FilenameFormat => settings.pattern = Some(value.to_owned()),
+            Flag::SplitLayers => settings.split_layers = true,
+            Flag::SplitTags => settings.split_tags = true,
+            Flag::ExportTileset => settings.export_tileset = true,
+            Flag::Trim => settings.trim = true,
+            Flag::TrimSprite => settings.trim_sprite = true,
+            Flag::TrimByGrid => (settings.trim, settings.trim_by_grid) = (true, true),
             Flag::IgnoreEmpty => settings.ignore_empty = true,
             Flag::OneFrame => settings.one_frame = true,
             Flag::Overwrite => settings.overwrite = true,
+            _ if !self.exporting => {
+                self.note(&format!("--{} changed nothing without --sheet or --data.", flag.name()));
+                return Ok(());
+            }
+            _ => return self.sheet.follow(flag, value),
         }
-        self.waiting.push(flag.name());
+        // Sheets look at the others when everything is done.
+        let is_before_files = matches!(flag, Flag::SplitLayers | Flag::SplitTags | Flag::ExportTileset | Flag::OneFrame);
+        if is_before_files || !self.exporting {
+            self.waiting.push(flag.name());
+        }
         Ok(())
     }
 
     /// Something that is worth knowing, but no failure.
     pub(super) fn note(&mut self, text: &str) {
         let _ = writeln!(self.err, "{}: {text}", sprite_core::brand::APP_SLUG);
+    }
+
+    pub(super) fn print(&mut self, text: &str) {
+        let _ = write!(self.out, "{text}");
     }
 
     pub(super) fn say(&mut self, text: &str) {
@@ -144,6 +177,9 @@ impl<'a> Job<'a> {
         let (width, height, frames) = (sprite.width(), sprite.height(), sprite.frames().len());
         self.say(&format!("Opened {}: {width} × {height}, frames: {frames}", path.display()));
         self.opened.push(Opened { path: path.to_owned(), doc: Document::from_sprite(sprite) });
+        if self.exporting {
+            self.add_to_sheet();
+        }
         Ok(())
     }
 
