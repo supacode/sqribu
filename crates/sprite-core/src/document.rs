@@ -194,6 +194,8 @@ pub struct Document {
     pub(crate) changes: Changes,
     /// For turning something repeatedly, until the next commit.
     pub(crate) enlarged: Option<Enlarged>,
+    /// The sprite as it is, while another one is shown in its place.
+    pub(crate) previewed: Option<Box<Sprite>>,
 }
 
 impl Document {
@@ -234,6 +236,7 @@ impl Document {
             saved_at: Some(0),
             changes,
             enlarged: None,
+            previewed: None,
         }
     }
 
@@ -1480,7 +1483,7 @@ impl Document {
         edit
     }
 
-    fn everything_changed(&mut self) {
+    pub(crate) fn everything_changed(&mut self) {
         self.changes = Changes {
             region: Some(self.state.sprite.full_region()),
             all_frames: true,
@@ -2403,7 +2406,9 @@ mod tests {
             let depth = doc.undo.len();
             let layer = random(doc.sprite().layers.len());
             let frame = random(doc.sprite().frames.len());
-            match random(57) {
+            match random(58) {
+                // More of them would only take longer.
+                6 | 7 | 48..=52 if doc.sprite().frames.len() > 16 => doc.remove_frame(),
                 0 => doc.add_layer(),
                 48..=52 => {
                     let mut cel = || {
@@ -2427,6 +2432,17 @@ mod tests {
                         4 => _ = doc.duplicate_cels(&range, random(2) == 0),
                         _ => doc.link_cels(&range),
                     }
+                }
+                57 => {
+                    let (model, adds) = (crate::HueModel::Hsv, random(2) == 0);
+                    let hue = random(360) as i32 - 180;
+                    let effect = crate::Effect::HueSaturation { model, adds, hue, saturation: 30, lightness: -9, alpha: -20 };
+                    let cels = (random(2) == 0).then(|| CelRange::between((layer, frame), (layer, 0)));
+                    let channels = [true, true, true, random(4) == 0];
+                    let palette = random(2) == 0;
+                    let adjustment = crate::Adjustment { effect, channels, cels, palette };
+                    doc.preview(&adjustment);
+                    doc.adjust(&adjustment);
                 }
                 54 => {
                     if let Some(shift) = doc.grab(&CelRange::between((layer, frame), (layer, frame))) {

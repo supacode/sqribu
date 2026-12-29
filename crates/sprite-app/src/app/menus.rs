@@ -10,6 +10,7 @@ use sprite_core::{Color, Tile, Reshape, Transform};
 use super::{
     App, Command, Section, Tool,
     commands::TRANSFORMS,
+    effects::EffectKind,
     menu::Menu,
     projects::TabAction,
     symmetry::Axis,
@@ -59,6 +60,11 @@ impl App {
             ("Palette", menu(&|menu| self.palette_menu(menu))),
             ("Layer", menu(&|menu| self.layer_menu(menu))),
             ("Frame", menu(&|menu| self.frame_menu(menu))),
+            ("Effects", menu(&|menu| {
+                for kind in EffectKind::ALL {
+                    self.item(menu, Command::Effect(kind));
+                }
+            })),
             ("View", menu(&|menu| self.view_menu(menu))),
             ("Help", menu(&|menu| self.item(menu, Command::Shortcuts))),
         ]

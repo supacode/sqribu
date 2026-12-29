@@ -9,6 +9,7 @@ use sprite_core::{Color, PaletteOrder, Tile, Reshape, Transform};
 
 use super::{
     App, Section, Tool,
+    effects::EffectKind,
     menu::{Entry, Menu},
     symmetry::Axis,
     theme,
@@ -85,6 +86,8 @@ pub(super) enum Command {
     PaletteFromSprite,
     SortPalette(PaletteOrder),
     ReversePalette,
+
+    Effect(EffectKind),
 
     ResizeSprite,
     ResizeCanvas,
@@ -290,6 +293,15 @@ const BINDINGS: &[(&str, &[Binding])] = &[
         &[
             (Command::ResizeSprite, &[command_alt(Key::I)]),
             (Command::ResizeCanvas, &[key(Key::C)]),
+        ],
+    ),
+    (
+        "Effects",
+        &[
+            (Command::Effect(EffectKind::ReplaceColor), &[command(Key::R)]),
+            (Command::Effect(EffectKind::Invert), &[command(Key::I)]),
+            (Command::Effect(EffectKind::HueSaturation), &[command(Key::U)]),
+            (Command::Effect(EffectKind::Curve), &[key(Key::F10)]),
         ],
     ),
     (
@@ -501,6 +513,7 @@ impl Command {
                 PaletteOrder::Alpha => "Sort by Alpha",
             },
             Self::ReversePalette => "Reverse Colors",
+            Self::Effect(kind) => kind.label(),
             Self::ResizeSprite => "Resize Sprite…",
             Self::ResizeCanvas => "Resize Canvas…",
             Self::CropToSelection => "Crop to Selection",
@@ -637,6 +650,7 @@ impl Command {
             Self::PaletteFromSprite => icon::IMAGE_SQUARE,
             Self::SortPalette(_) => icon::SORT_ASCENDING,
             Self::ReversePalette => icon::ARROWS_DOWN_UP,
+            Self::Effect(kind) => kind.icon(),
             Self::ResizeSprite => icon::RESIZE,
             Self::ResizeCanvas => icon::FRAME_CORNERS,
             Self::CropToSelection => icon::CROP,
@@ -881,6 +895,7 @@ impl App {
             Command::TurnBrush { .. } => self.uses_brush() && self.can_turn_brush(),
             Command::UseBrush(place) => self.has_saved_brush(place),
             Command::TransformBrush(_) => self.custom_brush().is_some(),
+            Command::Effect(_) => doc.can_adjust(None),
             Command::CropToSelection => doc.can_crop(),
             // Both need any artwork at all.
             Command::Trim | Command::PaletteFromSprite => doc.can_trim(),

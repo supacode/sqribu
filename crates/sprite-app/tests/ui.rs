@@ -2678,6 +2678,92 @@ fn resizing_the_canvas() {
 }
 
 #[test]
+fn effects_show_on_the_canvas_first() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 6), (20, 6));
+    let color = |harness: &Harness<'_, Option<App>>, x: i32| {
+        app(harness).document().sprite().color_at(0, x, 6).unwrap()
+    };
+    let before = color(&harness, 5);
+    let inverted = [255 - before[0], 255 - before[1], 255 - before[2], 255];
+
+    menu(&mut harness, "Effects", "Invert Colors");
+    assert_eq!(color(&harness, 5), inverted);
+    click(&mut harness, "Show on canvas");
+    assert_eq!(color(&harness, 5), before);
+    click(&mut harness, "Show on canvas");
+    // Clicking next to it does not close it, unlike other dialogs.
+    let pos = at(&harness, 5, 20);
+    button(&mut harness, pos, true);
+    button(&mut harness, pos, false);
+    assert_eq!(color(&harness, 5), inverted);
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    assert_eq!(color(&harness, 5), before);
+    press(&mut harness, Modifiers::COMMAND, Key::I);
+    click(&mut harness, "Red");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(color(&harness, 5), [before[0], inverted[1], inverted[2], 255]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(color(&harness, 5), before);
+
+    press(&mut harness, Modifiers::COMMAND, Key::U);
+    type_into(&mut harness, Role::SpinButton, "Saturation", "-100");
+    press(&mut harness, Modifiers::NONE, Key::Tab);
+    let gray = color(&harness, 5);
+    assert!(gray[0] == gray[1] && gray[1] == gray[2]);
+    click(&mut harness, "Cancel");
+    assert_eq!(color(&harness, 5), before);
+}
+
+#[test]
+fn replacing_a_color_picked_from_the_canvas() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 6), (20, 6));
+    let color = |harness: &Harness<'_, Option<App>>, x: i32, y: i32| {
+        app(harness).document().sprite().color_at(0, x, y).unwrap()
+    };
+    let before = color(&harness, 5, 6);
+    press(&mut harness, Modifiers::COMMAND, Key::R);
+    let click_canvas = |harness: &mut Harness<'_, Option<App>>, x: i32, y: i32| {
+        let pos = at(harness, x, y);
+        button(harness, pos, true);
+        button(harness, pos, false);
+        harness.run();
+    };
+    // What is empty can be filled, too.
+    click_canvas(&mut harness, 2, 2);
+    click(&mut harness, "To");
+    click_canvas(&mut harness, 5, 6);
+    assert_eq!(color(&harness, 2, 2), before);
+    click(&mut harness, "Apply");
+    assert_eq!(color(&harness, 30, 30), before);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(color(&harness, 30, 30)[3], 0);
+}
+
+#[test]
+fn dragging_the_color_curve() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 6), (20, 6));
+    let color = |harness: &Harness<'_, Option<App>>| {
+        app(harness).document().sprite().color_at(0, 5, 6).unwrap()
+    };
+    let before = color(&harness);
+    menu(&mut harness, "Effects", "Color Curve");
+    let curve = harness.get_by_role_and_label(Role::Canvas, "Curve").rect();
+    let center = curve.center();
+    drag_to(&mut harness, center, center - Vec2::new(0.0, 60.0));
+    let lighter = color(&harness);
+    assert!(lighter[0] > before[0] && lighter[1] > before[1], "{before:?} {lighter:?}");
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert_eq!(color(&harness), before);
+    click(&mut harness, "Apply");
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    // Nothing had changed, so that took back the stroke.
+    assert!(app(&harness).document().active_cel().is_blank());
+}
+
+#[test]
 fn artwork_outside_the_canvas() {
     let mut harness = harness();
     stroke(&mut harness, (4, 6), (20, 6));
@@ -3290,6 +3376,17 @@ fn screenshots() {
     click(&mut harness, "Pivot");
     save(&mut harness, "slices.png");
 
+    for (effect, name) in [
+        ("Replace Color", "replace"),
+        ("Invert Colors", "invert"),
+        ("Brightness and Contrast", "brightness"),
+        ("Hue and Saturation", "hue"),
+        ("Color Curve", "curve"),
+    ] {
+        menu(&mut harness, "Effects", effect);
+        save(&mut harness, &format!("effect-{name}.png"));
+        press(&mut harness, Modifiers::NONE, Key::Escape);
+    }
     menu(&mut harness, "Palette", "Palette Presets");
     save(&mut harness, "palette-presets.png");
     click(&mut harness, "Cancel");
@@ -3418,6 +3515,9 @@ fn screenshots() {
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Num0);
     harness.run();
     save(&mut harness, "small.png");
+    press(&mut harness, Modifiers::COMMAND, Key::R);
+    save(&mut harness, "effect-small.png");
+    click(&mut harness, "Cancel");
     press(&mut harness, Modifiers::COMMAND, Key::E);
     save(&mut harness, "export-small.png");
 }
