@@ -550,7 +550,9 @@ impl App {
         let doc = &self.project.doc;
         self.new_frame_items(menu);
         menu.separator();
-        self.play_item(menu);
+        let mut playback = Menu::default();
+        self.playback_menu(&mut playback);
+        menu.submenu(icon::PLAY, "Playback", playback);
         let duration = doc.sprite().frames()[doc.active_frame()].duration_ms;
         let label = format!("Use {duration} ms for All Frames");
         self.item_as(menu, &label, Command::UseDurationForAll);
@@ -588,7 +590,7 @@ impl App {
         self.item(menu, Command::NewTag);
     }
 
-    fn play_item(&self, menu: &mut Menu) {
+    pub(super) fn play_item(&self, menu: &mut Menu) {
         let (icon, label) = if self.is_playing() {
             (icon::PAUSE, "Pause")
         } else {

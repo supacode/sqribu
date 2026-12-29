@@ -64,24 +64,6 @@ impl Tag {
         (self.from..=self.to).contains(&frame)
     }
 
-    /// The frame after `frame`, looping for ever. `forward` is the way it is
-    /// going, which changes at the ends of a ping-pong.
-    pub fn next_frame(&self, frame: usize, forward: &mut bool) -> usize {
-        let frame = frame.clamp(self.from, self.to);
-        if self.from == self.to {
-            return frame;
-        }
-        let at_end = frame == if *forward { self.to } else { self.from };
-        match self.direction {
-            Direction::Forward | Direction::Reverse if at_end => {
-                return if *forward { self.from } else { self.to };
-            }
-            Direction::PingPong | Direction::PingPongReverse if at_end => *forward = !*forward,
-            _ => {}
-        }
-        if *forward { frame + 1 } else { frame - 1 }
-    }
-
     pub(crate) fn frame_added(&mut self, after: usize) {
         self.from += usize::from(self.from > after);
         self.to += usize::from(self.to >= after);
@@ -112,25 +94,6 @@ mod tests {
             color: [0; 4],
             text: String::new(),
             properties: Properties::new(),
-        }
-    }
-
-    #[test]
-    fn directions() {
-        for (direction, start, expected) in [
-            (Direction::Forward, 2, [3, 4, 2, 3, 4]),
-            (Direction::Reverse, 4, [3, 2, 4, 3, 2]),
-            (Direction::PingPong, 2, [3, 4, 3, 2, 3]),
-            (Direction::PingPongReverse, 4, [3, 2, 3, 4, 3]),
-        ] {
-            let tag = tag(direction);
-            let mut forward = direction.starts_forward();
-            let mut frame = start;
-            let seen = expected.map(|_| {
-                frame = tag.next_frame(frame, &mut forward);
-                frame
-            });
-            assert_eq!(seen, expected, "{direction:?}");
         }
     }
 

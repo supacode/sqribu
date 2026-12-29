@@ -11,6 +11,7 @@ use super::{
     App, Section, Tool,
     effects::EffectKind,
     menu::{Entry, Menu},
+    playback::speed_label,
     symmetry::Axis,
     theme,
 };
@@ -162,6 +163,12 @@ pub(super) enum Command {
     LastFrame,
     GoToFrame(usize),
     Play,
+    PlayOnce,
+    /// In percent.
+    PlaybackSpeed(u16),
+    TogglePlayAllFrames,
+    TogglePlayInnerTags,
+    ToggleReturnOnStop,
     NewTag,
     EditTag(usize),
     DeleteTag(usize),
@@ -375,6 +382,7 @@ const BINDINGS: &[(&str, &[Binding])] = &[
         "Animation",
         &[
             (Command::Play, &[key(Key::Enter)]),
+            (Command::PlayOnce, &[shift(Key::Enter)]),
             (Command::PreviousFrame, &[key(Key::ArrowLeft)]),
             (Command::NextFrame, &[key(Key::ArrowRight)]),
             (Command::FirstFrame, &[key(Key::Home)]),
@@ -644,6 +652,11 @@ impl Command {
             Self::LastFrame => "Last Frame",
             Self::GoToFrame(_) => "Go to Frame",
             Self::Play => "Play / Pause",
+            Self::PlayOnce => "Play Once",
+            Self::PlaybackSpeed(percent) => speed_label(percent),
+            Self::TogglePlayAllFrames => "Ignore Tags and Loop All Frames",
+            Self::TogglePlayInnerTags => "Follow Tags Inside and Repeats",
+            Self::ToggleReturnOnStop => "Return to Starting Frame on Stop",
             Self::NewTag => "New Tag…",
             Self::EditTag(_) => "Edit Tag…",
             Self::DeleteTag(_) => "Delete Tag",
@@ -795,6 +808,11 @@ impl Command {
             Self::LastFrame => icon::SKIP_FORWARD,
             Self::GoToFrame(_) => icon::FILM_STRIP,
             Self::Play => icon::PLAY,
+            Self::PlayOnce => icon::MONITOR_PLAY,
+            Self::PlaybackSpeed(_) => icon::TIMER,
+            Self::TogglePlayAllFrames => icon::ARROWS_CLOCKWISE,
+            Self::TogglePlayInnerTags => icon::TAG,
+            Self::ToggleReturnOnStop => icon::ARROW_U_UP_LEFT,
             Self::NewTag => icon::TAG,
             Self::ToggleNineSlice => icon::GRID_NINE,
             Self::TogglePivot => icon::CROSSHAIR_SIMPLE,
@@ -1063,7 +1081,9 @@ impl App {
             Command::CelForward | Command::CelBackward => doc.can_arrange_cels(&self.selected_cels()),
             Command::ResetCelOrder => doc.can_reset_cel_order(&self.selected_cels()),
             Command::CelProperties => self.selected_cels().layers().any(|layer| !sprite.layers()[layer].is_group()),
-            Command::Play | Command::DeleteFrame | Command::UseDurationForAll => {
+            // Without them there is nothing inside.
+            Command::TogglePlayInnerTags => !self.playback.all_frames,
+            Command::Play | Command::PlayOnce | Command::DeleteFrame | Command::UseDurationForAll => {
                 sprite.frames().len() > 1
             }
             Command::EditTag(index) | Command::DeleteTag(index) => index < sprite.tags().len(),

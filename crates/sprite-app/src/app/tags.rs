@@ -176,7 +176,7 @@ impl App {
                     });
                 ui.add_sized(vec2(column, 28.0), field)
                     .labelled_by(label)
-                    .on_hover_text("Saved for games that read the file. Here, tags always loop.");
+                    .on_hover_text("How often it plays as part of all frames. Forever plays once there, and loops on its own.");
             });
         });
         ui.add_space(8.0);
