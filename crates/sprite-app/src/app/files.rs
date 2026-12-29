@@ -66,6 +66,8 @@ pub(super) struct Files {
     folder: Option<PathBuf>,
     /// The folders that show what is in them.
     expanded: HashSet<PathBuf>,
+    /// One to open with all that are in it, once the list is not being drawn.
+    expanding: Option<PathBuf>,
     filter: String,
     listing: Option<Result<Listing, String>>,
     reading: Option<Reading>,
@@ -84,6 +86,7 @@ impl Default for Files {
         Self {
             folder: None,
             expanded: HashSet::new(),
+            expanding: None,
             filter: String::new(),
             listing: None,
             reading: None,
@@ -99,6 +102,18 @@ impl Default for Files {
 impl Files {
     pub(super) fn folder(&self) -> Option<&Path> {
         self.folder.as_deref()
+    }
+
+    /// Opens the folder that was asked for along with those inside of it, at any
+    /// depth.
+    fn expand_all(&mut self) {
+        if let Some(Ok(listing)) = &self.listing
+            && let Some(path) = self.expanding.take()
+        {
+            let folders = listing.items.iter().filter(|item| item.kind == Kind::Folder);
+            let inside = folders.filter(|item| item.path.starts_with(&path));
+            self.expanded.extend(inside.map(|item| item.path.clone()));
+        }
     }
 
     /// Whether folders are open that can be closed. A filter looks into all.
@@ -128,6 +143,10 @@ pub(super) enum FileAction {
     Preview(PathBuf),
     UsePalette(PathBuf),
     Toggle(PathBuf),
+    /// Opens a folder and all that are in it.
+    ExpandAll(PathBuf),
+    /// Closes them again.
+    CollapseInside(PathBuf),
     /// Closes all folders in the list.
     CollapseAll,
     /// In a folder.
@@ -351,6 +370,10 @@ impl App {
                     self.fail("show", &path, &e.to_string());
                 }
             }
+            FileAction::ExpandAll(path) => self.files.expanding = Some(path),
+            FileAction::CollapseInside(path) => {
+                self.files.expanded.retain(|folder| !folder.starts_with(&path));
+            }
             FileAction::CollapseAll => self.files.expanded.clear(),
             FileAction::Refresh => self.read_folder(),
             FileAction::Run(command) => self.command = Some(command),
@@ -507,6 +530,7 @@ impl App {
             }
         }
         self.files.listing = listing;
+        self.files.expand_all();
     }
 
     fn no_folder(&mut self, ui: &mut Ui) {
@@ -550,6 +574,8 @@ impl App {
         menu.add(new_folder);
         menu.separator();
         add_place_entries(&mut menu, folder);
+        let filtered = !self.files.filter.trim().is_empty();
+        menu.add(expand_entry(folder, !filtered));
         let can = self.files.can_collapse();
         menu.add(Entry::new(icon::ARROWS_IN_LINE_VERTICAL, "Collapse All Folders", can, FileAction::CollapseAll));
         menu.add(Entry::new(icon::ARROWS_CLOCKWISE, "Refresh", true, FileAction::Refresh));
@@ -687,6 +713,14 @@ impl App {
                 let (new_sprite, new_folder) = new_entries(&item.path);
                 menu.add(new_sprite);
                 menu.add(new_folder);
+                menu.separator();
+                let filtered = !self.files.filter.trim().is_empty();
+                menu.add(expand_entry(&item.path, !filtered));
+                // Also if only folders inside of it are still open.
+                if self.files.expanded.iter().any(|folder| folder.starts_with(&item.path)) {
+                    let collapse = FileAction::CollapseInside(item.path.clone());
+                    menu.add(Entry::new(icon::ARROWS_IN_LINE_VERTICAL, "Collapse All", !filtered, collapse));
+                }
             }
             Kind::Sprite => {
                 let open = FileAction::Open(item.path.clone());
@@ -770,6 +804,12 @@ fn new_entries(folder: &Path) -> (Entry<FileAction>, Entry<FileAction>) {
         Entry::new(icon::FILE_PLUS, "New Sprite…", true, sprite),
         Entry::new(icon::FOLDER_PLUS, "New Folder", true, inner),
     )
+}
+
+/// A filter looks into all folders already.
+fn expand_entry(folder: &Path, enabled: bool) -> Entry<FileAction> {
+    let expand = FileAction::ExpandAll(folder.to_owned());
+    Entry::new(icon::ARROWS_OUT_LINE_VERTICAL, "Expand Recursively", enabled, expand)
 }
 
 fn add_place_entries(menu: &mut Menu<FileAction>, path: &Path) {

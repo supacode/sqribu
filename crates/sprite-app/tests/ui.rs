@@ -4428,6 +4428,26 @@ fn all_folders_collapse_at_once() {
     // The ones inside are closed too.
     click_file(&mut harness, "enemies");
     assert!(!files(&harness).contains(&"dragon.aseprite".to_owned()));
+
+    // They can all be opened again as well, from the menu of any folder.
+    click_file(&mut harness, "enemies");
+    right_click_file(&mut harness, "enemies");
+    entry(&mut harness, "Expand Recursively");
+    let expected = ["enemies", "bosses", "dragon.aseprite", "bat.aseprite", "dusk.hex", "hero.aseprite"];
+    assert_eq!(files(&harness), expected);
+    right_click_file(&mut harness, "enemies");
+    entry(&mut harness, "Collapse All");
+    assert_eq!(files(&harness), closed);
+    click_file(&mut harness, "enemies");
+    assert!(!files(&harness).contains(&"dragon.aseprite".to_owned()));
+    click_file(&mut harness, "enemies");
+    // There is nothing to collapse in a closed one.
+    right_click_file(&mut harness, "enemies");
+    assert!(harness.query_by_label_contains("Collapse All").is_none());
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    click(&mut harness, &format!("Folder {}", folder.file_name().unwrap().display()));
+    entry(&mut harness, "Expand Recursively");
+    assert_eq!(files(&harness), expected);
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
