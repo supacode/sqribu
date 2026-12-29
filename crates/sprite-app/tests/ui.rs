@@ -4098,6 +4098,51 @@ fn other_layers_can_be_dimmed() {
 }
 
 #[test]
+fn onion_skins_fade_with_the_distance() {
+    let mut harness = harness();
+    // A line on each frame, one below the other. The last frame is empty.
+    for y in [4, 8, 12] {
+        stroke(&mut harness, (4, y), (12, y));
+        press(&mut harness, Modifiers::ALT, Key::B);
+    }
+    let settings = |harness: &mut Harness<'_, Option<App>>, fade: &str| {
+        click(harness, "Onion skin settings");
+        type_into(harness, Role::SpinButton, "Fade per frame", fade);
+        press(harness, Modifiers::NONE, Key::Enter);
+        shot(harness, "onion-settings.png");
+        close_popup(harness);
+    };
+    click(&mut harness, "Onion skin settings");
+    click(&mut harness, "More frames before");
+    click(&mut harness, "More frames before");
+    click(&mut harness, "Tint red and blue");
+    close_popup(&mut harness);
+    // How far from the color of the canvas the lines are.
+    let shades = |harness: &mut Harness<'_, Option<App>>| {
+        let places = [4, 8, 12, 20].map(|y| at(harness, 8, y));
+        let colors = colors_at(harness, &places);
+        [0, 1, 2].map(|line| i32::from(colors[line][0]) - i32::from(colors[3][0]))
+    };
+    settings(&mut harness, "0");
+    let [far, middle, near] = shades(&mut harness);
+    assert!(near > 40 && far.abs_diff(near) < 4 && middle.abs_diff(near) < 4, "{far} {middle} {near}");
+    settings(&mut harness, "50");
+    let [far, middle, same] = shades(&mut harness);
+    assert!(same.abs_diff(near) < 4 && middle * 2 < same + 12 && far < middle, "{far} {middle} {same}");
+
+    // The next run has the same settings.
+    let mut storage = Memory::default();
+    settings(&mut harness, "20");
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut second = self::harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    press(&mut second, Modifiers::ALT, Key::B);
+    click(&mut second, "Onion skin settings");
+    let field = second.get_by_role_and_label(Role::SpinButton, "Fade per frame");
+    assert_eq!(field.value().as_deref(), Some("20%"));
+}
+
+#[test]
 fn onion_skin_settings() {
     let mut harness = harness();
     stroke(&mut harness, (4, 4), (12, 4));

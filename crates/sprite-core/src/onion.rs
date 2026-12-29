@@ -12,8 +12,10 @@ pub struct OnionSkin {
     /// How many frames to show on each side.
     pub before: usize,
     pub after: usize,
-    /// Of the closest frames. Others are fainter.
+    /// Of the closest frames.
     pub opacity: u8,
+    /// How much fainter each one further away is than the one before, in percent.
+    pub fade: u8,
     /// Whether earlier frames are red and later ones blue.
     pub tint: bool,
 }
@@ -24,8 +26,17 @@ impl Default for OnionSkin {
             before: 1,
             after: 1,
             opacity: 128,
+            fade: 50,
             tint: true,
         }
+    }
+}
+
+impl OnionSkin {
+    /// Of a frame at some distance.
+    fn opacity_at(&self, distance: usize) -> u8 {
+        let kept = 1.0 - f32::from(self.fade.min(100)) / 100.0;
+        (f32::from(self.opacity) * kept.powi(distance as i32 - 1)).round() as u8
     }
 }
 
@@ -56,7 +67,7 @@ impl Sprite {
                 let Some(other) = other.filter(|_| distance <= count) else {
                     continue;
                 };
-                let opacity = usize::from(skin.opacity) * (count + 1 - distance) / count;
+                let opacity = skin.opacity_at(distance);
                 let image = sprite.flatten(other);
                 let picture =
                     picture.get_or_insert_with(|| vec![TRANSPARENT; image.pixels().len()]);
@@ -71,7 +82,7 @@ impl Sprite {
                         color = blend(color, tint, TINT, BlendMode::Normal);
                         color[3] = alpha;
                     }
-                    color[3] = scale_u8(color[3], opacity as u8);
+                    color[3] = scale_u8(color[3], opacity);
                     *under = blend(*under, color, 255, BlendMode::Normal);
                 }
             }
@@ -84,6 +95,15 @@ impl Sprite {
 mod tests {
     use super::*;
     use crate::Document;
+
+    #[test]
+    fn frames_further_away_are_fainter() {
+        let at = |fade| [1, 2, 3, 4].map(|distance| OnionSkin { opacity: 200, fade, ..Default::default() }.opacity_at(distance));
+        assert_eq!(at(50), [200, 100, 50, 25]);
+        assert_eq!(at(10), [200, 180, 162, 146]);
+        assert_eq!(at(0), [200; 4]);
+        assert_eq!(at(100), [200, 0, 0, 0]);
+    }
 
     #[test]
     fn neighbors_shine_through() {
@@ -105,6 +125,7 @@ mod tests {
             before: 2,
             after: 1,
             opacity: 200,
+            fade: 50,
             tint: true,
         };
         let row = |sprite: &Sprite, frame, skin| {

@@ -17,11 +17,14 @@ const MAX_FRAMES: usize = 8;
 
 /// The settings, in a form that is kept between runs.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub(super) struct Onion {
     pub(super) on: bool,
     before: usize,
     after: usize,
     percent: u8,
+    /// How much fainter each frame further away is, in percent.
+    fade: u8,
     tint: bool,
     only_layer: bool,
     in_front: bool,
@@ -34,6 +37,7 @@ impl Default for Onion {
             before: 1,
             after: 1,
             percent: 50,
+            fade: 50,
             tint: true,
             only_layer: false,
             in_front: false,
@@ -64,6 +68,7 @@ impl App {
                 before: onion.before,
                 after: onion.after,
                 opacity: (f32::from(onion.percent) * 2.55).round() as u8,
+                fade: onion.fade,
                 tint: onion.tint,
             };
             let sprite = self.project.canvas.dimmed(doc.sprite());
@@ -121,12 +126,17 @@ impl App {
         row(ui, "Frames after", dot(AFTER), &mut |ui, label| {
             stepper(ui, &mut onion.after, 0..=MAX_FRAMES, label, "frames after");
         });
-        row(ui, "Opacity", None, &mut |ui, label| {
-            let field = egui::DragValue::new(&mut onion.percent).range(5..=100).suffix("%");
-            ui.add_sized([48.0, 28.0], field).labelled_by(label);
-            ui.spacing_mut().slider_width = 100.0;
-            slider(ui, egui::Slider::new(&mut onion.percent, 5..=100).show_value(false)).labelled_by(label);
-        });
+        // Fading says how much fainter each one further away is.
+        for (label, percent, range) in
+            [("Opacity", &mut onion.percent, 5..=100), ("Fade per frame", &mut onion.fade, 0..=95)]
+        {
+            row(ui, label, None, &mut |ui, label| {
+                let field = egui::DragValue::new(percent).range(range.clone()).suffix("%");
+                ui.add_sized([48.0, 28.0], field).labelled_by(label);
+                ui.spacing_mut().slider_width = 80.0;
+                slider(ui, egui::Slider::new(percent, range.clone()).show_value(false)).labelled_by(label);
+            });
+        }
         divider(ui);
         ui.add_space(-6.0);
         switch_row(ui, &mut onion.tint, "Tint red and blue");
