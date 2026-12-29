@@ -165,6 +165,9 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Edges**: View → Show on Canvas has a line around the artwork of the current layer, for
   seeing how far it goes, also past the canvas. The moving line around what is selected can
   be hidden there, if it is in the way. It comes back while you select something.
+- **Zooming out** mixes the pixels that no longer fit on the screen, so that thin lines get
+  fainter instead of vanishing. To leave some of them out instead, turn off View → Show on
+  Canvas → Smooth When Zoomed Out.
 - **Cels**: below the frames, the timeline shows what each layer has on them. A
   dot is artwork, a small ring is empty. Click one to go there; drag or Shift-click
   to select several, and right-click for what can be done with them.

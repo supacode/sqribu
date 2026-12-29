@@ -4327,6 +4327,45 @@ fn zooming_with_the_buttons() {
 }
 
 #[test]
+fn thin_lines_stay_when_zoomed_out() {
+    let mut harness = harness();
+    new_sprite(&mut harness, "128");
+    // Between the pixels that would be left of a quarter of the size.
+    stroke(&mut harness, (5, 8), (5, 40));
+    while app(&harness).sprite_rect().width() > 32.0 {
+        press(&mut harness, Modifiers::COMMAND, Key::Minus);
+    }
+    let away = app(&harness).sprite_rect().max + Vec2::splat(60.0);
+    let look = |harness: &mut Harness<'_, Option<App>>| {
+        harness.event(Event::PointerMoved(away));
+        harness.run();
+        let corner = app(harness).sprite_rect().min;
+        let places: Vec<_> = (0..8).map(|x| corner + Vec2::new(x as f32 + 0.5, 6.5)).collect();
+        colors_at(harness, &places)
+    };
+    let toggle = |harness: &mut Harness<'_, Option<App>>| {
+        menu(harness, "View", "Show on Canvas");
+        click(harness, "Smooth When Zoomed Out");
+        press(harness, Modifiers::NONE, Key::Escape);
+    };
+    let smooth = look(&mut harness);
+    assert_eq!(smooth.iter().filter(|color| **color != smooth[0]).count(), 1, "{smooth:?}");
+    toggle(&mut harness);
+    let sharp = look(&mut harness);
+    assert!(sharp.iter().all(|color| *color == smooth[0]), "{sharp:?}");
+    toggle(&mut harness);
+    assert_eq!(look(&mut harness), smooth);
+
+    // What is drawn at that size shows in the same way as after starting over.
+    stroke(&mut harness, (18, 20), (18, 30));
+    let drawn = look(&mut harness);
+    assert_ne!(drawn, smooth);
+    toggle(&mut harness);
+    toggle(&mut harness);
+    assert_eq!(look(&mut harness), drawn);
+}
+
+#[test]
 fn round_brushes_and_fill_settings() {
     let mut harness = harness();
     let painted = |harness: &Harness<'_, Option<App>>| {

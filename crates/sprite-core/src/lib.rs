@@ -49,6 +49,7 @@ mod selection;
 mod shape;
 mod shift;
 mod sheet;
+mod shrinking;
 mod sketch;
 mod slice;
 mod sprite;
@@ -102,6 +103,7 @@ pub use shift::Shift;
 pub use sheet::{
     Sheet, SheetData, SheetError, SheetFrame, SheetLayout, SheetNames, SheetOptions, SheetTrim,
 };
+pub use shrinking::Shrinking;
 pub use slice::{Bounds, Slice, SliceKey};
 pub use sprite::{Frame, Layer, LayerKind, MAX_FRAMES, MAX_LAYERS, Sprite};
 pub use sprite_properties::{PixelShape, SpriteProperties};
