@@ -623,7 +623,7 @@ impl Command {
             Self::EditPaletteColor(_) => "Edit Color",
             Self::DeletePaletteColor(_) => "Delete Color",
             Self::ToggleLayerIds => "Unique Layer IDs",
-            Self::ConvertToIndexed => "Convert to Indexed Color",
+            Self::ConvertToIndexed => "Convert to Indexed Color…",
             Self::ConvertToRgb => "Convert to RGB Color",
             Self::PalettePresets => "Palette Presets…",
             Self::SavePreset => "Save as Preset…",

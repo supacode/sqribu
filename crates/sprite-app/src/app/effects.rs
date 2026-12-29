@@ -368,7 +368,7 @@ impl App {
 
     /// Makes sure that no sprite goes on showing an effect without its dialog.
     pub(super) fn end_previews(&mut self) {
-        if !matches!(self.dialog, Some(Dialog::Effect(_))) {
+        if !matches!(self.dialog, Some(Dialog::Effect(_) | Dialog::Conversion(_))) {
             self.project.doc.end_preview();
         }
         for project in &mut self.others {

@@ -5,7 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use crate::{Color, Image, LayerKind, Pixel, Sprite, TRANSPARENT};
+use crate::{Color, Conversion, Image, LayerKind, Pixel, Sprite, TRANSPARENT, dithering::Converter};
 
 /// Most palette entries an indexed sprite can use.
 pub const MAX_INDEXED: usize = 256;
@@ -92,24 +92,32 @@ impl Sprite {
         layers.flat_map(|l| l.cels.iter()).chain(tiles)
     }
 
-    fn references(&self) -> impl Iterator<Item = &Arc<Image>> {
-        self.layers.iter().filter(|layer| layer.is_reference()).flat_map(|layer| layer.cels.iter())
-    }
-
     /// Rewrites every coloured pixel, also those of references. Images that were shared stay shared.
     pub(crate) fn map_pixels(&mut self, map: impl Fn(Pixel) -> Pixel) {
+        self.map_images(None, |image, _| image.map(&map));
+    }
+
+    /// The same for whole images, with whether each is a picture to go by. Maybe
+    /// only those that are on one frame.
+    fn map_images(&mut self, frame: Option<usize>, mut map: impl FnMut(&Image, bool) -> Image) {
         // The keys stay valid because the old images are kept alive here.
         let mut done: HashMap<*const Image, (Arc<Image>, Arc<Image>)> = HashMap::new();
         let layers = self.layers.iter_mut();
         let layers = layers.filter(|l| matches!(l.kind, LayerKind::Image | LayerKind::Reference));
-        let tiles = self.tilesets.iter_mut().flat_map(|t| &mut t.tiles);
-        for image in layers.flat_map(|l| l.cels.iter_mut()).chain(tiles) {
+        let cels = layers.flat_map(|l| {
+            let reference = l.is_reference();
+            let only = frame.map(|frame| Arc::as_ptr(&l.cels[frame]));
+            let wanted = l.cels.iter_mut().filter(move |cel| only.is_none_or(|only| only == Arc::as_ptr(cel)));
+            wanted.map(move |cel| (cel, reference))
+        });
+        let tiles = self.tilesets.iter_mut().flat_map(|t| &mut t.tiles).map(|tile| (tile, false));
+        for (image, reference) in cels.chain(tiles) {
             if image.is_blank() {
                 continue;
             }
             let (_, new) = done
                 .entry(Arc::as_ptr(image))
-                .or_insert_with(|| (Arc::clone(image), Arc::new(image.map(&map))));
+                .or_insert_with(|| (Arc::clone(image), Arc::new(map(image, reference))));
             *image = Arc::clone(new);
         }
     }
@@ -137,12 +145,14 @@ impl Sprite {
         colors
     }
 
-    /// Switches to palette entries. Colours the palette lacks are added to it
-    /// as long as they fit; past 256, pixels take the closest entry.
-    pub(crate) fn make_indexed(&mut self) {
-        if self.is_indexed() {
-            return;
-        }
+    /// Whether the palette can have all colours of the artwork.
+    pub(crate) fn fits_palette(&self) -> bool {
+        self.used_colors(MAX_INDEXED - 1).len() < MAX_INDEXED
+    }
+
+    /// What the palette has to be like for palette entries, and the one that
+    /// means transparent. Colours it lacks are added as long as they all fit.
+    fn indexed_palette(&self, add_colors: bool) -> (Vec<Color>, u8) {
         let mut palette = self.palette.to_vec();
         let transparent = match palette.iter().take(MAX_INDEXED).position(|c| c[3] == 0) {
             Some(index) => index,
@@ -151,7 +161,7 @@ impl Sprite {
                 0
             }
         };
-        let used = self.used_colors(MAX_INDEXED - 1);
+        let used = if add_colors { self.used_colors(MAX_INDEXED - 1) } else { Vec::new() };
         if used.len() < MAX_INDEXED {
             let known: HashSet<Color> = palette.iter().copied().collect();
             palette.extend(used.iter().filter(|c| !known.contains(*c)));
@@ -177,21 +187,34 @@ impl Sprite {
             .unwrap_or(transparent);
         // Doubles can still keep it above the limit.
         palette.truncate(MAX_INDEXED);
+        (palette, transparent as u8)
+    }
 
+    /// Switches to palette entries.
+    pub(crate) fn make_indexed(&mut self, how: &Conversion) {
+        if self.is_indexed() {
+            return;
+        }
+        let (palette, transparent) = self.indexed_palette(how.add_colors);
+        let mut converter = Converter::new(&palette, transparent, *how);
+        self.map_images(None, |image, reference| {
+            if reference { converter.convert_plainly(image) } else { converter.convert(image) }
+        });
         self.palette = palette.into();
-        self.color_mode = ColorMode::Indexed {
-            transparent: transparent as u8,
-        };
-        let colors: HashSet<Color> = self
-            .pictures()
-            .chain(self.references())
-            .flat_map(|image| image.sheets().flatten().copied())
-            .collect();
-        let pixels: HashMap<Color, Pixel> = colors
-            .into_iter()
-            .map(|color| (color, self.pixel_for(color, None)))
-            .collect();
-        self.map_pixels(|color| pixels[&color]);
+        self.color_mode = ColorMode::Indexed { transparent };
+    }
+
+    /// The sprite still with plain colours, but one frame looks the way it would
+    /// with palette entries.
+    pub(crate) fn as_if_indexed(&self, how: &Conversion, frame: usize) -> Self {
+        let (palette, transparent) = self.indexed_palette(how.add_colors);
+        let mut converter = Converter::new(&palette, transparent, *how);
+        let mut new = self.clone();
+        new.map_images(Some(frame), |image, reference| {
+            let image = if reference { converter.convert_plainly(image) } else { converter.convert(image) };
+            image.map(|pixel| if pixel[3] == 0 { TRANSPARENT } else { palette[usize::from(pixel[0])] })
+        });
+        new
     }
 
     /// Switches to plain colours, which changes nothing visible.
@@ -222,8 +245,9 @@ impl Sprite {
     }
 }
 
+/// Roughly how strongly the eye reacts to each channel.
+pub(crate) const WEIGHTS: [u32; 4] = [2, 4, 3, 4];
+
 fn distance(a: Color, b: Color) -> u32 {
-    let part = |i: usize| u32::from(a[i].abs_diff(b[i])).pow(2);
-    // Roughly how strongly the eye reacts to each channel.
-    2 * part(0) + 4 * part(1) + 3 * part(2) + 4 * part(3)
+    (0..4).map(|i| WEIGHTS[i] * u32::from(a[i].abs_diff(b[i])).pow(2)).sum()
 }

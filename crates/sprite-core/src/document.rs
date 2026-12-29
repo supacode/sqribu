@@ -4,7 +4,7 @@ use std::{
 };
 
 use crate::{
-    BlendMode, Bounds, Brush, CelRange, Color, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
+    BlendMode, Bounds, Brush, CelRange, Color, Conversion, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
     MAX_TILES, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
     Symmetry, Tile, UserData, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, picture::{ImageBrush, Painting}, cels::{self, Cels}, clip::Floating, layers::Solo, placement::Enlarged, shape, symmetry::Mirror,
 };
@@ -1006,9 +1006,7 @@ impl Document {
     /// Makes pixels refer to palette entries. The palette gains the colours it
     /// lacks if they fit; otherwise pixels take the closest entry.
     pub fn convert_to_indexed(&mut self) {
-        if !self.state.sprite.is_indexed() {
-            self.edit(None, |state| state.sprite.make_indexed());
-        }
+        self.convert_to_indexed_with(&Conversion::default());
     }
 
     pub fn convert_to_rgb(&mut self) {
