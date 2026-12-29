@@ -567,8 +567,9 @@ sprite --help                      # all options
   sprite -b walk.aseprite --scale 2 --save-as "large/{title}_{frame01}.png"
   ```
 
-- **Saving**: `--save-as` goes by the extension. Formats without animation get an image for
-  each frame, numbered from the number at the end of the name, or from 1. A name with marks
+- **Saving**: `--save-as` goes by the extension, and knows all formats that can be exported.
+  Those without animation get an image for each frame, numbered from the number at the end
+  of the name, or from 1. A name with marks
   such as `{title}` or `{frame}` is a pattern for all open files, and other names are for the
   last one. Folders are made as needed. Images with numbers are opened as one animation,
   unless `--oneframe` comes before them.

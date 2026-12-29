@@ -438,6 +438,25 @@ mod tests {
     }
 
     #[test]
+    fn every_format() {
+        let folder = Folder::new("formats");
+        folder.add("walk.aseprite", &walk());
+        for (extension, files) in [("jpg", 3), ("pcx", 3), ("tga", 3), ("webp", 1), ("ico", 1), ("flc", 1), ("svg", 3), ("css", 3)] {
+            folder.batch(&format!("@walk.aseprite --save-as @{extension}/a.{extension}"));
+            let names = folder.files(extension);
+            assert_eq!(names.len(), files, "{extension}");
+            if !["svg", "css"].contains(&extension) {
+                let saved = folder.read(&format!("{extension}/{}", names[0]));
+                assert_eq!((saved.width(), saved.height(), saved.frames().len() * files), (8, 8, 3), "{extension}");
+            }
+            folder.batch(&format!("--oneframe @walk.aseprite --save-as @one.{extension} --sheet @sheet.{extension} --data @sheet.json"));
+            assert!(folder.path(&format!("one.{extension}")).exists() && folder.path(&format!("sheet.{extension}")).exists());
+        }
+        // It can only be read.
+        assert!(folder.fails("@walk.aseprite --save-as @a.psd").contains(".psd files can't be written."));
+    }
+
+    #[test]
     fn previews_write_nothing() {
         let folder = Folder::new("preview");
         folder.add("walk.aseprite", &walk());
