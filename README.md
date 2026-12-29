@@ -19,7 +19,7 @@ are saved with their palette as PNG, or as BMP and TGA. BMP can't have transpare
 pixels then, and QOI has no palette, so saving asks for another file in those cases.
 
 Files using features Sprite does not have yet (grayscale color, custom properties
-of tilesets or the sprite, animation in PNG files, and so on) open as a copy, which protects the original.
+of tilesets, animation in PNG files, and so on) open as a copy, which protects the original.
 
 Files can also be dropped on the window, several at once: sprites and images open in tabs,
 folders in the Files section, and a palette gives its colors to the sprite you see.
@@ -99,6 +99,8 @@ Reloading is an undo step, so nothing that was drawn is lost.
   Properties…" and "Slice Properties…" are in their right-click menus, and for tags it is all
   in the dialog that a click on one opens. Linked cels share theirs. The data of exported
   sprite sheets has all of that, too.
+- **Sprite properties** (Cmd P) has the size and color mode, and a color, a text and custom
+  properties for the sprite as a whole.
 - **Layer IDs**: "Unique Layer IDs" in the Sprite menu gives every layer an ID that stays
   the same when it is renamed or moved, for programs that read the file. The layer
   properties show it. Copies of layers get their own.
@@ -381,6 +383,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Turn the selection                | Drag outside a corner, Shift: even angles |
 | Flip the selection, or the layer  | Shift H / Shift V                         |
 | Resize the sprite / the canvas    | Cmd Alt I / C                             |
+| Sprite properties                 | Cmd P                                     |
 | Replace a color / invert colors   | Cmd R / Cmd I                             |
 | Hue and saturation / color curve  | Cmd U / F10                               |
 | Outline / blur, sharpen and more  | Shift O / F9                              |

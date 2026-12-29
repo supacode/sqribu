@@ -51,6 +51,7 @@ mod sheet;
 mod sketch;
 mod slice;
 mod sprite;
+mod sprite_properties;
 mod steady;
 mod symmetry;
 mod tag;
@@ -102,6 +103,7 @@ pub use sheet::{
 };
 pub use slice::{Bounds, Slice, SliceKey};
 pub use sprite::{Frame, Layer, LayerKind, MAX_FRAMES, MAX_LAYERS, Sprite};
+pub use sprite_properties::SpriteProperties;
 pub use steady::Steady;
 pub use symmetry::Symmetry;
 pub use tag::{Direction, Tag};

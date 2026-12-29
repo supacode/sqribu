@@ -131,6 +131,8 @@ pub struct Sprite {
     /// See [`Self::has_layer_ids`]. Also a setting of the file.
     pub(crate) layer_ids: bool,
     pub(crate) grid: Grid,
+    /// See [`crate::SpriteProperties`].
+    pub(crate) user_data: UserData,
 }
 
 impl Sprite {
@@ -166,6 +168,7 @@ impl Sprite {
             blend_groups: false,
             layer_ids: false,
             grid: Grid::default(),
+            user_data: UserData::default(),
         }
     }
 
@@ -220,6 +223,7 @@ impl Sprite {
             && !self.layer_ids
             && self.tags.is_empty()
             && self.slices.is_empty()
+            && self.user_data.is_empty()
     }
 
     // The layer tree.

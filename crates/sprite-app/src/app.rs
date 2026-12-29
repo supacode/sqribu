@@ -39,6 +39,7 @@ mod select;
 mod shapes;
 mod slices;
 mod spray;
+mod sprite_properties;
 mod stabilizer;
 mod symmetry;
 #[cfg_attr(not(target_os = "macos"), path = "app/system_menu_none.rs")]
@@ -106,6 +107,7 @@ use text::TextTool;
 use stabilizer::Stabilizer;
 use symmetry::Axis;
 use system_menu::SystemMenu;
+use sprite_properties::SpriteDialog;
 use user_data::{Notes, UserDataDialog};
 
 const GAP: f32 = theme::GAP;
@@ -349,6 +351,7 @@ enum Dialog {
     GoToFrame(FrameField),
     /// The color, text and custom properties of layers, cels or a slice.
     UserData(Box<UserDataDialog>),
+    Sprite(Box<SpriteDialog>),
     Unsaved(Pending),
     /// The showing sprite's file was changed by something else.
     Outside(Outside),
@@ -2167,6 +2170,7 @@ impl App {
             Command::ChangeSliceFromHere => self.change_slice_from_here(),
             Command::ExportSlice => self.export_slice(),
             Command::SliceProperties => self.edit_slice_user_data(),
+            Command::SpriteProperties => self.edit_sprite_properties(),
             Command::DeleteSlice => self.delete_slice(),
             Command::FlipTileX => self.project.tile.flip_x ^= true,
             Command::FlipTileY => self.project.tile.flip_y ^= true,
@@ -2387,7 +2391,7 @@ impl App {
         let modal = modal.show(ctx, |ui| {
                 let wide = matches!(dialog, Dialog::Shortcuts | Dialog::Sheet(_));
                 let list = matches!(dialog, Dialog::Palette(_));
-                let data = matches!(dialog, Dialog::UserData(_) | Dialog::Tag { .. });
+                let data = matches!(dialog, Dialog::UserData(_) | Dialog::Sprite(_) | Dialog::Tag { .. });
                 let width = if data { user_data::WIDTH } else { 300.0 };
                 ui.set_width(if wide { 640.0 } else if list { 440.0 } else { width });
                 match &mut dialog {
@@ -2415,6 +2419,7 @@ impl App {
                     Dialog::Tag { index, tag, notes } => self.tag_dialog(ui, *index, tag, notes),
                     Dialog::GoToFrame(field) => self.go_to_frame_dialog(ui, field),
                     Dialog::UserData(data) => self.user_data_dialog(ui, data),
+                    Dialog::Sprite(about) => self.sprite_properties_dialog(ui, about),
                     Dialog::Unsaved(pending) => self.unsaved_dialog(ui, *pending),
                     Dialog::Outside(about) => self.outside_dialog(ui, *about),
                     Dialog::Shortcuts => self.shortcuts_dialog(ui),
