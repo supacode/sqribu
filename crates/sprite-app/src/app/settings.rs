@@ -95,6 +95,7 @@ impl App {
     fn canvas_settings(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.y = 4.0;
         self.brush_preview_row(ui);
+        self.cursor_rows(ui);
     }
 
     fn mouse_settings(&mut self, ui: &mut Ui) {

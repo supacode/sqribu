@@ -166,6 +166,9 @@ often they are made, and turns them off.
   the symmetry and everything else that matters. File → Settings → Canvas chooses between
   that, only the edges of the brush, both, or nothing. With only the result, tools that take
   something away still have edges.
+- **Crosshair**: on the same page, the pointer for drawing can be the crosshair of the system,
+  a small or a large one, or one made of pixels as large as those of the sprite. It and
+  the edges of the brush are black and white, or have a color of your choice.
 - **Symmetry**: the butterfly at the bottom right, or the View menu, mirrors
   everything you draw, erase and fill: left and right, top and bottom, and at both
   diagonals. Drag the lines by their round handles, or type in where they meet. A

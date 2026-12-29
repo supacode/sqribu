@@ -553,16 +553,18 @@ impl Canvas {
     }
 
     /// Draws the lines around what the brush would touch, given as corners of
-    /// pixels.
+    /// pixels. They are black and white if there is no other color for them.
     pub fn paint_brush(
         &self,
         painter: &egui::Painter,
         viewport: Rect,
         lines: &[[(i32, i32); 2]],
+        color: Option<Color32>,
     ) {
         let corner = self.sprite_rect(viewport).min;
         let on_screen = |(x, y): (i32, i32)| corner + vec2(x as f32, y as f32) * self.scale();
-        for (width, color) in [(3.0, Color32::BLACK), (1.0, Color32::WHITE)] {
+        let around = color.is_none().then_some((3.0, Color32::BLACK));
+        for (width, color) in around.into_iter().chain([(1.0, color.unwrap_or(Color32::WHITE))]) {
             for line in lines {
                 let [a, b] = line.map(on_screen);
                 // Fills the corners too.

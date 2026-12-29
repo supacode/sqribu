@@ -5,7 +5,7 @@ use egui_phosphor::regular as icon;
 use serde::{Deserialize, Serialize};
 use sprite_core::{Area, Tile};
 
-use super::{App, Command, Dialog, Drag, brush_preview::BrushPreview, checkerboard::Board, menu::Menu, theme};
+use super::{App, Command, Dialog, Drag, brush_preview::BrushPreview, checkerboard::Board, cursor::Cursor, menu::Menu, theme};
 
 /// The font size of the numbers on tiles.
 const NUMBER_SIZE: f32 = 11.0;
@@ -30,6 +30,7 @@ pub(super) struct Display {
     pub(super) canvas: Board,
     pub(super) preview: Board,
     pub(super) brush_preview: BrushPreview,
+    pub(super) cursor: Cursor,
 }
 
 impl Default for Display {
@@ -44,6 +45,7 @@ impl Default for Display {
             canvas: Board::CANVAS,
             preview: Board::PREVIEW,
             brush_preview: BrushPreview::default(),
+            cursor: Cursor::default(),
         }
     }
 }

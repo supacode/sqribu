@@ -244,7 +244,7 @@ impl App {
             made.shown = shown;
         }
         if selects {
-            self.project.canvas.paint_brush(painter, self.canvas_rect, &made.outline);
+            self.project.canvas.paint_brush(painter, self.canvas_rect, &made.outline, self.display.cursor.color());
         } else {
             let around = pointer.unwrap_or(self.canvas_rect.center());
             let around = self.project.canvas.pixel_at(around, self.canvas_rect);
