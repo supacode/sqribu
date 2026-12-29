@@ -46,6 +46,7 @@ mod onion;
 mod outside;
 pub(crate) mod palettes;
 mod picks;
+mod pixel_shapes;
 mod playback;
 mod projects;
 mod recent;

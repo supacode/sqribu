@@ -1092,21 +1092,22 @@ mod tests {
     #[test]
     fn previews_make_way_unless_they_are_changed() {
         let folder = folder("previews");
-        // Its pixels are three times as wide as high, which is not supported.
+        // Its layer has a blend mode that nobody knows.
         let mut bytes = encode_aseprite(&Sprite::new(8, 8));
-        bytes[34] = 3;
-        std::fs::write(folder.join("wide.aseprite"), bytes).unwrap();
+        let layer = bytes.windows(2).position(|part| part == [0x04, 0x20]).unwrap();
+        bytes[layer + 12] = 99;
+        std::fs::write(folder.join("odd.aseprite"), bytes).unwrap();
         let mut app = App::new(&Context::default());
-        let (wide, hero) = (folder.join("wide.aseprite"), folder.join("hero.aseprite"));
+        let (odd, hero) = (folder.join("odd.aseprite"), folder.join("hero.aseprite"));
         // Copies are only explained when they stay.
-        app.preview(wide.clone());
-        app.preview(wide.clone());
+        app.preview(odd.clone());
+        app.preview(odd.clone());
         assert!(app.dialog.is_none() && app.project.path.is_none());
-        assert_eq!((app.project_count(), app.project.file()), (1, Some(&wide)));
+        assert_eq!((app.project_count(), app.project.file()), (1, Some(&odd)));
         app.preview(hero.clone());
         assert_eq!(paths(&app), [Some(hero.clone())]);
-        app.preview(wide.clone());
-        app.open(wide);
+        app.preview(odd.clone());
+        app.open(odd);
         assert!(matches!(app.dialog.take(), Some(Dialog::Message(_))));
         assert_eq!((app.preview_tab(), paths(&app)), (None, vec![None]));
 

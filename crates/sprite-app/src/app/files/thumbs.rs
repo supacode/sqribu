@@ -174,6 +174,7 @@ mod tests {
         let wide = shrink(&Sprite::new(20, 10).flatten(0), PixelShape::Wide);
         assert_eq!(wide.resolution(), [40, 10]);
         assert_eq!(shrink(&Sprite::new(4096, 4096).flatten(0), PixelShape::High).resolution(), [32, 64]);
+        assert_eq!(shrink(&Sprite::new(4096, 4096).flatten(0), PixelShape::of(255, 1)).resolution(), [64, 1]);
         assert!(large.pixels().iter().all(|pixel| *pixel == Color32::TRANSPARENT));
     }
 }

@@ -11,17 +11,35 @@ pub enum PixelShape {
     Wide,
     /// Twice as high as wide.
     High,
+    /// Any other ratio of width and height. Only [`Self::of`] makes these.
+    Other(u8, u8),
 }
 
 impl PixelShape {
-    pub const ALL: [Self; 3] = [Self::Square, Self::Wide, Self::High];
+    /// By the ratio of width and height. Without one, pixels are square.
+    pub fn of(width: u8, height: u8) -> Self {
+        let (mut divisor, mut rest) = (width, height);
+        while rest != 0 {
+            (divisor, rest) = (rest, divisor % rest);
+        }
+        match (width, height) {
+            (0, _) | (_, 0) => Self::Square,
+            _ => match (width / divisor, height / divisor) {
+                (1, 1) => Self::Square,
+                (2, 1) => Self::Wide,
+                (1, 2) => Self::High,
+                (width, height) => Self::Other(width, height),
+            },
+        }
+    }
 
-    /// The width and height of a pixel.
+    /// The width and height of a pixel, in the smallest whole numbers.
     pub fn size(self) -> (u32, u32) {
         match self {
             Self::Square => (1, 1),
             Self::Wide => (2, 1),
             Self::High => (1, 2),
+            Self::Other(width, height) => (width.into(), height.into()),
         }
     }
 }
@@ -95,6 +113,14 @@ mod tests {
         assert!(!doc.sprite().is_flat());
         doc.undo();
         assert_eq!(doc.sprite().pixel_shape(), PixelShape::Square);
+    }
+
+    #[test]
+    fn ratios_are_as_short_as_they_can_be() {
+        assert_eq!([(0, 0), (3, 0), (7, 7), (255, 255)].map(|(w, h)| PixelShape::of(w, h)), [PixelShape::Square; 4]);
+        assert_eq!((PixelShape::of(4, 2), PixelShape::of(100, 200)), (PixelShape::Wide, PixelShape::High));
+        assert_eq!((PixelShape::of(10, 12), PixelShape::of(255, 1)), (PixelShape::Other(5, 6), PixelShape::Other(255, 1)));
+        assert_eq!(PixelShape::of(10, 12).size(), (5, 6));
     }
 
     const RED: Color = [200, 40, 30, 255];

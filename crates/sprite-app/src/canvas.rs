@@ -6,7 +6,7 @@ use eframe::egui::{
 };
 use std::{borrow::Cow, sync::Arc};
 
-use sprite_core::{Area, Bounds, Color, Grid, Image, Piece, Region, Sprite, Tiled, Trial};
+use sprite_core::{Area, Bounds, Color, Grid, Image, Piece, PixelShape, Region, Sprite, Tiled, Trial};
 
 pub use crate::picture::to_texture;
 use crate::picture::{Picture, Quality};
@@ -662,6 +662,11 @@ fn size_of(sprite: &Sprite) -> Vec2 {
 
 /// How large the pixels of a sprite are shown, in relation to their shorter side.
 pub fn pixel_size(sprite: &Sprite) -> Vec2 {
-    let (width, height) = sprite.pixel_shape().size();
-    vec2(width as f32, height as f32)
+    shape_size(sprite.pixel_shape())
+}
+
+/// The same for a shape.
+pub fn shape_size(shape: PixelShape) -> Vec2 {
+    let (width, height) = shape.size();
+    vec2(width as f32, height as f32) / width.min(height) as f32
 }

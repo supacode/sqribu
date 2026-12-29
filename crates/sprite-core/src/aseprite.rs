@@ -200,14 +200,8 @@ pub fn decode_aseprite(bytes: &[u8]) -> Result<Loaded> {
     header.bytes(2 + 4 + 4)?;
     let transparent_index = header.u8()?;
     header.bytes(3 + 2)?;
-    let (pixel_width, pixel_height) = (u32::from(header.u8()?), u32::from(header.u8()?));
-    let same_ratio = |shape: &PixelShape| pixel_width * shape.size().1 == pixel_height * shape.size().0;
     // Square ones may have no size.
-    let pixel_shape = if pixel_width == 0 || pixel_height == 0 {
-        Some(PixelShape::Square)
-    } else {
-        PixelShape::ALL.into_iter().find(same_ratio)
-    };
+    let pixel_shape = PixelShape::of(header.u8()?, header.u8()?);
     let (x, y) = (i32::from(header.i16()?), i32::from(header.i16()?));
     let (grid_width, grid_height) = (i32::from(header.u16()?), i32::from(header.u16()?));
     // Files without a grid have no size for it.
@@ -239,7 +233,7 @@ pub fn decode_aseprite(bytes: &[u8]) -> Result<Loaded> {
             blend_groups: flags & 2 != 0,
             layer_ids: flags & 4 != 0,
             grid,
-            pixel_shape: pixel_shape.unwrap_or_default(),
+            pixel_shape,
             ..Sprite::new(1, 1)
         },
         blank: Arc::new(Image::new(width, height)),
@@ -257,9 +251,6 @@ pub fn decode_aseprite(bytes: &[u8]) -> Result<Loaded> {
     };
     if depth == Depth::Grey {
         loader.note("grayscale color");
-    }
-    if pixel_shape.is_none() {
-        loader.note("an unusual shape of pixels");
     }
     for frame in 0..frame_count {
         loader.frame(frame, &mut file)?;
@@ -1445,6 +1436,9 @@ mod tests {
             ([2, 0], PixelShape::Square),
             ([2, 1], PixelShape::Wide),
             ([1, 2], PixelShape::High),
+            ([4, 3], PixelShape::Other(4, 3)),
+            ([10, 12], PixelShape::Other(5, 6)),
+            ([255, 1], PixelShape::Other(255, 1)),
         ] {
             file[34..36].copy_from_slice(&ratio);
             let loaded = decode_aseprite(&file).unwrap();
@@ -1453,10 +1447,6 @@ mod tests {
             let (width, height) = shape.size();
             assert_eq!(encode_aseprite(&loaded.sprite)[34..36], [width as u8, height as u8]);
         }
-        file[34..36].copy_from_slice(&[4, 3]);
-        let loaded = decode_aseprite(&file).unwrap();
-        assert_eq!(loaded.sprite.pixel_shape(), PixelShape::Square);
-        assert_eq!(loaded.unsupported.len(), 1);
     }
 
     #[test]
