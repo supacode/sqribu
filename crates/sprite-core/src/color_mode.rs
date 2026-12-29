@@ -217,6 +217,47 @@ impl Sprite {
         new
     }
 
+    /// Whether any pixel refers to a palette entry, also in references.
+    fn uses_entry(&self, index: usize) -> bool {
+        let references = self.layers.iter().filter(|layer| layer.is_reference()).flat_map(|layer| layer.cels.iter());
+        let mut images = self.pictures().chain(references).filter(|image| !image.is_blank());
+        images.any(|image| image.sheets().flatten().any(|pixel| pixel[3] != 0 && usize::from(pixel[0]) == index))
+    }
+
+    /// Makes another palette entry the one that means transparent, without
+    /// changing how anything looks. What is drawn with it goes to an entry of the
+    /// same colour. If there is none, the two entries trade places.
+    pub(crate) fn set_transparent_index(&mut self, index: usize) {
+        let ColorMode::Indexed { transparent: old } = self.color_mode else {
+            return;
+        };
+        if index >= self.palette.len().min(MAX_INDEXED) || index == usize::from(old) {
+            return;
+        }
+        let used = self.uses_entry(index);
+        self.color_mode = ColorMode::Indexed { transparent: index as u8 };
+        if !used {
+            return;
+        }
+        let color = self.palette[index];
+        let same = (0..self.palette.len().min(MAX_INDEXED)).find(|i| *i != index && self.palette[*i] == color);
+        let new = same.unwrap_or_else(|| {
+            let mut palette = self.palette.to_vec();
+            let new = if usize::from(old) < palette.len() {
+                palette.swap(index, old.into());
+                old.into()
+            } else {
+                // Files can have one that is not in the palette.
+                palette.push(color);
+                palette.len() - 1
+            };
+            self.palette = palette.into();
+            new
+        });
+        let new = index_pixel(new as u8);
+        self.map_pixels(|pixel| if pixel[3] != 0 && usize::from(pixel[0]) == index { new } else { pixel });
+    }
+
     /// Switches to plain colours, which changes nothing visible.
     pub(crate) fn make_rgb(&mut self) {
         if self.is_indexed() {

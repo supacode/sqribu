@@ -1,25 +1,32 @@
 //! The dialog for what belongs to the sprite as a whole.
 
-use eframe::egui::{Grid, Ui};
-use sprite_core::SpriteProperties;
+use eframe::egui::{Grid, ScrollArea, Ui, Vec2};
+use sprite_core::{MAX_INDEXED, SpriteProperties, TRANSPARENT};
 
 use super::{
     App, Dialog, dialog_buttons, enter_pressed, theme,
-    user_data::{Notes, Subject},
+    user_data::{Notes, Subject, named},
 };
+use crate::widgets::swatch;
 
 /// How tall the list of custom properties gets before it scrolls.
 const LIST_HEIGHT: f32 = 148.0;
 
+/// Colors in a row, and how much of the list shows before it scrolls. That a row is
+/// cut off shows that there are more.
+const COLUMNS: usize = 16;
+const COLORS_HEIGHT: f32 = 60.0;
+
 pub(super) struct SpriteDialog {
+    transparent: Option<u8>,
     notes: Notes,
 }
 
 impl App {
     pub(super) fn edit_sprite_properties(&mut self) {
         self.project.playback = None;
-        let SpriteProperties { user_data } = self.project.doc.sprite().properties();
-        self.dialog = Some(Dialog::Sprite(Box::new(SpriteDialog { notes: Notes::new(user_data) })));
+        let SpriteProperties { user_data, transparent } = self.project.doc.sprite().properties();
+        self.dialog = Some(Dialog::Sprite(Box::new(SpriteDialog { transparent, notes: Notes::new(user_data) })));
     }
 
     pub(super) fn sprite_properties_dialog(&mut self, ui: &mut Ui, dialog: &mut SpriteDialog) -> bool {
@@ -28,16 +35,52 @@ impl App {
         ui.add_space(8.0);
         self.sprite_facts(ui);
         ui.add_space(8.0);
+        if let Some(index) = &mut dialog.transparent {
+            self.transparent_color(ui, index);
+            ui.add_space(8.0);
+        }
         let enter = self.notes_fields(ui, &mut dialog.notes, Subject::Sprite, LIST_HEIGHT) && enter;
 
         let (confirm, cancel) = dialog_buttons(ui, "Apply", enter);
         if confirm
             && let Some(user_data) = dialog.notes.data()
         {
-            self.project.doc.set_sprite_properties(SpriteProperties { user_data });
+            let new = SpriteProperties { user_data, transparent: dialog.transparent };
+            if new.transparent != self.project.doc.sprite().properties().transparent {
+                self.palette_moved();
+            }
+            self.project.doc.set_sprite_properties(new);
             return true;
         }
         cancel
+    }
+
+    /// The palette, to choose the entry that means transparent.
+    fn transparent_color(&self, ui: &mut Ui, chosen: &mut u8) {
+        ui.colored_label(theme::colors().muted, "Transparent color")
+            .on_hover_text("What is drawn with it moves to another place in the palette, so everything keeps its look");
+        let sprite = self.project.doc.sprite();
+        let entries: Vec<_> = (0..=u8::MAX).zip(sprite.palette().iter().take(MAX_INDEXED)).collect();
+        let list = ScrollArea::vertical().id_salt("transparent").auto_shrink([false, true]);
+        list.max_height(COLORS_HEIGHT).show(ui, |ui| {
+            ui.spacing_mut().item_spacing = Vec2::splat(4.0);
+            let size = 22.0;
+            ui.spacing_mut().interact_size.y = size;
+            for row in entries.chunks(COLUMNS) {
+                ui.horizontal(|ui| {
+                    for (index, color) in row {
+                        // The one that means it by now shows that as well.
+                        let hidden = sprite.is_transparent_index(usize::from(*index));
+                        let color = if hidden { TRANSPARENT } else { **color };
+                        let response = swatch(ui, color, size, index == chosen);
+                        named(ui, &response, format!("Transparent color {index}"));
+                        if response.clicked() {
+                            *chosen = *index;
+                        }
+                    }
+                });
+            }
+        });
     }
 
     fn sprite_facts(&self, ui: &mut Ui) {
@@ -55,7 +98,8 @@ impl App {
             ("Color mode", mode),
             ("Contents", format!("{}, {}", count(sprite.layers().len(), "layer"), count(sprite.frames().len(), "frame"))),
         ];
-        Grid::new("facts").num_columns(2).spacing([20.0, 6.0]).show(ui, |ui| {
+        Grid::new("facts").num_columns(2).min_row_height(0.0).spacing([20.0, 6.0]).show(ui, |ui| {
+            ui.spacing_mut().interact_size.y = 0.0;
             for (name, value) in facts {
                 ui.colored_label(theme::colors().muted, name);
                 ui.label(value);
