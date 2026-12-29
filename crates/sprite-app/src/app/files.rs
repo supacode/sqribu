@@ -418,13 +418,7 @@ impl App {
                     self.files.expanded.insert(path);
                 }
             }
-            FileAction::NewSprite(folder) => {
-                self.dialog = Some(Dialog::New {
-                    width: self.project.doc.sprite().width(),
-                    height: self.project.doc.sprite().height(),
-                    folder: Some(folder),
-                });
-            }
+            FileAction::NewSprite(folder) => self.ask_for_new_sprite(Some(folder)),
             FileAction::NewFolder(folder) => {
                 let path = free_path(&folder, "New Folder", "");
                 match std::fs::create_dir(&path) {

@@ -26,6 +26,7 @@ mod menu;
 mod menus;
 mod mixing;
 mod moving;
+mod new_sprite;
 mod neighbors;
 mod onion;
 mod outside;
@@ -59,7 +60,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{
-    Bounds, Brush, Channels, Clip, Color, Combine, Dab, Document, Effect, FillOptions, Image, MAX_BRUSH, MAX_INDEXED, MAX_SIZE, Paint, PickSource, Picking, Pixel, Reshape, Selection, Shape, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
+    Bounds, Brush, Channels, Clip, Color, Combine, Dab, Document, Effect, FillOptions, Image, MAX_BRUSH, MAX_INDEXED, Paint, PickSource, Picking, Pixel, Reshape, Selection, Shape, TRANSPARENT, Tag, Tile, brand::APP_NAME,
     encode_png,
 };
 
@@ -99,6 +100,7 @@ use dynamics::Dynamics;
 use inks::InkSettings;
 use mixing::Strengths;
 use moving::ShiftDrag;
+use new_sprite::NewSettings;
 use select::{EdgeSettings, MoveDrag, SelectDrag};
 use shapes::{Held, RADIUS_WIDTH, ShapeDrag, shape_hint};
 use slices::SliceDrag;
@@ -113,9 +115,6 @@ use user_data::{Notes, UserDataDialog};
 const GAP: f32 = theme::GAP;
 /// How wide the field for the angle of the brush is.
 const ANGLE_WIDTH: f32 = 46.0;
-/// Square sizes offered for a new sprite.
-const SIZE_PRESETS: [u32; 5] = [16, 32, 64, 128, 256];
-
 /// Room for the window buttons, which macOS draws on top of our bar.
 const WINDOW_BUTTONS: f32 = if cfg!(target_os = "macos") { 84.0 } else { 0.0 };
 
@@ -144,6 +143,7 @@ const FOLDER_COLORS_KEY: &str = "folder colors";
 const MOVING_KEY: &str = "move files without asking";
 const TEXT_KEY: &str = "text";
 const CONVERSION_KEY: &str = "conversion";
+const NEW_KEY: &str = "new sprite";
 /// The open folder and its tabs.
 const FOLDER_KEY: &str = "folder";
 
@@ -505,6 +505,8 @@ pub struct App {
     edge: EdgeSettings,
     color_range: RangeSettings,
     conversion: ConversionSettings,
+    /// For the next new sprite.
+    new_sprite: NewSettings,
     /// How different colors the magic wand takes for the same.
     tolerance: u8,
     turning: Turning,
@@ -602,6 +604,7 @@ impl App {
             edge: EdgeSettings::default(),
             color_range: RangeSettings::default(),
             conversion: ConversionSettings::default(),
+            new_sprite: NewSettings::default(),
             tolerance: 0,
             turning: Turning::default(),
             connected: true,
@@ -659,6 +662,9 @@ impl App {
         }
         if let Some(settings) = eframe::get_value(storage, CONVERSION_KEY) {
             self.conversion = settings;
+        }
+        if let Some(settings) = eframe::get_value(storage, NEW_KEY) {
+            self.new_sprite = settings;
         }
         if let Some(presets) = eframe::get_value(storage, PRESETS_KEY) {
             self.presets = presets;
@@ -1912,13 +1918,7 @@ impl App {
         let layer = self.project.doc.active_layer();
         let layers = self.selected_layers();
         match command {
-            Command::New => {
-                self.dialog = Some(Dialog::New {
-                    width: self.project.doc.sprite().width(),
-                    height: self.project.doc.sprite().height(),
-                    folder: None,
-                });
-            }
+            Command::New => self.ask_for_new_sprite(None),
             Command::Open => {
                 let picked = rfd::FileDialog::new()
                     .add_filter("Sprites and images", &images::extensions())
@@ -2453,43 +2453,6 @@ impl App {
     }
 
     /// Dialog bodies return whether the dialog is finished.
-    fn new_dialog(
-        &mut self,
-        ui: &mut egui::Ui,
-        width: &mut u32,
-        height: &mut u32,
-        folder: Option<&Path>,
-    ) -> bool {
-        let enter = enter_pressed(ui.ctx());
-        ui.heading("New sprite");
-        ui.add_space(4.0);
-        size_preview(ui, *width, *height);
-        ui.add_space(4.0);
-
-        let labels = SIZE_PRESETS.map(|size| size.to_string());
-        let labels = labels.each_ref().map(String::as_str);
-        let selected = SIZE_PRESETS
-            .iter()
-            .position(|size| (*width, *height) == (*size, *size));
-        if let Some(choice) = choices(ui, &labels, selected, 6.0) {
-            (*width, *height) = (SIZE_PRESETS[choice], SIZE_PRESETS[choice]);
-        }
-        ui.add_space(4.0);
-        let fields = [("Width", &mut *width), ("Height", &mut *height)];
-        size_fields(ui, fields, MAX_SIZE);
-        ui.add_space(12.0);
-
-        let (create, cancel) = dialog_buttons(ui, "Create", enter);
-        if create {
-            let sprite = Sprite::new(*width, *height);
-            match folder {
-                Some(folder) => self.new_file(folder, &sprite),
-                None => self.add_project(sprite, None, None),
-            }
-        }
-        create || cancel
-    }
-
     fn unsaved_dialog(&mut self, ui: &mut egui::Ui, pending: Pending) -> bool {
         ui.heading("Save changes?");
         ui.add_space(8.0);
@@ -2565,6 +2528,7 @@ impl eframe::App for App {
         eframe::set_value(storage, PICKER_KEY, &self.picker.view);
         eframe::set_value(storage, TEXT_KEY, &self.text.settings);
         eframe::set_value(storage, CONVERSION_KEY, &self.conversion);
+        eframe::set_value(storage, NEW_KEY, &self.new_sprite);
         eframe::set_value(storage, PRESETS_KEY, &self.presets);
         eframe::set_value(storage, SHADES_KEY, &self.ink.saved);
         eframe::set_value(storage, BRUSHES_KEY, &self.brushes.saved);
