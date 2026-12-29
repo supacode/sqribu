@@ -23,6 +23,13 @@ impl Bounds {
         }
     }
 
+    /// The closest ones that a slice can have.
+    fn checked(self) -> Self {
+        let near = |at: i32| at.clamp(-MAX_EXTENT, MAX_EXTENT);
+        let size = |side: i32| side.clamp(0, MAX_EXTENT);
+        Self { x: near(self.x), y: near(self.y), width: size(self.width), height: size(self.height) }
+    }
+
     /// The part that both cover, which may be empty.
     pub fn intersection(self, other: Self) -> Self {
         let (x, y) = (self.x.max(other.x), self.y.max(other.y));
@@ -95,6 +102,42 @@ impl Slice {
     pub fn set_user_data(&mut self, data: UserData) {
         self.color = data.color.unwrap_or(self.color);
         (self.text, self.properties, self.extensions) = (data.text, data.properties, data.extensions);
+    }
+
+    /// One that is the same on every frame, with bounds that are possible.
+    pub fn new(name: String, color: Color, bounds: Bounds) -> Self {
+        Self {
+            name,
+            color,
+            text: String::new(),
+            properties: Properties::new(),
+            extensions: ExtensionData::default(),
+            keys: vec![SliceKey { frame: 0, bounds: bounds.checked(), center: None, pivot: None }],
+            key: Key::default(),
+        }
+    }
+
+    /// Whether it was ever put anywhere. Files leave out those that were not.
+    pub(crate) fn is_anywhere(&self) -> bool {
+        self.keys.iter().any(|key| key.bounds != Bounds::default() || key.center.is_some() || key.pivot.is_some())
+    }
+
+    /// Changes where it is on the first frame, until its next key.
+    pub fn change_first_key(&mut self, change: impl FnOnce(&mut SliceKey)) {
+        let mut key = match self.keys[0] {
+            key if key.frame == 0 => key,
+            key => {
+                let none = SliceKey { frame: 0, bounds: Bounds::default(), ..key };
+                self.keys.insert(0, none);
+                none
+            }
+        };
+        change(&mut key);
+        key.bounds = key.bounds.checked();
+        key.center = key.center.map(Bounds::checked).filter(|center| !center.is_empty());
+        let near = |at: i32| at.clamp(-MAX_EXTENT, MAX_EXTENT);
+        key.pivot = key.pivot.map(|(x, y)| (near(x), near(y)));
+        self.set_key(0, key);
     }
 
     pub fn keys(&self) -> &[SliceKey] {

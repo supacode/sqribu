@@ -1002,7 +1002,7 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
                     chunks.push(user_data::write(&layer.user_data, &links));
                 }
             }
-            for slice in &sprite.slices {
+            for slice in sprite.slices.iter().filter(|slice| slice.is_anywhere()) {
                 chunks.push(slice_chunk(slice));
                 chunks.push(user_data::write(&slice.user_data(), &links));
             }

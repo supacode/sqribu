@@ -4,6 +4,7 @@
 use mlua::{MetaMethod, UserData, UserDataFields, UserDataMethods, Value};
 
 use super::{
+    geometry::whole,
     parts::{SpriteRef, is_same},
 };
 
@@ -16,6 +17,16 @@ pub(super) struct FrameRef {
 
 pub(super) fn frame(sprite: SpriteRef, frame: usize) -> FrameRef {
     FrameRef { sprite, frame }
+}
+
+/// Which frame a script means with a frame or a number, counted from 0. Nothing
+/// is the first one.
+pub(super) fn frame_number(value: &Value) -> i32 {
+    match value {
+        Value::Nil => 0,
+        Value::UserData(data) => data.borrow::<FrameRef>().map_or(-1, |frame| frame.frame as i32),
+        other => whole(other).unwrap_or(0).saturating_sub(1),
+    }
 }
 
 impl UserData for FrameRef {
