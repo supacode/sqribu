@@ -7,6 +7,7 @@ mod dock;
 mod dynamics;
 mod effects;
 mod export;
+mod files;
 mod gradient;
 mod handles;
 mod inks;
@@ -20,6 +21,7 @@ mod neighbors;
 mod onion;
 mod palettes;
 mod projects;
+mod recent;
 mod references;
 mod resize;
 mod select;
@@ -56,6 +58,7 @@ use crate::{
 use brushes::Brushes;
 use commands::Command;
 use export::{GifPreview, SheetPreview};
+use files::Files;
 use gradient::{GradientDrag, GradientOptions};
 use handles::{HandleDrag, Turning};
 use references::ReferenceDrag;
@@ -66,6 +69,7 @@ use menus::Opening;
 use onion::Onion;
 use palettes::{OwnPreset, PaletteChoice};
 use projects::Project;
+use recent::Recent;
 use effects::{EffectDialog, EffectKind};
 use resize::{CanvasSize, SpriteSize};
 use corners::CORNERS_HINT;
@@ -106,6 +110,10 @@ const PRESETS_KEY: &str = "palette presets";
 /// The lists of colors for shading that the user has kept.
 const SHADES_KEY: &str = "shades";
 const BRUSHES_KEY: &str = "brushes";
+/// What was opened last.
+const RECENT_KEY: &str = "recent";
+/// The open folder and its tabs.
+const FOLDER_KEY: &str = "folder";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -253,7 +261,10 @@ enum Pending {
 }
 
 enum Dialog {
-    New { width: u32, height: u32 },
+    /// It is saved in the folder right away, if there is one.
+    New { width: u32, height: u32, folder: Option<PathBuf> },
+    /// Whether to move a file or folder to the trash.
+    Trash { path: PathBuf, is_folder: bool },
     SpriteSize(SpriteSize),
     CanvasSize(CanvasSize),
     Effect(Box<EffectDialog>),
@@ -369,6 +380,8 @@ pub struct App {
     last_id: u64,
     dragged_tab: Option<Id>,
     scroll_to_tab: bool,
+    files: Files,
+    recent: Recent,
     layout: Layout,
     moving: Option<Moving>,
     /// The gutter being dragged.
@@ -464,6 +477,8 @@ impl App {
             last_id: 0,
             dragged_tab: None,
             scroll_to_tab: false,
+            files: Files::default(),
+            recent: Recent::default(),
             layout: Layout::default(),
             moving: None,
             resizing: None,
@@ -523,8 +538,8 @@ impl App {
     /// Brings back what [`eframe::App::save`] has kept.
     pub fn restore(&mut self, storage: &dyn eframe::Storage) {
         let layout: Option<Layout> = eframe::get_value(storage, LAYOUT_KEY);
-        if let Some(layout) = layout.filter(Layout::is_complete) {
-            self.layout = layout.updated();
+        if let Some(layout) = layout.map(Layout::updated).filter(Layout::is_complete) {
+            self.layout = layout;
         }
         if let Some(light) = eframe::get_value(storage, LIGHT_KEY) {
             theme::set_light(&self.ctx, light);
@@ -546,6 +561,13 @@ impl App {
         }
         if let Some(brushes) = eframe::get_value(storage, BRUSHES_KEY) {
             self.brushes.saved = brushes;
+        }
+        if let Some(session) = eframe::get_value(storage, FOLDER_KEY) {
+            self.restore_folder(session);
+        }
+        // Last, as opening the tabs has changed the order.
+        if let Some(recent) = eframe::get_value(storage, RECENT_KEY) {
+            self.recent = recent;
         }
     }
 
@@ -639,6 +661,7 @@ impl App {
             .show_separator_line(false)
             .show(ui, |ui| self.top_bar(ui, &mut command));
         self.advance_playback(&ctx);
+        self.follow_files(&ctx);
         self.redraw(&ctx);
         self.around_sections(ui, &mut command);
         let gutter = theme::GUTTER as i8;
@@ -1749,6 +1772,7 @@ impl App {
                 self.dialog = Some(Dialog::New {
                     width: self.project.doc.sprite().width(),
                     height: self.project.doc.sprite().height(),
+                    folder: None,
                 });
             }
             Command::Open => {
@@ -1759,6 +1783,15 @@ impl App {
                     self.open(path);
                 }
             }
+            Command::OpenFolder => {
+                if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                    self.open_folder(path);
+                }
+            }
+            Command::CloseFolder => self.close_folder(),
+            Command::OpenRecent(place) => self.open_recent(place),
+            Command::OpenRecentFolder(place) => self.open_recent_folder(place),
+            Command::ClearRecent => self.recent = Recent::default(),
             Command::CloseTab => self.close_tabs([self.position]),
             Command::CloseAllTabs => self.close_tabs(0..self.project_count()),
             Command::NextTab => self.step_project(true),
@@ -2007,20 +2040,30 @@ impl App {
         }
         let bytes = match std::fs::read(&path) {
             Ok(bytes) => bytes,
-            Err(e) => return self.fail("open", &path, &e.to_string()),
+            Err(e) => {
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    self.recent.forget(&path);
+                }
+                return self.fail("open", &path, &e.to_string());
+            }
         };
         if !is_aseprite(&bytes) {
             match decode_png(&bytes) {
-                Ok(image) => self.add_project(Sprite::from_image(image), Some(path), None),
+                Ok(image) => {
+                    self.recent.add_file(&path);
+                    self.add_project(Sprite::from_image(image), Some(path), None);
+                }
                 Err(e) => self.fail("open", &path, &e.to_string()),
             }
             return;
         }
         match decode_aseprite(&bytes) {
             Ok(loaded) if loaded.unsupported.is_empty() => {
+                self.recent.add_file(&path);
                 self.add_project(loaded.sprite, Some(path), None);
             }
             Ok(loaded) => {
+                self.recent.add_file(&path);
                 // Without a path, saving cannot overwrite the original.
                 let name = format!("{} copy.aseprite", stem(&path));
                 self.message(format!(
@@ -2052,6 +2095,9 @@ impl App {
             if flat {
                 dialog = dialog.add_filter("PNG image", PNG);
             }
+            if let (None, Some(folder)) = (&self.project.path, self.files.folder()) {
+                dialog = dialog.set_directory(folder);
+            }
             dialog.save_file()
         });
         let Some(path) = path else {
@@ -2072,6 +2118,8 @@ impl App {
         match bytes.and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string())) {
             Ok(()) => {
                 self.project.doc.mark_saved();
+                self.recent.add_file(&path);
+                self.wrote(&path);
                 self.project.path = Some(path);
                 true
             }
@@ -2096,8 +2144,9 @@ impl App {
         let written = encode_png(image)
             .map_err(|e| e.to_string())
             .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()));
-        if let Err(e) = written {
-            self.fail("export", &path, &e);
+        match written {
+            Ok(()) => self.wrote(&path),
+            Err(e) => self.fail("export", &path, &e),
         }
     }
 
@@ -2131,7 +2180,8 @@ impl App {
                 let list = matches!(dialog, Dialog::Palette(_));
                 ui.set_width(if wide { 640.0 } else if list { 440.0 } else { 300.0 });
                 match &mut dialog {
-                    Dialog::New { width, height } => self.new_dialog(ui, width, height),
+                    Dialog::New { width, height, folder } => self.new_dialog(ui, width, height, folder.as_deref()),
+                    Dialog::Trash { path, is_folder } => self.trash_dialog(ui, path, *is_folder),
                     Dialog::SpriteSize(size) => self.sprite_size_dialog(ui, size),
                     Dialog::CanvasSize(size) => self.canvas_size_dialog(ui, size),
                     Dialog::Effect(effect) => self.effect_dialog(ui, effect),
@@ -2173,7 +2223,13 @@ impl App {
     }
 
     /// Dialog bodies return whether the dialog is finished.
-    fn new_dialog(&mut self, ui: &mut egui::Ui, width: &mut u32, height: &mut u32) -> bool {
+    fn new_dialog(
+        &mut self,
+        ui: &mut egui::Ui,
+        width: &mut u32,
+        height: &mut u32,
+        folder: Option<&Path>,
+    ) -> bool {
         let enter = enter_pressed(ui.ctx());
         ui.heading("New sprite");
         ui.add_space(4.0);
@@ -2195,7 +2251,11 @@ impl App {
 
         let (create, cancel) = dialog_buttons(ui, "Create", enter);
         if create {
-            self.add_project(Sprite::new(*width, *height), None, None);
+            let sprite = Sprite::new(*width, *height);
+            match folder {
+                Some(folder) => self.new_file(folder, &sprite),
+                None => self.add_project(sprite, None, None),
+            }
         }
         create || cancel
     }
@@ -2273,6 +2333,8 @@ impl eframe::App for App {
         eframe::set_value(storage, PRESETS_KEY, &self.presets);
         eframe::set_value(storage, SHADES_KEY, &self.ink.saved);
         eframe::set_value(storage, BRUSHES_KEY, &self.brushes.saved);
+        eframe::set_value(storage, RECENT_KEY, &self.recent);
+        eframe::set_value(storage, FOLDER_KEY, &self.session());
     }
 
     /// Only what is saved above and the window are worth remembering.

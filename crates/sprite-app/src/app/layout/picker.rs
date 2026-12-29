@@ -384,6 +384,10 @@ mod tests {
             let mut layout = layout();
             layout.set_open(section, true);
             layout.arrange(AREA);
+            if section == Section::Files {
+                // It is there already, so that is not on the map.
+                go(&mut layout, section, "New column on the right");
+            }
             go(&mut layout, section, "New column on the left");
             assert_eq!(rect(&layout, section).left(), 0.0);
             assert_eq!(rect(&layout, section).height(), 800.0);

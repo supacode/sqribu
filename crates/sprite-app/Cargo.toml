@@ -21,7 +21,7 @@ serde = { version = "1", features = ["derive"] }
 sprite-core = { path = "../sprite-core" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# For the menu bar and context menus.
+# For the menu bar, context menus and the trash.
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = [
     "std", "NSAppearance", "NSApplication", "NSCell", "NSEvent", "NSImage",
@@ -29,7 +29,8 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
     "objc2-core-foundation",
 ] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
-    "std", "NSGeometry", "NSString", "objc2-core-foundation",
+    "std", "NSError", "NSFileManager", "NSGeometry", "NSString", "NSURL",
+    "objc2-core-foundation",
 ] }
 # Same version eframe uses; only needed to switch off winit's default menu.
 winit = { version = "0.30", default-features = false }

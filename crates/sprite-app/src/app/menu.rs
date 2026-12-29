@@ -1,6 +1,9 @@
 //! What a menu consists of. Our own popups show it, and on macOS the system.
 
-use eframe::egui::{self, Atom, Button, IdSalt, KeyboardShortcut, Ui, WidgetInfo, accesskit::Role, vec2};
+use eframe::egui::{
+    self, Atom, Button, IdSalt, KeyboardShortcut, Rect, Ui, Vec2, WidgetInfo, accesskit::Role,
+    containers::menu::SubMenuButton, pos2, vec2,
+};
 use egui_phosphor::regular as icon;
 
 use super::{Command, commands::shortcut_text, menu_style, theme};
@@ -43,9 +46,21 @@ impl<A> Entry<A> {
     }
 }
 
-/// `None` is a line between groups of entries.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Menu<A = Command>(Vec<Option<Entry<A>>>);
+pub(super) enum Item<A> {
+    /// Between groups of entries.
+    Line,
+    Entry(Entry<A>),
+    /// Another menu, which opens next to this one.
+    Menu {
+        icon: &'static str,
+        label: String,
+        menu: Menu<A>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Menu<A = Command>(Vec<Item<A>>);
 
 impl<A> Default for Menu<A> {
     fn default() -> Self {
@@ -55,14 +70,19 @@ impl<A> Default for Menu<A> {
 
 impl<A: Clone> Menu<A> {
     pub(super) fn add(&mut self, entry: Entry<A>) {
-        self.0.push(Some(entry));
+        self.0.push(Item::Entry(entry));
     }
 
     /// Starts another group, if there is anything before it.
     pub(super) fn separator(&mut self) {
-        if self.0.last().is_some_and(Option::is_some) {
-            self.0.push(None);
+        if self.0.last().is_some_and(|item| !matches!(item, Item::Line)) {
+            self.0.push(Item::Line);
         }
+    }
+
+    /// Adds another menu. It cannot be opened if there is nothing in it.
+    pub(super) fn submenu(&mut self, icon: &'static str, label: &str, menu: Self) {
+        self.0.push(Item::Menu { icon, label: label.to_owned(), menu });
     }
 
     /// A list to choose one from, with a mark at the one there is now.
@@ -71,12 +91,27 @@ impl<A: Clone> Menu<A> {
         self.add(Entry { checked, ..Entry::new("", label, true, action) });
     }
 
-    pub(super) fn entries(&self) -> &[Option<Entry<A>>] {
+    pub(super) fn items(&self) -> &[Item<A>] {
         &self.0
     }
 
-    pub(super) fn entries_mut(&mut self) -> impl Iterator<Item = &mut Entry<A>> {
-        self.0.iter_mut().flatten()
+    /// All entries from top to bottom, with those of a menu inside in its place.
+    pub(super) fn entries(&self) -> Vec<&Entry<A>> {
+        let entries = self.0.iter().flat_map(|item| match item {
+            Item::Line => Vec::new(),
+            Item::Entry(entry) => vec![entry],
+            Item::Menu { menu, .. } => menu.entries(),
+        });
+        entries.collect()
+    }
+
+    pub(super) fn entries_mut(&mut self) -> Vec<&mut Entry<A>> {
+        let entries = self.0.iter_mut().flat_map(|item| match item {
+            Item::Line => Vec::new(),
+            Item::Entry(entry) => vec![entry],
+            Item::Menu { menu, .. } => menu.entries_mut(),
+        });
+        entries.collect()
     }
 
     /// Shows it as the contents of a popup. Returns what was chosen.
@@ -84,20 +119,65 @@ impl<A: Clone> Menu<A> {
         menu_style(ui);
         // If some have a check mark, the others leave room for one, so that
         // the labels line up.
-        let checks = self.0.iter().flatten().any(|entry| entry.checked.is_some());
-        let icons = self.0.iter().flatten().any(|entry| !entry.icon.is_empty());
+        let checks = self.0.iter().any(|item| {
+            matches!(item, Item::Entry(entry) if entry.checked.is_some())
+        });
+        let icons = self.0.iter().any(|item| match item {
+            Item::Line => false,
+            Item::Entry(Entry { icon, .. }) | Item::Menu { icon, .. } => !icon.is_empty(),
+        });
         let mut chosen = None;
-        for entry in &self.0 {
-            match entry {
-                Some(entry) if entry.show(ui, checks, icons) => chosen = Some(entry.action.clone()),
-                Some(_) => {}
-                None => {
+        for item in &self.0 {
+            match item {
+                Item::Entry(entry) if entry.show(ui, checks, icons) => {
+                    chosen = Some(entry.action.clone());
+                }
+                Item::Entry(_) => {}
+                Item::Line => {
                     ui.separator();
+                }
+                Item::Menu { icon, label, menu } => {
+                    let inside = submenu(ui, checks, icons, icon, label, menu);
+                    chosen = inside.or(chosen);
                 }
             }
         }
         chosen
     }
+}
+
+/// Returns what was chosen in it.
+fn submenu<A: Clone>(
+    ui: &mut Ui,
+    checks: bool,
+    icons: bool,
+    icon: &str,
+    label: &str,
+    menu: &Menu<A>,
+) -> Option<A> {
+    let picture = IdSalt::new("picture");
+    let space = |id, width| Atom::custom(id, vec2(width, 16.0));
+    let mark = space(IdSalt::new("mark"), 14.0);
+    let button = match (checks, icons) {
+        (true, true) => Button::new((mark, space(picture, 16.0), label)),
+        (true, false) => Button::new((mark, label)),
+        (false, true) => Button::new((space(picture, 16.0), label)),
+        (false, false) => Button::new(label),
+    };
+    let button = SubMenuButton::from_button(button.gap(8.0).right_text(SubMenuButton::arrow_atom(None)));
+    ui.add_enabled_ui(!menu.0.is_empty(), |ui| {
+        let (response, inside) = button.ui(ui, |ui| menu.show(ui));
+        if icons {
+            // Where the picture of an entry would be.
+            let padding = ui.spacing().button_padding.x;
+            let left = response.rect.left() + padding + if checks { 22.0 } else { 0.0 };
+            let middle = pos2(left + 8.0, response.rect.center().y);
+            let rect = Rect::from_center_size(middle, Vec2::splat(16.0));
+            paint_icon(ui.painter(), rect, icon, 16.0, theme::colors().muted);
+        }
+        inside.and_then(|inside| inside.inner)
+    })
+    .inner
 }
 
 impl<A> Entry<A> {

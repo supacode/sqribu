@@ -15,11 +15,20 @@ of them as a sprite sheet, can be exported as PNG.
 Files using features Sprite does not have yet (grayscale color, custom properties
 and so on) open as a copy, which protects the original.
 
+File → Open Recent has the last files and folders.
+
 ## Working with it
 
 - **Tabs**: every sprite opens in its own tab, with its own undo history. Drag
   tabs to reorder them; the middle mouse button closes them. A dot marks unsaved
   changes.
+- **Folders**: File → Open Folder (Cmd Shift O) lists the sprites, PNG files and palettes
+  of a project in the Files section, with small pictures. Any folder will do, and nothing
+  is added to it. Click a sprite to open it, or a palette to use its colors in the open
+  sprite. Right-click for new sprites and folders, to rename, or to move something to the
+  trash; open tabs follow. The filter also finds what is in closed folders. The folder and
+  its tabs come back in the next run. Changes made by other programs show up in the list
+  when you return to the window.
 - **Where things are**: the tools are at the bottom of the canvas, and the
   settings of the current one in the bar above the canvas and the sections. The
   palette is on the left, with the color chosen from it, or the tiles, below. What the

@@ -3905,3 +3905,225 @@ fn reference_screenshots() {
     click(&mut harness, "Convert");
     save(&mut harness, "converted.png");
 }
+
+/// A folder with a few sprites and a palette in it.
+fn art_folder(test: &str) -> std::path::PathBuf {
+    let folder = std::env::temp_dir().join(format!("sprite-{test}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(folder.join("enemies")).unwrap();
+    let mut sprite = sprite_core::Sprite::new(16, 16);
+    for file in ["hero.aseprite", "enemies/bat.aseprite"] {
+        std::fs::write(folder.join(file), sprite_core::encode_aseprite(&sprite)).unwrap();
+        sprite = sprite_core::Sprite::new(24, 24);
+    }
+    std::fs::write(folder.join("dusk.hex"), "102030\nff8040\n").unwrap();
+    std::fs::write(folder.join("notes.txt"), "x").unwrap();
+    folder
+}
+
+/// The names in the Files section.
+fn files(harness: &Harness<'_, Option<App>>) -> Vec<String> {
+    let rows = harness.query_all_by_role(Role::TreeItem);
+    rows.filter_map(|row| row.accesskit_node().label()).collect()
+}
+
+/// Folders are read in the background.
+fn wait_for_files(harness: &mut Harness<'_, Option<App>>, names: &[&str]) {
+    for _ in 0..200 {
+        harness.run();
+        if files(harness) == names {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(files(harness), names);
+}
+
+fn click_file(harness: &mut Harness<'_, Option<App>>, name: &str) {
+    harness.get_by_role_and_label(Role::TreeItem, name).click();
+    harness.run();
+}
+
+fn right_click_file(harness: &mut Harness<'_, Option<App>>, name: &str) {
+    let pos = harness.get_by_role_and_label(Role::TreeItem, name).rect().center();
+    right_click(harness, pos);
+}
+
+fn open_folder(harness: &mut Harness<'_, Option<App>>, folder: &std::path::Path) {
+    harness.state_mut().as_mut().unwrap().open_folder(folder.to_owned());
+    wait_for_files(harness, &["enemies", "dusk.hex", "hero.aseprite"]);
+}
+
+#[test]
+fn a_folder_shows_and_opens_its_files() {
+    let folder = art_folder("folder");
+    let mut harness = harness();
+    assert!(section(&harness, "Files").is_none());
+    open_folder(&mut harness, &folder);
+    assert!(section(&harness, "Files").is_some());
+
+    click_file(&mut harness, "hero.aseprite");
+    click_file(&mut harness, "enemies");
+    assert_eq!(files(&harness), ["enemies", "bat.aseprite", "dusk.hex", "hero.aseprite"]);
+    click_file(&mut harness, "bat.aseprite");
+    assert_eq!(app(&harness).document().sprite().width(), 24);
+    // Those that are open already have their tab.
+    click_file(&mut harness, "hero.aseprite");
+    assert_eq!(tabs(&harness), ["hero.aseprite", "bat.aseprite"]);
+    assert_eq!(app(&harness).active_project(), 0);
+
+    click_file(&mut harness, "dusk.hex");
+    let palette = app(&harness).document().sprite().palette();
+    assert!(palette.contains(&[0xff, 0x80, 0x40, 0xff]) && palette.len() <= 3);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert!(app(&harness).document().sprite().palette().len() > 3);
+
+    click_file(&mut harness, "enemies");
+    type_into(&mut harness, Role::TextInput, "Filter files", "bat");
+    assert_eq!(files(&harness), ["enemies", "bat.aseprite"]);
+    type_into(&mut harness, Role::TextInput, "Filter files", "dragon");
+    assert!(files(&harness).is_empty());
+
+    menu(&mut harness, "File", "Close Folder");
+    assert!(app(&harness).folder().is_none() && section(&harness, "Files").is_none());
+    assert_eq!(app(&harness).project_count(), 2);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn files_are_made_and_renamed_in_the_folder() {
+    let folder = art_folder("making");
+    let mut harness = harness();
+    open_folder(&mut harness, &folder);
+
+    click(&mut harness, "New sprite in folder");
+    click(&mut harness, "64");
+    click(&mut harness, "Create");
+    let all = ["enemies", "dusk.hex", "hero.aseprite", "Untitled.aseprite"];
+    wait_for_files(&mut harness, &all);
+    assert_eq!(tabs(&harness), ["Untitled.aseprite"]);
+    // Its name can be typed right away, without running shortcuts.
+    let tool = app(&harness).tool();
+    let rename = |harness: &mut Harness<'_, Option<App>>, name: &str, last: Key| {
+        press(harness, Modifiers::COMMAND, Key::A);
+        harness.event(Event::Text(name.to_owned()));
+        harness.run();
+        press(harness, Modifiers::NONE, last);
+    };
+    rename(&mut harness, "tree", Key::Enter);
+    wait_for_files(&mut harness, &["enemies", "dusk.hex", "hero.aseprite", "tree.aseprite"]);
+    assert_eq!(tabs(&harness), ["tree.aseprite"]);
+    assert_eq!(app(&harness).tool(), tool);
+    assert!(!app(&harness).is_playing());
+
+    right_click_file(&mut harness, "enemies");
+    entry(&mut harness, "New Folder");
+    let all = ["enemies", "New Folder", "bat.aseprite", "dusk.hex", "hero.aseprite", "tree.aseprite"];
+    wait_for_files(&mut harness, &all);
+    rename(&mut harness, "bosses", Key::Escape);
+    assert!(folder.join("enemies/New Folder").is_dir());
+    right_click_file(&mut harness, "New Folder");
+    entry(&mut harness, "Rename");
+    harness.run();
+    rename(&mut harness, "bosses", Key::Enter);
+    assert!(folder.join("enemies/bosses").is_dir());
+
+    // Nothing goes to the trash without asking.
+    right_click_file(&mut harness, "hero.aseprite");
+    entry(&mut harness, "Move to Trash");
+    click(&mut harness, "Cancel");
+    assert!(folder.join("hero.aseprite").exists());
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[derive(Default)]
+struct Settings(std::collections::HashMap<String, String>);
+
+impl eframe::Storage for Settings {
+    fn get_string(&self, key: &str) -> Option<String> {
+        self.0.get(key).cloned()
+    }
+
+    fn set_string(&mut self, key: &str, value: String) {
+        self.0.insert(key.to_owned(), value);
+    }
+
+    fn remove_string(&mut self, key: &str) {
+        self.0.remove(key);
+    }
+
+    fn flush(&mut self) {}
+}
+
+#[test]
+fn the_folder_and_its_tabs_come_back() {
+    let folder = art_folder("session");
+    let mut settings = Settings::default();
+    let mut first = harness();
+    open_folder(&mut first, &folder);
+    click_file(&mut first, "enemies");
+    click_file(&mut first, "bat.aseprite");
+    click_file(&mut first, "hero.aseprite");
+    click_file(&mut first, "bat.aseprite");
+    eframe::App::save(first.state_mut().as_mut().unwrap(), &mut settings);
+
+    let restored = |settings: &Settings| {
+        let mut harness = harness();
+        harness.state_mut().as_mut().unwrap().restore(settings);
+        harness.run();
+        harness
+    };
+    let mut second = restored(&settings);
+    wait_for_files(&mut second, &["enemies", "bat.aseprite", "dusk.hex", "hero.aseprite"]);
+    assert_eq!(tabs(&second), ["bat.aseprite", "hero.aseprite"]);
+    assert_eq!(app(&second).active_project(), 0);
+
+    // The one that was showing may have had no file yet. Then it is the last one.
+    let session = settings.0["folder"].clone();
+    let (start, _) = session.split_once("active:").unwrap();
+    settings.0.insert("folder".into(), format!("{start}active:None)"));
+    assert_eq!(app(&restored(&settings)).active_project(), 1);
+
+    // What is gone by then is left out without a word.
+    std::fs::remove_file(folder.join("enemies/bat.aseprite")).unwrap();
+    let third = restored(&settings);
+    assert_eq!(tabs(&third), ["hero.aseprite"]);
+    std::fs::remove_dir_all(&folder).unwrap();
+    let fourth = restored(&settings);
+    assert!(app(&fourth).folder().is_none());
+    assert_eq!(app(&fourth).project_count(), 1);
+}
+
+#[test]
+fn recent_files_and_folders_are_in_the_menu() {
+    let folder = art_folder("recent");
+    let mut harness = harness();
+    harness.get_by_role_and_label(Role::Button, "File").click();
+    harness.run();
+    assert!(harness.get_by_label_contains("Open Recent").accesskit_node().is_disabled());
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+
+    open_folder(&mut harness, &folder);
+    click_file(&mut harness, "hero.aseprite");
+    press(&mut harness, Modifiers::COMMAND, Key::W);
+    menu(&mut harness, "File", "Close Folder");
+    let recent = |harness: &mut Harness<'_, Option<App>>, name: &str| {
+        menu(harness, "File", "Open Recent");
+        harness.get_by_role_and_label(Role::Button, name).click();
+        harness.run();
+    };
+    recent(&mut harness, "hero.aseprite");
+    assert_eq!(tabs(&harness), ["hero.aseprite"]);
+    let name = folder.file_name().unwrap().to_str().unwrap();
+    recent(&mut harness, name);
+    assert_eq!(app(&harness).folder(), Some(folder.as_path()));
+
+    // One that is gone says so and leaves the list.
+    press(&mut harness, Modifiers::COMMAND, Key::W);
+    std::fs::remove_file(folder.join("hero.aseprite")).unwrap();
+    recent(&mut harness, "hero.aseprite");
+    click(&mut harness, "OK");
+    menu(&mut harness, "File", "Open Recent");
+    assert!(harness.query_by_role_and_label(Role::Button, "hero.aseprite").is_none());
+    std::fs::remove_dir_all(&folder).unwrap();
+}

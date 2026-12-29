@@ -305,6 +305,58 @@ impl App {
         (0..self.project_count()).find(|i| self.project_at(*i).path.as_ref().is_some_and(same))
     }
 
+    /// The tabs of a file or of everything in a folder, with where in it.
+    pub(super) fn tabs_inside(&self, path: &Path) -> Vec<(u64, PathBuf)> {
+        let real = path.canonicalize().ok();
+        let inside = |file: &Path| {
+            if let Ok(rest) = file.strip_prefix(path) {
+                return Some(rest.to_owned());
+            }
+            // The same place may have been written in another way.
+            let rest = file.canonicalize().ok()?;
+            Some(rest.strip_prefix(real.as_ref()?).ok()?.to_owned())
+        };
+        let all = (0..self.project_count()).map(|index| self.project_at(index));
+        all.filter_map(|p| Some((p.id, inside(p.path.as_deref()?)?))).collect()
+    }
+
+    fn projects_mut(&mut self) -> impl Iterator<Item = &mut Project> {
+        std::iter::once(&mut self.project).chain(&mut self.others)
+    }
+
+    /// Has tabs from [`Self::tabs_inside`] follow what was moved.
+    pub(super) fn move_tabs(&mut self, tabs: &[(u64, PathBuf)], to: &Path) {
+        for project in self.projects_mut() {
+            if let Some((_, rest)) = tabs.iter().find(|(id, _)| *id == project.id) {
+                project.path = Some(super::files::join(to, rest));
+            }
+        }
+    }
+
+    /// Whether the project with that id has unsaved changes.
+    pub(super) fn is_changed(&self, id: u64) -> bool {
+        let mut all = self.others.iter().chain([&self.project]);
+        all.any(|project| project.id == id && project.doc.is_modified())
+    }
+
+    /// For tabs whose files are gone. Those with unsaved changes stay, as
+    /// sprites without a file.
+    pub(super) fn drop_tabs(&mut self, tabs: &[(u64, PathBuf)]) {
+        let gone = |project: &Project| tabs.iter().any(|(id, _)| *id == project.id);
+        for project in self.projects_mut() {
+            if gone(project) && project.doc.is_modified() {
+                project.name = project.file_name();
+                project.path = None;
+            }
+        }
+        let all = 0..self.project_count();
+        let unchanged = all.filter(|index| {
+            let project = self.project_at(*index);
+            gone(project) && project.path.is_some()
+        });
+        self.close_tabs(unchanged.collect::<Vec<_>>());
+    }
+
     pub(super) fn tab_strip(&mut self, ui: &mut Ui, command: &mut Option<Command>) {
         let mut action = None;
         egui::ScrollArea::horizontal()
