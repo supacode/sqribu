@@ -409,7 +409,10 @@ fn opacity_row(ui: &mut Ui, label: &str, opacity: u8, enabled: bool) -> Option<u
     let row = ui.add_enabled_ui(enabled, |ui| {
         ui.horizontal(|ui| {
             let label = label_column(ui, label);
-            let value_width = 56.0;
+            // More if letters are larger than usual.
+            let font = egui::TextStyle::Button.resolve(ui.style());
+            let widest = ui.painter().layout_no_wrap("100%".to_owned(), font, theme::colors().text).size().x;
+            let value_width = (widest + 2.0 * ui.spacing().button_padding.x).ceil().max(56.0);
             ui.spacing_mut().slider_width = ui.available_width() - value_width - 8.0;
             slider(ui, egui::Slider::new(&mut percent, 0.0..=100.0).show_value(false))
                 .labelled_by(label);

@@ -98,6 +98,10 @@ often they are made, and turns them off.
   History section. The layout is
   remembered. View → Layouts keeps others under a name to switch between, turns the left and
   right side around, and has Reset Layout for the original one.
+- **Interface font**: File → Settings has all installed fonts for the interface, and a size for
+  the letters alone, from 90% to 120%. Fonts are made as large as the usual one looks, so that
+  everything still fits. If a font is gone, damaged or without the usual letters, the
+  built-in one is used. Reset Font goes back to that.
 - **Interface size**: File → Settings makes everything smaller or larger, from 75% to 300%,
   as far as the screen has room for it. Dialogs that are too high for the window scroll.
 - **Menus**: on macOS they are those of the system, at the top of the screen.

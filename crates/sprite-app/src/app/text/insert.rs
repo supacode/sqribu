@@ -100,7 +100,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             let width = ui.available_width() - 62.0;
-            self.font_field(ui, "font to insert", width, &mut dialog.settings);
+            self.family_field(ui, "font to insert", width, "Font", &mut dialog.settings.family);
             dialog.settings.size_field(ui);
         });
         ui.horizontal(|ui| {

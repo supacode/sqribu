@@ -1,6 +1,6 @@
 //! Settings that are not about a tool or a part of the interface.
 
-use eframe::egui::{Align, Button, DragValue, Layout, Ui, vec2};
+use eframe::egui::{Align, Button, Color32, DragValue, Layout, Popup, TextStyle, Ui, vec2};
 use serde::{Deserialize, Serialize};
 
 use super::{App, enter_pressed, menu::Menu, theme, value_drag::DragSettings, wheel::WheelSettings};
@@ -41,9 +41,12 @@ fn number_row(ui: &mut Ui, label: &str, value: &mut usize, range: std::ops::Rang
     ui.horizontal(|ui| {
         let text = ui.label(label).id;
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            // As wide as the longest unit, so that the numbers line up.
-            ui.allocate_ui_with_layout(vec2(52.0, 28.0), Layout::left_to_right(Align::Center), |ui| {
-                ui.set_min_width(52.0);
+            // As wide as the longest unit in any font, so that the numbers line up.
+            let font = TextStyle::Body.resolve(ui.style());
+            let longest = ui.painter().layout_no_wrap("minutes".to_owned(), font, Color32::PLACEHOLDER).size().x;
+            let width = longest.ceil().max(52.0);
+            ui.allocate_ui_with_layout(vec2(width, 28.0), Layout::left_to_right(Align::Center), |ui| {
+                ui.set_min_width(width);
                 ui.colored_label(theme::colors().muted, unit);
             });
             if *range.end() > 100 {
@@ -58,7 +61,8 @@ fn number_row(ui: &mut Ui, label: &str, value: &mut usize, range: std::ops::Rang
 impl App {
     /// Changes count right away, except for the limit, see [`Self::limit_undo`].
     pub(super) fn settings_dialog(&mut self, ui: &mut Ui, page: &mut SettingsPage) -> bool {
-        let enter = enter_pressed(ui.ctx());
+        // The list of fonts has a use for Enter itself.
+        let enter = enter_pressed(ui.ctx()) && !Popup::is_any_open(ui.ctx());
         ui.heading("Settings");
         ui.add_space(8.0);
         let pages = [SettingsPage::General, SettingsPage::Canvas, SettingsPage::Mouse, SettingsPage::Dragging];
@@ -78,6 +82,9 @@ impl App {
         }
         ui.add_space(12.0);
         ui.horizontal(|ui| {
+            if *page == SettingsPage::General {
+                self.reset_font_button(ui);
+            }
             if *page == SettingsPage::Mouse {
                 let changed = self.wheel != WheelSettings::default();
                 if ui.add_enabled(changed, Button::new("Reset Wheel")).clicked() {
@@ -125,6 +132,7 @@ impl App {
 
     fn general_settings(&mut self, ui: &mut Ui) {
         self.scale_row(ui);
+        self.font_rows(ui);
         let backups = &mut self.backups.settings;
         switch_row(ui, &mut backups.on, "Back up unsaved changes")
             .on_hover_text("After a crash, the next start offers to open them");

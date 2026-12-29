@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 use sprite_core::Color;
 
 use super::{App, Command, Tool, theme};
-use fonts::{BUILT_IN, Fonts};
+use fonts::Fonts;
+pub(super) use fonts::BUILT_IN;
 pub(super) use insert::TextDialog;
 use options::Names;
 use typeset::{Cover, Look, Typeset};
@@ -112,6 +113,18 @@ pub(super) struct TextTool {
     inserted: String,
     /// How many texts there have been, to tell them apart.
     count: u64,
+}
+
+impl TextTool {
+    /// See [`Fonts::for_interface`].
+    pub(super) fn for_interface(&mut self, family: &str) -> Result<[eframe::egui::FontData; 2], &'static str> {
+        self.fonts.for_interface(family)
+    }
+
+    #[cfg(test)]
+    pub(super) fn add_font(&mut self, family: &str, bytes: Vec<u8>) {
+        self.fonts.add(family, bytes);
+    }
 }
 
 /// What the held mouse button does.

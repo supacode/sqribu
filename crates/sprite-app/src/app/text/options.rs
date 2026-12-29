@@ -47,7 +47,7 @@ impl App {
         }
         ui.spacing_mut().item_spacing.x = 6.0;
         let mut settings = std::mem::take(&mut self.text.settings);
-        self.font_field(ui, "font of the text", 132.0, &mut settings);
+        self.family_field(ui, "font of the text", 132.0, "Font", &mut settings.family);
         settings.size_field(ui);
         settings.look_fields(ui);
         self.text.settings = settings;
@@ -58,11 +58,12 @@ impl App {
         });
     }
 
-    pub(super) fn font_field(&mut self, ui: &mut Ui, id: &str, width: f32, settings: &mut TextSettings) {
-        let button = drop_down_button(ui, Id::unique(id), width, &settings.family);
-        let family = settings.family.clone();
+    /// The list of all fonts.
+    pub(in crate::app) fn family_field(&mut self, ui: &mut Ui, id: &str, width: f32, label: &str, chosen_family: &mut String) {
+        let button = drop_down_button(ui, Id::unique(id), width, chosen_family);
+        let family = chosen_family.clone();
         button.widget_info(|| {
-            let mut info = WidgetInfo::labeled(Role::ComboBox, true, "Font");
+            let mut info = WidgetInfo::labeled(Role::ComboBox, true, label);
             info.current_text_value = Some(family.clone());
             info
         });
@@ -81,7 +82,7 @@ impl App {
                 chosen
             });
         if let Some(chosen) = chosen.and_then(|shown| shown.inner) {
-            settings.family = chosen;
+            *chosen_family = chosen;
         }
     }
 }
