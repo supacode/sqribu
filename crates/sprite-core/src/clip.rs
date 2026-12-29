@@ -33,6 +33,7 @@ pub(crate) fn fit(colors: &Image, indexed: Option<&Image>, sprite: &Sprite, laye
 }
 
 /// Something that was copied.
+#[derive(Clone)]
 pub struct Clip {
     /// The copied pixels, where they were.
     pub(crate) selection: Selection,
@@ -49,6 +50,7 @@ pub struct Clip {
     pub(crate) placed: bool,
 }
 
+#[derive(Clone)]
 pub(crate) struct TileClip {
     cells: Selection,
     /// As large as the bounds of the cells.
@@ -76,7 +78,7 @@ impl Clip {
     }
 
     /// The same for pixels of a sprite.
-    pub(crate) fn from_pixels(sprite: &Sprite, pixels: Image) -> Self {
+    pub fn from_pixels(sprite: &Sprite, pixels: Image) -> Self {
         let colors = pixels.map(|pixel| sprite.resolve(pixel));
         Self {
             indexed: sprite.is_indexed().then_some(pixels),
@@ -94,6 +96,19 @@ impl Clip {
             profile: sprite.color_profile.clone(),
             ..Self::from_image(sprite.flatten(frame))
         }
+    }
+
+    /// The same for a place in the sprite, if it is as large as what was selected.
+    pub fn placed_at(self, selection: &Selection) -> Self {
+        let (bounds, size) = (selection.bounds(), (self.colors.width() as i32, self.colors.height() as i32));
+        if (bounds.width, bounds.height) != size {
+            return self;
+        }
+        Self { selection: selection.clone(), placed: true, ..self }
+    }
+
+    pub fn selection(&self) -> &Selection {
+        &self.selection
     }
 
     pub fn image(&self) -> &Image {

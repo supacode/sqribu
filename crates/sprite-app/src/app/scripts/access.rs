@@ -69,7 +69,6 @@ enum What {
     Folder(PathBuf),
     /// A command or an address.
     Text(String),
-    #[expect(dead_code, reason = "for the clipboard")]
     Clipboard,
 }
 
@@ -99,6 +98,10 @@ impl Need {
 
     pub(super) fn command(command: &str) -> Self {
         Self { kind: RUN, what: What::Text(command.to_owned()) }
+    }
+
+    pub(super) fn clipboard(kind: u8) -> Self {
+        Self { kind, what: What::Clipboard }
     }
 }
 
@@ -204,7 +207,7 @@ fn known(owner: &Owner) -> Option<(&str, &str)> {
 /// What the user is asked, with the boxes that are checked so far.
 pub(in crate::app) struct Ask {
     owner: Owner,
-    need: Need,
+    pub(super) need: Need,
     always: bool,
     everything: bool,
 }
@@ -232,12 +235,21 @@ pub(super) fn question(lua: &Lua, need: Need) -> mlua::Result<Option<Request>> {
     if allowed {
         return Ok(None);
     }
+    can_wait(lua)?;
+    Ok(Some(Request::Access(Box::new(Ask { owner, need, always: false, everything: false }))))
+}
+
+/// An error if a script was stopped, or can't wait for anything where it is.
+pub(super) fn can_wait(lua: &Lua) -> mlua::Result<()> {
+    if host::with(|app| Ok(app.scripts.signals.stop.get()))? {
+        return Err(error("Stopped"));
+    }
     let thread = lua.current_thread();
     // SAFETY: It only looks at a number of the thread, which is the running one.
     if unsafe { mlua::ffi::lua_isyieldable(thread.state()) } == 0 {
         return Err(error("The script needs your permission, which it can't ask for in the middle of this."));
     }
-    Ok(Some(Request::Access(Box::new(Ask { owner, need, always: false, everything: false }))))
+    Ok(())
 }
 
 /// Tells the Lua of one script apart from the others.
@@ -256,6 +268,7 @@ impl App {
             self.scripts.access.allow(&ask.owner, ask.need, kinds);
         } else {
             self.scripts.print(format!("The script was not allowed to {}.", ask.need.in_words()), true);
+            self.scripts.clipboard.forget_said();
             // It finds out as soon as it goes on.
             self.scripts.signals.stop.set(true);
         }

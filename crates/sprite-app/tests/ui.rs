@@ -9321,6 +9321,24 @@ fn scripts_ask_before_they_use_files() {
 }
 
 #[test]
+fn scripts_ask_before_they_use_the_clipboard() {
+    let mut harness = harness();
+    harness.state_mut().as_mut().unwrap().run_lua("app.clipboard.text = 'from a script'");
+    harness.run();
+    harness.get_by_label("wants to change what is on the clipboard.");
+    if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+        harness.render().unwrap().save(std::path::Path::new(&folder).join("script-asks-clipboard.png")).unwrap();
+    }
+    harness.get_by_role_and_label(Role::Button, "Allow").click();
+    let mut texts = Vec::new();
+    for _ in 0..4 {
+        harness.step();
+        texts.extend(copied(&harness));
+    }
+    assert_eq!(texts, ["from a script"]);
+}
+
+#[test]
 fn scripts_wait_for_their_dialogs() {
     let mut harness = harness();
     new_sprite(&mut harness, "32");
