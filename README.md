@@ -199,7 +199,8 @@ Reloading is an undo step, so nothing that was drawn is lost.
   Down sends it back, on just that frame. A number in the timeline tells how far.
 - **Onion skin** (F3) shows the frames around the current one, the earlier ones
   in red and the later ones in blue. The arrow next to its button in the timeline
-  has the settings.
+  has the settings, such as how many frames there are and how fast they fade from one to
+  the next.
 - **Shapes**: drag with the line, rectangle or ellipse tool. Rectangles and
   ellipses also come filled, each next to its outlined tool. Hold Shift for squares,
   circles, and lines with even steps. More keys work once you have started to drag: Cmd
