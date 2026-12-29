@@ -1092,9 +1092,9 @@ mod tests {
     #[test]
     fn previews_make_way_unless_they_are_changed() {
         let folder = folder("previews");
-        // Its pixels are twice as wide as high, which is not supported.
+        // Its pixels are three times as wide as high, which is not supported.
         let mut bytes = encode_aseprite(&Sprite::new(8, 8));
-        bytes[34] = 2;
+        bytes[34] = 3;
         std::fs::write(folder.join("wide.aseprite"), bytes).unwrap();
         let mut app = App::new(&Context::default());
         let (wide, hero) = (folder.join("wide.aseprite"), folder.join("hero.aseprite"));

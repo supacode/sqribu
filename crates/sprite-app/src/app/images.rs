@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use sprite_core::{
-    Image, ImageFormat, Loaded, Sprite, decode_aseprite, decode_image, decode_still, encode_aseprite, is_aseprite,
+    Image, ImageFormat, Loaded, PixelShape, Sprite, decode_aseprite, decode_image, decode_still, encode_aseprite, is_aseprite,
 };
 
 use super::{ASEPRITE, has_extension};
@@ -42,14 +42,15 @@ pub(super) fn decode(path: &Path, bytes: &[u8]) -> Result<(Sprite, Vec<&'static 
     Ok((sprite, unsupported))
 }
 
-/// Reads only the first frame, without its palette.
-pub(super) fn read_picture(path: &Path) -> Result<Image, String> {
+/// Reads only the first frame, without its palette, and the shape of its pixels.
+pub(super) fn read_picture(path: &Path) -> Result<(Image, PixelShape), String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     if is_aseprite(&bytes) {
-        return Ok(decode_aseprite(&bytes).map_err(|e| e.to_string())?.sprite.flatten(0));
+        let sprite = decode_aseprite(&bytes).map_err(|e| e.to_string())?.sprite;
+        return Ok((sprite.flatten(0), sprite.pixel_shape()));
     }
     let sprite = decode_still(&bytes, extension(path)).map_err(|e| e.to_string())?;
-    Ok(sprite.flatten(0))
+    Ok((sprite.flatten(0), PixelShape::Square))
 }
 
 /// Whether a file with that name can hold everything in a sprite.

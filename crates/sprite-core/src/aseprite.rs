@@ -7,7 +7,7 @@ use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 
 use crate::{
     Area, BlendMode, Bounds, Color, ColorMode, Direction, Frame, Grid, Image, LABEL_COLORS, Layer, LayerKind,
-    MAX_INDEXED, MAX_SIZE, MAX_TILES, Pixel, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
+    MAX_INDEXED, MAX_SIZE, MAX_TILES, Pixel, PixelShape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
     Tile, Tileset, UserData, Uuid, canvas::{picture_at, picture_of}, cels::Cels, color_mode::index_pixel, slice::MAX_EXTENT,
 };
 
@@ -196,7 +196,14 @@ pub fn decode_aseprite(bytes: &[u8]) -> Result<Loaded> {
     header.bytes(2 + 4 + 4)?;
     let transparent_index = header.u8()?;
     header.bytes(3 + 2)?;
-    let pixel_ratio = (header.u8()?, header.u8()?);
+    let (pixel_width, pixel_height) = (u32::from(header.u8()?), u32::from(header.u8()?));
+    let same_ratio = |shape: &PixelShape| pixel_width * shape.size().1 == pixel_height * shape.size().0;
+    // Square ones may have no size.
+    let pixel_shape = if pixel_width == 0 || pixel_height == 0 {
+        Some(PixelShape::Square)
+    } else {
+        PixelShape::ALL.into_iter().find(same_ratio)
+    };
     let (x, y) = (i32::from(header.i16()?), i32::from(header.i16()?));
     let (grid_width, grid_height) = (i32::from(header.u16()?), i32::from(header.u16()?));
     // Files without a grid have no size for it.
@@ -228,6 +235,7 @@ pub fn decode_aseprite(bytes: &[u8]) -> Result<Loaded> {
             blend_groups: flags & 2 != 0,
             layer_ids: flags & 4 != 0,
             grid,
+            pixel_shape: pixel_shape.unwrap_or_default(),
             ..Sprite::new(1, 1)
         },
         blank: Arc::new(Image::new(width, height)),
@@ -246,8 +254,8 @@ pub fn decode_aseprite(bytes: &[u8]) -> Result<Loaded> {
     if depth == Depth::Grey {
         loader.note("grayscale color");
     }
-    if pixel_ratio.0 != pixel_ratio.1 && pixel_ratio.0 != 0 && pixel_ratio.1 != 0 {
-        loader.note("non-square pixels");
+    if pixel_shape.is_none() {
+        loader.note("an unusual shape of pixels");
     }
     for frame in 0..frame_count {
         loader.frame(frame, &mut file)?;
@@ -714,7 +722,7 @@ impl Loader {
         match self.owner {
             Owner::Sprite => {
                 self.owner = Owner::Other;
-                self.sprite.user_data = std::mem::take(&mut found);
+                *self.sprite.user_data = std::mem::take(&mut found);
             }
             Owner::Layer(index) => self.sprite.layers[index].user_data = std::mem::take(&mut found),
             Owner::Cel(layer, frame) => {
@@ -908,8 +916,8 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
     out.push(transparent.unwrap_or(0));
     out.extend([0; 3]);
     put16(&mut out, sprite.palette.len() as u16);
-    // Square pixels.
-    out.extend([1, 1]);
+    let (pixel_width, pixel_height) = sprite.pixel_shape.size();
+    out.extend([pixel_width as u8, pixel_height as u8]);
     let Grid { x, y, width, height } = sprite.grid;
     for value in [x, y, width, height] {
         put16(&mut out, value as u16);
@@ -1288,7 +1296,8 @@ mod tests {
         let cels = CelRange::between((0, 1), (tilemap, 2));
         doc.change_cel_user_data(&cels, &UserData::default(), &user_data);
         doc.duplicate_cels(&CelRange::between((0, 1), (0, 1)), true);
-        doc.set_sprite_properties(SpriteProperties { user_data, ..doc.sprite().properties() });
+        let pixel_shape = PixelShape::High;
+        doc.set_sprite_properties(SpriteProperties { user_data, pixel_shape, ..doc.sprite().properties() });
         doc.sprite().clone()
     }
 
@@ -1350,7 +1359,7 @@ mod tests {
         let loaded = decode_aseprite(&file_with(&chunks)).unwrap();
         assert!(loaded.unsupported.is_empty(), "{:?}", loaded.unsupported);
         let named = |text: &str| UserData { color: Some([10, 20, 30, 255]), text: text.into(), ..UserData::default() };
-        assert_eq!(loaded.sprite.user_data, named("hero"));
+        assert_eq!(*loaded.sprite.user_data, named("hero"));
         assert_eq!(loaded.sprite.layers[0].user_data, named("arm"));
         // It is written at the same place.
         let written = encode_aseprite(&loaded.sprite);
@@ -1367,6 +1376,30 @@ mod tests {
         // Behind a layer, it is that of the layer.
         let loaded = decode_aseprite(&file_with(&[(0x2004, layer), (0x2020, notes("arm"))])).unwrap();
         assert!(loaded.sprite.user_data.is_empty());
+    }
+
+    #[test]
+    fn pixels_have_the_shape_in_the_header() {
+        let mut file = file_with(&[]);
+        for (ratio, shape) in [
+            ([0, 0], PixelShape::Square),
+            ([1, 1], PixelShape::Square),
+            ([3, 3], PixelShape::Square),
+            ([2, 0], PixelShape::Square),
+            ([2, 1], PixelShape::Wide),
+            ([1, 2], PixelShape::High),
+        ] {
+            file[34..36].copy_from_slice(&ratio);
+            let loaded = decode_aseprite(&file).unwrap();
+            assert_eq!(loaded.sprite.pixel_shape(), shape, "{ratio:?}");
+            assert!(loaded.unsupported.is_empty());
+            let (width, height) = shape.size();
+            assert_eq!(encode_aseprite(&loaded.sprite)[34..36], [width as u8, height as u8]);
+        }
+        file[34..36].copy_from_slice(&[4, 3]);
+        let loaded = decode_aseprite(&file).unwrap();
+        assert_eq!(loaded.sprite.pixel_shape(), PixelShape::Square);
+        assert_eq!(loaded.unsupported.len(), 1);
     }
 
     #[test]

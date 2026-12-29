@@ -237,7 +237,7 @@ impl App {
         let typing = self.project.typing.as_ref()?;
         let size = typing.set.as_ref()?.size();
         let corner = self.project.canvas.screen_position((typing.at.0.into(), typing.at.1.into()), self.canvas_rect);
-        Some(Rect::from_min_size(corner, Vec2::from(size) * self.project.canvas.zoom()))
+        Some(Rect::from_min_size(corner, Vec2::from(size) * self.project.canvas.scale()))
     }
 
     /// The character at a screen position.
@@ -352,15 +352,15 @@ impl App {
         let Some(set) = &typing.set else {
             return;
         };
-        let zoom = self.project.canvas.zoom();
+        let scale = self.project.canvas.scale();
         let box_around = rect.expand(3.0);
         let corners = [box_around.left_top(), box_around.right_top(), box_around.right_bottom(), box_around.left_bottom()];
         let closed: Vec<_> = corners.into_iter().chain([corners[0]]).collect();
         painter.add(egui::Shape::line(closed.clone(), Stroke::new(1.0, Color32::BLACK)));
         painter.extend(egui::Shape::dashed_line(&closed, Stroke::new(1.0, Color32::WHITE), 4.0, 4.0));
 
-        let height = set.line_height * zoom;
-        let place = |x: f32, line: usize| pos2(rect.left() + x * zoom, rect.top() + line as f32 * height);
+        let height = set.line_height * scale.y;
+        let place = |x: f32, line: usize| pos2(rect.left() + x * scale.x, rect.top() + line as f32 * height);
         let (caret, other) = typing.caret;
         for (line, from, to) in set.ranges(caret.min(other), caret.max(other)) {
             let part = Rect::from_min_max(place(from, line), place(to, line) + vec2(0.0, height));

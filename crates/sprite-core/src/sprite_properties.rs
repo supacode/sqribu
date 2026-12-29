@@ -2,6 +2,30 @@
 
 use crate::{ColorMode, Document, Sprite, UserData};
 
+/// How pixels are shown, as on old computers whose pixels were not square.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PixelShape {
+    #[default]
+    Square,
+    /// Twice as wide as high.
+    Wide,
+    /// Twice as high as wide.
+    High,
+}
+
+impl PixelShape {
+    pub const ALL: [Self; 3] = [Self::Square, Self::Wide, Self::High];
+
+    /// The width and height of a pixel.
+    pub fn size(self) -> (u32, u32) {
+        match self {
+            Self::Square => (1, 1),
+            Self::Wide => (2, 1),
+            Self::High => (1, 2),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SpriteProperties {
     /// The color, text and custom properties.
@@ -9,15 +33,20 @@ pub struct SpriteProperties {
     /// The palette entry that means transparent, in indexed sprites. The artwork
     /// keeps its look if that changes.
     pub transparent: Option<u8>,
+    pub pixel_shape: PixelShape,
 }
 
 impl Sprite {
+    pub fn pixel_shape(&self) -> PixelShape {
+        self.pixel_shape
+    }
+
     pub fn properties(&self) -> SpriteProperties {
         let transparent = match self.color_mode {
             ColorMode::Rgb => None,
             ColorMode::Indexed { transparent } => Some(transparent),
         };
-        SpriteProperties { user_data: self.user_data.clone(), transparent }
+        SpriteProperties { user_data: UserData::clone(&self.user_data), transparent, pixel_shape: self.pixel_shape }
     }
 }
 
@@ -25,7 +54,8 @@ impl Document {
     pub fn set_sprite_properties(&mut self, new: SpriteProperties) {
         if new != self.sprite().properties() {
             self.edit(None, |state| {
-                state.sprite.user_data = new.user_data;
+                *state.sprite.user_data = new.user_data;
+                state.sprite.pixel_shape = new.pixel_shape;
                 if let Some(index) = new.transparent {
                     state.sprite.set_transparent_index(index.into());
                 }
@@ -53,6 +83,18 @@ mod tests {
         doc.undo();
         assert_eq!(doc.sprite().properties(), before);
         assert!(doc.sprite().is_flat());
+    }
+
+    #[test]
+    fn pixels_have_a_shape() {
+        let mut doc = Document::new(4, 4);
+        assert_eq!(doc.sprite().pixel_shape(), PixelShape::Square);
+        doc.set_sprite_properties(SpriteProperties { pixel_shape: PixelShape::Wide, ..doc.sprite().properties() });
+        assert_eq!(doc.sprite().pixel_shape(), PixelShape::Wide);
+        // Images are always about square ones.
+        assert!(!doc.sprite().is_flat());
+        doc.undo();
+        assert_eq!(doc.sprite().pixel_shape(), PixelShape::Square);
     }
 
     const RED: Color = [200, 40, 30, 255];

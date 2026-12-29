@@ -35,7 +35,8 @@ fn app<'a>(harness: &'a Harness<'_, Option<App>>) -> &'a App {
 /// Screen position of the middle of a sprite pixel.
 fn at(harness: &Harness<'_, Option<App>>, x: i32, y: i32) -> Pos2 {
     let rect = app(harness).sprite_rect();
-    let scale = rect.width() / app(harness).document().sprite().width() as f32;
+    let sprite = app(harness).document().sprite();
+    let scale = rect.size() / Vec2::new(sprite.width() as f32, sprite.height() as f32);
     rect.min + Vec2::new(x as f32 + 0.5, y as f32 + 0.5) * scale
 }
 
@@ -1525,6 +1526,50 @@ fn sprites_have_properties() {
     click(&mut harness, "Sprite color 1");
     click(&mut harness, "Cancel");
     assert!(data(&harness).is_empty());
+}
+
+#[test]
+fn pixels_can_be_wide_or_high() {
+    let mut harness = harness();
+    let shape = |harness: &mut Harness<'_, Option<App>>, name: &str| {
+        press(harness, Modifiers::COMMAND, Key::P);
+        click(harness, name);
+        click(harness, "Apply");
+    };
+    let ratio = |harness: &Harness<'_, Option<App>>| {
+        let size = app(harness).sprite_rect().size();
+        size.x / size.y
+    };
+    let color = app(&harness).primary();
+    for (name, wanted) in [("Double-High", 0.5), ("Double-Wide", 2.0)] {
+        shape(&mut harness, name);
+        assert_eq!(ratio(&harness), wanted);
+        // It still fits, and drawing goes where it is meant to.
+        assert!(harness.ctx.content_rect().contains_rect(app(&harness).sprite_rect()));
+        stroke(&mut harness, (30, 3), (30, 29));
+        let image = app(&harness).document().sprite().flatten(0);
+        assert_eq!([(30, 3), (30, 29)].map(|(x, y)| image.get(x, y)), [Some(color); 2]);
+        assert_eq!(image.pixels().iter().filter(|pixel| pixel[3] != 0).count(), 27);
+        press(&mut harness, Modifiers::COMMAND, Key::Z);
+    }
+
+    // Handles are at the corners of what is selected.
+    stroke(&mut harness, (4, 4), (7, 7));
+    press(&mut harness, Modifiers::NONE, Key::M);
+    stroke(&mut harness, (4, 4), (7, 7));
+    let corner = at(&harness, 7, 7).lerp(at(&harness, 8, 8), 0.5);
+    let near = corner + Vec2::splat(4.0);
+    let pixel = at(&harness, 1, 1) - at(&harness, 0, 0);
+    button(&mut harness, near, true);
+    harness.event(Event::PointerMoved(near + pixel * 4.0));
+    harness.run();
+    button(&mut harness, near + pixel * 4.0, false);
+    let bounds = app(&harness).document().selection().unwrap().bounds();
+    assert_eq!(bounds, Bounds::around((4, 4), (11, 11)));
+
+    press(&mut harness, Modifiers::COMMAND, Key::D);
+    shape(&mut harness, "Square");
+    assert_eq!(ratio(&harness), 1.0);
 }
 
 #[test]

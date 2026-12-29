@@ -1,7 +1,7 @@
 use std::{cmp::Reverse, ops::Range, sync::Arc};
 
 use crate::{
-    BlendMode, Color, ColorMode, Grid, Image, Pixel, Region, Slice, TRANSPARENT, Tag, Tile, Tileset, UserData, Uuid,
+    BlendMode, Color, ColorMode, Grid, Image, Pixel, PixelShape, Region, Slice, TRANSPARENT, Tag, Tile, Tileset, UserData, Uuid,
     blend::{blend, scale_u8}, cels::Cels, palette,
 };
 
@@ -131,8 +131,9 @@ pub struct Sprite {
     /// See [`Self::has_layer_ids`]. Also a setting of the file.
     pub(crate) layer_ids: bool,
     pub(crate) grid: Grid,
-    /// See [`crate::SpriteProperties`].
-    pub(crate) user_data: UserData,
+    /// See [`crate::SpriteProperties`]. In a box, as few sprites have any.
+    pub(crate) user_data: Box<UserData>,
+    pub(crate) pixel_shape: PixelShape,
 }
 
 impl Sprite {
@@ -168,7 +169,8 @@ impl Sprite {
             blend_groups: false,
             layer_ids: false,
             grid: Grid::default(),
-            user_data: UserData::default(),
+            user_data: Box::default(),
+            pixel_shape: PixelShape::default(),
         }
     }
 
@@ -224,6 +226,7 @@ impl Sprite {
             && self.tags.is_empty()
             && self.slices.is_empty()
             && self.user_data.is_empty()
+            && self.pixel_shape == PixelShape::Square
     }
 
     // The layer tree.

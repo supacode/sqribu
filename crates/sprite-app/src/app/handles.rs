@@ -122,7 +122,10 @@ impl App {
                 let placement = self.project.doc.placement()?;
                 let across = f64::from(x) * placement.width.signum();
                 let down = f64::from(y) * placement.height.signum();
-                let angle = placement.angle + down.atan2(across);
+                let (sin, cos) = (placement.angle + down.atan2(across)).sin_cos();
+                // Pixels may not be square on screen.
+                let pixel = self.project.canvas.scale();
+                let angle = (sin * f64::from(pixel.y)).atan2(cos * f64::from(pixel.x));
                 match ((angle / (PI / 4.0)).round() as i64).rem_euclid(4) {
                     0 => CursorIcon::ResizeHorizontal,
                     1 => CursorIcon::ResizeNwSe,

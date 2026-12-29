@@ -11,7 +11,7 @@ use super::{
     App, Dialog, dialog_buttons, dialog_fields, enter_pressed, menu::Menu, size_fields,
     size_preview, theme,
 };
-use crate::widgets::{check_box, checker, choices, numbers, paint_icon};
+use crate::{canvas::pixel_size, widgets::{check_box, checker, choices, numbers, paint_icon}};
 
 /// Offered for resizing, in percent.
 const PERCENTAGES: [u32; 4] = [50, 200, 300, 400];
@@ -128,7 +128,7 @@ impl App {
         let old = (sprite.width(), sprite.height());
         ui.heading("Resize sprite");
         ui.add_space(4.0);
-        let preview = size_preview(ui, size.width, size.height);
+        let preview = size_preview(ui, size.width, size.height, pixel_size(sprite));
         self.project.canvas.paint_sprite(ui.painter(), preview);
         ui.add_space(4.0);
 
@@ -269,10 +269,12 @@ impl App {
         let mut room = rect.shrink(14.0);
         room.max.y = rect.bottom() - caption;
 
+        let pixel = pixel_size(self.project.doc.sprite());
         let to_rect = |bounds: Bounds| {
-            let min = pos2(bounds.x as f32, bounds.y as f32);
-            Rect::from_min_size(min, vec2(bounds.width as f32, bounds.height as f32))
+            let min = vec2(bounds.x as f32, bounds.y as f32) * pixel;
+            Rect::from_min_size(min.to_pos2(), vec2(bounds.width as f32, bounds.height as f32) * pixel)
         };
+        let label = format!("{} × {} px", new.width, new.height);
         let (old, new) = (to_rect(old), to_rect(new));
         let all = old.union(new);
         let scale = (room.width() / all.width()).min(room.height() / all.height());
@@ -299,8 +301,6 @@ impl App {
         }
         painter.rect_stroke(new, 0.0, Stroke::new(1.5, theme::ACCENT), StrokeKind::Outside);
 
-        let size = (new.size() / scale).round();
-        let label = format!("{} × {} px", size.x, size.y);
         let pos = pos2(rect.center().x, rect.bottom() - caption / 2.0);
         let font = FontId::proportional(12.0);
         painter.text(pos, Align2::CENTER_CENTER, &label, font, theme::colors().muted);

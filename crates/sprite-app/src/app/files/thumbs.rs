@@ -9,7 +9,7 @@ use std::{
 use eframe::egui::{
     ColorImage, Context, TextureFilter, TextureHandle, TextureOptions, TextureWrapMode,
 };
-use sprite_core::{Color, Image};
+use sprite_core::{Color, Image, PixelShape};
 
 use super::listing::{Item, Kind, Stamp};
 use crate::app::{images, palettes::read_palette};
@@ -119,21 +119,27 @@ fn make(path: &Path, kind: Kind) -> Option<Made> {
         colors.truncate(COLORS);
         return Some(Made::Palette(colors));
     }
-    Some(Made::Picture(shrink(&images::read_picture(path).ok()?)))
+    let (image, shape) = images::read_picture(path).ok()?;
+    Some(Made::Picture(shrink(&image, shape)))
 }
 
 /// Small enough for a list. Each pixel is the average of those it stands for.
-fn shrink(image: &Image) -> ColorImage {
+fn shrink(image: &Image, shape: PixelShape) -> ColorImage {
     let (width, height) = (image.width(), image.height());
-    let longest = width.max(height).max(1);
+    // As it is shown, where pixels may not be square.
+    let shown = (width * shape.size().0, height * shape.size().1);
+    let longest = shown.0.max(shown.1).max(1);
     let target = longest.min(SIZE);
     let scaled = |length: u32| (length * target / longest).max(1);
-    let size = (scaled(width), scaled(height));
+    let size = (scaled(shown.0), scaled(shown.1));
     let pixels = image.pixels();
     let mut bytes = Vec::with_capacity((size.0 * size.1 * 4) as usize);
     for y in 0..size.1 {
         for x in 0..size.0 {
-            let span = |at: u32, count: u32, length: u32| at * length / count..(at + 1) * length / count;
+            let span = |at: u32, count: u32, length: u32| {
+                let start = at * length / count;
+                start..((at + 1) * length / count).max(start + 1)
+            };
             let (mut color, mut alpha, mut count) = ([0_u64; 3], 0_u64, 0_u64);
             for row in span(y, size.1, height) {
                 for column in span(x, size.0, width) {
@@ -160,11 +166,14 @@ mod tests {
 
     #[test]
     fn pictures_shrink_and_keep_their_proportions() {
-        let small = shrink(&Sprite::new(20, 10).flatten(0));
+        let small = shrink(&Sprite::new(20, 10).flatten(0), PixelShape::Square);
         assert_eq!(small.resolution(), [20, 10]);
-        let large = shrink(&Sprite::new(4096, 1000).flatten(0));
+        let large = shrink(&Sprite::new(4096, 1000).flatten(0), PixelShape::Square);
         assert_eq!(large.resolution(), [64, 15]);
-        assert_eq!(shrink(&Sprite::new(4096, 1).flatten(0)).resolution(), [64, 1]);
+        assert_eq!(shrink(&Sprite::new(4096, 1).flatten(0), PixelShape::Square).resolution(), [64, 1]);
+        let wide = shrink(&Sprite::new(20, 10).flatten(0), PixelShape::Wide);
+        assert_eq!(wide.resolution(), [40, 10]);
+        assert_eq!(shrink(&Sprite::new(4096, 4096).flatten(0), PixelShape::High).resolution(), [32, 64]);
         assert!(large.pixels().iter().all(|pixel| *pixel == Color32::TRANSPARENT));
     }
 }

@@ -8,7 +8,7 @@ use egui_phosphor::regular as icon;
 use sprite_core::{MAX_TILE_SIZE, Sprite, Tile};
 
 use super::{App, dialog_buttons, enter_pressed, size_fields, theme, menu::Menu};
-use crate::widgets::{checker, choices, toggle_button, trash_button};
+use crate::{canvas::pixel_size, widgets::{checker, choices, toggle_button, trash_button}};
 
 /// Tiles in a row, or more if there is room.
 const COLUMNS: usize = 5;
@@ -154,7 +154,8 @@ impl App {
         };
         let set = &self.project.doc.sprite().tilesets()[tileset];
         let count = set.tiles().len();
-        let size = vec2(set.tile_width() as f32, set.tile_height() as f32);
+        let size = vec2(set.tile_width() as f32, set.tile_height() as f32) * pixel_size(self.project.doc.sprite());
+        let square = set.tile_width() == set.tile_height();
         let current = self.current_tile();
 
         if count < 2 {
@@ -170,7 +171,6 @@ impl App {
             self.project.atlas.paint(ui.painter(), fit(rect, size), current);
             ui.add_space(4.0);
             let tile = &mut self.project.tile;
-            let square = size.x == size.y;
             for (icon, label, flag, enabled) in [
                 (icon::FLIP_HORIZONTAL, "Flip tile horizontally", &mut tile.flip_x, true),
                 (icon::FLIP_VERTICAL, "Flip tile vertically", &mut tile.flip_y, true),

@@ -8,7 +8,7 @@ use egui_phosphor::regular as icon;
 use sprite_core::Sprite;
 
 use super::{App, Command, Reorder, cels::{self, Grid}, theme};
-use crate::widgets::{checker, icon_button};
+use crate::{canvas::pixel_size, widgets::{checker, icon_button}};
 
 const TILE: f32 = 48.0;
 const TILE_GAP: f32 = 6.0;
@@ -267,7 +267,7 @@ impl App {
         // Frames added this very moment get their thumbnail a moment later.
         if let Some(texture) = self.project.thumbnails.0.get(frame) {
             let sprite = self.project.doc.sprite();
-            let size = vec2(sprite.width() as f32, sprite.height() as f32);
+            let size = vec2(sprite.width() as f32, sprite.height() as f32) * pixel_size(sprite);
             let size = size * ((TILE - 4.0) / size.max_elem());
             let target = Rect::from_center_size(picture.center(), size);
             let unit = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));

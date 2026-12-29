@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use eframe::egui::Ui;
+use eframe::egui::{Ui, Vec2};
 use serde::{Deserialize, Serialize};
 use sprite_core::{Color, Document, MAX_SIZE, Sprite};
 
@@ -72,7 +72,7 @@ impl App {
         let muted = theme::colors().muted;
         ui.heading("New sprite");
         ui.add_space(4.0);
-        let canvas = size_preview(ui, *width, *height);
+        let canvas = size_preview(ui, *width, *height, Vec2::splat(1.0));
         if let Some(color) = self.new_background() {
             ui.painter().rect_filled(canvas, 0.0, color32(color));
         }
