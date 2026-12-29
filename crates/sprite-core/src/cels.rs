@@ -308,6 +308,37 @@ impl Cels {
         self.cels = cels;
     }
 
+    /// Exchanges the images, by the frame. Linked frames that get different ones
+    /// are no longer linked.
+    pub(crate) fn map_frames(&mut self, mut new: impl FnMut(usize, &Arc<Image>) -> Arc<Image>) {
+        // The cels that each has become, with one of the frames.
+        let mut parts: Vec<Vec<usize>> = vec![Vec::new(); self.cels.len()];
+        let mut old: Vec<Option<Arc<Image>>> = vec![None; self.cels.len()];
+        for frame in 0..self.frames.len() {
+            let cel = self.frames[frame].cel;
+            let before = Arc::clone(old[cel].get_or_insert_with(|| Arc::clone(&self.cels[cel].image)));
+            let image = new(frame, &before);
+            let same = parts[cel].iter().find(|part| {
+                let other = &self.cels[**part].image;
+                Arc::ptr_eq(other, &image) || *other == image
+            });
+            self.frames[frame].cel = match same {
+                Some(part) => *part,
+                None => {
+                    let place = if parts[cel].is_empty() {
+                        cel
+                    } else {
+                        self.cels.push(self.cels[cel].clone());
+                        self.cels.len() - 1
+                    };
+                    self.cels[place].image = image;
+                    parts[cel].push(place);
+                    place
+                }
+            };
+        }
+    }
+
     /// Every image once, in the order of the frames.
     pub(crate) fn iter(&self) -> impl Iterator<Item = &Arc<Image>> {
         self.firsts().into_iter().map(|frame| &self[frame])

@@ -52,6 +52,11 @@ impl Parts {
         let sprite = &state.sprite;
         parts.share(&sprite.palette, 0);
         sprite.former_colors.iter().for_each(|colors| parts.share(colors, 0));
+        for other in sprite.other_palettes() {
+            parts.own += size_of_val(other);
+            parts.share(&other.palette, 0);
+            other.former.iter().for_each(|colors| parts.share(colors, 0));
+        }
         parts.list(&sprite.layers);
         for layer in &sprite.layers {
             parts.own += layer.name.len() + layer.cels.bytes();
@@ -262,6 +267,24 @@ mod tests {
         doc.rename_layer(0, "c");
         whole_cel(&mut doc, 1);
         assert!(doc.undo_memory().unwrap() - one > CEL);
+        check(&doc);
+    }
+
+    #[test]
+    fn palettes_of_other_frames_count() {
+        let mut doc = document();
+        doc.set_palette(&[RED; 200], false);
+        doc.add_frame(true);
+        doc.separate_palette(&[1]);
+        doc.set_palette(&[[0, 255, 0, 255]; 200], false);
+        doc.select_frame(0);
+        let before = doc.undo_memory().unwrap();
+        // From now on only the steps have the palette of the second frame.
+        doc.remove_frames(&[1]);
+        let more = doc.undo_memory().unwrap() - before;
+        assert!(more > 200 * size_of::<Color>(), "{more}");
+        check(&doc);
+        doc.undo();
         check(&doc);
     }
 

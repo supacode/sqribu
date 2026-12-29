@@ -72,7 +72,7 @@ impl Sprite {
         // Large enough for all of that to be inside.
         let mut still = self.clone();
         (still.width, still.height) = (area.width as u32, area.height as u32);
-        still.frames.truncate(1);
+        still.keep_only_frame(frame);
         for layer in &mut still.layers {
             let (opacity, z_index) = (layer.cels.opacity(frame), layer.cels.z_index(frame));
             let cel = &layer.cels[frame];
@@ -95,8 +95,8 @@ impl Sprite {
                 // Entries that look the same stay apart.
                 let drawn = order.iter().map(|layer| still.layers[*layer].cels[0].pixels()[index]);
                 let top = drawn.into_iter().find(|pixel| pixel[3] != 0);
-                top.filter(|pixel| self.resolve(*pixel) == *color).unwrap_or_else(|| {
-                    *known.entry(*color).or_insert_with(|| self.pixel_for(*color, None))
+                top.filter(|pixel| still.resolve(*pixel) == *color).unwrap_or_else(|| {
+                    *known.entry(*color).or_insert_with(|| still.pixel_for(*color, None))
                 })
             });
             picture = Image::from_pixels(picture.width(), picture.height(), pixels.collect());
@@ -109,7 +109,7 @@ impl Sprite {
         let shown = self.shown_layers();
         let blank = Arc::new(Image::new(self.width, self.height));
         let mut cels = Cels::new(blank, self.frames.len());
-        let mut known: HashMap<Vec<(usize, i16)>, usize> = HashMap::new();
+        let mut known: HashMap<(usize, Vec<(usize, i16)>), usize> = HashMap::new();
         for frame in (0..self.frames.len()).filter(|frame| wanted(*frame)) {
             let drawn = shown.iter().map(|layer| &self.layers[*layer]);
             let look = |layer: &Layer| (layer.cels.first_link(frame), layer.cels.z_index(frame));
@@ -118,6 +118,8 @@ impl Sprite {
             let mut z_indexes = look.iter().map(|(_, z_index)| *z_index);
             let first = z_indexes.next().unwrap_or(0);
             let z_index = if z_indexes.all(|z_index| z_index == first) { first } else { 0 };
+            // The same looks different with another palette.
+            let look = (if self.is_indexed() { self.frames[frame].palette } else { 0 }, look);
             if let Some(same) = known.get(&look) {
                 cels.link(frame, *same);
             } else {

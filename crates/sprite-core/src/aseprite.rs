@@ -177,6 +177,8 @@ struct Loader {
     /// The layer and frame of the last cel.
     last_cel: Option<(usize, usize)>,
     palette: Vec<Color>,
+    /// What it was at the end of each frame so far.
+    palettes: Vec<Arc<[Color]>>,
     new_palette_seen: bool,
     unsupported: BTreeSet<&'static str>,
 }
@@ -246,6 +248,7 @@ pub fn decode_aseprite(bytes: &[u8]) -> Result<Loaded> {
         owner: Owner::Sprite,
         last_cel: None,
         palette: Vec::new(),
+        palettes: Vec::new(),
         new_palette_seen: false,
         unsupported: BTreeSet::new(),
     };
@@ -282,6 +285,10 @@ impl Loader {
             let body = data.bytes(size.checked_sub(6).ok_or(AsepriteError::Damaged)?)?;
             self.chunk(frame, kind, Reader(body))?;
         }
+        let most = if self.depth == Depth::Indexed { MAX_INDEXED } else { MAX_PALETTE };
+        let palette = &self.palette[..self.palette.len().min(most)];
+        let same = self.palettes.last().filter(|last| ***last == *palette).cloned();
+        self.palettes.push(same.unwrap_or_else(|| palette.into()));
         Ok(())
     }
 
@@ -295,7 +302,6 @@ impl Loader {
         if !keeps_owner {
             self.owner = Owner::Other;
         }
-        let old_palette = (frame > 0).then(|| self.palette.clone());
         match kind {
             LAYER => self.layer(&mut data)?,
             CEL => self.cel(frame, &mut data)?,
@@ -314,9 +320,6 @@ impl Loader {
             TILESET => self.tileset(&mut data)?,
             USER_DATA => self.user_data(&mut data)?,
             _ => self.note("other extra data"),
-        }
-        if old_palette.is_some_and(|old| old != self.palette) {
-            self.note("palette changes between frames");
         }
         Ok(())
     }
@@ -841,12 +844,10 @@ impl Loader {
     }
 
     fn finish(mut self) -> Loaded {
-        if self.depth == Depth::Indexed {
-            self.palette.truncate(MAX_INDEXED);
-        }
-        if !self.palette.is_empty() {
-            self.sprite.palette = self.palette.into();
-        }
+        // Frames before the first palette have the usual one.
+        let usual = Arc::clone(&self.sprite.palette);
+        self.palettes.iter_mut().filter(|palette| palette.is_empty()).for_each(|palette| *palette = Arc::clone(&usual));
+        self.sprite.set_palettes(&self.palettes);
         // Groups go above their contents.
         let mut open: Vec<Layer> = Vec::new();
         let mut layers = Vec::with_capacity(self.sprite.layers.len());
@@ -924,7 +925,7 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
     out.extend([0; 4 + 4]);
     out.push(transparent.unwrap_or(0));
     out.extend([0; 3]);
-    put16(&mut out, sprite.palette.len() as u16);
+    put16(&mut out, sprite.palette_of(0).len() as u16);
     let (pixel_width, pixel_height) = sprite.pixel_shape.size();
     out.extend([pixel_width as u8, pixel_height as u8]);
     let Grid { x, y, width, height } = sprite.grid;
@@ -938,7 +939,7 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
         let mut chunks = Vec::new();
         if index == 0 {
             chunks.push(color_profile_chunk());
-            chunks.push(palette_chunk(&sprite.palette));
+            chunks.push(palette_chunk(sprite.palette_of(0)));
             if !sprite.user_data.is_empty() {
                 chunks.push(user_data::write(&sprite.user_data));
             }
@@ -966,6 +967,8 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
                 chunks.push(slice_chunk(slice));
                 chunks.push(user_data::write(&slice.user_data()));
             }
+        } else if sprite.palette_of(index) != sprite.palette_of(index - 1) {
+            chunks.push(palette_chunk(sprite.palette_of(index)));
         }
         for (position, layer) in order.iter().enumerate() {
             let layer = &sprite.layers[*layer];

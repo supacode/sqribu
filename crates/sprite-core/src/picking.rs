@@ -84,7 +84,7 @@ impl Sprite {
             };
             let pixel = pixel.unwrap_or(TRANSPARENT);
             let index = (self.is_indexed() && pixel[3] != 0).then_some(pixel[0].into());
-            (self.resolve(pixel), index)
+            (self.resolve_in(self.palette_of(frame), pixel), index)
         };
         let shown = |index: &usize| self.layers[*index].is_reference() && self.is_visible(*index);
         match source {
@@ -98,7 +98,7 @@ impl Sprite {
                 let color = self.color_at(frame, x, y)?;
                 // The current layer may know which one of several equal entries it is.
                 let index = self.index_at(layer, frame, x, y);
-                Some((color, index.filter(|i| self.palette().get(*i) == Some(&color))))
+                Some((color, index.filter(|i| self.palette_of(frame).get(*i) == Some(&color))))
             }
         }
     }

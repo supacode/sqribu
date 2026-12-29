@@ -1,6 +1,7 @@
 //! Changing several palette colours at once.
 
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     ops::RangeInclusive,
     sync::Arc,
@@ -27,6 +28,16 @@ impl Sprite {
     /// entry that means transparent has to stay among them.
     pub(crate) fn rebuild_palette(&mut self, entries: &[(Color, Option<usize>)]) -> Rearranged {
         let old = self.clone();
+        let mut entries = Cow::Borrowed(entries);
+        if let Some(agreed) = self.agreed_transparent().map(usize::from) {
+            // It has to stay where it is, for the other palettes.
+            let entries = entries.to_mut();
+            if let Some(now) = entries.iter().position(|(_, before)| *before == Some(agreed)) {
+                let entry = entries.remove(now);
+                entries.resize(entries.len().max(agreed), ([0, 0, 0, 255], None));
+                entries.insert(agreed, entry);
+            }
+        }
         let mut places = vec![None; old.palette.len()];
         for (new, (_, before)) in entries.iter().enumerate() {
             if let Some(before) = before {
@@ -50,7 +61,7 @@ impl Sprite {
                 })
                 .collect();
             if (0..=u8::MAX).any(|index| pixels[usize::from(index)] != index_pixel(index)) {
-                self.map_pixels(|pixel| if pixel[3] == 0 { pixel } else { pixels[usize::from(pixel[0])] });
+                self.map_own_pixels(|pixel| if pixel[3] == 0 { pixel } else { pixels[usize::from(pixel[0])] });
             }
         }
         self.former_colors = None;
@@ -252,7 +263,7 @@ impl Document {
                 _ => index_pixel(index),
             })
             .collect();
-        sprite.map_pixels(|pixel| if pixel[3] == 0 { pixel } else { pixels[usize::from(pixel[0])] });
+        sprite.map_own_pixels(|pixel| if pixel[3] == 0 { pixel } else { pixels[usize::from(pixel[0])] });
         sprite.former_colors = None;
         self.change_palette(sprite);
     }

@@ -320,6 +320,28 @@ mod tests {
     }
 
     #[test]
+    fn on_a_frame_with_its_own_palette() {
+        let mut doc = artwork();
+        doc.set_palette(&[RED, BLUE], false);
+        doc.convert_to_indexed();
+        doc.add_frame(true);
+        doc.separate_palette(&[1]);
+        let pixel = doc.sprite().pixel_for(BLUE, None);
+        doc.set_palette_color(pixel[0].into(), [0, 200, 0, 255]);
+        doc.commit();
+        assert_eq!(doc.active_frame(), 1);
+        for ink in [Ink::Copy, Ink::Compose { opacity: 128 }, Ink::Replace { color: RED }] {
+            doc.set_ink(ink.clone());
+            let trial = doc.try_brush(ink, dab((31, 24), 9), &pixel.into(), false);
+            let expected = shown(&doc, &trial);
+            doc.stroke(dab((31, 24), 9), dab((31, 24), 9), &pixel.into(), false);
+            assert!(doc.sprite().flatten(1) == expected);
+            doc.commit();
+            doc.undo();
+        }
+    }
+
+    #[test]
     fn on_tilemaps() {
         let mut doc = Document::new(30, 30);
         doc.add_tilemap(None, 8, 8);

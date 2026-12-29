@@ -83,7 +83,11 @@ impl Sprite {
             return;
         };
         let clear = palette.iter().take(MAX_INDEXED).position(|color| color[3] == 0);
-        let transparent = clear.unwrap_or_else(|| {
+        let agreed = self.agreed_transparent();
+        if let Some(agreed) = agreed {
+            Self::agree_on_transparent(&mut palette, clear, agreed);
+        }
+        let transparent = agreed.map(usize::from).or(clear).unwrap_or_else(|| {
             let index = usize::from(transparent).min(palette.len());
             palette.insert(index, TRANSPARENT);
             index
@@ -105,17 +109,20 @@ impl Sprite {
                 }
             })
             .collect();
-        self.map_pixels(|pixel| if pixel[3] == 0 { pixel } else { new[usize::from(pixel[0])] });
+        self.map_own_pixels(|pixel| if pixel[3] == 0 { pixel } else { new[usize::from(pixel[0])] });
         self.keep_former(if keep_positions { old.all_former_colors() } else { Vec::new() });
     }
 
     /// The colours of all layers and frames in the order they appear in, and
-    /// how often they do.
+    /// how often they do. In an indexed sprite, that is only for the frames that
+    /// have the palette in use.
     pub(crate) fn color_counts(&self) -> Vec<(Color, u64)> {
         let mut images = HashSet::new();
         let mut positions: HashMap<Color, usize> = HashMap::new();
         let mut counts: Vec<(Color, u64)> = Vec::new();
-        for image in self.pictures() {
+        let own = self.is_indexed();
+        let (all, own) = ((!own).then(|| self.pictures()), own.then(|| self.own_pictures()));
+        for image in all.into_iter().flatten().chain(own.into_iter().flatten()) {
             if image.is_blank() || !images.insert(Arc::as_ptr(image)) {
                 continue;
             }

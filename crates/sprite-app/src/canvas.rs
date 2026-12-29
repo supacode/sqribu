@@ -238,11 +238,11 @@ impl Canvas {
                 Piece::Reference(index) => {
                     let layer = &sprite.layers()[index];
                     let image = layer.shared_cel(frame);
-                    let palette = sprite.is_indexed().then(|| sprite.palette().to_vec());
+                    let palette = sprite.is_indexed().then(|| sprite.palette_of(frame).to_vec());
                     let same = |other: &&Reference| Arc::ptr_eq(&other.image, &image) && other.palette == palette;
                     let texture = known.iter().chain(&self.references).find(same).map(|other| other.texture.clone());
                     let texture = texture.unwrap_or_else(|| {
-                        let colors = image.pixels().iter().flat_map(|pixel| sprite.resolve(*pixel)).collect::<Vec<u8>>();
+                        let colors = image.pixels().iter().flat_map(|pixel| sprite.resolve_in(sprite.palette_of(frame), *pixel)).collect::<Vec<u8>>();
                         let size = [image.width() as usize, image.height() as usize];
                         ctx.load_texture("reference", ColorImage::from_rgba_unmultiplied(size, &colors), PICTURE)
                     });

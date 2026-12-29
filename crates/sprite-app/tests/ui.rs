@@ -7684,6 +7684,47 @@ fn palette_presets_and_sorting() {
 }
 
 #[test]
+fn frames_with_palettes_of_their_own() {
+    let mut harness = harness();
+    convert_to_indexed(&mut harness);
+    stroke(&mut harness, (3, 3), (3, 3));
+    let shown = |harness: &Harness<'_, Option<App>>, frame| {
+        app(harness).document().sprite().color_at(frame, 3, 3).unwrap()
+    };
+    let color = shown(&harness, 0);
+    // Without other frames, there is nothing to choose.
+    harness.get_by_role_and_label(Role::Button, "Palette").click();
+    harness.run();
+    assert!(harness.query_by_label_contains("Palettes of Frames").is_none());
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+
+    press(&mut harness, Modifiers::ALT, Key::N);
+    press(&mut harness, Modifiers::ALT, Key::N);
+    assert!(harness.query_by_label_contains("Palette of frame").is_none());
+    menu(&mut harness, "Palette", "Palettes of Frames");
+    entry(&mut harness, "Own Palette for This Frame");
+    harness.get_by_label("Palette of frame 3");
+    let before = palette(&harness);
+    menu(&mut harness, "Palette", "Palette Presets");
+    click(&mut harness, "DB16 palette");
+    click(&mut harness, "Colors at the same positions");
+    click(&mut harness, "Use Palette");
+    assert_ne!(shown(&harness, 2), color);
+    assert_eq!((shown(&harness, 0), shown(&harness, 1)), (color, color));
+
+    // The section has that of the active frame.
+    press(&mut harness, Modifiers::NONE, Key::ArrowLeft);
+    harness.get_by_label("Palette of frames 1 to 2");
+    assert_eq!(palette(&harness), before);
+    press(&mut harness, Modifiers::NONE, Key::ArrowRight);
+    assert_ne!(palette(&harness), before);
+    menu(&mut harness, "Palette", "Palettes of Frames");
+    entry(&mut harness, "Same Palette as the Frame Before");
+    assert_eq!((palette(&harness), shown(&harness, 2)), (before, color));
+    assert!(harness.query_by_label_contains("Palette of frame").is_none());
+}
+
+#[test]
 fn own_presets_are_kept_between_runs() {
     let mut first = harness();
     let before = palette(&first);

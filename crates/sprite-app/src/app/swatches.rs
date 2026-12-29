@@ -57,6 +57,7 @@ impl App {
         if indexed && ink.color[3] != 0 && !palette.contains(&ink.color) {
             ui.colored_label(theme::colors().muted, "Draws in the closest palette color.");
         }
+        self.frames_of_palette(ui);
         // At hand for those who move colors without the artwork.
         if !self.keeps_artwork && self.can_run(Command::RemapArtwork) {
             let hint = "The artwork gets the colors it had before the palette was changed, or the closest ones";

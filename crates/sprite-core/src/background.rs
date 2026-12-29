@@ -88,14 +88,16 @@ impl Sprite {
         let known: HashSet<*const Image> = known.iter().map(Arc::as_ptr).collect();
         let mut done: HashMap<*const Image, Arc<Image>> = HashMap::new();
         let mut cels = self.layers[0].cels.clone();
+        let frames = self.frames_of_images();
         for cel in cels.iter_mut() {
             if known.contains(&Arc::as_ptr(cel)) || cel.is_solid() {
                 continue;
             }
             // The layer still has the old ones, so this stays unique.
-            let solid = done
-                .entry(Arc::as_ptr(cel))
-                .or_insert_with(|| Arc::new(self.image_over(color, cel, 255)));
+            let solid = done.entry(Arc::as_ptr(cel)).or_insert_with(|| {
+                let frame = frames.get(&Arc::as_ptr(cel)).copied().unwrap_or(0);
+                Arc::new(self.on_frame(frame).image_over(color, cel, 255))
+            });
             *cel = Arc::clone(solid);
         }
         for frame in 0..self.frames.len() {
@@ -114,8 +116,9 @@ impl Sprite {
                 continue;
             };
             let opacity = before.opacity(frame);
+            let sprite = self.on_frame(to + offset);
             let pixels = std::iter::zip(before[frame].pixels(), under.pixels()).map(|(pixel, under)| {
-                if pixel[3] == 0 { *under } else { self.pixel_over(self.resolve(*under), *pixel, opacity) }
+                if pixel[3] == 0 { *under } else { sprite.pixel_over(sprite.resolve(*under), *pixel, opacity) }
             });
             let mixed = Image::from_pixels(under.width(), under.height(), pixels.collect());
             cels.set(frame, Arc::new(mixed), 255);

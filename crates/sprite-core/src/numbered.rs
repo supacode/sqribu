@@ -91,15 +91,15 @@ impl ImageSeries {
         Ok(())
     }
 
-    /// All of them start in the corner of the canvas. They keep their palette if
-    /// it is the same everywhere. `None` if there are no images.
+    /// All of them start in the corner of the canvas. They keep their palettes if
+    /// all have one, and the same entry means transparent. `None` if there are no images.
     pub fn sprite(&self, duration_ms: u16) -> Option<Sprite> {
         Some(joined(self.images.first()?, &self.images, self.size, duration_ms))
     }
 }
 
 fn joined(first: &Sprite, images: &[Sprite], (width, height): (u32, u32), duration_ms: u16) -> Sprite {
-    let alike = |image: &Sprite| image.color_mode == first.color_mode && image.palette == first.palette;
+    let alike = |image: &Sprite| image.color_mode == first.color_mode;
     let keeps_palette = first.is_indexed() && images.iter().all(alike);
     let whole = Bounds { x: 0, y: 0, width: width as i32, height: height as i32 };
     let mut cels = Vec::new();
@@ -115,11 +115,12 @@ fn joined(first: &Sprite, images: &[Sprite], (width, height): (u32, u32), durati
         }
     }
     let mut sprite = Sprite::new(width, height);
-    sprite.frames = vec![Frame { duration_ms }; cels.len()];
+    sprite.frames = vec![Frame { duration_ms, ..Frame::default() }; cels.len()];
     sprite.layers[0].cels = Cels::of(cels);
     if keeps_palette {
         sprite.color_mode = first.color_mode;
-        sprite.palette = Arc::clone(&first.palette);
+        let frames = images.iter().flat_map(|image| (0..image.frames.len()).map(|frame| image.shared_palette_of(frame)));
+        sprite.set_palettes(&frames.cloned().collect::<Vec<_>>());
     }
     sprite
 }
@@ -184,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn a_shared_palette_is_kept() {
+    fn palettes_are_kept() {
         let indexed = |color| {
             let mut doc = Document::from_sprite(image(2, 2, color));
             doc.convert_to_indexed();
@@ -196,7 +197,13 @@ mod tests {
         assert_eq!((sprite.palette(), sprite.flatten(1)), (a.palette(), a.flatten(0)));
         let other = indexed([50, 60, 70, 255]);
         let sprite = sprite_of_images(&[a, other.clone()], 100).unwrap();
-        assert!(!sprite.is_indexed());
+        assert_eq!((sprite.palette_of(1), sprite.has_several_palettes()), (other.palette(), true));
         assert_eq!(sprite.flatten(1), other.flatten(0));
+        // They can't agree on what is transparent.
+        let mut doc = Document::from_sprite(other.clone());
+        doc.set_palette(&[[1, 1, 1, 255], TRANSPARENT, [50, 60, 70, 255]], false);
+        let sprite = sprite_of_images(&[sprite.clone(), doc.sprite().clone()], 100).unwrap();
+        assert!(!sprite.is_indexed());
+        assert_eq!(sprite.flatten(2), other.flatten(0));
     }
 }

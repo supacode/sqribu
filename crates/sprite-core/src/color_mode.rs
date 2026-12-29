@@ -5,7 +5,9 @@ use std::{
     sync::Arc,
 };
 
-use crate::{Color, Conversion, Image, LayerKind, Pixel, Sprite, TRANSPARENT, dithering::Converter};
+use crate::{
+    Color, Conversion, Image, LayerKind, Pixel, Sprite, TRANSPARENT, dithering::Converter, frame_palettes::Colors,
+};
 
 /// Most palette entries an indexed sprite can use.
 pub const MAX_INDEXED: usize = 256;
@@ -41,12 +43,18 @@ impl Sprite {
     }
 
     /// The colour a pixel of an image or tile stands for.
+    /// That is by the palette of the active frame.
     pub fn resolve(&self, pixel: Pixel) -> Color {
+        self.resolve_in(&self.palette, pixel)
+    }
+
+    /// The same with the palette of another frame.
+    pub fn resolve_in(&self, palette: &[Color], pixel: Pixel) -> Color {
         match self.color_mode {
             ColorMode::Rgb => pixel,
             ColorMode::Indexed { .. } if pixel[3] == 0 => TRANSPARENT,
             ColorMode::Indexed { .. } => {
-                let color = self.palette.get(usize::from(pixel[0]));
+                let color = palette.get(usize::from(pixel[0]));
                 color.copied().unwrap_or([0, 0, 0, 255])
             }
         }
@@ -55,6 +63,11 @@ impl Sprite {
     /// The pixel that draws `color`: the closest palette entry in an indexed
     /// sprite. `index` settles which one when several look the same.
     pub fn pixel_for(&self, color: Color, index: Option<usize>) -> Pixel {
+        self.pixel_in(&self.palette, color, index)
+    }
+
+    /// The same with the palette of another frame.
+    pub(crate) fn pixel_in(&self, palette: &[Color], color: Color, index: Option<usize>) -> Pixel {
         let ColorMode::Indexed { transparent } = self.color_mode else {
             return color;
         };
@@ -63,11 +76,11 @@ impl Sprite {
         }
         let usable = |i: &usize| *i != usize::from(transparent) && *i < MAX_INDEXED;
         index
-            .filter(|i| usable(i) && self.palette.get(*i) == Some(&color))
+            .filter(|i| usable(i) && palette.get(*i) == Some(&color))
             .or_else(|| {
-                (0..self.palette.len())
+                (0..palette.len())
                     .filter(usable)
-                    .min_by_key(|i| distance(self.palette[*i], color))
+                    .min_by_key(|i| distance(palette[*i], color))
             })
             .map_or(TRANSPARENT, |i| index_pixel(i as u8))
     }
@@ -90,6 +103,16 @@ impl Sprite {
         let layers = self.layers.iter().filter(|l| l.kind == LayerKind::Image);
         let tiles = self.tilesets.iter().flat_map(|t| &t.tiles);
         layers.flat_map(|l| l.cels.iter()).chain(tiles)
+    }
+
+    /// Those on the frames that have the palette in use, with all tiles.
+    pub(crate) fn own_pictures(&self) -> impl Iterator<Item = &Arc<Image>> {
+        let layers = self.layers.iter().filter(|l| l.kind == LayerKind::Image);
+        let own = layers.flat_map(|layer| {
+            let frames = layer.cels.unique((0..self.frames.len()).filter(|frame| self.uses_palette_in_use(*frame)));
+            frames.into_iter().map(|frame| &layer.cels[frame])
+        });
+        own.chain(self.tilesets.iter().flat_map(|t| &t.tiles))
     }
 
     pub(crate) fn references(&self) -> impl Iterator<Item = &Arc<Image>> {
@@ -131,7 +154,7 @@ impl Sprite {
         let mut images = HashSet::new();
         let mut seen = HashSet::new();
         let mut colors = Vec::new();
-        for image in self.pictures() {
+        for image in self.own_pictures() {
             if image.is_blank() || !images.insert(Arc::as_ptr(image)) {
                 continue;
             }
@@ -151,7 +174,8 @@ impl Sprite {
 
     /// Whether the palette can have all colours of the artwork.
     pub(crate) fn fits_palette(&self) -> bool {
-        self.used_colors(MAX_INDEXED - 1).len() < MAX_INDEXED
+        let fits = |frame: usize| self.on_frame(frame).used_colors(MAX_INDEXED - 1).len() < MAX_INDEXED;
+        self.palette_frames().into_iter().all(|(_, frame)| fits(frame))
     }
 
     /// What the palette has to be like for palette entries, and the one that
@@ -194,24 +218,44 @@ impl Sprite {
         (palette, transparent as u8)
     }
 
+    /// The same for all palettes, given with their numbers.
+    fn indexed_palettes(&self, add_colors: bool) -> (Vec<(usize, Vec<Color>)>, u8) {
+        let mut agreed = None;
+        let palettes = self.palette_frames().into_iter().map(|(number, frame)| {
+            let (mut palette, transparent) = self.on_frame(frame).indexed_palette(add_colors);
+            let agreed = *agreed.get_or_insert(transparent);
+            Self::agree_on_transparent(&mut palette, Some(transparent.into()), agreed);
+            (number, palette)
+        });
+        let palettes = palettes.collect();
+        (palettes, agreed.unwrap_or(0))
+    }
+
     /// Switches to palette entries.
     pub(crate) fn make_indexed(&mut self, how: &Conversion) {
         if self.is_indexed() {
             return;
         }
-        let (palette, transparent) = self.indexed_palette(how.add_colors);
-        let mut converter = Converter::new(&palette, transparent, *how);
-        self.map_images(None, |image, reference| {
-            if reference { converter.convert_plainly(image) } else { converter.convert(image) }
+        let (palettes, transparent) = self.indexed_palettes(how.add_colors);
+        let new = |(number, palette): &(usize, Vec<Color>)| (*number, Converter::new(palette, transparent, *how));
+        let mut converters: HashMap<usize, Converter> = palettes.iter().map(new).collect();
+        self.map_by_palette(|palette, image, reference| match converters.get_mut(&palette) {
+            Some(converter) if reference => converter.convert_plainly(image),
+            Some(converter) => converter.convert(image),
+            None => image.clone(),
         });
-        self.palette = palette.into();
+        for (number, palette) in palettes {
+            self.put_palette(number, palette.into());
+        }
         self.color_mode = ColorMode::Indexed { transparent };
     }
 
     /// The sprite still with plain colours, but one frame looks the way it would
     /// with palette entries.
     pub(crate) fn as_if_indexed(&self, how: &Conversion, frame: usize) -> Self {
-        let (palette, transparent) = self.indexed_palette(how.add_colors);
+        let (palettes, transparent) = self.indexed_palettes(how.add_colors);
+        let wanted = palettes.into_iter().find(|(number, _)| *number == self.frames[frame].palette);
+        let palette = wanted.map(|(_, palette)| palette).unwrap_or_default();
         let mut converter = Converter::new(&palette, transparent, *how);
         let mut new = self.clone();
         new.map_images(Some(frame), |image, reference| {
@@ -244,15 +288,42 @@ impl Sprite {
             *color = self.palette[usize::from(old)];
         }
         self.color_mode = ColorMode::Indexed { transparent: index as u8 };
+        // All palettes have to go on meaning the same.
+        for other in self.other_palettes_mut() {
+            if let Some(former) = &mut other.former
+                && let Some(color) = other.palette.get(usize::from(old))
+                && usize::from(old) < former.len()
+            {
+                Arc::make_mut(former)[usize::from(old)] = *color;
+            }
+        }
         if !used {
             self.keep_former(former);
             return;
         }
         let color = self.palette[index];
-        let alike = |i: &usize| *i != index && self.palette[*i] == color && former[*i] == former[index];
+        let alike = |i: &usize| {
+            let same = |other: &Colors| {
+                let former = other.former.as_ref().unwrap_or(&other.palette);
+                other.palette.get(*i).is_some_and(|color| Some(color) == other.palette.get(index))
+                    && former.get(*i) == former.get(index)
+            };
+            *i != index && self.palette[*i] == color && former[*i] == former[index] && self.other_palettes().all(same)
+        };
         let same = (0..self.palette.len().min(MAX_INDEXED)).find(alike);
         let new = same.unwrap_or_else(|| {
             let mut palette = self.palette.to_vec();
+            let place = if usize::from(old) < palette.len() { usize::from(old) } else { palette.len() };
+            let traded = |colors: &Arc<[Color]>| -> Arc<[Color]> {
+                let mut colors = colors.to_vec();
+                colors.resize(colors.len().max(index.max(place) + 1), [0, 0, 0, 255]);
+                colors.swap(index, place);
+                colors.into()
+            };
+            for other in self.other_palettes_mut() {
+                other.palette = traded(&other.palette);
+                other.former = other.former.as_ref().map(traded);
+            }
             let new = if usize::from(old) < palette.len() {
                 palette.swap(index, old.into());
                 former.swap(index, old.into());
@@ -275,9 +346,15 @@ impl Sprite {
     pub(crate) fn make_rgb(&mut self) {
         if self.is_indexed() {
             let old = self.clone();
-            self.map_pixels(|pixel| old.resolve(pixel));
+            let palettes: HashMap<usize, &[Color]> =
+                old.palette_frames().into_iter().map(|(number, frame)| (number, old.palette_of(frame))).collect();
+            self.map_by_palette(|palette, image, _| {
+                let palette = palettes.get(&palette).copied().unwrap_or(&old.palette);
+                image.map(|pixel| old.resolve_in(palette, pixel))
+            });
             self.color_mode = ColorMode::Rgb;
             self.former_colors = None;
+            self.other_palettes_mut().for_each(|other| other.former = None);
         }
     }
 }

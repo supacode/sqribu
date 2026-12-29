@@ -4,7 +4,7 @@ use std::{
 };
 
 use crate::{
-    BlendMode, Bounds, Brush, CelRange, Color, Conversion, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
+    BlendMode, Bounds, Brush, CelRange, Color, Conversion, FillOptions, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
     NewTileset, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, Tag, TileFlips,
     Symmetry, UserData, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, history::plain_name, memory::Ledger, picture::{ImageBrush, Painting}, tile_drawing::{TileBase, TilesetMode}, cels::{self, Cels}, floating::{Floating, Opaque}, layers::Solo, placement::Enlarged, shape, symmetry::Mirror, trial::Overlay,
 };
@@ -210,6 +210,8 @@ impl Document {
             all_frames: true,
         };
         let layer = first_layer(&sprite);
+        let mut sprite = sprite;
+        sprite.use_palette_of(0);
         Self {
             state: State {
                 sprite,
@@ -415,6 +417,7 @@ impl Document {
         let frame = frame.min(self.state.sprite.frames.len() - 1);
         if frame != self.state.frame {
             self.state.frame = frame;
+            self.state.sprite.use_palette_of(frame);
             self.changes.region = Some(self.state.sprite.full_region());
         }
     }
@@ -1188,7 +1191,7 @@ impl Document {
         let duration_ms = duration_ms.max(1);
         if self.state.sprite.frames[frame].duration_ms != duration_ms {
             self.named("Frame Duration").edit(Some(Merge::Duration(frame)), |state| {
-                state.sprite.frames[frame] = Frame { duration_ms };
+                state.sprite.frames[frame].duration_ms = duration_ms;
             });
         }
     }
@@ -1196,9 +1199,11 @@ impl Document {
     /// Makes every frame show as long as the active one.
     pub fn use_duration_for_all(&mut self) {
         let frames = &self.state.sprite.frames;
-        let frame = frames[self.state.frame].clone();
-        if frames.iter().any(|other| *other != frame) {
-            self.named("Frame Duration").edit(None, |state| state.sprite.frames.fill(frame));
+        let duration_ms = frames[self.state.frame].duration_ms;
+        if frames.iter().any(|other| other.duration_ms != duration_ms) {
+            self.named("Frame Duration").edit(None, |state| {
+                state.sprite.frames.iter_mut().for_each(|frame| frame.duration_ms = duration_ms);
+            });
         }
     }
 
@@ -1220,6 +1225,7 @@ impl Document {
         } else {
             let known = self.state.sprite.background_images();
             change(&mut self.state);
+            self.state.sprite.settle_palettes(self.state.frame);
             self.state.sprite.settle_background(self.background, &known);
             self.state.sprite.settle_layer_ids();
         }
@@ -1322,6 +1328,7 @@ impl Document {
                 // Show the user where the change happened.
                 self.state.layer = *layer;
                 self.state.frame = *frame;
+                self.state.sprite.use_palette_of(*frame);
                 self.state.floating = None;
                 let cel = &mut self.state.sprite.layers[*layer].cels[*frame];
                 let cel = Arc::make_mut(cel);
@@ -1387,7 +1394,7 @@ impl Document {
         let layer = self.state.layer;
         let same = |sprite: &Sprite| sprite.layers.get(layer).map(|l| (l.name.clone(), l.is_artwork()));
         let kept = same(&sprite).is_some() && same(&sprite) == same(&self.state.sprite);
-        let state = State {
+        let mut state = State {
             layer: if kept { layer } else { first_layer(&sprite) },
             frame: self.state.frame.min(sprite.frames.len() - 1),
             selection: None,
@@ -1395,6 +1402,7 @@ impl Document {
             looped: None,
             sprite,
         };
+        state.sprite.use_palette_of(state.frame);
         let old = std::mem::replace(&mut self.state, state);
         self.push(Edit::Structure(Box::new(old)), "Load Again");
         self.revision += 1;
@@ -2303,7 +2311,8 @@ mod tests {
         let loaded = crate::decode_aseprite(&crate::encode_aseprite(sprite)).unwrap();
         assert!(loaded.unsupported.is_empty(), "{:?}", loaded.unsupported);
         // Files do not have what the palette was before.
-        let saved = Sprite { former_colors: None, ..sprite.clone() };
+        let mut saved = Sprite { former_colors: None, ..sprite.clone() };
+        saved.other_palettes_mut().for_each(|other| other.former = None);
         assert_eq!(loaded.sprite, saved);
     }
 
@@ -2347,7 +2356,12 @@ mod tests {
                     continue;
                 }
             }
-            match random(67) {
+            match random(69) {
+                67 | 68 => {
+                    let count = doc.sprite().frames.len();
+                    let frames: Vec<_> = (frame..count).take(1 + random(3)).collect();
+                    if random(4) == 0 { doc.join_palette(&frames) } else { doc.separate_palette(&frames) }
+                }
                 // More of them would only take longer.
                 6 | 7 | 48..=52 if doc.sprite().frames.len() > 16 => doc.remove_frame(),
                 0 => doc.add_layer(),

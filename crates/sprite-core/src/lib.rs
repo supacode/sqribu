@@ -25,6 +25,7 @@ mod export_area;
 mod figure;
 mod filling;
 mod floating;
+mod frame_palettes;
 mod frames;
 mod freeform;
 mod gif;

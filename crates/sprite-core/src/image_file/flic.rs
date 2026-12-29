@@ -231,7 +231,7 @@ pub(super) fn decode(bytes: &[u8], most: usize) -> Result<Sprite> {
                 Some(sum) => last.duration_ms = sum,
                 None => {
                     let image = Arc::clone(image);
-                    frames.push((image, Frame { duration_ms: duration }));
+                    frames.push((image, Frame { duration_ms: duration, ..Frame::default() }));
                 }
             }
             continue;
@@ -251,7 +251,7 @@ pub(super) fn decode(bytes: &[u8], most: usize) -> Result<Sprite> {
             });
         }
         let pixels = if is_colored { screen.colored() } else { screen.numbers.iter().map(|number| index_pixel(*number)).collect() };
-        frames.push((Arc::new(Image::from_pixels(width, height, pixels)), Frame { duration_ms: duration }));
+        frames.push((Arc::new(Image::from_pixels(width, height, pixels)), Frame { duration_ms: duration, ..Frame::default() }));
         shown = Some(Screen { width: screen.width, numbers: screen.numbers.clone(), palette: screen.palette.clone() });
     }
     if frames.is_empty() {

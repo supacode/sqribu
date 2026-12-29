@@ -5,6 +5,7 @@
 //! but adds tiles to the tileset.
 
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     fmt,
     sync::Arc,
@@ -394,11 +395,16 @@ impl Sprite {
         let stretched = ratio(size.0, old.0) * ratio(size.1, old.1);
         self.check_size(size, stretched, |set| tile_size(set).0)?;
 
+        let frames = if self.has_several_palettes() { self.frames_of_images() } else { HashMap::new() };
         let picture = |image: &Image, (width, height): Size| match how {
             Scaling::Nearest => scaling::nearest(image, width, height),
             Scaling::RotSprite => scaling::rotsprite(image, width, height),
             Scaling::Bilinear if self.is_indexed() => {
-                let colors = image.map(|pixel| self.resolve(pixel));
+                let sprite = match frames.get(&std::ptr::from_ref(image)) {
+                    Some(frame) => self.on_frame(*frame),
+                    None => Cow::Borrowed(self),
+                };
+                let colors = image.map(|pixel| sprite.resolve(pixel));
                 let colors = scaling::bilinear(&colors, width, height);
                 let mut known: HashMap<Pixel, Pixel> = HashMap::new();
                 let pixels = colors.pixels().iter().map(|color| {
@@ -408,7 +414,7 @@ impl Sprite {
                     }
                     *known
                         .entry(*color)
-                        .or_insert_with(|| self.pixel_for(*color, None))
+                        .or_insert_with(|| sprite.pixel_for(*color, None))
                 });
                 Image::from_pixels(width, height, pixels.collect())
             }

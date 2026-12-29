@@ -135,11 +135,15 @@ impl Animated<'_> {
         self.order.iter().map(|frame| self.sprite.frames[*frame].duration_ms).collect()
     }
 
-    /// If the sprite is indexed, with the transparent entry.
+    /// If the sprite is indexed, with the transparent entry. There is none if
+    /// frames have different ones.
     pub(super) fn palette(&self) -> Option<Vec<Color>> {
         let ColorMode::Indexed { transparent } = self.sprite.color_mode else {
             return None;
         };
+        if self.sprite.has_several_palettes() {
+            return None;
+        }
         let mut palette = self.sprite.palette.to_vec();
         if let Some(color) = palette.get_mut(usize::from(transparent)) {
             color[3] = 0;
