@@ -69,6 +69,7 @@ impl App {
         if icon_button(ui, icon::FOLDER_PLUS, "Group layer", &hint, groups).clicked() {
             self.project.doc.group_layers(&self.selected_layers());
         }
+        self.dimming_buttons(ui);
         let layers = self.selected_layers();
         let removable = self.project.doc.can_remove_layers(&layers);
         if trash_button(ui, "Delete layer", removable) {

@@ -160,6 +160,7 @@ impl App {
         self.check_item(menu, tiled.x, Command::ToggleTiled { across: true });
         self.check_item(menu, tiled.y, Command::ToggleTiled { across: false });
         menu.separator();
+        self.check_item(menu, self.dimming.on, Command::ToggleDimming);
         self.check_item(menu, self.onion.on, Command::ToggleOnionSkin);
         self.check_item(menu, theme::is_light(), Command::ToggleLightMode);
         menu.separator();

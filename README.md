@@ -50,7 +50,9 @@ and so on) open as a copy, which protects the original.
   in the Layer menu, makes one layer out of everything; hidden layers can stay as they
   are. Cmd J copies what is selected to a new layer, and Cmd Shift J cuts it out.
 - **One layer at a time**: Alt-click an eye, or press Alt X, to hide all other layers.
-  The same again shows those that were visible before.
+  The same again shows those that were visible before. Or press Shift F7 to dim the
+  others instead: the flashlight above the layers does the same, and the arrow next to it
+  has how faint they are. That is only on the canvas, never in the preview or in files.
 - **Background**: "Convert to Background" in the Layer menu turns a layer into one
   without holes, below all others. Whatever is erased, moved away or added to the canvas
   gets the right color there. It cannot be moved or blended, until it is converted back.
@@ -286,6 +288,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Selection to new layer, copy / cut | Cmd J / Cmd Shift J                      |
 | Merge down, or selected layers    | Alt E                                     |
 | Show only this layer              | Alt X, or Alt-click its eye               |
+| Dim the other layers              | Shift F7                                  |
 | Select several layers             | Shift-click, Cmd-click                    |
 | Show or hide / lock layer         | Shift X / Shift L                         |
 | Group layer / ungroup             | Cmd G / Cmd Shift G                       |

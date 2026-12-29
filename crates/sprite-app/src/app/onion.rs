@@ -66,9 +66,10 @@ impl App {
                 opacity: (f32::from(onion.percent) * 2.55).round() as u8,
                 tint: onion.tint,
             };
+            let sprite = self.project.canvas.dimmed(doc.sprite());
             match layer {
-                Some(layer) => doc.sprite().only_layer(layer).onion_skin(frame, &skin),
-                None => doc.sprite().onion_skin(frame, &skin),
+                Some(layer) => sprite.only_layer(layer).onion_skin(frame, &skin),
+                None => sprite.onion_skin(frame, &skin),
             }
         });
         let shown = (doc.sprite(), doc.active_frame());

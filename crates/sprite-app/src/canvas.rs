@@ -4,7 +4,7 @@ use eframe::egui::{
     self, Color32, ColorImage, Pos2, Rect, Stroke, StrokeKind, TextureFilter, TextureHandle, TextureOptions, Vec2,
     pos2, vec2,
 };
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 use sprite_core::{Area, Bounds, Color, Image, Piece, Region, Sprite, Tiled};
 
@@ -48,6 +48,15 @@ struct Reference {
     texture: TextureHandle,
 }
 
+/// Showing some layers fainter than they are.
+#[derive(Clone, PartialEq)]
+pub struct Dim {
+    /// For every layer, whether it stays as it is.
+    pub lit: Vec<bool>,
+    /// Of the others.
+    pub opacity: u8,
+}
+
 pub struct Canvas {
     /// Screen points per sprite pixel.
     zoom: f32,
@@ -62,14 +71,16 @@ pub struct Canvas {
     space: [Vec2; 2],
     /// Sprite size in pixels.
     size: Vec2,
+    /// The real picture, which is also for the preview.
     sprite: TextureHandle,
+    dim: Option<Dim>,
     /// The frames around, and whether they go in front.
     onion: Option<(TextureHandle, bool)>,
     /// The same picture if it goes right above the background, as it would not be
     /// seen behind all of the sprite.
     above_background: Option<Image>,
-    /// What to show instead of the sprite if there is anything in between its
-    /// layers, from bottom to top.
+    /// What to show instead of the sprite if some layers are dimmed or there is
+    /// anything in between them, from bottom to top.
     pieces: Vec<Shown>,
     /// The pictures of the references among them.
     references: Vec<Reference>,
@@ -94,6 +105,7 @@ impl Canvas {
                 to_texture(&sprite.flatten(0)),
                 SHARP,
             ),
+            dim: None,
             onion: None,
             above_background: None,
             pieces: Vec::new(),
@@ -119,6 +131,10 @@ impl Canvas {
         if whole {
             return self.take_apart(ctx, sprite, frame);
         }
+        if self.pieces.is_empty() {
+            return;
+        }
+        let sprite = &dimmed(&self.dim, sprite);
         for piece in &mut self.pieces {
             if let Shown::Artwork { texture, layers, with_onion } = piece {
                 let onion = self.above_background.as_ref().filter(|_| *with_onion);
@@ -133,9 +149,11 @@ impl Canvas {
         self.pieces.clear();
         let known = std::mem::take(&mut self.references);
         let pieces = sprite.pieces(frame);
-        if pieces.len() == 1 && matches!(pieces[0], Piece::Artwork(_)) && self.above_background.is_none() {
+        let plain = pieces.len() == 1 && matches!(pieces[0], Piece::Artwork(_));
+        if plain && self.above_background.is_none() && self.dim.is_none() {
             return;
         }
+        let sprite = &dimmed(&self.dim, sprite);
         // Behind the artwork, but not behind what that is drawn on.
         let mut onion = self.onion.as_ref().is_some_and(|(_, in_front)| !in_front);
         for piece in pieces {
@@ -174,6 +192,19 @@ impl Canvas {
         if onion {
             self.pieces.push(Shown::Onion);
         }
+    }
+
+    /// Has some layers shown fainter from the next [`Self::upload`] on, which has to
+    /// be all of the sprite. Returns whether that is anything new.
+    pub fn set_dim(&mut self, dim: Option<Dim>) -> bool {
+        let changed = self.dim != dim;
+        self.dim = dim;
+        changed
+    }
+
+    /// The sprite the way it is shown.
+    pub fn dimmed<'a>(&self, sprite: &'a Sprite) -> Cow<'a, Sprite> {
+        dimmed(&self.dim, sprite)
     }
 
     /// Has a picture of the frames around shown with the sprite, or none.
@@ -415,6 +446,13 @@ fn paint_grid(
     }
     for y in first.y as i32..=last.y as i32 {
         painter.hline(visible.x_range(), corner.y + y as f32 * step.y, line);
+    }
+}
+
+fn dimmed<'a>(dim: &Option<Dim>, sprite: &'a Sprite) -> Cow<'a, Sprite> {
+    match dim {
+        Some(dim) => Cow::Owned(sprite.faded(&dim.lit, dim.opacity)),
+        None => Cow::Borrowed(sprite),
     }
 }
 

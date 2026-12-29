@@ -3,6 +3,7 @@
 
 use crate::{
     BlendMode, Document, Layer, LayerKind, MAX_LAYERS, Sprite,
+    blend::scale_u8,
     document::{Merge, copy_name, new_layer},
 };
 
@@ -33,6 +34,16 @@ impl Sprite {
             within[self.contents(layer).start..=layer].fill(true);
         }
         within
+    }
+
+    /// The sprite with only the `lit` layers as they are, and the others at a part
+    /// of their opacity. Groups are left alone, as it is their contents that fade.
+    pub fn faded(&self, lit: &[bool], opacity: u8) -> Self {
+        let mut sprite = self.clone();
+        for (layer, _) in sprite.layers.iter_mut().zip(lit).filter(|(layer, lit)| !**lit && !layer.is_group()) {
+            layer.opacity = scale_u8(layer.opacity, opacity);
+        }
+        sprite
     }
 
     /// Removes layers, and the tilesets that nothing uses any more.
@@ -366,6 +377,32 @@ mod tests {
         }
         assert_eq!(tree(&doc), "A0 B1 C1 G0 D0");
         doc
+    }
+
+    #[test]
+    fn all_but_the_lit_layers_fade() {
+        const RED: crate::Color = [200, 40, 30, 255];
+        let mut doc = Document::new(3, 1);
+        for x in 0..3 {
+            if x > 0 {
+                doc.add_layer();
+            }
+            doc.stamp(x, 0, 1, RED);
+            doc.commit();
+        }
+        doc.set_layer_opacity(0, 128);
+        // Puts the second layer into a group, which goes above it.
+        doc.group_layers(&[1]);
+        let alphas = |lit: &[usize]| {
+            let sprite = doc.sprite();
+            let picture = sprite.faded(&sprite.with_contents(lit), 100).flatten(0);
+            picture.pixels().iter().map(|pixel| pixel[3]).collect::<Vec<_>>()
+        };
+        assert_eq!(alphas(&[0]), [128, 100, 100]);
+        assert_eq!(alphas(&[1]), [50, 255, 100]);
+        // A group stands for what is in it.
+        assert_eq!(alphas(&[2]), [50, 255, 100]);
+        assert_eq!(alphas(&[0, 3]), [128, 100, 255]);
     }
 
     #[test]

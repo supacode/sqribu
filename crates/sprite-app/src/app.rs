@@ -2,6 +2,7 @@ mod brushes;
 mod cels;
 mod commands;
 mod corners;
+mod dimming;
 mod dock;
 mod dynamics;
 mod effects;
@@ -68,6 +69,7 @@ use projects::Project;
 use effects::{EffectDialog, EffectKind};
 use resize::{CanvasSize, SpriteSize};
 use corners::CORNERS_HINT;
+use dimming::Dimming;
 use dock::Dock;
 use dynamics::Dynamics;
 use inks::InkSettings;
@@ -98,6 +100,7 @@ const LIGHT_KEY: &str = "light mode";
 /// Whether right-clicking the canvas and the palette opens menus.
 const RIGHT_CLICK_KEY: &str = "right-click menus";
 const ONION_KEY: &str = "onion skin";
+const DIMMING_KEY: &str = "dim other layers";
 /// The palettes that the user has kept.
 const PRESETS_KEY: &str = "palette presets";
 /// The lists of colors for shading that the user has kept.
@@ -410,6 +413,7 @@ pub struct App {
     /// Whether the move tool goes to the layer that is clicked.
     auto_select: bool,
     onion: Onion,
+    dimming: Dimming,
     /// Whether shapes with any number of corners are filled, instead of outlined.
     fill_polygons: bool,
     dock: Dock,
@@ -487,6 +491,7 @@ impl App {
             used_effects: Vec::new(),
             auto_select: false,
             onion: Onion::default(),
+            dimming: Dimming::default(),
             fill_polygons: true,
             dock: Dock::default(),
             ink: InkSettings::default(),
@@ -530,6 +535,9 @@ impl App {
         if let Some(onion) = eframe::get_value(storage, ONION_KEY) {
             self.onion = onion;
         }
+        if let Some(dimming) = eframe::get_value(storage, DIMMING_KEY) {
+            self.dimming = dimming;
+        }
         if let Some(presets) = eframe::get_value(storage, PRESETS_KEY) {
             self.presets = presets;
         }
@@ -555,6 +563,10 @@ impl App {
 
     pub fn onion_skin(&self) -> bool {
         self.onion.on
+    }
+
+    pub fn dims_other_layers(&self) -> bool {
+        self.dimming.on
     }
 
     pub fn primary(&self) -> Color {
@@ -657,8 +669,10 @@ impl App {
     /// Brings the showing sprite's textures up to date. Returns whether anything had changed.
     fn redraw(&mut self, ctx: &egui::Context) -> bool {
         let changes = self.project.doc.take_changes();
+        let dim = self.dim();
+        let dim_changed = self.project.canvas.set_dim(dim);
         let (sprite, frame) = (self.project.doc.sprite(), self.project.doc.active_frame());
-        if let Some(region) = changes.region {
+        if let Some(region) = if dim_changed { Some(sprite.full_region()) } else { changes.region } {
             self.project.canvas.upload(ctx, sprite, frame, region);
         }
         if changes.all_frames {
@@ -674,7 +688,7 @@ impl App {
         if changes.region.is_some() || tileset != self.project.atlas.tileset {
             self.project.atlas.update(ctx, sprite, tileset);
         }
-        self.redraw_onion(ctx, others) || changes.region.is_some()
+        self.redraw_onion(ctx, others || dim_changed) || dim_changed || changes.region.is_some()
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
@@ -1947,6 +1961,7 @@ impl App {
             Command::ToggleTimeline => {
                 self.show_timeline(!self.layout.is_open(Section::Timeline));
             }
+            Command::ToggleDimming => self.dimming.on = !self.dimming.on,
             Command::ToggleOnionSkin => self.onion.on = !self.onion.on,
             Command::ToggleTiled { across } => self.toggle_tiled(across),
             Command::ToggleMirror(axis) => self.toggle_mirror(axis),
@@ -2254,6 +2269,7 @@ impl eframe::App for App {
         eframe::set_value(storage, LIGHT_KEY, &theme::is_light());
         eframe::set_value(storage, RIGHT_CLICK_KEY, &self.right_click_menus);
         eframe::set_value(storage, ONION_KEY, &self.onion);
+        eframe::set_value(storage, DIMMING_KEY, &self.dimming);
         eframe::set_value(storage, PRESETS_KEY, &self.presets);
         eframe::set_value(storage, SHADES_KEY, &self.ink.saved);
         eframe::set_value(storage, BRUSHES_KEY, &self.brushes.saved);
