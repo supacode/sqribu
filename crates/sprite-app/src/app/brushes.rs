@@ -299,6 +299,17 @@ impl App {
         self.brushes.on = false;
     }
 
+    /// The picture that is drawn with by the tools that can, and what it leaves behind.
+    pub(super) fn picture_brush(&self) -> Option<(&BrushImage, Pattern)> {
+        let custom = self.brushes.custom.as_ref().filter(|_| self.brushes.on)?;
+        Some((custom.sized.as_ref(), self.brushes.pattern))
+    }
+
+    pub(super) fn use_picture_brush(&mut self, image: Arc<BrushImage>, pattern: Pattern) {
+        self.brushes.custom = Some(CustomBrush::new(image));
+        (self.brushes.on, self.brushes.recolored, self.brushes.pattern) = (true, false, pattern);
+    }
+
     /// Whether the brush shows its own colors with a button.
     pub(super) fn has_own_colors(&self, secondary: bool) -> bool {
         let own = !self.brushes.recolored && !secondary && self.tool != Tool::Eraser && !self.tool.mixes();

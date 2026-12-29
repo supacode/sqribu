@@ -134,7 +134,7 @@ pub use export_area::ExportArea;
 pub use extension_data::ExtensionData;
 pub use figure::Figure;
 pub use floating::Opaque;
-pub use freeform::Spray;
+pub use freeform::{Spray, perfect_path};
 pub use gif::{GifError, GifOptions, encode_gif, gif_frame};
 pub use gradient::{DITHER_SIZES, Gradient, GradientArea, GradientKind};
 pub use gray::{ToGray, gray_palette};

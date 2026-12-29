@@ -657,6 +657,10 @@ Scripts in Lua work on the sprite and on Sprite itself.
   those settings, and the script goes on once it is closed. A command returns whether it could do
   anything, and `app.command.Undo.enabled` says that before. Without a window nothing is asked:
   what needs a file name does nothing without one.
+- **Drawing**: `app.useTool{ tool="line", color=Color(255, 0, 0), brush=Brush(3), points={ Point(0, 0),
+  Point(9, 9) } }` draws as the tool does, with symmetry and the selection. The ink, the opacity, the
+  layer and the frame and more can be given too. The tools of the user stay as they are. Brushes are
+  round, square, lines or images, and `app.tool` and `app.brush` are what the user draws with.
 
 The names and constants are the ones that many scripts for pixel art use already, so those
 often run as they are.

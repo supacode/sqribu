@@ -53,7 +53,8 @@ impl BrushImage {
         Self::with_indices(colors, None, shape, source)
     }
 
-    fn with_indices(colors: Image, indexed: Option<Image>, shape: Selection, source: (i32, i32)) -> Self {
+    /// The same with the palette entries for an indexed sprite.
+    pub fn with_indices(colors: Image, indexed: Option<Image>, shape: Selection, source: (i32, i32)) -> Self {
         let painted = |x, y| shape.contains(x, y) && colors.get(x, y).is_some_and(|c| c[3] != 0);
         Self {
             rows: runs(whole(&colors), painted),

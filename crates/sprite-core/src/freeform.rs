@@ -82,6 +82,22 @@ pub(crate) fn around(corners: &[(i32, i32)]) -> Vec<(i32, i32)> {
     pixels
 }
 
+/// The pixels from each point to the next, without the corners of steps.
+pub fn perfect_path(points: &[(i32, i32)]) -> Vec<(i32, i32)> {
+    let mut path: Vec<(i32, i32)> = points.first().copied().into_iter().collect();
+    for pair in points.windows(2) {
+        for at in shape::line(pair[0], pair[1]).into_iter().skip(1) {
+            if let [.., before, last] = path[..]
+                && is_corner(before, last, at)
+            {
+                path.pop();
+            }
+            path.push(at);
+        }
+    }
+    path
+}
+
 /// The pixels along a Bézier curve, one pixel thin everywhere. The ends come
 /// first, then what it bends towards.
 fn curve(points: &[(i32, i32)]) -> Vec<(i32, i32)> {
@@ -177,6 +193,14 @@ mod tests {
         let (width, height) = (doc.sprite().width() as i32, doc.sprite().height() as i32);
         let all = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
         all.filter(|(x, y)| doc.active_cel().get(*x, *y) == Some(RED)).collect()
+    }
+
+    #[test]
+    fn paths_leave_out_corners() {
+        assert_eq!(perfect_path(&[(1, 1), (2, 1), (2, 2)]), [(1, 1), (2, 2)]);
+        assert_eq!(perfect_path(&[(1, 1), (1, 1)]), [(1, 1)]);
+        assert_eq!(perfect_path(&[(0, 0), (2, 0), (2, 2)]), [(0, 0), (1, 0), (2, 1), (2, 2)]);
+        assert!(perfect_path(&[]).is_empty());
     }
 
     #[test]
