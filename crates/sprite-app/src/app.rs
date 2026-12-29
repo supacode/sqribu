@@ -170,6 +170,7 @@ const PRESETS_KEY: &str = "palette presets";
 const DEFAULT_PALETTE_KEY: &str = "default palette";
 const SWATCH_SIZE_KEY: &str = "swatch size";
 const TILESET_MODE_KEY: &str = "tileset mode";
+const SLICE_ART_KEY: &str = "slices with artwork";
 const KEEPS_ARTWORK_KEY: &str = "keep artwork when moving colors";
 /// The lists of colors for shading that the user has kept.
 const SHADES_KEY: &str = "shades";
@@ -550,6 +551,8 @@ pub struct App {
     used_effects: Vec<(EffectKind, Effect, Channels)>,
     /// Whether the move tool goes to the layer that is clicked.
     auto_select: bool,
+    /// Whether dragging slices moves the artwork as well.
+    move_slice_art: bool,
     onion: Onion,
     timeline_settings: TimelineSettings,
     playback: PlaybackSettings,
@@ -672,6 +675,7 @@ impl App {
             stabilizer: Stabilizer::default(),
             used_effects: Vec::new(),
             auto_select: false,
+            move_slice_art: false,
             onion: Onion::default(),
             timeline_settings: TimelineSettings::default(),
             playback: PlaybackSettings::default(),
@@ -782,6 +786,9 @@ impl App {
         }
         if let Some(size) = eframe::get_value(storage, SWATCH_SIZE_KEY) {
             self.swatch_size = size;
+        }
+        if let Some(moves) = eframe::get_value(storage, SLICE_ART_KEY) {
+            self.move_slice_art = moves;
         }
         if let Some(mode) = eframe::get_value(storage, TILESET_MODE_KEY) {
             self.tileset_mode = TilesetMode::ALL.get::<usize>(mode).copied().unwrap_or_default();
@@ -1186,7 +1193,7 @@ impl App {
             (Tool::Eyedropper, _) => return self.eyedropper_options(ui),
             (Tool::Move, _) => return self.move_options(ui),
             (Tool::Text, _) => return self.text_options(ui),
-            (Tool::Slice, _) => "Drag to make a slice, or to move and resize one",
+            (Tool::Slice, _) => return self.slice_options(ui),
         };
         tool_hint(ui, hint);
     }
@@ -2633,6 +2640,7 @@ impl eframe::App for App {
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, LAYOUT_KEY, &self.layout);
+        eframe::set_value(storage, SLICE_ART_KEY, &self.move_slice_art);
         eframe::set_value(storage, LIGHT_KEY, &theme::is_light());
         eframe::set_value(storage, RIGHT_CLICK_KEY, &self.right_click_menus);
         eframe::set_value(storage, ONION_KEY, &self.onion);

@@ -94,6 +94,8 @@ pub(crate) enum Merge {
     Slice(usize),
     /// Moving several.
     Slices,
+    /// Together with the artwork.
+    SliceArt,
     /// Drawing on the tiles of the active tilemap.
     Tiles,
     Select,
@@ -2254,7 +2256,7 @@ mod tests {
                     continue;
                 }
             }
-            match random(66) {
+            match random(67) {
                 // More of them would only take longer.
                 6 | 7 | 48..=52 if doc.sprite().frames.len() > 16 => doc.remove_frame(),
                 0 => doc.add_layer(),
@@ -2398,6 +2400,14 @@ mod tests {
                     doc.add_tilemap_with(None, NewTileset { tile_width, tile_height, flips });
                 }
                 18 => doc.add_tilemap(Some(0), 2, 2),
+                66 if !doc.sprite().slices.is_empty() => {
+                    let slice = random(doc.sprite().slices.len());
+                    if let Some(mut grab) = doc.grab_slices(&[slice, 0], &[layer, 0]) {
+                        for _ in 0..2 {
+                            doc.move_slices(&mut grab, (random(9) as i32 - 4, random(9) as i32 - 4));
+                        }
+                    }
+                }
                 65 if !doc.sprite().tilesets.is_empty() => {
                     let tileset = random(doc.sprite().tilesets.len());
                     if random(2) == 0 {

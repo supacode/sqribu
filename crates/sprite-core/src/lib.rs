@@ -60,6 +60,7 @@ mod sheet;
 mod shrinking;
 mod sketch;
 mod slice;
+mod slice_moving;
 mod slices;
 mod sprite;
 mod sprite_properties;
@@ -121,6 +122,7 @@ pub use selecting::{MAX_RESHAPE, Reshape};
 pub use selection::{Combine, Selection};
 pub use shape::Shape;
 pub use shift::Shift;
+pub use slice_moving::SliceGrab;
 pub use sheet::{
     Sheet, SheetData, SheetError, SheetFrame, SheetLayout, SheetNames, SheetOptions, SheetTrim,
 };
