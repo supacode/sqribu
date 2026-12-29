@@ -305,7 +305,7 @@ impl App {
 
     /// Whether the brush shows its own colors with a button.
     pub(super) fn has_own_colors(&self, secondary: bool) -> bool {
-        let own = !self.brushes.recolored && !secondary && self.tool != Tool::Eraser;
+        let own = !self.brushes.recolored && !secondary && !matches!(self.tool, Tool::Eraser | Tool::Blur);
         own && self.custom_brush().is_some()
     }
 

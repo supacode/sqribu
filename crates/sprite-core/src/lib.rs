@@ -4,6 +4,7 @@ mod around;
 mod aseprite;
 mod background;
 mod blend;
+mod blurring;
 pub mod brand;
 mod brush;
 mod canvas;

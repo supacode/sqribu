@@ -91,7 +91,7 @@ impl App {
     /// Whether the ink makes a difference to the current tool.
     fn uses_ink(&self) -> bool {
         let paints = !self.tool.selects()
-            && !matches!(self.tool, Tool::Eraser | Tool::Eyedropper | Tool::Slice | Tool::Move);
+            && !matches!(self.tool, Tool::Eraser | Tool::Blur | Tool::Eyedropper | Tool::Slice | Tool::Move);
         paints && !self.project.doc.places_tiles()
     }
 
@@ -112,11 +112,13 @@ impl App {
 
     /// Prepares drawing with a button.
     pub(super) fn dip_ink(&mut self, secondary: bool) {
-        let opacity = (u32::from(self.ink.opacity) * 255 / 100) as u8;
+        let part = |percent: u8| (u32::from(percent) * 255 / 100) as u8;
+        let opacity = part(self.ink.opacity);
         let ink = match self.ink_kind() {
             _ if self.replaces_color(secondary) => {
                 Ink::Replace { color: self.project.doc.sprite().resolve(self.pixel(false)) }
             }
+            _ if self.tool == Tool::Blur => Ink::Blur { strength: part(self.blur_strength) },
             Kind::Simple => Ink::Simple,
             Kind::Compose => Ink::Compose { opacity },
             Kind::Copy => Ink::Copy,

@@ -1763,6 +1763,40 @@ fn spraying_goes_on_while_the_button_is_held() {
 }
 
 #[test]
+fn blurring_mixes_with_what_is_around() {
+    let mut harness = harness();
+    let alpha = |harness: &Harness<'_, Option<App>>, x, y| {
+        app(harness).document().active_cel().get(x, y).unwrap()[3]
+    };
+    stroke(&mut harness, (4, 4), (12, 4));
+    press(&mut harness, Modifiers::NONE, Key::R);
+    assert_eq!(app(&harness).tool(), Tool::Blur);
+    // It has no use for a color.
+    assert!(harness.query_by_label("Ink").is_none());
+    stroke(&mut harness, (6, 4), (8, 4));
+    assert_eq!([5, 6, 7, 8, 9].map(|x| alpha(&harness, x, 4)), [255, 85, 85, 85, 255]);
+    assert_eq!(app(&harness).document().active_cel().get(7, 4).unwrap()[..3], app(&harness).primary()[..3]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(alpha(&harness, 7, 4), 255);
+
+    // The right button does the same.
+    type_into(&mut harness, Role::SpinButton, "Strength", "50");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    let (from, to) = (at(&harness, 7, 4), at(&harness, 9, 4));
+    right_drag(&mut harness, from, to);
+    assert!((168..=172).contains(&alpha(&harness, 7, 4)), "{}", alpha(&harness, 7, 4));
+
+    // A brush of one's own only lends its shape.
+    press(&mut harness, Modifiers::NONE, Key::B);
+    press(&mut harness, Modifiers::COMMAND, Key::B);
+    stroke(&mut harness, (9, 4), (11, 4));
+    press(&mut harness, Modifiers::NONE, Key::R);
+    stroke(&mut harness, (7, 5), (7, 5));
+    assert!([6, 7, 8].iter().all(|x| (1..255).contains(&alpha(&harness, *x, 5))));
+    assert_eq!([5, 9].map(|x| alpha(&harness, x, 5)), [0; 2]);
+}
+
+#[test]
 fn inks_change_what_drawing_does() {
     let mut harness = harness();
     let pixel = |harness: &Harness<'_, Option<App>>, x, y| {
@@ -4016,6 +4050,16 @@ fn screenshots() {
     harness.event(Event::PointerMoved(at(&harness, 16, 12)));
     harness.run();
     save(&mut harness, "spray.png");
+    press(&mut harness, Modifiers::NONE, Key::R);
+    for _ in 0..7 {
+        press(&mut harness, Modifiers::NONE, Key::CloseBracket);
+    }
+    stroke(&mut harness, (8, 7), (20, 11));
+    save(&mut harness, "blur.png");
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    for _ in 0..7 {
+        press(&mut harness, Modifiers::NONE, Key::OpenBracket);
+    }
     press(&mut harness, Modifiers::NONE, Key::B);
     press(&mut harness, Modifiers::COMMAND, Key::B);
     let from = at(&harness, 5, 17);

@@ -1,3 +1,4 @@
+mod blur;
 mod brushes;
 mod cels;
 mod commands;
@@ -143,6 +144,7 @@ pub enum Tool {
     Polygon,
     Fill,
     Gradient,
+    Blur,
     Eyedropper,
     Marquee,
     EllipseMarquee,
@@ -154,7 +156,7 @@ pub enum Tool {
 }
 
 impl Tool {
-    const ALL: [(Self, &str); 21] = [
+    const ALL: [(Self, &str); 22] = [
         (Self::Pencil, icon::PENCIL_SIMPLE),
         (Self::Spray, icon::SPRAY_BOTTLE),
         (Self::Eraser, icon::ERASER),
@@ -168,6 +170,7 @@ impl Tool {
         (Self::Polygon, icon::PENTAGON),
         (Self::Fill, icon::PAINT_BUCKET),
         (Self::Gradient, icon::GRADIENT),
+        (Self::Blur, icon::DROP),
         (Self::Eyedropper, icon::EYEDROPPER),
         (Self::Marquee, icon::SELECTION),
         (Self::EllipseMarquee, icon::CIRCLE_DASHED),
@@ -198,6 +201,7 @@ impl Tool {
             Self::Polygon => "Polygon",
             Self::Fill => "Fill",
             Self::Gradient => "Gradient",
+            Self::Blur => "Blur",
             Self::Eyedropper => "Eyedropper",
             Self::Marquee => "Marquee",
             Self::EllipseMarquee => "Oval Marquee",
@@ -233,6 +237,11 @@ impl Tool {
             Self::FilledEllipse => Some(Self::Ellipse),
             _ => None,
         }
+    }
+
+    /// Whether the brush follows the pointer.
+    fn is_freehand(self) -> bool {
+        matches!(self, Self::Pencil | Self::Eraser | Self::Blur)
     }
 
     /// Whether it selects pixels, which needs Alt for something else.
@@ -447,6 +456,8 @@ pub struct App {
     dock: Dock,
     ink: InkSettings,
     spray: SpraySettings,
+    /// In percent.
+    blur_strength: u8,
     /// What selecting does with the selection there is.
     combine: Combine,
     edge: EdgeSettings,
@@ -535,6 +546,7 @@ impl App {
             dock: Dock::default(),
             ink: InkSettings::default(),
             spray: SpraySettings::default(),
+            blur_strength: 100,
             combine: Combine::Replace,
             edge: EdgeSettings::default(),
             tolerance: 0,
@@ -937,6 +949,7 @@ impl App {
             ) => return self.selection_options(ui),
             (Tool::Fill, _) => return self.fill_options(ui),
             (Tool::Gradient, _) => return self.gradient_options(ui),
+            (Tool::Blur, _) => return self.blur_options(ui),
             (Tool::Eyedropper, _) => return self.eyedropper_options(ui),
             (Tool::Move, _) => return self.move_options(ui),
             (Tool::Slice, _) => "Drag to make a slice, or to move and resize one",
@@ -947,7 +960,7 @@ impl App {
     /// Whether the current tool draws with the brush.
     fn uses_brush(&self) -> bool {
         match self.tool {
-            Tool::Pencil | Tool::Spray | Tool::Eraser | Tool::Line | Tool::Curve => true,
+            Tool::Pencil | Tool::Spray | Tool::Eraser | Tool::Blur | Tool::Line | Tool::Curve => true,
             Tool::Rectangle | Tool::Ellipse => true,
             Tool::Contour | Tool::Polygon => !self.fill_polygons,
             _ => false,
@@ -1048,6 +1061,7 @@ impl App {
         let next = match self.tool {
             Tool::Spray => 270.0,
             Tool::Pencil | Tool::Eraser => 266.0,
+            Tool::Blur => 380.0,
             Tool::Contour => 114.0,
             Tool::Rectangle => 144.0 + RADIUS_WIDTH,
             _ => 76.0,
@@ -1373,7 +1387,7 @@ impl App {
                 // Alt turns a shape that is being drawn.
                 let shaping = matches!(self.drag, Some(Drag::Shape(_)));
                 let picking = self.tool == Tool::Eyedropper || (alt_picks && modifiers.alt && !shaping);
-                let useless = self.tool == Tool::Gradient && self.project.doc.places_tiles();
+                let useless = matches!(self.tool, Tool::Gradient | Tool::Blur) && self.project.doc.places_tiles();
                 if self.brushes.taking {
                     ui.set_cursor_icon(egui::CursorIcon::Crosshair);
                     self.paint_taking(&painter, pixel);
@@ -1406,7 +1420,7 @@ impl App {
                         let bounds = Bounds { x, y, width, height };
                         Selection::rect(bounds).map_or_else(Vec::new, |cell| cell.outline())
                     } else if self.uses_brush() {
-                        if self.custom_brush().is_some() && self.drag.is_none() && self.tool != Tool::Eraser {
+                        if self.custom_brush().is_some() && self.drag.is_none() && !matches!(self.tool, Tool::Eraser | Tool::Blur) {
                             self.paint_picture(&painter, cell);
                         }
                         let dab = match self.drag {
@@ -1585,7 +1599,7 @@ impl App {
 
     /// The line that a click with Shift draws: from the end of the last stroke.
     fn line_to(&self, cell: (i32, i32), modifiers: egui::Modifiers) -> Option<((i32, i32), (i32, i32))> {
-        let freehand = matches!(self.tool, Tool::Pencil | Tool::Eraser);
+        let freehand = self.tool.is_freehand();
         let (from, tiles) = self.project.last_point.filter(|_| freehand && modifiers.shift)?;
         if tiles != self.project.doc.places_tiles() {
             return None;
@@ -1612,7 +1626,7 @@ impl App {
         if self.tool == Tool::Eraser && doc.sprite().is_background(doc.active_layer()) {
             return color32(doc.background_color());
         }
-        if self.tool == Tool::Eraser || doc.places_tiles() || self.has_own_colors(secondary) {
+        if matches!(self.tool, Tool::Eraser | Tool::Blur) || doc.places_tiles() || self.has_own_colors(secondary) {
             egui::Color32::from_white_alpha(90)
         } else {
             let color = doc.sprite().resolve(self.pixel(secondary));

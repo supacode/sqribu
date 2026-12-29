@@ -4,7 +4,7 @@ A modern pixel-art editor for Windows, macOS and Linux, written in Rust.
 
 Early days: several sprites in tabs, an interface you can rearrange, layers with groups and blend modes, tilemaps, animation frames with
 tags and playback, slices, RGB and indexed color, pencil, spray, eraser, fill,
-lines, curves, rectangles, ellipses, contours, polygons, gradients, symmetry, tiled mode, eyedropper, marquees, lassos, magic wand and undo/redo.
+lines, curves, rectangles, ellipses, contours, polygons, gradients, blur, symmetry, tiled mode, eyedropper, marquees, lassos, magic wand and undo/redo.
 
 ## Files
 
@@ -187,7 +187,7 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Stabilizer**: the wave in the bar of the pencil, the eraser and the contour tool
   evens out a shaky hand. The line is pulled along behind the pointer, further behind
   the stronger it is. It catches up when you hold still, and when you let go.
-- **Speed**: the gauge in the bar of the pencil and the eraser has the brush change
+- **Speed**: the gauge in the bar of the pencil, the eraser and the blur tool has the brush change
   with how fast the pointer moves: its size, its angle, and its color, from that of the
   other button to that of the one you draw with, smoothly or as a pattern of both. Set
   what the brush is like when slow, and which speeds count as slow and as fast. This is
@@ -198,6 +198,9 @@ Reloading is an undo step, so nothing that was drawn is lost.
   the polygon tool, then the first one again.
 - **Spraying**: hold the button for more. The bar has the size of the drops, how far
   they spread, and how many there are.
+- **Blurring**: go over hard edges with the blur tool to soften them. Every stroke mixes
+  each pixel with those around it once, as much as the strength in the bar says. In
+  indexed sprites, the result is the closest color of the palette.
 - **Selecting**: drag with the rectangular or oval marquee, draw around
   something with the lasso, or click a color with the magic wand. With the polygon
   lasso, click corners one after the other, then the first one again, or press Enter.
@@ -303,6 +306,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Filled rectangle, ellipse         | The same keys again                       |
 | Curve, Contour, Polygon           | K, D, Shift D                             |
 | Spray                             | Shift B                                   |
+| Blur                              | R                                         |
 | Square, circle or even line       | Shift with those tools                    |
 | Shape from the middle / move it   | Cmd / Space while dragging                |
 | Turn a shape / round its corners  | Alt / C while dragging                    |

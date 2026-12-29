@@ -13,7 +13,7 @@ const DOCK_PADDING: f32 = 5.0;
 /// Between the dock and the strip above it.
 const STRIP_GAP: f32 = 6.0;
 
-const GROUPS: [&[Tool]; 11] = [
+const GROUPS: [&[Tool]; 12] = [
     &[Tool::Pencil, Tool::Spray],
     &[Tool::Eraser],
     &[Tool::Line, Tool::Curve],
@@ -21,6 +21,7 @@ const GROUPS: [&[Tool]; 11] = [
     &[Tool::Ellipse, Tool::FilledEllipse],
     &[Tool::Contour, Tool::Polygon],
     &[Tool::Fill, Tool::Gradient],
+    &[Tool::Blur],
     &[Tool::Eyedropper],
     &[
         Tool::Marquee,
