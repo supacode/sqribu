@@ -43,6 +43,11 @@ folders in the Files section, and a palette gives its colors to the sprite you s
 File → Open Recent has the last files and folders. File → Reopen Closed Tab (Cmd Shift T)
 brings back the tab closed last, with its undo history, and then those before it.
 
+File → Open With opens the file of the sprite in another program: the one that the system has
+for it, or another of your choice. On macOS the menu lists the apps that can open it. The same
+is in the right-click menus of tabs and of files in the Files section. The other program gets
+what was last saved.
+
 When another program changes the file of an open sprite, Sprite asks whether to reload it
 once you return to the window or go to its tab, and before saving over such changes.
 Reloading is an undo step, so nothing that was drawn is lost.

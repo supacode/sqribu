@@ -87,6 +87,7 @@ fn show_window(files: Vec<PathBuf>) -> eframe::Result {
             if let Some(folder) = eframe::storage_dir(APP_SLUG) {
                 app.use_backups(folder.join("backups"));
             }
+            app.use_other_apps();
             app.open_given(files);
             #[cfg(target_os = "macos")]
             app.use_system_menus();

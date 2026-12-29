@@ -104,6 +104,7 @@ impl App {
         self.item(&mut export, Command::RepeatExport);
         menu.submenu(icon::EXPORT, "Export", export);
         self.screenshot_menu(menu);
+        menu.submenu(icon::ARROW_SQUARE_OUT, "Open With", self.open_with_commands());
         menu.separator();
         self.item(menu, Command::CloseTab);
         self.item(menu, Command::CloseAllTabs);
@@ -818,13 +819,13 @@ pub(super) fn reveal(path: &Path) -> std::io::Result<()> {
     use std::process::Command;
 
     #[cfg(target_os = "macos")]
-    let mut command = {
+    let command = {
         let mut command = Command::new("open");
         command.arg("-R").arg(path);
         command
     };
     #[cfg(target_os = "windows")]
-    let mut command = {
+    let command = {
         use std::os::windows::process::CommandExt as _;
         let mut command = Command::new("explorer");
         // Explorer wants quotes around the path only.
@@ -832,14 +833,11 @@ pub(super) fn reveal(path: &Path) -> std::io::Result<()> {
         command
     };
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let mut command = {
+    let command = {
         let mut command = Command::new("xdg-open");
         command.arg(path.parent().unwrap_or(path));
         command
     };
 
-    let mut child = command.spawn()?;
-    // Someone has to wait for it to end, but not the interface.
-    std::thread::spawn(move || child.wait());
-    Ok(())
+    super::open_with::start(command)
 }
