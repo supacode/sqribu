@@ -4546,6 +4546,69 @@ fn all_folders_collapse_at_once() {
 }
 
 #[test]
+fn folders_can_have_colors() {
+    let folder = art_folder("colors");
+    std::fs::create_dir_all(folder.join("enemies/bosses")).unwrap();
+    std::fs::copy(folder.join("hero.aseprite"), folder.join("enemies/bosses/dragon.aseprite")).unwrap();
+    let mut harness = harness();
+    open_folder(&mut harness, &folder);
+    click_file(&mut harness, "enemies");
+    click_file(&mut harness, "bosses");
+    // How it looks between the name and the end of the row.
+    let behind = |harness: &mut Harness<'_, Option<App>>, name: &str| {
+        harness.hover_at(Pos2::new(600.0, 300.0));
+        harness.run();
+        let row = harness.get_by_role_and_label(Role::TreeItem, name).rect();
+        let scale = harness.ctx.pixels_per_point();
+        let picture = harness.render().unwrap();
+        let (x, y) = ((row.right() - 20.0) * scale, (row.center().y + 8.0) * scale);
+        picture.get_pixel(x as u32, y as u32).0
+    };
+    let plain = behind(&mut harness, "hero.aseprite");
+    assert_eq!(behind(&mut harness, "bat.aseprite"), plain);
+
+    let choose = |harness: &mut Harness<'_, Option<App>>, name: &str, color: &str| {
+        right_click_file(harness, name);
+        entry(harness, "Folder Color");
+        if let (Some(shots), "Blue") = (std::env::var_os("SPRITE_SCREENSHOTS"), color) {
+            harness.render().unwrap().save(std::path::Path::new(&shots).join("folder-color-menu.png")).unwrap();
+        }
+        click(harness, color);
+    };
+    choose(&mut harness, "enemies", "Red");
+    let red = behind(&mut harness, "bat.aseprite");
+    assert!(red[0] > plain[0] && red != plain);
+    assert_ne!(behind(&mut harness, "enemies"), red);
+    assert_eq!(behind(&mut harness, "dragon.aseprite"), red);
+    assert_eq!(behind(&mut harness, "hero.aseprite"), plain);
+
+    choose(&mut harness, "bosses", "Blue");
+    let blue = behind(&mut harness, "dragon.aseprite");
+    assert!(blue[2] > red[2]);
+    assert_eq!(behind(&mut harness, "bat.aseprite"), red);
+    if let Some(shots) = std::env::var_os("SPRITE_SCREENSHOTS") {
+        let shots = std::path::Path::new(&shots);
+        harness.render().unwrap().save(shots.join("folder-colors.png")).unwrap();
+        menu(&mut harness, "View", "Light Mode");
+        harness.render().unwrap().save(shots.join("folder-colors-light.png")).unwrap();
+        menu(&mut harness, "View", "Light Mode");
+    }
+
+    // They are there again in the next run, also after closing the folder.
+    menu(&mut harness, "File", "Close Folder");
+    let mut settings = Settings::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut settings);
+    let mut harness = self::harness();
+    harness.state_mut().as_mut().unwrap().restore(&settings);
+    open_folder(&mut harness, &folder);
+    click_file(&mut harness, "enemies");
+    assert_eq!(behind(&mut harness, "bat.aseprite"), red);
+    choose(&mut harness, "enemies", "Default");
+    assert_eq!(behind(&mut harness, "bat.aseprite"), plain);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn looking_through_files_takes_one_tab() {
     let folder = art_folder("previews");
     for (name, size) in [("a", 8), ("b", 12), ("c", 20)] {

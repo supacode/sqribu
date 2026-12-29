@@ -5,10 +5,10 @@
 
 use std::cell::RefCell;
 
-use eframe::egui::{self, Key, KeyboardShortcut, Pos2};
+use eframe::egui::{self, Color32, Key, KeyboardShortcut, Pos2};
 use egui_phosphor::regular as icon;
 use objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+    DefinedClass, MainThreadMarker, MainThreadOnly, available, define_class, msg_send,
     rc::Retained,
     runtime::{AnyObject, NSObject, NSObjectProtocol, Sel},
     sel,
@@ -16,7 +16,7 @@ use objc2::{
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization as _, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
     NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags,
-    NSImage, NSMenu, NSMenuItem, NSWindow,
+    NSColor, NSImage, NSImageSymbolConfiguration, NSMenu, NSMenuItem, NSWindow,
 };
 use objc2_foundation::{NSPoint, NSString};
 use sprite_core::brand::APP_NAME;
@@ -291,6 +291,18 @@ fn image(symbol: &str) -> Option<Retained<NSImage>> {
     NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(symbol), None)
 }
 
+/// A folder in a color.
+fn folder_image(color: Color32) -> Option<Retained<NSImage>> {
+    let folder = image("folder.fill")?;
+    // Older systems only have symbols in the color of the text.
+    if !available!(macos = 12.0) {
+        return Some(folder);
+    }
+    let [red, green, blue, alpha] = color.to_array().map(|part| f64::from(part) / 255.0);
+    let color = NSColor::colorWithSRGBRed_green_blue_alpha(red, green, blue, alpha);
+    folder.imageWithSymbolConfiguration(&NSImageSymbolConfiguration::configurationWithHierarchicalColor(&color))
+}
+
 /// Replaces the entries of a menu. They are numbered from `first`.
 fn fill<A: Clone>(native: &NSMenu, menu: &Menu<A>, first: usize, target: &Retained<Target>) {
     let mtm = target.mtm();
@@ -328,6 +340,9 @@ fn fill<A: Clone>(native: &NSMenu, menu: &Menu<A>, first: usize, target: &Retain
         item.setTag(next as isize);
         next += 1;
         item.setEnabled(entry.enabled);
+        if let Some(color) = entry.folder {
+            item.setImage(folder_image(color).as_deref());
+        }
         item.setState(if entry.checked == Some(true) {
             NSControlStateValueOn
         } else {
@@ -521,6 +536,13 @@ mod tests {
             let shown = entry.shortcut.and_then(key_equivalent);
             assert_eq!(shown.is_some(), entry.shortcut.is_some(), "{}", entry.label);
         }
+    }
+
+    #[test]
+    fn folders_have_their_color() {
+        // The system would draw a template in the color of the text.
+        assert!(image("folder.fill").unwrap().isTemplate());
+        assert!(!folder_image(Color32::RED).unwrap().isTemplate());
     }
 
     #[test]

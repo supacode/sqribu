@@ -15,7 +15,7 @@ use std::{
 };
 
 use eframe::egui::{
-    self, Align2, Color32, Context, FontId, Id, Key, Popup, Rect, Response, Sense, Ui, Vec2,
+    self, Align2, Color32, Context, CornerRadius, FontId, Id, Key, Popup, Rect, Response, Sense, Stroke, Ui, Vec2,
     WidgetInfo, accesskit::Role, pos2, text::LayoutJob, text::TextWrapping, vec2,
 };
 use egui_phosphor::regular as icon;
@@ -28,11 +28,14 @@ use super::{
     menus::{self, Opening},
     recent, theme,
 };
-use crate::widgets::{checker, clicked_twice, color32, icon_button, paint_icon, primary_button};
+use crate::widgets::{checker, clicked_twice, color32, icon_button, paint_folder, paint_icon, primary_button};
 
+mod colors;
 mod listing;
 mod thumbs;
 mod trash;
+pub(super) use colors::FolderColors;
+use colors::FolderColor;
 use listing::{Item, Kind, Listing};
 use thumbs::{Thumb, Thumbs};
 
@@ -41,6 +44,9 @@ const THUMB: f32 = 24.0;
 /// How much further right things inside of a folder are.
 const INDENT: f32 = 14.0;
 const CARET: f32 = 16.0;
+/// How much of its color is behind a folder, and behind what is in it.
+const TINT: f32 = 0.2;
+const TINT_INSIDE: f32 = 0.11;
 
 /// Reading a folder in the background.
 struct Reading {
@@ -147,6 +153,8 @@ pub(super) enum FileAction {
     ExpandAll(PathBuf),
     /// Closes them again.
     CollapseInside(PathBuf),
+    /// Gives a folder a color, or takes it away.
+    Color(PathBuf, Option<FolderColor>),
     /// Closes all folders in the list.
     CollapseAll,
     /// In a folder.
@@ -374,6 +382,7 @@ impl App {
             FileAction::CollapseInside(path) => {
                 self.files.expanded.retain(|folder| !folder.starts_with(&path));
             }
+            FileAction::Color(path, color) => self.folder_colors.set(path, color),
             FileAction::CollapseAll => self.files.expanded.clear(),
             FileAction::Refresh => self.read_folder(),
             FileAction::Run(command) => self.command = Some(command),
@@ -432,6 +441,7 @@ impl App {
         }
         self.move_tabs(&tabs, &target);
         self.recent.follow(path, &target);
+        self.folder_colors.follow(path, &target);
         let expanded = std::mem::take(&mut self.files.expanded).into_iter();
         let expanded = expanded.map(|folder| match folder.strip_prefix(path) {
             Ok(rest) => join(&target, rest),
@@ -471,6 +481,7 @@ impl App {
         }
         self.drop_tabs(&tabs);
         self.recent.forget(path);
+        self.folder_colors.forget(path);
         self.files.expanded.retain(|folder| !folder.starts_with(path));
         self.read_folder();
     }
@@ -643,26 +654,47 @@ impl App {
         let first = ((clip.top() - area.top()) / ROW).floor().max(0.0) as usize;
         let end = ((clip.bottom() - area.top()) / ROW).ceil().max(0.0) as usize;
         let end = end.min(shown.len());
+        let lines = listing.lines(&shown);
+        let root = self.files.folder.clone().unwrap_or_default();
         let mut on_screen = HashSet::new();
         for place in 0..shown.len() {
             // The field for a name stays, or it would lose what was typed.
             if (first..end).contains(&place) || Some(place) == renamed {
                 let item = &listing.items[shown[place]];
                 on_screen.insert(item.path.as_path());
-                self.file_row(ui, row_at(place), item, tabs.get(&item.path).copied());
+                let color = |colors: &FolderColors, place: Option<usize>| {
+                    colors.of(&listing.items[*shown.get(place?)?].path, &root)
+                };
+                // Round where the color starts and ends.
+                let round = |place| match color(&self.folder_colors, place) {
+                    Some(_) => 0,
+                    None => theme::RADIUS,
+                };
+                let (top, bottom) = (round(place.checked_sub(1)), round(Some(place + 1)));
+                let look = Look {
+                    color: color(&self.folder_colors, Some(place)),
+                    corners: CornerRadius { nw: top, ne: top, sw: bottom, se: bottom },
+                    lines: lines[place],
+                };
+                self.file_row(ui, row_at(place), item, look, tabs.get(&item.path).copied());
             }
         }
         self.files.thumbs.tidy(&on_screen);
     }
 
     /// `tab` is whether it has unsaved changes, if it is open.
-    fn file_row(&mut self, ui: &mut Ui, rect: Rect, item: &Item, tab: Option<bool>) {
+    fn file_row(&mut self, ui: &mut Ui, rect: Rect, item: &Item, look: Look, tab: Option<bool>) {
         let colors = theme::colors();
         let row = ui.interact(rect, Id::unique(("file", &item.path)), Sense::click());
         let is_folder = item.kind == Kind::Folder;
         let selected = tab.is_some() && self.project.file() == Some(&item.path);
         row.widget_info(|| WidgetInfo::selected(Role::TreeItem, true, selected, &item.name));
         paint_row(ui, rect, &row, selected);
+        if let Some((color, own)) = look.color {
+            let tint = color.color().gamma_multiply(if own { TINT } else { TINT_INSIDE });
+            ui.painter().rect_filled(rect, look.corners, tint);
+        }
+        paint_lines(ui, rect, item, look.lines);
 
         let mut left = rect.left() + INDENT * item.depth as f32;
         let expanded = self.files.expanded.contains(&item.path) || !self.files.filter.trim().is_empty();
@@ -677,8 +709,12 @@ impl App {
             Vec2::splat(THUMB),
         );
         if is_folder {
-            let icon = if expanded { icon::FOLDER_OPEN } else { icon::FOLDER };
-            paint_icon(ui.painter(), picture, icon, 18.0, colors.muted);
+            if let Some((color, _)) = look.color {
+                paint_folder(ui.painter(), picture, 18.0, expanded, color.color());
+            } else {
+                let icon = if expanded { icon::FOLDER_OPEN } else { icon::FOLDER };
+                paint_icon(ui.painter(), picture, icon, 18.0, colors.muted);
+            }
         } else {
             self.paint_thumb(ui, picture, item);
         }
@@ -721,6 +757,9 @@ impl App {
                     let collapse = FileAction::CollapseInside(item.path.clone());
                     menu.add(Entry::new(icon::ARROWS_IN_LINE_VERTICAL, "Collapse All", !filtered, collapse));
                 }
+                menu.separator();
+                let choices = self.folder_colors.menu(&item.path);
+                menu.submenu(icon::PAINT_BRUSH, "Folder Color", choices);
             }
             Kind::Sprite => {
                 let open = FileAction::Open(item.path.clone());
@@ -817,6 +856,40 @@ fn add_place_entries(menu: &mut Menu<FileAction>, path: &Path) {
     menu.add(Entry::new(icon::COPY, "Copy Path", true, copy));
     let reveal = FileAction::Reveal(path.to_owned());
     menu.add(Entry::new(icon::FOLDER_OPEN, menus::REVEAL, true, reveal));
+}
+
+/// How a row looks because of what is around it.
+struct Look {
+    /// Whether the color is its own.
+    color: Option<(FolderColor, bool)>,
+    corners: CornerRadius,
+    /// See [`Listing::lines`].
+    lines: u64,
+}
+
+/// The lines from a folder to everything in it.
+fn paint_lines(ui: &Ui, rect: Rect, item: &Item, lines: u64) {
+    let stroke = Stroke::new(1.0, theme::colors().edge);
+    let painter = ui.painter();
+    let goes_on = |depth: usize| lines >> depth & 1 == 1;
+    // Below the arrow of the folder.
+    let line = |depth: usize| rect.left() + INDENT * (depth - 1) as f32 + CARET / 2.0;
+    let middle = rect.center().y;
+    for depth in 1..=item.depth {
+        if goes_on(depth) {
+            painter.vline(line(depth), rect.y_range(), stroke);
+        } else if depth == item.depth {
+            painter.vline(line(depth), rect.top()..=middle, stroke);
+        }
+    }
+    if item.depth > 0 {
+        let start = rect.left() + INDENT * item.depth as f32;
+        let end = start + if item.kind == Kind::Folder { 2.0 } else { CARET - 3.0 };
+        painter.hline(line(item.depth)..=end, middle, stroke);
+    }
+    if goes_on(item.depth + 1) {
+        painter.vline(line(item.depth + 1), middle + 8.0..=rect.bottom(), stroke);
+    }
 }
 
 fn paint_row(ui: &Ui, rect: Rect, row: &Response, selected: bool) {

@@ -1,7 +1,7 @@
 //! Small building blocks shared across the interface.
 
 use eframe::egui::{
-    self, Color32, Id, Painter, Rect, Response, Sense, Stroke, StrokeKind, Ui,
+    self, Color32, Id, Painter, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui,
     Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
@@ -378,6 +378,23 @@ pub fn checker(painter: &Painter, rect: Rect, cell: f32) {
             painter.rect_filled(square, 0.0, odd);
         }
     }
+}
+
+/// A folder that is filled, unlike the icon for one.
+pub fn paint_folder(painter: &Painter, rect: Rect, size: f32, open: bool, color: Color32) {
+    // In parts of the size, from the center.
+    let at = |x: f32, y: f32| rect.center() + vec2(x, y) * size;
+    let back = if open { 0.24 } else { 0.38 };
+    for (from, to) in [((-0.38, -0.30), (0.0, 0.0)), ((-0.38, -0.2), (back, 0.30))] {
+        painter.rect_filled(Rect::from_min_max(at(from.0, from.1), at(to.0, to.1)), 1.0, color);
+    }
+    let icon = if open { icon::FOLDER_OPEN } else { icon::FOLDER };
+    if open {
+        let front = [(-0.38, 0.30), (-0.22, -0.06), (0.42, -0.06), (0.28, 0.30)];
+        let front = front.map(|(x, y)| at(x, y)).to_vec();
+        painter.add(Shape::convex_polygon(front, color, Stroke::NONE));
+    }
+    paint_icon(painter, rect, icon, size, color);
 }
 
 pub fn paint_icon(painter: &Painter, rect: Rect, icon: &str, size: f32, color: Color32) {

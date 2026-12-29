@@ -63,7 +63,7 @@ use crate::{
 use brushes::Brushes;
 use commands::Command;
 use export::{GifPreview, SheetPreview};
-use files::Files;
+use files::{Files, FolderColors};
 use freehand::Freehand;
 use gradient::{GradientDrag, GradientOptions};
 use grid::GridView;
@@ -123,6 +123,7 @@ const SHADES_KEY: &str = "shades";
 const BRUSHES_KEY: &str = "brushes";
 /// What was opened last.
 const RECENT_KEY: &str = "recent";
+const FOLDER_COLORS_KEY: &str = "folder colors";
 /// The open folder and its tabs.
 const FOLDER_KEY: &str = "folder";
 
@@ -387,6 +388,7 @@ pub struct App {
     dragged_tab: Option<Id>,
     scroll_to_tab: bool,
     files: Files,
+    folder_colors: FolderColors,
     recent: Recent,
     layout: Layout,
     moving: Option<Moving>,
@@ -487,6 +489,7 @@ impl App {
             dragged_tab: None,
             scroll_to_tab: false,
             files: Files::default(),
+            folder_colors: FolderColors::default(),
             recent: Recent::default(),
             layout: Layout::default(),
             moving: None,
@@ -575,6 +578,9 @@ impl App {
         }
         if let Some(brushes) = eframe::get_value(storage, BRUSHES_KEY) {
             self.brushes.saved = brushes;
+        }
+        if let Some(colors) = eframe::get_value(storage, FOLDER_COLORS_KEY) {
+            self.folder_colors = colors;
         }
         if let Some(session) = eframe::get_value(storage, FOLDER_KEY) {
             self.restore_folder(session);
@@ -2380,6 +2386,7 @@ impl eframe::App for App {
         eframe::set_value(storage, SHADES_KEY, &self.ink.saved);
         eframe::set_value(storage, BRUSHES_KEY, &self.brushes.saved);
         eframe::set_value(storage, RECENT_KEY, &self.recent);
+        eframe::set_value(storage, FOLDER_COLORS_KEY, &self.folder_colors);
         eframe::set_value(storage, FOLDER_KEY, &self.session());
     }
 
