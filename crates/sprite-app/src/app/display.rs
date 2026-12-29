@@ -31,6 +31,9 @@ pub(super) struct Display {
     pub(super) preview: Board,
     pub(super) brush_preview: BrushPreview,
     pub(super) cursor: Cursor,
+    pub(super) scroll_bars: bool,
+    /// Whether the view moves when something is dragged past an edge.
+    pub(super) edge_scroll: bool,
 }
 
 impl Default for Display {
@@ -46,6 +49,8 @@ impl Default for Display {
             preview: Board::PREVIEW,
             brush_preview: BrushPreview::default(),
             cursor: Cursor::default(),
+            scroll_bars: true,
+            edge_scroll: true,
         }
     }
 }

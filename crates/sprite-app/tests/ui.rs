@@ -6451,6 +6451,58 @@ fn zooming_and_panning_with_tools() {
 }
 
 #[test]
+fn scroll_bars_and_scrolling_at_the_edges() {
+    let mut harness = harness();
+    let name = "Scroll left and right";
+    assert!(harness.query_by_label(name).is_none());
+    for _ in 0..4 {
+        click(&mut harness, "Zoom In");
+    }
+    let before = app(&harness).sprite_rect();
+    let bar = harness.get_by_label(name).rect();
+    assert!(harness.query_by_label("Scroll up and down").is_some());
+    // To the right, so the sprite goes to the left. Nothing is drawn.
+    drag_to(&mut harness, bar.center(), bar.center() + Vec2::new(60.0, 0.0));
+    let after = app(&harness).sprite_rect();
+    assert!(after.left() < before.left() - 60.0 && after.top() == before.top(), "{before} {after}");
+    // A click goes there.
+    click_at(&mut harness, name, 0.1, 0.5);
+    assert!(app(&harness).sprite_rect().left() > before.left());
+    assert!(!app(&harness).document().is_modified());
+
+    // Drawing past the edge goes on there, up to the end of the sprite.
+    click(&mut harness, "Fit to Window");
+    for _ in 0..4 {
+        click(&mut harness, "Zoom In");
+    }
+    let from = at(&harness, 16, 16);
+    let edge = Pos2::new(bar.left() - 30.0, from.y);
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(edge));
+    harness.run_steps(200);
+    let left = app(&harness).sprite_rect().left();
+    button(&mut harness, edge, false);
+    assert!(left > bar.left() && left < bar.left() + 40.0, "{left} {bar}");
+    let cel = app(&harness).document().active_cel();
+    assert!((0..=16).all(|x| cel.get(x, 16).unwrap()[3] != 0));
+
+    // Both can be turned off.
+    menu(&mut harness, "File", "Settings…");
+    click(&mut harness, "Canvas");
+    click(&mut harness, "Scroll bars");
+    click(&mut harness, "Scroll at the edges");
+    click(&mut harness, "Done");
+    assert!(harness.query_by_label(name).is_none());
+    let place = app(&harness).sprite_rect();
+    let far = Pos2::new(edge.x + 1200.0, from.y);
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(far));
+    harness.run_steps(20);
+    button(&mut harness, far, false);
+    assert_eq!(app(&harness).sprite_rect(), place);
+}
+
+#[test]
 fn the_size_and_colors_of_the_checkerboard() {
     let mut harness = harness();
     let open = |harness: &mut Harness<'_, Option<App>>| {

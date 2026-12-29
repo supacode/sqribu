@@ -53,6 +53,7 @@ mod run_command;
 mod references;
 mod resize;
 mod screen;
+mod scrolling;
 mod select;
 mod selection_numbers;
 mod selection_settings;
@@ -1698,6 +1699,7 @@ impl App {
             }
             self.paint_crosshair(ui, &painter, pos);
         }
+        self.scroll_bars(ui);
         if self.shows_only_canvas() {
             self.only_canvas_hint(ui);
         } else {
@@ -1755,6 +1757,7 @@ impl App {
             self.end_drag();
             return;
         };
+        self.scroll_along(ui);
         let position = self.project.canvas.pixel_at(pos, self.canvas_rect);
         let cell = self.cell_at(pos);
 
