@@ -3150,6 +3150,23 @@ fn choosing_where_the_eyedropper_looks() {
 }
 
 #[test]
+fn zooming_with_the_buttons() {
+    let mut harness = harness();
+    let width = |harness: &Harness<'_, Option<App>>| app(harness).sprite_rect().width();
+    let fitted = width(&harness);
+    let place = harness.get_by_label("Zoom In").rect();
+    click(&mut harness, "Zoom In");
+    let larger = width(&harness);
+    assert!(larger > fitted);
+    assert_eq!(harness.get_by_label("Zoom In").rect(), place);
+    click(&mut harness, "Zoom Out");
+    click(&mut harness, "Zoom Out");
+    assert!(width(&harness) < fitted);
+    click(&mut harness, "Fit to Window");
+    assert_eq!(width(&harness), fitted);
+}
+
+#[test]
 fn round_brushes_and_fill_settings() {
     let mut harness = harness();
     let painted = |harness: &Harness<'_, Option<App>>| {
@@ -4314,7 +4331,7 @@ fn screenshots() {
     harness.run();
     save(&mut harness, "view.png");
     press(&mut harness, Modifiers::NONE, Key::Escape);
-    for menu in ["File", "Edit", "Sprite", "Palette", "Layer", "Frame", "400%", "Help", "Layers options"] {
+    for menu in ["File", "Edit", "Sprite", "Palette", "Layer", "Frame", "Help", "Layers options"] {
         let button = harness.get_all_by_role(Role::Button).find(|node| {
             let label = node.accesskit_node().label().unwrap_or_default();
             label == menu || (menu.ends_with('%') && label.starts_with(menu))
