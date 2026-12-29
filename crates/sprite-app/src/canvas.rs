@@ -122,12 +122,16 @@ struct Patch {
 }
 
 /// Where a view of the sprite is. The pictures are the same for all views.
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Look {
     zoom: f32,
     pan: Vec2,
     fit_next_frame: bool,
     fitted: bool,
+    #[serde(skip)]
     gliding: bool,
+    #[serde(skip)]
     space: [Vec2; 2],
     /// How large the sprite was at a zoom of one, if that is known.
     shape: Option<Vec2>,
@@ -145,6 +149,13 @@ impl Default for Look {
             space: [Vec2::ZERO; 2],
             shape: None,
         }
+    }
+}
+
+impl Look {
+    /// Whether it can be true, for one that was read from somewhere.
+    pub fn is_valid(&self) -> bool {
+        self.zoom.is_finite() && self.zoom > 0.0 && self.pan.is_finite()
     }
 }
 
@@ -349,6 +360,19 @@ impl Canvas {
     /// Screen points per sprite pixel in both directions.
     pub fn scale(&self) -> Vec2 {
         self.pixel * self.zoom
+    }
+
+    /// Where the sprite is right now.
+    pub fn look(&self) -> Look {
+        Look {
+            zoom: self.zoom,
+            pan: self.pan,
+            fit_next_frame: self.fit_next_frame,
+            fitted: self.fitted,
+            gliding: self.gliding,
+            space: self.space,
+            shape: Some(self.size * self.pixel),
+        }
     }
 
     /// Goes on with another view of the sprite, and keeps this one in its place.

@@ -306,6 +306,7 @@ pub(super) enum Command {
     /// Whether there is a line around the artwork of the active cel.
     ToggleArtworkEdges,
     ToggleSecondView(ViewSide),
+    DuplicateView,
     ToggleGuides,
     ToggleSelectionEdges,
     /// Whether they show with every tool.
@@ -939,6 +940,7 @@ impl Command {
             Self::ToggleArtworkEdges => "Edges of the Artwork",
             Self::ToggleSecondView(ViewSide::Beside) => "Second View Beside",
             Self::ToggleSecondView(ViewSide::Below) => "Second View Below",
+            Self::DuplicateView => "Duplicate View",
             Self::ToggleGuides => "Guides While Moving",
             Self::ToggleSelectionEdges => "Edges of the Selection",
             Self::ToggleSlices => "Slices with Every Tool",
@@ -1175,6 +1177,7 @@ impl Command {
             Self::ToggleArtworkEdges => icon::RECTANGLE_DASHED,
             Self::ToggleSecondView(ViewSide::Beside) => icon::COLUMNS,
             Self::ToggleSecondView(ViewSide::Below) => icon::ROWS,
+            Self::DuplicateView => icon::BROWSERS,
             Self::ToggleGuides => icon::RULER,
             Self::ToggleSelectionEdges => icon::SELECTION,
             Self::ToggleSlices => icon::BOUNDING_BOX,

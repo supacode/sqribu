@@ -1598,7 +1598,7 @@ impl App {
         });
         // Rounds the corners by covering them.
         let mut corners = egui::CornerRadius::same(theme::CARD_RADIUS);
-        if self.position == 0 {
+        if self.position == 0 && self.project.views.selected() == 0 {
             corners.nw = 0;
         }
         let width = theme::GUTTER / 2.0;
@@ -2207,7 +2207,7 @@ impl App {
             Command::ClearRecent => self.recent = Recent::default(),
             Command::ReopenTab => self.reopen_tab(),
             Command::ImportSheet => self.ask_about_import(),
-            Command::CloseTab => self.close_tabs([self.position]),
+            Command::CloseTab => self.close_view(self.position, self.project.views.selected()),
             Command::CloseAllTabs => self.close_tabs(0..self.project_count()),
             Command::NextTab => self.step_project(true),
             Command::PreviousTab => self.step_project(false),
@@ -2515,6 +2515,7 @@ impl App {
             Command::TogglePixelGrid => self.grid_view.pixels.on = !self.grid_view.pixels.on,
             Command::ToggleGuides => self.display.guides = !self.display.guides,
             Command::ToggleSecondView(side) => self.toggle_second_view(side),
+            Command::DuplicateView => self.duplicate_view(),
             Command::ToggleArtworkEdges => self.display.artwork = !self.display.artwork,
             Command::ToggleSelectionEdges => self.display.selection = !self.display.selection,
             Command::ToggleSlices => self.display.slices = !self.display.slices,

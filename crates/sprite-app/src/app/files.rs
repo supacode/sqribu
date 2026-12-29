@@ -26,7 +26,7 @@ use super::{
     App, Command, Dialog, Section, dialog_buttons, enter_pressed,
     menu::{Entry, Menu},
     menus::{self, Opening},
-    recent, theme,
+    recent, second_view::Views, theme,
 };
 use crate::widgets::{checker, clicked_twice, color32, icon_button, paint_folder, paint_icon, primary_button};
 
@@ -190,6 +190,9 @@ pub(super) struct Session {
     #[serde(default)]
     preview: Option<PathBuf>,
     active: Option<PathBuf>,
+    /// Of tabs that have several.
+    #[serde(default)]
+    views: Vec<(PathBuf, Views)>,
 }
 
 /// What was chosen for something in the list.
@@ -375,6 +378,10 @@ impl App {
             return Session::default();
         };
         let tabs = (0..self.project_count()).filter_map(|i| self.project_at(i).path.clone());
+        let views = (0..self.project_count()).filter_map(|i| {
+            let project = self.project_at(i);
+            Some((project.path.clone()?, project.views_to_keep()?))
+        });
         // The settings are text, so other names cannot be in there.
         let is_text = |path: &PathBuf| path.to_str().is_some();
         Session {
@@ -383,6 +390,7 @@ impl App {
             tabs: tabs.filter(is_text).collect(),
             preview: self.preview_tab().and_then(|i| self.project_at(i).path.clone()).filter(is_text),
             active: self.project.path.clone().filter(is_text),
+            views: views.filter(|(path, _)| is_text(path)).collect(),
         }
     }
 
@@ -401,6 +409,12 @@ impl App {
                 self.preview(path);
             } else {
                 self.open(path);
+            }
+        }
+        for (path, views) in session.views {
+            if let Some(tab) = self.tab_of(&path) {
+                self.select_project(tab);
+                self.project.restore_views(views);
             }
         }
         if let Some(tab) = session.active.and_then(|path| self.tab_of(&path)) {
@@ -1027,6 +1041,24 @@ mod tests {
         folder
     }
 
+    /// Keeps a single value.
+    #[derive(Default)]
+    struct Memory(String);
+
+    impl eframe::Storage for Memory {
+        fn get_string(&self, _: &str) -> Option<String> {
+            Some(self.0.clone())
+        }
+
+        fn set_string(&mut self, _: &str, value: String) {
+            self.0 = value;
+        }
+
+        fn remove_string(&mut self, _: &str) {}
+
+        fn flush(&mut self) {}
+    }
+
     fn paths(app: &App) -> Vec<Option<PathBuf>> {
         (0..app.project_count()).map(|i| app.project_at(i).path.clone()).collect()
     }
@@ -1035,6 +1067,42 @@ mod tests {
         let layer = app.project.doc.active_layer();
         app.project.doc.duplicate_layers(&[layer]);
         assert!(app.project.doc.is_modified());
+    }
+
+    #[test]
+    fn views_come_back_in_the_next_run() {
+        let folder = folder("views");
+        let mut app = App::new(&Context::default());
+        app.open_folder(folder.clone());
+        app.open(folder.join("hero.aseprite"));
+        app.open(folder.join("enemies/bat.aseprite"));
+        app.project.doc.add_frame(false);
+        app.duplicate_view();
+        app.project.doc.select_frame(0);
+        app.duplicate_view();
+        app.toggle_second_view(crate::app::second_view::ViewSide::Below);
+        app.select_project(0);
+        assert!(app.session().views.len() == 1);
+        let mut storage = Memory::default();
+        eframe::set_value(&mut storage, "session", &app.session());
+        let text = storage.0;
+
+        let bring_back = |text: &str| {
+            let mut app = App::new(&Context::default());
+            app.restore_folder(eframe::get_value(&Memory(text.to_owned()), "session").unwrap());
+            app.select_project(1);
+            app
+        };
+        let mut app = bring_back(&text);
+        assert_eq!((app.project_count(), app.project.views.count(), app.project.views.selected()), (2, 3, 2));
+        assert!(app.has_second_view(crate::app::second_view::ViewSide::Below) && !app.project.doc.is_modified());
+        // The file has fewer frames than there were.
+        (0..3).for_each(|view| app.project.select_view(view));
+        assert_eq!(app.project.doc.active_frame(), 0);
+        // What makes no sense is left out.
+        let app = bring_back(&text.replace("used:2", "used:9"));
+        assert_eq!(app.project.views.count(), 1);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
