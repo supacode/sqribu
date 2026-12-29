@@ -260,6 +260,9 @@ Reloading is an undo step, so nothing that was drawn is lost.
   Shift adds, Alt subtracts, both together keep what overlaps. Drag inside the
   selection to move it. What it covers on the way comes back until you change
   something else. When placing tiles, all of this works with whole tiles.
+- **Moving only the selection**: drag the dashes around it, and the artwork stays where it
+  is. The settings of these tools turn that off, or have the arrow keys and dragging
+  inside of the selection do the same.
 - **Changing a selection**: the Edit menu expands or contracts it, or selects only
   its border, with round or square corners. It also selects again what was selected
   last.
@@ -461,6 +464,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Move a layer                      | V, or Cmd and drag with any tool          |
 | Copy what is selected             | Cmd and drag it, with those tools         |
 | Move the selection by 1 / 8       | Arrow keys / Shift arrow keys             |
+| Move only its edges               | Drag the dashes around it                 |
 | Scale the selection               | Drag a handle (Shift: proportions, Alt: middle) |
 | Turn the selection                | Drag outside a corner, Shift: even angles |
 | Skew the selection                | Drag along a side, just outside its handle |

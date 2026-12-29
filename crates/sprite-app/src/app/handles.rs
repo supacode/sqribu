@@ -74,6 +74,7 @@ impl App {
     /// The box to show handles around, if the current tool has any.
     fn handled_box(&self) -> Option<Placement> {
         let selecting = matches!(self.drag, Some(Drag::Select(_))) || self.project.corners.is_some();
+        let selecting = selecting || self.selection_settings.only_edges;
         self.project.doc.placement().filter(|_| self.tool.selects() && !selecting)
     }
 
@@ -311,7 +312,6 @@ impl App {
         if to != *placement || (changed && self.project.doc.is_floating()) {
             self.project.doc.set_placement(to, self.turning.how);
         }
-        self.selection_settings_button(ui);
         if responses.iter().any(|field| field.drag_stopped() || field.lost_focus()) {
             self.project.doc.commit();
         }

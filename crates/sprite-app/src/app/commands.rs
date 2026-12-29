@@ -1267,7 +1267,8 @@ impl App {
             Command::Reselect => doc.can_reselect(),
             Command::Nudge { .. } if self.tool == Tool::Move => doc.can_shift(&self.selected_cels()),
             Command::Nudge { .. } => {
-                self.tool.selects() && doc.selection().is_some() && doc.can_draw()
+                let possible = doc.can_draw() || self.selection_settings.only_edges;
+                self.tool.selects() && doc.selection().is_some() && possible
             }
             Command::Transform(transform) => doc.can_transform(transform),
             Command::TurnBrush { .. } => self.uses_brush() && self.can_turn_brush(),

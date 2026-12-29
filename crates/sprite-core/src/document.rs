@@ -2567,6 +2567,7 @@ mod tests {
                     }
                 }
                 36 | 37 => doc.move_selected((random(8) as i32 - 2, random(7) as i32 - 2)),
+                38 if random(2) == 0 => doc.nudge_edges((random(5) as i32 - 2, 1)),
                 38 => doc.clear(),
                 40 => doc.invert_selection(),
                 46 | 47 => {
