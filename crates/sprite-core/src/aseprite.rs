@@ -153,6 +153,10 @@ enum Owner {
     Layer(usize),
     /// The layer and frame.
     Cel(usize, usize),
+    /// Those of its tiles come after it.
+    Tileset(usize),
+    /// The tileset and the tile.
+    Tile(usize, usize),
     Other,
 }
 
@@ -639,6 +643,7 @@ impl Loader {
             }
         }
         self.file_tilesets.push((id, zero_is_empty));
+        self.owner = Owner::Tileset(self.sprite.tilesets.len());
         self.sprite.tilesets.push(tileset);
         Ok(())
     }
@@ -735,6 +740,19 @@ impl Loader {
                 }
             }
             Owner::Slice(index) => self.sprite.slices[index].set_user_data(std::mem::take(&mut found)),
+            Owner::Tileset(index) => {
+                // Tile 0 may have become tile 1, to make room for the empty one.
+                let first = usize::from(!self.file_tilesets[index].1);
+                self.owner = Owner::Tile(index, first);
+                self.sprite.tilesets[index].user_data = std::mem::take(&mut found);
+            }
+            Owner::Tile(index, tile) => {
+                self.owner = Owner::Tile(index, tile + 1);
+                let tileset = &mut self.sprite.tilesets[index];
+                if tile < tileset.tiles.len() {
+                    tileset.set_tile_user_data(tile, std::mem::take(&mut found));
+                }
+            }
             Owner::Other => {}
         }
         lost |= !found.is_empty();
@@ -935,6 +953,13 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
             }
             for (id, tileset) in sprite.tilesets.iter().enumerate() {
                 chunks.push(tileset_chunk(id, tileset, transparent));
+                if !tileset.user_data.is_empty() || !tileset.notes.is_empty() {
+                    chunks.push(user_data::write(&tileset.user_data));
+                }
+                // All of them or none, as only their order says whose they are.
+                if !tileset.notes.is_empty() {
+                    chunks.extend((0..tileset.tiles.len()).map(|tile| user_data::write(tileset.tile_user_data(tile))));
+                }
             }
             if !sprite.tags.is_empty() {
                 chunks.push(tags_chunk(&sprite.tags));
@@ -1253,7 +1278,7 @@ fn slice_chunk(slice: &Slice) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CelRange, Document, SpriteProperties};
+    use crate::{CelRange, Document, SpriteProperties, TilesetProperties};
 
     fn sample() -> Sprite {
         let mut doc = Document::new(20, 12);
@@ -1286,6 +1311,9 @@ mod tests {
             properties,
             ..doc.suggest_tag()
         });
+        let walls = TilesetProperties { user_data: user_data.clone(), ..doc.sprite().tilesets()[0].properties() };
+        doc.set_tileset_properties(0, walls);
+        doc.change_tile_user_data(0, &[0, 2], &UserData::default(), &user_data);
         let slice = doc.add_slice(Bounds::around((-3, 2), (9, 9)));
         let mut key = doc.sprite().slices()[slice].keys()[0];
         key.pivot = Some((4, -1));
@@ -1378,6 +1406,33 @@ mod tests {
         // Behind a layer, it is that of the layer.
         let loaded = decode_aseprite(&file_with(&[(0x2004, layer), (0x2020, notes("arm"))])).unwrap();
         assert!(loaded.sprite.user_data.is_empty());
+    }
+
+    #[test]
+    fn tiles_have_the_user_data_after_their_tileset() {
+        for zero_is_empty in [false, true] {
+            // An ID, flags, two tiles of 1 × 1, the first number and no name.
+            let mut tileset = vec![0, 0, 0, 0, if zero_is_empty { 6 } else { 2 }, 0, 0, 0, 2, 0, 0, 0, 1, 0, 1, 0, 1, 0];
+            tileset.extend([0; 16]);
+            let mut zlib = ZlibEncoder::new(Vec::new(), Compression::default());
+            zlib.write_all(&[0, 0, 0, 0, 9, 9, 9, 255]).unwrap();
+            let pixels = zlib.finish().unwrap();
+            put32(&mut tileset, pixels.len() as u32);
+            tileset.extend(pixels);
+            let layer = vec![3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 1, 0, b'a'];
+            let notes = |text: u8| (0x2020, if text == 0 { vec![0; 4] } else { vec![1, 0, 0, 0, 1, 0, text] });
+            let chunks = [(0x2023, tileset.clone()), notes(b's'), notes(0), notes(b't'), (0x2004, layer)];
+            let loaded = decode_aseprite(&file_with(&chunks)).unwrap();
+            assert!(loaded.unsupported.is_empty(), "{:?}", loaded.unsupported);
+            let set = &loaded.sprite.tilesets[0];
+            let last = set.tiles.len() - 1;
+            assert_eq!((last, set.user_data.text.as_str()), (if zero_is_empty { 1 } else { 2 }, "s"));
+            assert_eq!((set.tile_user_data(last).text.as_str(), set.notes.len()), ("t", 1));
+
+            // There is no third one.
+            let chunks = [(0x2023, tileset), notes(b's'), notes(0), notes(b't'), notes(b'u')];
+            assert!(!decode_aseprite(&file_with(&chunks)).unwrap().unsupported.is_empty());
+        }
     }
 
     #[test]

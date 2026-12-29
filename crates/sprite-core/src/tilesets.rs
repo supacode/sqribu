@@ -1,6 +1,6 @@
 //! What can be changed about a tileset as a whole.
 
-use crate::{CanvasError, Document, LayerKind, TileFlips, Tileset, document::copy_name};
+use crate::{CanvasError, Document, LayerKind, TileFlips, Tileset, UserData, document::copy_name};
 
 /// What a tileset is called, and how its tiles are counted.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -9,6 +9,7 @@ pub struct TilesetProperties {
     /// The number of the first tile that is not the empty one.
     pub first_number: i16,
     pub flips: TileFlips,
+    pub user_data: UserData,
 }
 
 /// What tiles to make for a new tilemap.
@@ -21,7 +22,12 @@ pub struct NewTileset {
 
 impl Tileset {
     pub fn properties(&self) -> TilesetProperties {
-        TilesetProperties { name: self.name.clone(), first_number: self.base_index, flips: self.flips }
+        TilesetProperties {
+            name: self.name.clone(),
+            first_number: self.base_index,
+            flips: self.flips,
+            user_data: self.user_data.clone(),
+        }
     }
 
     /// The number that a tile goes by, which may not start at 1.
@@ -77,8 +83,8 @@ impl Document {
         if self.sprite().tilesets()[tileset].properties() != new {
             self.edit(None, |state| {
                 let set = &mut state.sprite.tilesets[tileset];
-                let TilesetProperties { name, first_number, flips } = new;
-                (set.name, set.base_index, set.flips) = (name, first_number, flips);
+                let TilesetProperties { name, first_number, flips, user_data } = new;
+                (set.name, set.base_index, set.flips, set.user_data) = (name, first_number, flips, user_data);
             });
         }
     }
@@ -95,7 +101,12 @@ mod tests {
         doc.add_tilemap(None, 4, 4);
         let before = doc.sprite().clone();
         assert_eq!(before.tilesets()[0].number(1), 1);
-        let new = TilesetProperties { name: "Walls".into(), first_number: -7, flips: TileFlips { y: true, ..TileFlips::default() } };
+        let new = TilesetProperties {
+            name: "Walls".into(),
+            first_number: -7,
+            flips: TileFlips { y: true, ..TileFlips::default() },
+            user_data: UserData { text: "of the castle".into(), ..UserData::default() },
+        };
         doc.set_tileset_properties(0, new.clone());
         // Nothing new.
         doc.set_tileset_properties(0, new.clone());

@@ -240,6 +240,8 @@ impl Sprite {
             index += 1;
             index == 1 || places[index - 1] != 0
         });
+        // Never of the empty one, as that stays.
+        self.tilesets[tileset].move_tile_user_data(|tile| Some(places[tile]).filter(|place| tile == 0 || *place != 0));
         self.map_tiles(tileset, |tile| places[tile]);
     }
 }

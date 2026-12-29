@@ -259,6 +259,7 @@ pub(super) enum Command {
     /// After what is selected, or at the end.
     PasteTiles,
     DeleteTiles,
+    TileProperties,
     /// Those that the tilemaps have, or all others.
     SelectTiles { used: bool },
     /// What drawing pixels does to the tiles.
@@ -875,6 +876,7 @@ impl Command {
             Self::CopyTiles => "Copy Tiles",
             Self::PasteTiles => "Paste Tiles",
             Self::DeleteTiles => "Delete Tiles",
+            Self::TileProperties => "Tile Properties…",
             Self::SelectTiles { used: true } => "Select Used Tiles",
             Self::SelectTiles { used: false } => "Select Unused Tiles",
             Self::TilesetMode(mode) => tilesets::mode_name(mode),
@@ -1086,7 +1088,7 @@ impl Command {
             Self::FlipTileY => icon::FLIP_VERTICAL,
             Self::SwapTileAxes => icon::SWAP,
             Self::TilesetMode(mode) => tilesets::mode_icon(mode),
-            Self::TilesetProperties => icon::SLIDERS_HORIZONTAL,
+            Self::TilesetProperties | Self::TileProperties => icon::SLIDERS_HORIZONTAL,
             Self::DuplicateTileset => icon::COPY_SIMPLE,
             Self::Tilesets => icon::GRID_FOUR,
             Self::DeletePaletteColor(_)
@@ -1410,7 +1412,7 @@ impl App {
             }
             Command::ExportSlice => self.slice_region().is_some(),
             Command::FlipTileX | Command::FlipTileY => self.current_tile() != Tile::EMPTY,
-            Command::CutTiles | Command::CopyTiles | Command::DeleteTiles => !self.chosen_tiles().is_empty(),
+            Command::CutTiles | Command::CopyTiles | Command::DeleteTiles | Command::TileProperties => !self.chosen_tiles().is_empty(),
             Command::PasteTiles => self.has_room_for_tiles(),
             Command::SelectTiles { .. } => doc.active_tileset().is_some_and(|i| sprite.tilesets()[i].tiles().len() > 1),
             Command::TilesetMode(_) | Command::TilesetProperties => doc.active_tileset().is_some(),

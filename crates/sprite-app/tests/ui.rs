@@ -1937,6 +1937,51 @@ fn tags_and_slices_have_a_text_and_properties() {
 }
 
 #[test]
+fn tilesets_and_tiles_have_a_color_a_text_and_properties() {
+    let mut harness = harness();
+    tiles_to_arrange(&mut harness, 4);
+    let set = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().tilesets()[0].clone();
+    let data = |harness: &Harness<'_, Option<App>>, tile: usize| set(harness).tile_user_data(tile).clone();
+    click(&mut harness, "Tileset menu");
+    entry(&mut harness, "Tileset Properties");
+    click(&mut harness, "Tileset color 2");
+    type_into(&mut harness, Role::MultilineTextInput, "Text", "castle");
+    click(&mut harness, "Add property");
+    // It wants a name first.
+    click(&mut harness, "Apply");
+    assert!(set(&harness).user_data.is_empty());
+    type_into(&mut harness, Role::TextInput, "Name of property 1", "theme");
+    click(&mut harness, "Apply");
+    let noted = set(&harness).user_data;
+    assert_eq!((noted.color, noted.text.as_str()), (Some(sprite_core::LABEL_COLORS[1]), "castle"));
+    assert_eq!(noted.properties.len(), 1);
+
+    let second = harness.get_by_label("Tile 2").rect().center();
+    right_click(&mut harness, second);
+    entry(&mut harness, "Tile Properties…");
+    harness.get_by_label("Properties of tile 2");
+    type_into(&mut harness, Role::MultilineTextInput, "Text", "door");
+    click(&mut harness, "Apply");
+    assert_eq!(data(&harness, 2).text, "door");
+    assert!(data(&harness, 1).is_empty() && data(&harness, 3).is_empty());
+
+    // For several, but only what changes.
+    click_tile(&mut harness, 1, Modifiers::NONE);
+    click_tile(&mut harness, 3, Modifiers::SHIFT);
+    right_click(&mut harness, second);
+    entry(&mut harness, "Tile Properties…");
+    harness.get_by_label("Properties of 3 tiles");
+    click(&mut harness, "Tile color 4");
+    click(&mut harness, "Apply");
+    let color = Some(sprite_core::LABEL_COLORS[3]);
+    assert_eq!([1, 2, 3, 4].map(|tile| data(&harness, tile).color), [color, color, color, None]);
+    assert_eq!([1, 2, 3].map(|tile| data(&harness, tile).text), ["", "door", ""]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert!(data(&harness, 1).is_empty());
+    assert_eq!((data(&harness, 2).text.as_str(), data(&harness, 2).color), ("door", None));
+}
+
+#[test]
 fn sprites_have_properties() {
     let mut harness = harness();
     let data = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().properties().user_data;

@@ -230,6 +230,8 @@ impl App {
         self.item(menu, Command::PasteTiles);
         menu.separator();
         self.item_as(menu, &several("Delete"), Command::DeleteTiles);
+        menu.separator();
+        self.item(menu, Command::TileProperties);
     }
 
     pub(super) fn add_selected_tiles_menu(&self, menu: &mut Menu) {

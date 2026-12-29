@@ -8,7 +8,7 @@ use egui_phosphor::regular as icon;
 use sprite_core::{MAX_TILE_SIZE, NewTileset, Sprite, Tile, TileFlips};
 
 use super::{App, Command, dialog_buttons, enter_pressed, size_fields, theme, menu::Menu, picks::Grid, tilesets};
-use crate::{canvas::pixel_size, widgets::{checker, choices, icon_button, toggle_button, trash_button}};
+use crate::{canvas::pixel_size, widgets::{checker, choices, color32, icon_button, toggle_button, trash_button}};
 
 /// Tiles in a row, or more if there is room.
 const COLUMNS: usize = 5;
@@ -243,8 +243,16 @@ impl App {
         }
         let set = self.project.doc.active_tileset().map(|tileset| &self.project.doc.sprite().tilesets()[tileset]);
         let label = format!("Tile {}", set.map_or(0, |set| set.number(index.into())));
+        let notes = set.map(|set| set.tile_user_data(index.into()));
+        if let Some(color) = notes.and_then(|notes| notes.color) {
+            let corner = Rect::from_min_size(rect.right_top() - vec2(10.0, -3.0), Vec2::splat(7.0));
+            ui.painter().rect_filled(corner.expand(1.0), 3.0, theme::colors().panel);
+            ui.painter().rect_filled(corner, 2.5, color32(color));
+        }
+        let text = notes.map(|notes| notes.text.trim()).filter(|text| !text.is_empty());
+        let hint = text.map_or(label.clone(), |text| format!("{label}\n{text}"));
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected || chosen, &label));
-        response.on_hover_text(label);
+        response.on_hover_text(hint);
     }
 
     pub(super) fn tilemap_dialog(

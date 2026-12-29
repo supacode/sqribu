@@ -18,8 +18,8 @@ Images with a palette, such as indexed PNG files, open as indexed sprites. Index
 are saved with their palette as PNG, or as BMP and TGA. BMP can't have transparent
 pixels then, and QOI has no palette, so saving asks for another file in those cases.
 
-Files using features Sprite does not have yet (grayscale color, custom properties
-of tilesets, animation in PNG files, and so on) open as a copy, which protects the original.
+Files using features Sprite does not have yet (grayscale color, external
+tilesets, animation in PNG files, and so on) open as a copy, which protects the original.
 
 Images with numbers in their names, such as `walk_01.png` and `walk_02.png`, can be opened as
 one animation. When you open one of them, Sprite asks, and you can also open just that one.
@@ -105,6 +105,9 @@ Reloading is an undo step, so nothing that was drawn is lost.
   Properties…" and "Slice Properties…" are in their right-click menus, and for tags it is all
   in the dialog that a click on one opens. Linked cels share theirs. The data of exported
   sprite sheets has all of that, too.
+- **Tilesets and tiles** can have them as well, for example to tell a game which tiles are
+  solid. "Tile Properties…" is for all selected tiles, and in the right-click menu of the
+  Tileset section. "Tileset Properties…" is in the menu of that section.
 - **Sprite properties** (Cmd P) has the size and color mode, and a color, a text and custom
   properties for the sprite as a whole. In an indexed sprite, it is also where to choose the
   palette entry that means transparent. The artwork keeps its look: what was drawn with that
