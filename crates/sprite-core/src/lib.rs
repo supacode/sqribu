@@ -1,5 +1,6 @@
 //! The sprite document model. Knows nothing about windows or UI.
 
+mod around;
 mod aseprite;
 mod blend;
 pub mod brand;
@@ -17,6 +18,7 @@ mod gif;
 mod gradient;
 mod image;
 mod ink;
+mod matrix;
 pub mod onion;
 pub mod palette;
 mod palette_change;
@@ -39,6 +41,7 @@ mod tag;
 mod tile;
 mod transform;
 
+pub use around::{Directions, MAX_DESPECKLE};
 pub use aseprite::{AsepriteError, Loaded, decode_aseprite, encode_aseprite, is_aseprite};
 pub use blend::BlendMode;
 pub use canvas::CanvasError;
@@ -55,6 +58,7 @@ pub use gif::{GifError, GifOptions, encode_gif, gif_frame};
 pub use gradient::{DITHER_SIZES, Gradient, GradientArea, GradientKind};
 pub use image::{Color, Image, MAX_SIZE, Pixel, Region, TRANSPARENT};
 pub use ink::Ink;
+pub use matrix::{MAX_MATRIX, Matrix, ReadyMade};
 pub use onion::OnionSkin;
 pub use palette_change::PaletteOrder;
 pub use palette_file::{PaletteError, PaletteFormat, palette_from_image};

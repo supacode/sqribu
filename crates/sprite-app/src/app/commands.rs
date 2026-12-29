@@ -302,6 +302,8 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::Effect(EffectKind::Invert), &[command(Key::I)]),
             (Command::Effect(EffectKind::HueSaturation), &[command(Key::U)]),
             (Command::Effect(EffectKind::Curve), &[key(Key::F10)]),
+            (Command::Effect(EffectKind::Outline), &[shift(Key::O)]),
+            (Command::Effect(EffectKind::Matrix), &[key(Key::F9)]),
         ],
     ),
     (

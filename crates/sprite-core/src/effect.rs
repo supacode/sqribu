@@ -1,10 +1,11 @@
-//! Effects that change colours: each new colour only depends on the old one.
+//! Effects that change colours. Those where the pixels around one matter are in
+//! [`crate::around`], but are used the same way.
 
 use std::{cell::Cell, cell::RefCell, collections::HashMap, sync::Arc};
 
 use crate::{
-    CelRange, Color, ColorMode, Document, Image, Pixel, Selection, Sprite, TRANSPARENT, Tile,
-    curve::Curve,
+    Bounds, CelRange, Color, ColorMode, Directions, Document, Image, Matrix, Pixel, Selection, Sprite,
+    TRANSPARENT, Tile, Tiled, curve::Curve,
 };
 
 /// How to describe a colour for changing it.
@@ -17,7 +18,7 @@ pub enum HueModel {
     Hsv,
 }
 
-/// A change of colours.
+/// A change of a picture.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
     Replace {
@@ -42,6 +43,18 @@ pub enum Effect {
         alpha: i32,
     },
     Curve(Curve),
+    Outline {
+        color: Color,
+        /// What counts as empty, besides what is transparent.
+        background: Color,
+        /// Whether to use the edge of the artwork, not what is next to it.
+        inside: bool,
+        directions: Directions,
+    },
+    Matrix(Matrix),
+    /// Gives each pixel the median of an area around it, at most
+    /// [`crate::MAX_DESPECKLE`] wide and high.
+    Despeckle { width: u8, height: u8 },
 }
 
 /// Which of red, green, blue and alpha to change.
@@ -58,6 +71,9 @@ pub struct Adjustment {
     /// Whether to change the colours of the palette instead. Only for indexed
     /// sprites, where that changes all of the artwork.
     pub palette: bool,
+    /// Which sides of the artwork count as next to each other. Only matters if
+    /// the pixels around one do.
+    pub tiled: Tiled,
 }
 
 /// Something that is given per channel, for each value it can have.
@@ -66,7 +82,7 @@ fn table(value: impl Fn(u8) -> u8) -> [u8; 256] {
 }
 
 impl Effect {
-    /// What an effect does to all channels of a colour.
+    /// What an effect does to all channels of a colour, if only that matters.
     fn prepared(&self) -> Box<dyn Fn(Color) -> Color + '_> {
         match self {
             // This one depends on the channels, see below.
@@ -108,6 +124,7 @@ impl Effect {
                 let table = curve.values();
                 Box::new(move |color| color.map(|value| table[usize::from(value)]))
             }
+            Self::Outline { .. } | Self::Matrix(_) | Self::Despeckle { .. } => Box::new(|color| color),
         }
     }
 
@@ -211,7 +228,8 @@ impl Sprite {
     fn adjusted(&self, by: &Adjustment, selection: Option<&Selection>, shown: Option<usize>) -> Self {
         let mut new = self.clone();
         let colors = by.colors();
-        if let (true, ColorMode::Indexed { transparent }) = (by.palette, self.color_mode) {
+        let looks_around = by.effect.reach().is_some();
+        if let (true, false, ColorMode::Indexed { transparent }) = (by.palette, looks_around, self.color_mode) {
             let entries = self.palette.iter().enumerate();
             let entries = entries.map(|(index, color)| {
                 if index == usize::from(transparent) { *color } else { colors(*color) }
@@ -238,6 +256,17 @@ impl Sprite {
             last.set(Some((pixel, after)));
             after
         };
+        let closest: RefCell<HashMap<Color, Pixel>> = RefCell::default();
+        let to_pixel = |color: Color| match self.color_mode {
+            ColorMode::Rgb => color,
+            ColorMode::Indexed { .. } => {
+                *closest.borrow_mut().entry(color).or_insert_with(|| self.pixel_for(color, None))
+            }
+        };
+        let around = |image: &Image, part: Option<(Bounds, &dyn Fn(i32, i32) -> bool)>| {
+            let how = (by.channels, by.tiled);
+            by.effect.applied_around(image, part, how, |pixel| self.resolve(pixel), to_pixel)
+        };
 
         let mut done: HashMap<*const Image, Arc<Image>> = HashMap::new();
         // Tiles are changed once, however often they are used.
@@ -254,6 +283,10 @@ impl Sprite {
             }
             let changed = done.entry(Arc::as_ptr(cel)).or_insert_with(|| {
                 Arc::new(match selection {
+                    _ if looks_around => {
+                        let within = |x, y| selection.is_none_or(|selection| selection.contains(x, y));
+                        around(cel, selection.map(|selection| (selection.bounds(), &within as _)))
+                    }
                     Some(selection) => {
                         let mut image = Image::clone(cel);
                         for (x, y) in selection.pixels() {
@@ -270,6 +303,15 @@ impl Sprite {
         }
         for ((tileset, tile), mask) in tiles {
             let tile = &mut new.tilesets[tileset].tiles[tile];
+            if looks_around {
+                let (width, height) = (tile.width() as i32, tile.height() as i32);
+                let within = |x, y| {
+                    let index = tile.index(x, y);
+                    mask.as_ref().is_none_or(|mask| index.is_some_and(|index| mask[index]))
+                };
+                *tile = Arc::new(around(tile, Some((Bounds { x: 0, y: 0, width, height }, &within))));
+                continue;
+            }
             let mut image = Image::clone(tile);
             for index in 0..image.pixels().len() {
                 if mask.as_ref().is_none_or(|mask| mask[index]) {
@@ -372,7 +414,6 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Bounds;
 
     const RED: Color = [200, 40, 30, 255];
     const FAINT: Color = [10, 20, 30, 100];
@@ -380,7 +421,7 @@ mod tests {
     const RGB: Channels = [true, true, true, false];
 
     fn adjustment(effect: Effect, channels: Channels) -> Adjustment {
-        Adjustment { effect, channels, cels: None, palette: false }
+        Adjustment { effect, channels, cels: None, palette: false, tiled: Tiled::default() }
     }
 
     fn turned(hue: i32, saturation: i32, lightness: i32, alpha: i32) -> Effect {

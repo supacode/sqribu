@@ -62,6 +62,9 @@ impl App {
             ("Frame", menu(&|menu| self.frame_menu(menu))),
             ("Effects", menu(&|menu| {
                 for kind in EffectKind::ALL {
+                    if kind == EffectKind::Outline {
+                        menu.separator();
+                    }
                     self.item(menu, Command::Effect(kind));
                 }
             })),

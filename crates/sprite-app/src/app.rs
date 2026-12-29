@@ -14,6 +14,7 @@ mod layout;
 mod menu;
 mod menus;
 mod moving;
+mod neighbors;
 mod onion;
 mod palettes;
 mod projects;
@@ -38,7 +39,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{
-    Bounds, Brush, Clip, Color, Combine, Dab, Document, FillOptions, Image, MAX_BRUSH, MAX_INDEXED, MAX_SIZE, Paint, Pixel, Reshape, Selection, Shape, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
+    Bounds, Brush, Channels, Clip, Color, Combine, Dab, Document, Effect, FillOptions, Image, MAX_BRUSH, MAX_INDEXED, MAX_SIZE, Paint, Pixel, Reshape, Selection, Shape, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
     decode_aseprite, decode_png, encode_aseprite, encode_png, is_aseprite,
 };
 
@@ -61,7 +62,7 @@ use menus::Opening;
 use onion::Onion;
 use palettes::{OwnPreset, PaletteChoice};
 use projects::Project;
-use effects::EffectDialog;
+use effects::{EffectDialog, EffectKind};
 use resize::{CanvasSize, SpriteSize};
 use corners::CORNERS_HINT;
 use dock::Dock;
@@ -397,6 +398,8 @@ pub struct App {
     pixel_perfect: bool,
     dynamics: Dynamics,
     stabilizer: Stabilizer,
+    /// Settings to start with the next time.
+    used_effects: Vec<(EffectKind, Effect, Channels)>,
     /// Whether the move tool goes to the layer that is clicked.
     auto_select: bool,
     onion: Onion,
@@ -474,6 +477,7 @@ impl App {
             pixel_perfect: false,
             dynamics: Dynamics::default(),
             stabilizer: Stabilizer::default(),
+            used_effects: Vec::new(),
             auto_select: false,
             onion: Onion::default(),
             fill_polygons: true,
