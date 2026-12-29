@@ -837,6 +837,9 @@ impl App {
         let dim = self.dim();
         let dim_changed = self.project.canvas.set_dim(dim);
         let (sprite, frame) = (self.project.doc.sprite(), self.project.doc.active_frame());
+        if changes.region.is_some() || changes.all_frames {
+            self.project.edges = None;
+        }
         if let Some(region) = if dim_changed { Some(sprite.full_region()) } else { changes.region } {
             self.project.canvas.upload(ctx, sprite, frame, region);
         }
@@ -1465,6 +1468,7 @@ impl App {
         if self.tool == Tool::Slice || self.display.slices {
             self.paint_slices(&painter);
         }
+        self.paint_artwork_edges(&painter);
         self.paint_symmetry(&painter);
         if let Some(Drag::Gradient(drag)) = &self.drag {
             self.paint_gradient(&painter, drag);
@@ -2198,6 +2202,8 @@ impl App {
             Command::ToggleTiled { across } => self.toggle_tiled(across),
             Command::ToggleGrid => self.grid_view.grid.on = !self.grid_view.grid.on,
             Command::TogglePixelGrid => self.grid_view.pixels.on = !self.grid_view.pixels.on,
+            Command::ToggleArtworkEdges => self.display.artwork = !self.display.artwork,
+            Command::ToggleSelectionEdges => self.display.selection = !self.display.selection,
             Command::ToggleSlices => self.display.slices = !self.display.slices,
             Command::ToggleSnap => self.grid_view.snap = !self.grid_view.snap,
             Command::SelectionAsGrid => self.use_selection_as_grid(),

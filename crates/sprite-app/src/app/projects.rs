@@ -17,6 +17,7 @@ use super::{
     cels::CelSelection,
     layer_selection::LayerSelection,
     corners::Corners,
+    display::ArtworkEdges,
     text::Typing,
     export::{GifSettings, SheetSettings},
     menu::{Entry, Menu},
@@ -69,6 +70,7 @@ pub(super) struct Project {
     pub(super) tile: Tile,
     pub(super) atlas: Atlas,
     pub(super) outline: Outline,
+    pub(super) edges: Option<ArtworkEdges>,
     /// The point to turn what is selected around, within its box, and the
     /// selection that it was last shown for.
     pub(super) pivot: (f64, f64),
@@ -112,6 +114,7 @@ impl Project {
             tile: Tile::EMPTY,
             atlas: Atlas::default(),
             outline: Outline::default(),
+            edges: None,
             pivot: (0.0, 0.0),
             pivot_for: None,
             corners: None,
