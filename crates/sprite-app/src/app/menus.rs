@@ -73,7 +73,10 @@ impl App {
                 }
             })),
             ("View", menu(&|menu| self.view_menu(menu))),
-            ("Help", menu(&|menu| self.item(menu, Command::Shortcuts))),
+            ("Help", menu(&|menu| {
+                self.item(menu, Command::RunByName);
+                self.item(menu, Command::Shortcuts);
+            })),
         ]
     }
 
