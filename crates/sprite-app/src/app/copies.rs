@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use sprite_core::{Combine, Selection, Sprite};
+use sprite_core::{Combine, Selection, Sprite, name_of_copy};
 
-use super::{App, Command};
+use super::{App, Command, stem};
 
 /// How long the system may take to say what is on the clipboard, in seconds.
 const PASTE_WAIT: f64 = 5.0;
@@ -24,6 +24,32 @@ impl App {
     pub(super) fn add_unsaved(&mut self, sprite: Sprite, name: Option<String>) {
         self.add_project(sprite, None, name);
         self.project.doc.mark_unsaved();
+    }
+
+    pub(super) fn sprite_from_selection(&mut self) {
+        let Some(sprite) = self.project.doc.sprite_from_selection() else {
+            return;
+        };
+        let name = format!("{} selection", stem(self.project.file_name().as_ref()));
+        let numbered = (2..).map(|n| format!("{name} {n}.aseprite"));
+        let mut names = std::iter::once(format!("{name}.aseprite")).chain(numbered);
+        let name = names.find(|name| !self.is_name_taken(name));
+        self.add_unsaved(sprite, name);
+    }
+
+    /// Opens a copy of the sprite, with one layer if it is `merged`.
+    pub(super) fn duplicate_sprite(&mut self, merged: bool) {
+        let doc = &self.project.doc;
+        let (layer, frame) = (doc.active_layer(), doc.active_frame());
+        let sprite = if merged { doc.flattened_sprite() } else { doc.sprite().clone() };
+        let taken = |name: &str| self.is_name_taken(&format!("{name}.aseprite"));
+        let name = name_of_copy(&stem(self.project.file_name().as_ref()), taken);
+        self.add_unsaved(sprite, Some(format!("{name}.aseprite")));
+        let doc = &mut self.project.doc;
+        if !merged {
+            doc.select_layer(layer);
+        }
+        doc.select_frame(frame);
     }
 
     /// Asks for the clipboard, for one of the commands that paste.

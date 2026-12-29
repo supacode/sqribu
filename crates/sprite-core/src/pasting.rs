@@ -54,6 +54,34 @@ impl Document {
         })
     }
 
+    pub fn can_make_sprite(&self) -> bool {
+        self.selection().is_some() && self.has_artwork()
+    }
+
+    /// A sprite with what is selected on the active layer, just large enough for
+    /// it. A part of the background without holes is one there, too.
+    pub fn sprite_from_selection(&self) -> Option<Sprite> {
+        self.selection()?;
+        let mut sprite = self.copy()?.to_sprite();
+        let layer = self.active_layer();
+        if self.sprite().is_background(layer) {
+            sprite.layers[0].background = true;
+            if sprite.has_proper_background() {
+                sprite.layers[0].name.clone_from(&self.sprite().layers()[layer].name);
+            } else {
+                sprite.layers[0].background = false;
+            }
+        }
+        Some(sprite)
+    }
+
+    /// The whole sprite with one layer, as by [`Self::flatten_layers`].
+    pub fn flattened_sprite(&self) -> Sprite {
+        let mut copy = Self::from_sprite(self.sprite().clone());
+        copy.flatten_layers(false);
+        copy.state.sprite
+    }
+
     pub fn can_add_layer(&self) -> bool {
         self.sprite().layers().len() < MAX_LAYERS
     }
@@ -153,6 +181,36 @@ mod tests {
         assert!(sprite.is_indexed() && sprite.palette() == doc.sprite().palette());
         assert_eq!((sprite.width(), sprite.height()), (8, 4));
         assert_eq!([0, 4].map(|x| sprite.index_at(0, 0, x, 0)), [Some(second), Some(first)]);
+    }
+
+    #[test]
+    fn sprites_from_what_is_selected() {
+        let mut doc = two_layers();
+        assert!(!doc.can_make_sprite() && doc.sprite_from_selection().is_none());
+        select(&mut doc, (2, 1), (4, 9));
+        let sprite = doc.sprite_from_selection().unwrap();
+        assert_eq!((sprite.width(), sprite.height(), sprite.layers().len()), (3, 7, 1));
+        assert_eq!(sprite.color_at(0, 0, 0), Some(BLUE));
+
+        doc.select_layer(0);
+        doc.make_background(0);
+        select(&mut doc, (1, 1), (2, 2));
+        let sprite = doc.sprite_from_selection().unwrap();
+        assert!(sprite.has_background() && sprite.layers()[0].name == "Background");
+        assert_eq!(sprite.color_at(0, 0, 0), Some(RED));
+        doc.select(doc.ellipse((0, 0), (4, 4)));
+        assert!(!doc.sprite_from_selection().unwrap().has_background());
+        // Images from elsewhere have no palette.
+        let clip = Clip::from_image(Image::from_pixels(1, 1, vec![RED]));
+        assert_eq!(clip.to_sprite(), Sprite::from_image(Image::from_pixels(1, 1, vec![RED])));
+    }
+
+    #[test]
+    fn flattened_copies() {
+        let doc = two_layers();
+        let flat = doc.flattened_sprite();
+        assert_eq!((flat.layers().len(), doc.sprite().layers().len()), (1, 2));
+        assert_eq!(flat.flatten(0), doc.sprite().flatten(0));
     }
 
     #[test]

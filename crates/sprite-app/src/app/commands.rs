@@ -116,6 +116,9 @@ pub(super) enum Command {
 
     Effect(EffectKind),
 
+    /// Into a new tab.
+    DuplicateSprite { merged: bool },
+    SpriteFromSelection,
     ResizeSprite,
     ResizeCanvas,
     CropToSelection,
@@ -360,6 +363,7 @@ const BINDINGS: &[(&str, &[Binding])] = &[
     (
         "Sprite",
         &[
+            (Command::SpriteFromSelection, &[command_alt(Key::N)]),
             (Command::ResizeSprite, &[command_alt(Key::I)]),
             (Command::ResizeCanvas, &[key(Key::C)]),
         ],
@@ -635,6 +639,9 @@ impl Command {
             },
             Self::ReversePalette => "Reverse Colors",
             Self::Effect(kind) => kind.label(),
+            Self::DuplicateSprite { merged: false } => "Duplicate Sprite",
+            Self::DuplicateSprite { merged: true } => "Duplicate Merged",
+            Self::SpriteFromSelection => "New Sprite from Selection",
             Self::ResizeSprite => "Resize Sprite…",
             Self::ResizeCanvas => "Resize Canvas…",
             Self::CropToSelection => "Crop to Selection",
@@ -759,7 +766,7 @@ impl Command {
             Self::Copy => icon::COPY,
             Self::CopyMerged => icon::COPY_SIMPLE,
             Self::Paste => icon::CLIPBOARD,
-            Self::PasteAsSprite => icon::FILE_PLUS,
+            Self::PasteAsSprite | Self::SpriteFromSelection => icon::FILE_PLUS,
             Self::PasteAsLayer => icon::STACK_PLUS,
             Self::FillSelection => icon::PAINT_BUCKET,
             Self::StrokeSelection => icon::SQUARE,
@@ -769,6 +776,8 @@ impl Command {
             Self::ShiftAround { x: 1.., .. } => icon::ARROW_RIGHT,
             Self::ShiftAround { y: ..=-1, .. } => icon::ARROW_UP,
             Self::ShiftAround { .. } => icon::ARROW_DOWN,
+            Self::DuplicateSprite { merged: false } => icon::COPY,
+            Self::DuplicateSprite { merged: true } => icon::STACK_SIMPLE,
             Self::Clear => icon::ERASER,
             Self::SelectAll => icon::SELECTION_ALL,
             Self::Deselect => icon::SELECTION_SLASH,
@@ -1102,6 +1111,9 @@ impl App {
             Command::FillSelection | Command::StrokeSelection => doc.can_fill_selection(),
             Command::SelectArtwork => doc.has_artwork_on(&self.selected_layers()),
             Command::ShiftAround { .. } => doc.can_shift_around(),
+            Command::SpriteFromSelection => doc.can_make_sprite(),
+            // Otherwise it would be no different.
+            Command::DuplicateSprite { merged: true } => doc.can_flatten(false),
             Command::Deselect | Command::ReshapeSelection(_) | Command::SelectionAsGrid => doc.selection().is_some(),
             Command::Reselect => doc.can_reselect(),
             Command::Nudge { .. } if self.tool == Tool::Move => doc.can_shift(&self.selected_cels()),

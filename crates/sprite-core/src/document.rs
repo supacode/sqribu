@@ -1530,7 +1530,7 @@ pub(crate) fn unused_name(kind: &str, first: usize, taken: impl Fn(&str) -> bool
 }
 
 /// "`name` copy", or "`name` copy 2" and so on if that is taken.
-pub(crate) fn copy_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
+pub fn copy_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
     // Copies of copies are numbered instead of getting longer.
     let base = match name.rsplit_once(" copy") {
         Some((base, "")) => base,
