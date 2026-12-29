@@ -1041,19 +1041,12 @@ impl Document {
     }
 
     pub fn can_remove_palette_color(&self, index: usize) -> bool {
-        let sprite = &self.state.sprite;
-        let needed = 1 + usize::from(sprite.is_indexed());
-        index < sprite.palette.len()
-            && sprite.palette.len() > needed
-            && !sprite.is_transparent_index(index)
+        self.can_remove_palette_colors(&[index])
     }
 
-    /// Removes a palette entry. In an indexed sprite, pixels using it take the
-    /// closest other one.
+    /// Removes a palette entry, see [`Self::remove_palette_colors`].
     pub fn remove_palette_color(&mut self, index: usize) {
-        if self.can_remove_palette_color(index) {
-            self.edit(None, |state| state.sprite.remove_palette_entry(index));
-        }
+        self.remove_palette_colors(&[index]);
     }
 
     // Tags.

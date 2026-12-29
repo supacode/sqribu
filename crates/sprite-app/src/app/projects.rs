@@ -335,6 +335,7 @@ impl App {
         // Other sprites have other palettes.
         self.primary.index = None;
         self.secondary.index = None;
+        self.deselect_swatches();
         // Closes fields that are being typed in, as they belong to the sprite.
         self.ctx.memory_mut(|m| {
             if let Some(id) = m.focused() {

@@ -119,7 +119,7 @@ impl Sprite {
 
     /// The colours of all layers and frames in the order they appear in, and
     /// how often they do.
-    fn color_counts(&self) -> Vec<(Color, u64)> {
+    pub(crate) fn color_counts(&self) -> Vec<(Color, u64)> {
         let mut images = HashSet::new();
         let mut positions: HashMap<Color, usize> = HashMap::new();
         let mut counts: Vec<(Color, u64)> = Vec::new();
@@ -239,7 +239,7 @@ impl Document {
         self.set_palette(&colors, false);
     }
 
-    fn change_palette(&mut self, sprite: Sprite) {
+    pub(crate) fn change_palette(&mut self, sprite: Sprite) {
         if sprite != *self.sprite() {
             self.edit(None, |state| state.sprite = sprite);
             self.commit();

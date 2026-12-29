@@ -208,7 +208,7 @@ fn line_settings(ui: &mut Ui, lines: &mut Lines, drawing: Color, name: &str) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             for color in colors {
-                if swatch(ui, color, SWATCH, color == lines.color).clicked() {
+                if swatch(ui, color, SWATCH, color == lines.color, Sense::click()).clicked() {
                     lines.color = color;
                     lines.on = true;
                 }

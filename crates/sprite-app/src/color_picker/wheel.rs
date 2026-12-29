@@ -85,7 +85,7 @@ impl ColorPicker {
             for (i, hsv) in harmony.iter().enumerate() {
                 let [r, g, b] = from_hsv(*hsv);
                 let color = [r, g, b, alpha];
-                swatches.push((swatch(&mut ui, color, side, Some(i) == current), color));
+                swatches.push((swatch(&mut ui, color, side, Some(i) == current, Sense::click()), color));
             }
         }
         (picked.is_some(), swatches)

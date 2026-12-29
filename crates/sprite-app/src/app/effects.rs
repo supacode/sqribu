@@ -381,7 +381,7 @@ impl App {
 pub(super) fn two_colors(ui: &mut Ui, colors: [(&str, &str, Color); 2], second: &mut bool) {
     for (index, (label, name, color)) in colors.into_iter().enumerate() {
         let this = index == 1;
-        let response = swatch(ui, color, 28.0, *second == this);
+        let response = swatch(ui, color, 28.0, *second == this, Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
         let text = ui.selectable_label(false, label);
         if response.clicked() || text.clicked() {

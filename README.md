@@ -315,6 +315,11 @@ Reloading is an undo step, so nothing that was drawn is lost.
   Sorting never changes the artwork. In an indexed sprite, another palette can
   give the artwork the closest colors, or those at the same positions. HEX, ACT and
   COL have no transparency, so transparent colors are left out there.
+- **Several colors**: Cmd-click, Shift-click or drag over the colors of the palette to
+  select them. A click alone still chooses the color to draw with. Delete, Cmd A and Cmd D
+  are for the colors then, until you click elsewhere. The Palette menu selects the colors
+  that the artwork uses, or those it does not use. In an indexed sprite, artwork in
+  deleted colors takes the closest ones that are left.
 - **Frames as images** (File → Export): export the current frame as PNG, BMP, TGA or QOI, with
   everything visible or a single layer. It can be enlarged up to 20 times, or reduced to
   a half or less. Indexed sprites keep their palette where the format allows it, and the
@@ -479,6 +484,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Select several cels               | Drag or Shift-click in the timeline       |
 | Move / copy selected cels         | Drag them / with Alt                      |
 | Bring cel forward / send backward | Alt Up / Alt Down                         |
+| Select several colors             | Shift-click, Cmd-click or drag            |
 | New tag                           | Alt T                                     |
 | Previous / next frame             | Left / Right                              |
 | First / last frame                | Home / End                                |

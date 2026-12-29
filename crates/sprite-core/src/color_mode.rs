@@ -92,6 +92,10 @@ impl Sprite {
         layers.flat_map(|l| l.cels.iter()).chain(tiles)
     }
 
+    pub(crate) fn references(&self) -> impl Iterator<Item = &Arc<Image>> {
+        self.layers.iter().filter(|layer| layer.is_reference()).flat_map(|layer| layer.cels.iter())
+    }
+
     /// Rewrites every coloured pixel, also those of references. Images that were shared stay shared.
     pub(crate) fn map_pixels(&mut self, map: impl Fn(Pixel) -> Pixel) {
         self.map_images(None, |image, _| image.map(&map));
@@ -219,8 +223,7 @@ impl Sprite {
 
     /// Whether any pixel refers to a palette entry, also in references.
     fn uses_entry(&self, index: usize) -> bool {
-        let references = self.layers.iter().filter(|layer| layer.is_reference()).flat_map(|layer| layer.cels.iter());
-        let mut images = self.pictures().chain(references).filter(|image| !image.is_blank());
+        let mut images = self.pictures().chain(self.references()).filter(|image| !image.is_blank());
         images.any(|image| image.sheets().flatten().any(|pixel| pixel[3] != 0 && usize::from(pixel[0]) == index))
     }
 
@@ -264,24 +267,6 @@ impl Sprite {
             let old = self.clone();
             self.map_pixels(|pixel| old.resolve(pixel));
             self.color_mode = ColorMode::Rgb;
-        }
-    }
-
-    /// Removes a palette entry. Pixels using it take the closest other one.
-    pub(crate) fn remove_palette_entry(&mut self, index: usize) {
-        let color = self.palette[index];
-        let mut palette = self.palette.to_vec();
-        palette.remove(index);
-        self.palette = palette.into();
-        if let ColorMode::Indexed { transparent } = &mut self.color_mode {
-            *transparent -= u8::from(usize::from(*transparent) > index);
-            let replacement = self.pixel_for(color, None);
-            self.map_pixels(|pixel| match usize::from(pixel[0]) {
-                _ if pixel[3] == 0 => pixel,
-                i if i == index => replacement,
-                i if i > index => index_pixel(pixel[0] - 1),
-                _ => pixel,
-            });
         }
     }
 }
