@@ -3,6 +3,7 @@ mod cels;
 mod commands;
 mod corners;
 mod dock;
+mod dynamics;
 mod export;
 mod gradient;
 mod handles;
@@ -34,7 +35,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use sprite_core::{
-    Bounds, Brush, Clip, Color, Combine, Document, FillOptions, Image, MAX_BRUSH, MAX_INDEXED, MAX_SIZE, Pixel, Reshape, Selection, Shape, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
+    Bounds, Brush, Clip, Color, Combine, Dab, Document, FillOptions, Image, MAX_BRUSH, MAX_INDEXED, MAX_SIZE, Paint, Pixel, Reshape, Selection, Shape, Sprite, TRANSPARENT, Tag, Tile, brand::APP_NAME,
     decode_aseprite, decode_png, encode_aseprite, encode_png, is_aseprite,
 };
 
@@ -60,6 +61,7 @@ use projects::Project;
 use resize::{CanvasSize, SpriteSize};
 use corners::CORNERS_HINT;
 use dock::Dock;
+use dynamics::Dynamics;
 use inks::InkSettings;
 use select::{EdgeSettings, MoveDrag, SelectDrag};
 use slices::SliceDrag;
@@ -268,7 +270,8 @@ enum Drag {
     /// longer is for the tool.
     Undecided(Pos2),
     Pan,
-    Draw { pixel: Pixel, last: (i32, i32) },
+    /// `drawn` says whether the last place is.
+    Draw { paint: Paint, last: Dab, drawn: bool },
     Shape(ShapeDrag),
     Gradient(GradientDrag),
     Pick { secondary: bool },
@@ -381,6 +384,7 @@ pub struct App {
     brushes: Brushes,
     /// Whether strokes leave out the corners of steps.
     pixel_perfect: bool,
+    dynamics: Dynamics,
     onion: Onion,
     /// Whether shapes with any number of corners are filled, instead of outlined.
     fill_polygons: bool,
@@ -454,6 +458,7 @@ impl App {
             brush_size: 1,
             brushes: Brushes::default(),
             pixel_perfect: false,
+            dynamics: Dynamics::default(),
             onion: Onion::default(),
             fill_polygons: true,
             dock: Dock::default(),
@@ -789,6 +794,7 @@ impl App {
                 ui.add_space(GAP);
                 crate::widgets::check_box(ui, &mut self.pixel_perfect, "Pixel-perfect")
                     .on_hover_text("Leaves out the corners of steps, so lines stay thin");
+                self.dynamics_button(ui);
                 ui.add_space(GAP);
                 "Shift-click for a line from the last point"
             }
@@ -918,7 +924,7 @@ impl App {
         // comes next.
         let next = match self.tool {
             Tool::Spray => 270.0,
-            Tool::Pencil | Tool::Eraser => 190.0,
+            Tool::Pencil | Tool::Eraser => 228.0,
             _ => 76.0,
         };
         let turns = self.brush_angle().is_some();
@@ -1259,7 +1265,12 @@ impl App {
                         if self.custom_brush().is_some() && self.drag.is_none() && self.tool != Tool::Eraser {
                             self.paint_picture(&painter, cell);
                         }
-                        self.project.doc.brush_outline(cell, self.brush_size)
+                        let dab = match self.drag {
+                            Some(Drag::Draw { last, .. }) => Dab { at: cell, ..last },
+                            // As a click would leave it.
+                            _ => self.dab(cell, if line.is_some() { 1.0 } else { 0.0 }),
+                        };
+                        self.project.doc.dab_outline(dab)
                     } else {
                         self.project.doc.cell_outline(cell)
                     };
@@ -1358,15 +1369,15 @@ impl App {
             Some(Drag::Pick { secondary }) => {
                 self.pick(position, *secondary);
             }
-            Some(Drag::Draw { pixel, last }) if started || *last != cell => {
-                let doc = &mut self.project.doc;
-                if self.pixel_perfect {
-                    doc.pixel_perfect(*last, cell, self.brush_size, *pixel);
-                } else {
-                    doc.line(*last, cell, self.brush_size, *pixel);
+            Some(Drag::Draw { paint, last, drawn }) => {
+                self.dynamics.follow(pos, ui.input(|i| i.unstable_dt));
+                if !*drawn || last.at != cell {
+                    let dab = self.dab(cell, self.dynamics.level());
+                    let doc = &mut self.project.doc;
+                    doc.stroke(*last, dab, paint, self.pixel_perfect);
+                    (*last, *drawn) = (dab, true);
+                    self.project.last_point = Some((cell, doc.places_tiles()));
                 }
-                *last = cell;
-                self.project.last_point = Some((cell, doc.places_tiles()));
             }
             Some(Drag::Shape(shape)) => {
                 let shift = ui.input(|i| i.modifiers.shift);
@@ -1399,7 +1410,7 @@ impl App {
             Some(Drag::Slice(slice)) => self.drag_slice(slice, position),
             Some(Drag::TakeBrush { to, .. }) => *to = position,
             Some(Drag::Axis(axis)) => self.drag_axis(*axis, pos),
-            None | Some(Drag::Draw { .. } | Drag::Undecided(_)) => {}
+            None | Some(Drag::Undecided(_)) => {}
         }
         self.drag = drag;
         if !any_down {
@@ -1593,7 +1604,11 @@ impl App {
             }
             // If the line does not end at the pointer, there is no going on.
             if line.is_none_or(|(_, to)| to == cell) {
-                self.drag = Some(Drag::Draw { pixel, last: cell });
+                self.dynamics.start();
+                // The line has the usual brush, so that is what it goes on from.
+                let drawn = line.is_some();
+                let last = self.dab(cell, if drawn { 1.0 } else { 0.0 });
+                self.drag = Some(Drag::Draw { paint: self.paint(pixel, secondary), last, drawn });
             } else {
                 self.project.doc.commit();
             }

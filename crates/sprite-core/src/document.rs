@@ -6,7 +6,7 @@ use std::{
 use crate::{
     BlendMode, Bounds, Brush, CelRange, Color, FillOptions, Frame, Image, Layer, LayerKind, MAX_FRAMES, MAX_INDEXED, MAX_LAYERS,
     MAX_TILE_SIZE, MAX_TILES, Pixel, Region, Selection, Shape, Slice, SliceKey, Sprite, TRANSPARENT, Tag,
-    Symmetry, Tile, Tileset, brush::{Turned, filled_ellipse}, ink::Inking, picture::{ImageBrush, Painting}, cels::{self, Cels}, clip::Floating, placement::Enlarged, shape, symmetry::Mirror,
+    Symmetry, Tile, Tileset, brush::{Turned, filled_ellipse}, ink::Inking, dynamics::{Dab, Paint}, picture::{ImageBrush, Painting}, cels::{self, Cels}, clip::Floating, placement::Enlarged, shape, symmetry::Mirror,
 };
 
 struct PixelChange {
@@ -144,8 +144,8 @@ pub(crate) enum Merge {
 /// The last point of a pixel-perfect stroke. It goes if it turns out to be the
 /// corner of a step.
 struct Tip {
-    before: Option<(i32, i32)>,
-    at: (i32, i32),
+    before: Option<Dab>,
+    dab: Dab,
     /// How many changes there were without it.
     changes: usize,
     /// What there was without it, when drawing on tiles.
@@ -557,10 +557,6 @@ impl Document {
         if self.picture().is_some() { path } else { self.brush.along(path, size) }
     }
 
-    fn between(&self, from: (i32, i32), to: (i32, i32), size: i32) -> Option<(i32, i32)> {
-        if self.picture().is_some() { None } else { self.brush.between(from, to, size) }
-    }
-
     /// Stamps along the line between two points, both ends included.
     pub fn line(&mut self, from: (i32, i32), to: (i32, i32), size: i32, pixel: Pixel) {
         for (x, y) in self.path(shape::line(from, to), size) {
@@ -571,41 +567,46 @@ impl Document {
     /// Goes on with a stroke drawn by hand, leaving out the corners of steps so
     /// that it is one pixel thin everywhere.
     pub fn pixel_perfect(&mut self, from: (i32, i32), to: (i32, i32), size: i32, pixel: Pixel) {
-        for at in shape::line(from, to) {
-            let before = match self.tip.take() {
-                Some(tip) if tip.at == at => {
-                    self.tip = Some(tip);
-                    continue;
-                }
-                Some(tip) if tip.before.is_some_and(|before| is_corner(before, tip.at, at)) => {
-                    let before = tip.before;
-                    match tip.state {
-                        Some(state) => {
-                            self.state = *state;
-                            self.everything_changed();
-                        }
-                        None => self.take_back(tip.changes),
-                    }
-                    before
-                }
-                Some(tip) => Some(tip.at),
-                None => None,
-            };
-            let changes = self.current.len();
-            // Changes to tiles are not in the list.
-            let in_tiles = self.active_tileset().is_some() && !self.places_tiles();
-            let state = in_tiles.then(|| Box::new(self.state.clone()));
-            if let Some((x, y)) = before.and_then(|before| self.between(before, at, size)) {
-                self.stamp(x, y, size, pixel);
+        let angle = self.brush.angle as f32;
+        let [from, to] = [from, to].map(|at| Dab { at, size: size as f32, angle, mix: 0.0 });
+        self.stroke(from, to, &pixel.into(), true);
+    }
+
+    /// Goes on to the next place of such a stroke.
+    pub(crate) fn perfect_step(&mut self, dab: Dab, paint: &Paint) {
+        let before = match self.tip.take() {
+            Some(tip) if tip.dab.at == dab.at => {
+                self.tip = Some(tip);
+                return;
             }
-            self.stamp(at.0, at.1, size, pixel);
-            self.tip = Some(Tip {
-                before,
-                at,
-                changes,
-                state,
-            });
+            Some(tip) if tip.before.is_some_and(|before| is_corner(before.at, tip.dab.at, dab.at)) => {
+                let before = tip.before;
+                match tip.state {
+                    Some(state) => {
+                        self.state = *state;
+                        self.everything_changed();
+                    }
+                    None => self.take_back(tip.changes),
+                }
+                before
+            }
+            Some(tip) => Some(tip.dab),
+            None => None,
+        };
+        let changes = self.current.len();
+        // Changes to tiles are not in the list.
+        let in_tiles = self.active_tileset().is_some() && !self.places_tiles();
+        let state = in_tiles.then(|| Box::new(self.state.clone()));
+        if let Some(before) = before {
+            self.connect(before, dab, paint);
         }
+        self.dab(dab, paint);
+        self.tip = Some(Tip {
+            before,
+            dab,
+            changes,
+            state,
+        });
     }
 
     /// What [`Self::line`] would cover, in pixels or tiles.
@@ -662,9 +663,18 @@ impl Document {
     /// The lines around what the brush would cover at a position, along with
     /// its images. As pairs of corners of pixels.
     pub fn brush_outline(&self, at: (i32, i32), size: i32) -> Vec<[(i32, i32); 2]> {
+        self.dab_outline(Dab { at, size: size as f32, angle: self.brush.angle as f32, mix: 1.0 })
+    }
+
+    /// The same for one that may differ from the usual brush.
+    pub fn dab_outline(&self, dab: Dab) -> Vec<[(i32, i32); 2]> {
         let lines = match self.picture() {
-            Some(brush) => brush.image.outline(at),
-            None => self.brush.shape(at, size).map_or_else(Vec::new, |shape| shape.outline()),
+            Some(brush) => brush.image.outline(dab.at),
+            None => {
+                let brush = Turned { angle: dab.whole_angle(), ..self.brush };
+                let shape = brush.shape(dab.at, dab.whole_size());
+                shape.map_or_else(Vec::new, |shape| shape.outline())
+            }
         };
         self.mirrored_lines(&lines)
     }

@@ -107,6 +107,11 @@ color, custom properties and so on) open as a copy, which protects the original.
   the current brush, and choose what it brings back: its size, colors, ink and so on.
   New brushes are kept there right away. Alt 1 to 9 bring them back, also in the next
   run.
+- **Speed**: the gauge in the bar of the pencil and the eraser has the brush change
+  with how fast the pointer moves: its size, its angle, and its color, from that of the
+  other button to that of the one you draw with, smoothly or as a pattern of both. Set
+  what the brush is like when slow, and which speeds count as slow and as fast. This is
+  for plain brushes, not for your own ones or for placing tiles.
 - **Curves**: drag a line, then click twice to say what its start and its end bend
   towards. Enter finishes earlier.
 - **Free shapes**: draw around one with the contour tool, or click its corners with

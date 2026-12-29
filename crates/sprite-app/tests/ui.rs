@@ -1564,6 +1564,85 @@ fn brushes_are_kept_with_what_belongs_to_them() {
 }
 
 #[test]
+fn speed_changes_the_brush() {
+    let mut harness = harness();
+    // How many are painted in a column.
+    let height = |harness: &Harness<'_, Option<App>>, x: i32| {
+        let cel = app(harness).document().active_cel();
+        (0..32).filter(|y| cel.get(x, *y).unwrap()[3] != 0).count()
+    };
+    let undo = |harness: &mut Harness<'_, Option<App>>| press(harness, Modifiers::COMMAND, Key::Z);
+    let switch = |harness: &mut Harness<'_, Option<App>>, label: &str| {
+        harness.get_by_role_and_label(Role::Switch, label).click();
+        harness.run();
+    };
+    // Goes on slowly after one quick jump, which takes a while to wear off.
+    let quick_then_slow = |harness: &mut Harness<'_, Option<App>>| {
+        let start = at(harness, 3, 16);
+        harness.event(Event::PointerMoved(start));
+        let press = |pressed, pos| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        harness.event(press(true, start));
+        harness.step();
+        harness.event(Event::PointerMoved(at(harness, 18, 16)));
+        harness.step();
+        harness.run_steps(60);
+        let end = at(harness, 19, 16);
+        harness.event(Event::PointerMoved(end));
+        harness.step();
+        harness.event(press(false, end));
+        harness.run();
+    };
+    for _ in 0..6 {
+        press(&mut harness, Modifiers::NONE, Key::CloseBracket);
+    }
+    click(&mut harness, "Speed");
+    switch(&mut harness, "Size");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    assert!(harness.query_by_role_and_label(Role::Switch, "Size").is_none());
+    // A click is slow.
+    stroke(&mut harness, (10, 10), (10, 10));
+    assert_eq!((height(&harness, 10), height(&harness, 9)), (1, 0));
+    undo(&mut harness);
+    quick_then_slow(&mut harness);
+    assert_eq!((height(&harness, 3), height(&harness, 18)), (1, 7));
+    let heights: Vec<_> = (3..16).map(|x| height(&harness, x)).collect();
+    assert!(heights.is_sorted(), "{heights:?}");
+    undo(&mut harness);
+    assert_eq!(height(&harness, 18), 0);
+
+    // From the color of the other button to this one, or a pattern of both.
+    click(&mut harness, "Speed");
+    switch(&mut harness, "Size");
+    switch(&mut harness, "Color");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    let this = app(&harness).primary();
+    press(&mut harness, Modifiers::NONE, Key::X);
+    let other = app(&harness).primary();
+    press(&mut harness, Modifiers::NONE, Key::X);
+    quick_then_slow(&mut harness);
+    let cel = app(&harness).document().active_cel();
+    assert_eq!((cel.get(0, 16), cel.get(15, 13)), (Some(other), Some(this)));
+    assert!(cel.pixels().iter().any(|p| p[3] != 0 && *p != this && *p != other));
+    undo(&mut harness);
+    click(&mut harness, "Speed");
+    click(&mut harness, "4×4");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    quick_then_slow(&mut harness);
+    let cel = app(&harness).document().active_cel();
+    assert!(cel.pixels().iter().all(|p| [TRANSPARENT, this, other].contains(p)));
+
+    // Erases as wide as usual, whatever the color does.
+    press(&mut harness, Modifiers::NONE, Key::E);
+    stroke(&mut harness, (10, 16), (10, 16));
+    assert_eq!(height(&harness, 10), 0);
+}
+
+#[test]
 fn line_brushes_and_angles() {
     let mut harness = harness();
     let painted = |harness: &Harness<'_, Option<App>>| {
@@ -2856,6 +2935,30 @@ fn screenshots() {
         harness.run();
     }
     save(&mut harness, "brush-line.png");
+    click(&mut harness, "Speed");
+    for label in ["Size", "Angle", "Color"] {
+        harness.get_by_role_and_label(Role::Switch, label).click();
+        harness.run();
+    }
+    save(&mut harness, "speed-settings.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    let points = [(3, 27), (5, 26), (9, 23), (15, 18), (21, 13), (25, 8), (27, 6), (28, 5), (28, 4)];
+    let start = at(&harness, 3, 27);
+    button(&mut harness, start, true);
+    for (x, y) in points {
+        harness.event(Event::PointerMoved(at(&harness, x, y)));
+        harness.step();
+    }
+    save(&mut harness, "speed-stroke.png");
+    let end = at(&harness, 28, 4);
+    button(&mut harness, end, false);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    click(&mut harness, "Speed");
+    for label in ["Size", "Angle", "Color"] {
+        harness.get_by_role_and_label(Role::Switch, label).click();
+        harness.run();
+    }
+    press(&mut harness, Modifiers::NONE, Key::Escape);
     let to = at(&harness, 25, 20);
     button(&mut harness, to, false);
     press(&mut harness, Modifiers::COMMAND, Key::Z);
