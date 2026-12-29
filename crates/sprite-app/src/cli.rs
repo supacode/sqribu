@@ -72,7 +72,7 @@ fn follow(arguments: impl IntoIterator<Item = OsString>, out: &mut dyn Write, er
         let _ = writeln!(out, "{APP_NAME} {}", env!("CARGO_PKG_VERSION"));
         return Ok(Next::Exit(0));
     }
-    if has(Flag::Batch) {
+    if has(Flag::Batch) || has(Flag::Preview) {
         job::Job::new(&arguments, out, err).run(arguments)?;
         return Ok(Next::Exit(0));
     }

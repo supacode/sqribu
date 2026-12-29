@@ -240,15 +240,21 @@ impl Job<'_> {
         let Output { path, target, sprite, frames } = output;
         let failed = |error: String| failure(format!("Could not save {}: {error}", path.display()));
         let bytes = target.encode(&sprite.with_frames(frames)).map_err(failed)?;
-        self.put(path, &bytes)
+        let frames = if frames.len() > 1 { format!(", frames: {}", frames.len()) } else { String::new() };
+        self.put(path, &bytes, &format!("{} × {}{frames}", sprite.width(), sprite.height()))
     }
 
-    /// Writes a file, and the folders it is in.
-    pub(super) fn put(&mut self, path: &Path, bytes: &[u8]) -> Done {
+    /// Writes a file, and the folders it is in, unless it is a preview.
+    pub(super) fn put(&mut self, path: &Path, bytes: &[u8], what: &str) -> Done {
+        let replaced = if path.exists() { ", instead of what is there" } else { "" };
+        if self.preview {
+            self.say(&format!("Would save {}: {what}{replaced}", path.display()));
+            return Ok(());
+        }
         let folder = path.parent().filter(|folder| !folder.as_os_str().is_empty());
         let written = folder.map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(path, bytes));
         written.map_err(|e| failure(format!("Could not save {}: {e}", path.display())))?;
-        self.say(&format!("Saved {}", path.display()));
+        self.say(&format!("Saved {}: {what}{replaced}", path.display()));
         Ok(())
     }
 }
@@ -429,6 +435,30 @@ mod tests {
             let found = folder.fails(&format!("@x.aseprite {options} --save-as @no.png"));
             assert!(found.contains(error), "{found}");
         }
+    }
+
+    #[test]
+    fn previews_write_nothing() {
+        let folder = Folder::new("preview");
+        folder.add("walk.aseprite", &walk());
+        folder.add_image("there.png", (1, 1), RED);
+        let arguments = "@walk.aseprite --scale 2 --save-as @a.gif --oneframe @walk.aseprite --save-as @there.png";
+        let (next, out, err) = folder.run(&format!("--preview {arguments} --trim --sheet @new/s.png"));
+        assert_eq!((next, err.as_str()), (crate::cli::Next::Exit(0), ""));
+        let expected = "Opened @walk.aseprite: 8 × 8, frames: 3
+Followed --scale 2
+Would save @a.gif: 16 × 16, frames: 3
+Opened @walk.aseprite: 8 × 8, frames: 1
+Would save @there.png: 8 × 8, instead of what is there
+Would save @new/s.png: 5 × 3, frames: 4
+Would print the data of the sheet
+";
+        assert_eq!(out.replace(&format!("{}/", folder.path("").display().to_string().trim_end_matches('/')), "@"), expected);
+        assert_eq!((folder.files(""), folder.size("there.png")), (vec!["there.png".into(), "walk.aseprite".into()], (1, 1)));
+        // Mistakes are found all the same.
+        assert!(folder.fails("-p @walk.aseprite --scale 2 --save-as @a.xyz").contains(".xyz files can't be written."));
+        let (_, _, err) = folder.run("-b -v @walk.aseprite --save-as @a.gif --save-as @a.gif");
+        assert!(err.ends_with("Saved @a.gif: 8 × 8, frames: 3\nSaved @a.gif: 8 × 8, frames: 3, instead of what is there\n"), "{err}");
     }
 
     #[test]

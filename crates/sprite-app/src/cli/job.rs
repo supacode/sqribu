@@ -69,6 +69,8 @@ pub(super) struct Job<'a> {
     /// Options that were not needed for anything yet.
     waiting: Vec<Flag>,
     verbose: bool,
+    /// Nothing is written then.
+    pub(super) preview: bool,
 }
 
 /// The same for all ways to write a path. Files that are not there have none.
@@ -89,6 +91,7 @@ impl<'a> Job<'a> {
             sheet: SheetSettings::new(),
             waiting: Vec::new(),
             verbose: has(Flag::Verbose),
+            preview: has(Flag::Preview),
         }
     }
 
@@ -110,12 +113,18 @@ impl<'a> Job<'a> {
     fn follow(&mut self, flag: Flag, value: &str) -> Done {
         let settings = &mut self.settings;
         match flag {
-            Flag::Help | Flag::Version | Flag::Batch | Flag::Verbose => return Ok(()),
+            Flag::Help | Flag::Version | Flag::Batch | Flag::Preview | Flag::Verbose => return Ok(()),
             Flag::SaveAs => return self.save_as(value),
-            Flag::Scale => return self.scale(value),
-            Flag::ShrinkTo => return self.shrink_to(value),
-            Flag::Palette => return self.use_palette(value),
-            Flag::ColorMode => return self.color_mode(value),
+            Flag::Scale | Flag::ShrinkTo | Flag::Palette | Flag::ColorMode => {
+                match flag {
+                    Flag::Scale => self.scale(value)?,
+                    Flag::ShrinkTo => self.shrink_to(value)?,
+                    Flag::Palette => self.use_palette(value)?,
+                    _ => self.color_mode(value)?,
+                }
+                self.say(&format!("Followed --{} {value}", flag.name()));
+                return Ok(());
+            }
             Flag::DitheringAlgorithm => settings.colors.algorithm = Colors::algorithm(value)?,
             Flag::DitheringMatrix => settings.colors.matrix = Colors::matrix(value)?,
             Flag::Crop => settings.crop = Some(super::saving::cropped_to(value)?),
@@ -164,8 +173,11 @@ impl<'a> Job<'a> {
         let _ = write!(self.out, "{text}");
     }
 
+    /// What has been done, or would be.
     pub(super) fn say(&mut self, text: &str) {
-        if self.verbose {
+        if self.preview {
+            let _ = writeln!(self.out, "{text}");
+        } else if self.verbose {
             let _ = writeln!(self.err, "{text}");
         }
     }

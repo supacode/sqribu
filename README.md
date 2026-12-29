@@ -583,6 +583,8 @@ sprite --help                      # all options
   their name, or `--overwrite` before that.
 - The exit code is 0 if all went well, 1 if something failed and 2 for options that make no
   sense. Errors go to the standard error. `--verbose` says there what is being done.
+- `--preview` says what would be opened and saved, and which files that would replace, but
+  writes nothing.
 - Options can start with one or two dashes, and have their value behind a space or a `=`.
   What comes after `--` is always a file.
 - On macOS, the program is in the app: `Sprite.app/Contents/MacOS/sprite`.
