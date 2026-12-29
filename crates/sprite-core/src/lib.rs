@@ -33,6 +33,7 @@ pub mod onion;
 pub mod palette;
 mod palette_change;
 mod palette_file;
+mod pasting;
 mod picking;
 mod picture;
 mod placement;

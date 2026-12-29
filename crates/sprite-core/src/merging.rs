@@ -32,6 +32,29 @@ impl Sprite {
         part
     }
 
+    /// The same picture with plain layers instead of tilemaps. The hidden ones are
+    /// still there, as they count for the order that cels are drawn in.
+    fn without_tilemaps(&self) -> Self {
+        let all: Vec<usize> = (0..self.layers.len()).filter(|layer| self.layers[*layer].level == 0).collect();
+        let mut plain = self.part(&all);
+        for (layer, original) in std::iter::zip(&mut plain.layers, &self.layers) {
+            layer.visible = original.visible;
+        }
+        plain
+    }
+
+    /// The layers that make up what is visible.
+    fn shown_layers(&self) -> Vec<usize> {
+        let visible = |layer: &usize| self.is_visible(*layer) && self.layers[*layer].is_artwork();
+        (0..self.layers.len()).filter(visible).collect()
+    }
+
+    /// All that is visible on a frame, as pixels for this sprite.
+    pub(crate) fn merged_picture(&self, frame: usize) -> Image {
+        let plain = self.without_tilemaps();
+        plain.merged(frame, &plain.shown_layers()).without_outside()
+    }
+
     /// What there is on a frame, as pixels for one layer. That includes what is
     /// outside of the canvas. There must not be any tilemaps. `shown` are the
     /// visible layers.
@@ -83,8 +106,7 @@ impl Sprite {
 
     /// The same for all frames that are `wanted`, linked where nothing differs.
     fn merged_cels(&self, wanted: impl Fn(usize) -> bool) -> Cels {
-        let visible = |layer: &usize| self.is_visible(*layer) && self.layers[*layer].is_artwork();
-        let shown: Vec<usize> = (0..self.layers.len()).filter(visible).collect();
+        let shown = self.shown_layers();
         let blank = Arc::new(Image::new(self.width, self.height));
         let mut cels = Cels::new(blank, self.frames.len());
         let mut known: HashMap<Vec<(usize, i16)>, usize> = HashMap::new();
@@ -223,13 +245,7 @@ impl Document {
         let place = if gone[root] { root } else { root + 1 };
         let mut flat = new_layer(sprite, LayerKind::Image, "Layer", 0);
         flat.name = "Flattened".into();
-        let all: Vec<usize> = (0..count).filter(|layer| sprite.layers[*layer].level == 0).collect();
-        // The hidden ones count for the order that cels are drawn in.
-        let mut part = sprite.part(&all);
-        for (layer, original) in std::iter::zip(&mut part.layers, &sprite.layers) {
-            layer.visible = original.visible;
-        }
-        flat.cels = part.merged_cels(|_| true);
+        flat.cels = sprite.without_tilemaps().merged_cels(|_| true);
         // It is alone now, or in front of what does not show.
         (0..sprite.frames.len()).for_each(|frame| flat.cels.set_z_index(frame, 0));
         let mut place = place;

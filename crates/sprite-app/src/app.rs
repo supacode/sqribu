@@ -507,6 +507,8 @@ pub struct App {
     pick_source: PickSource,
     /// What was copied or pasted last.
     clip: Option<Clip>,
+    /// What the clipboard was asked for last, and when.
+    pasting: Option<(Command, f64)>,
     primary: Ink,
     secondary: Ink,
     /// Whether the picker edits the right mouse button's colour.
@@ -594,6 +596,7 @@ impl App {
             picking: Picking::default(),
             pick_source: PickSource::default(),
             clip: None,
+            pasting: None,
             primary: Ink::from_palette(10),
             secondary: Ink::from_palette(6),
             editing_secondary: false,
@@ -1930,7 +1933,8 @@ impl App {
             Command::Redo => self.project.doc.redo(),
             Command::Cut => self.cut(),
             Command::Copy => self.copy(),
-            Command::Paste => self.request_paste(),
+            Command::CopyMerged => self.copy_merged(),
+            Command::Paste | Command::PasteAsSprite | Command::PasteAsLayer => self.request_paste_for(command),
             Command::FillSelection | Command::StrokeSelection => {
                 self.project.playback = None;
                 let pixel = self.pixel(false);

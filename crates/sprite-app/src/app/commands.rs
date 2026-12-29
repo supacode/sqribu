@@ -42,7 +42,11 @@ pub(super) enum Command {
     Redo,
     Cut,
     Copy,
+    /// Of all visible layers.
+    CopyMerged,
     Paste,
+    PasteAsSprite,
+    PasteAsLayer,
     Clear,
     /// With the left color, or the tile to place.
     FillSelection,
@@ -307,7 +311,9 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::Redo, &[command_shift(Key::Z), command(Key::Y)]),
             (Command::Cut, &[command(Key::X)]),
             (Command::Copy, &[command(Key::C)]),
+            (Command::CopyMerged, &[command_shift(Key::C)]),
             (Command::Paste, &[command(Key::V)]),
+            (Command::PasteAsSprite, &[command_shift(Key::V)]),
             (Command::Clear, &[key(DELETE[0]), key(DELETE[1])]),
             (Command::FillSelection, &[key(Key::F)]),
             (Command::SelectAll, &[command(Key::A)]),
@@ -545,7 +551,10 @@ impl Command {
             Self::Redo => "Redo",
             Self::Cut => "Cut",
             Self::Copy => "Copy",
+            Self::CopyMerged => "Copy Merged",
             Self::Paste => "Paste",
+            Self::PasteAsSprite => "Paste as New Sprite",
+            Self::PasteAsLayer => "Paste as New Layer",
             Self::FillSelection => "Fill Selection",
             Self::StrokeSelection => "Stroke Selection",
             Self::SelectColorRange => "Select Color Range…",
@@ -748,7 +757,10 @@ impl Command {
             Self::Redo => icon::ARROW_U_UP_RIGHT,
             Self::Cut => icon::SCISSORS,
             Self::Copy => icon::COPY,
+            Self::CopyMerged => icon::COPY_SIMPLE,
             Self::Paste => icon::CLIPBOARD,
+            Self::PasteAsSprite => icon::FILE_PLUS,
+            Self::PasteAsLayer => icon::STACK_PLUS,
             Self::FillSelection => icon::PAINT_BUCKET,
             Self::StrokeSelection => icon::SQUARE,
             Self::SelectColorRange => icon::EYEDROPPER,
@@ -918,7 +930,9 @@ impl Command {
                     | Self::DeleteLayer
                     | Self::Cut
                     | Self::Copy
+                    | Self::CopyMerged
                     | Self::Paste
+                    | Self::PasteAsSprite
                     | Self::SelectAll
             )
     }
@@ -1082,7 +1096,9 @@ impl App {
             Command::Redo => doc.can_redo(),
             Command::Copy => doc.has_artwork(),
             Command::Cut | Command::Clear => doc.can_clear(),
+            Command::CopyMerged => doc.can_copy_merged(),
             Command::Paste => doc.can_draw(),
+            Command::PasteAsLayer => doc.can_add_layer(),
             Command::FillSelection | Command::StrokeSelection => doc.can_fill_selection(),
             Command::SelectArtwork => doc.has_artwork_on(&self.selected_layers()),
             Command::ShiftAround { .. } => doc.can_shift_around(),

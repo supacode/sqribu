@@ -4389,6 +4389,45 @@ fn copying_between_sprites_and_apps() {
     assert_eq!(app(&harness).document().active_cel(), &before);
 }
 
+#[test]
+fn copying_merged_and_pasting_as_something_new() {
+    let mut harness = harness();
+    let color = app(&harness).primary();
+    let paste = |harness: &mut Harness<'_, Option<App>>| {
+        // The text of another app, so it is about what was copied here.
+        harness.event(Event::Paste("text".into()));
+        harness.run();
+    };
+    let size = |harness: &Harness<'_, Option<App>>| {
+        let sprite = app(harness).document().sprite();
+        (sprite.width(), sprite.height())
+    };
+    stroke(&mut harness, (4, 4), (6, 4));
+    click(&mut harness, "New layer");
+    stroke(&mut harness, (4, 6), (6, 6));
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::C);
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::V);
+    paste(&mut harness);
+    assert_eq!((app(&harness).project_count(), size(&harness)), (2, (3, 3)));
+    assert_eq!(app(&harness).document().sprite().color_at(0, 1, 2), Some(color));
+    // It is nowhere else, so closing it asks.
+    assert!(app(&harness).document().is_modified());
+
+    // The next one is an ordinary one again.
+    paste(&mut harness);
+    assert_eq!((app(&harness).project_count(), layer_names(&harness).len()), (2, 1));
+    harness.get_by_role_and_label(Role::Button, "Edit").click();
+    harness.run();
+    harness.get_by_label_contains("Paste Special").click();
+    harness.run();
+    entry(&mut harness, "Paste as New Layer");
+    paste(&mut harness);
+    assert_eq!(layer_names(&harness), ["Layer 1", "Layer 2"]);
+    assert_eq!((app(&harness).document().active_layer(), app(&harness).tool()), (1, Tool::Marquee));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(layer_names(&harness), ["Layer 1"]);
+}
+
 /// A folder for the files of a test, which goes away afterwards.
 struct Folder(std::path::PathBuf);
 

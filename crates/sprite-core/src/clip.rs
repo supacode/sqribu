@@ -6,7 +6,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use crate::{
-    BlendMode, Bounds, Color, Document, Image, Pixel, Selection, Sprite, TRANSPARENT, Tile,
+    BlendMode, Bounds, Color, ColorMode, Document, Image, Pixel, Selection, Sprite, TRANSPARENT, Tile,
     Transform, blend::blend, document::Merge, document::State, placement::Placed,
 };
 
@@ -61,17 +61,19 @@ impl Floating {
 /// Something that was copied.
 pub struct Clip {
     /// The copied pixels, where they were.
-    selection: Selection,
+    pub(crate) selection: Selection,
     /// As large as the bounds of the selection.
-    colors: Image,
+    pub(crate) colors: Image,
     /// The palette entries, from an indexed sprite.
-    indexed: Option<Image>,
-    tiles: Option<TileClip>,
+    pub(crate) indexed: Option<Image>,
+    pub(crate) tiles: Option<TileClip>,
+    /// The palette of the sprite that it is from, and how that uses it.
+    pub(crate) origin: Option<(Arc<[Color]>, ColorMode)>,
     /// Whether to paste it where it was.
-    placed: bool,
+    pub(crate) placed: bool,
 }
 
-struct TileClip {
+pub(crate) struct TileClip {
     cells: Selection,
     /// As large as the bounds of the cells.
     content: Image,
@@ -91,6 +93,7 @@ impl Clip {
             colors,
             indexed: None,
             tiles: None,
+            origin: None,
             placed: false,
         }
     }
@@ -119,7 +122,7 @@ impl Clip {
 
 impl TileClip {
     /// Whether a tileset has all the tiles, looking the same.
-    fn fits(&self, sprite: &Sprite, tileset: usize) -> bool {
+    pub(crate) fn fits(&self, sprite: &Sprite, tileset: usize) -> bool {
         let set = &sprite.tilesets()[tileset];
         (set.tile_width() as i32, set.tile_height() as i32) == self.tile_size
             && self.looks.iter().all(|(index, look)| {
@@ -369,7 +372,7 @@ impl Document {
     }
 
     /// Makes `content` float above the active cel of `state`.
-    fn float_above(&self, state: &State, content: Image) -> Arc<Floating> {
+    pub(crate) fn float_above(&self, state: &State, content: Image) -> Arc<Floating> {
         let tileset = self.active_tileset().filter(|_| !self.places_tiles());
         Arc::new(Floating {
             layer: state.layer,
@@ -588,6 +591,7 @@ impl Document {
             colors: pixels.map(|pixel| sprite.resolve(pixel)),
             indexed: sprite.is_indexed().then_some(pixels),
             tiles,
+            origin: Some((Arc::clone(&sprite.palette), sprite.color_mode())),
             placed: true,
         })
     }
@@ -610,26 +614,26 @@ impl Document {
         if tiles.is_none() && tileset.is_some() {
             self.set_tile_mode(false);
         }
-        let sprite = self.sprite();
-        let whole = Bounds {
-            x: 0,
-            y: 0,
-            width: sprite.width() as i32,
-            height: sprite.height() as i32,
-        };
+        let (content, cells) = self.content_of(clip, tiles, view);
+        let floating = self.float_above(&self.state, content);
+        self.place(floating, &cells);
+        self.commit();
+    }
+
+    /// What to put on a layer for something copied, and on which cells. That is
+    /// about its pixels, unless the `tiles` it has are given.
+    pub(crate) fn content_of(&self, clip: &Clip, tiles: Option<&TileClip>, view: Bounds) -> (Image, Selection) {
+        let whole = self.sprite().whole();
         let view = Some(view.intersection(whole)).filter(|view| !view.is_empty());
         let at = clip.position(view.unwrap_or(whole));
-        let (content, cells) = match tiles {
+        match tiles {
             Some(tiles) => {
                 let size = tiles.tile_size;
                 let at = (at.0.div_euclid(size.0), at.1.div_euclid(size.1));
                 (tiles.content.clone(), tiles.cells.at(at))
             }
-            None => (clip.pixels_for(sprite), clip.selection.at(at)),
-        };
-        let floating = self.float_above(&self.state, content);
-        self.place(floating, &cells);
-        self.commit();
+            None => (clip.pixels_for(self.sprite()), clip.selection.at(at)),
+        }
     }
 }
 

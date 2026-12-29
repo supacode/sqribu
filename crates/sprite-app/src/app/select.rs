@@ -375,13 +375,27 @@ impl App {
 
     pub(super) fn copy(&mut self) {
         if let Some(clip) = self.project.doc.copy() {
-            let image = clip.image();
-            let size = [image.width() as usize, image.height() as usize];
-            let pixels = image.pixels().as_flattened();
-            self.ctx.copy_image(ColorImage::from_rgba_unmultiplied(size, pixels));
-            self.clip = Some(clip);
-            self.files.forget_copied();
+            self.keep_clip(clip);
         }
+    }
+
+    /// Copies what is visible, whatever layer it is on.
+    pub(super) fn copy_merged(&mut self) {
+        match self.project.doc.copy_merged() {
+            Some(clip) => self.keep_clip(clip),
+            None => self.message("There is nothing visible in the selection.".into()),
+        }
+    }
+
+    /// Puts something copied on the clipboard.
+    fn keep_clip(&mut self, clip: Clip) {
+        let image = clip.image();
+        let size = [image.width() as usize, image.height() as usize];
+        let pixels = image.pixels().as_flattened();
+        self.ctx.copy_image(ColorImage::from_rgba_unmultiplied(size, pixels));
+        self.clip = Some(clip);
+        self.files.forget_copied();
+        self.pasting = None;
     }
 
     pub(super) fn cut(&mut self) {
@@ -398,10 +412,11 @@ impl App {
     /// Pastes the image on the clipboard, or what was copied here last if that
     /// has something else.
     pub(super) fn paste(&mut self, image: Option<&ColorImage>) {
+        let command = self.paste_command();
         self.end_drag();
         self.project.corners = None;
         self.rename = None;
-        if !self.can_run(Command::Paste) {
+        if !self.can_run(command) {
             return;
         }
         if let Some(image) = image {
@@ -425,10 +440,18 @@ impl App {
         let Some(clip) = &self.clip else {
             return;
         };
+        if command == Command::PasteAsSprite {
+            let sprite = clip.to_sprite();
+            return self.add_unsaved(sprite, None);
+        }
         self.project.playback = None;
         let pixel_at = |pos| self.project.canvas.pixel_at(pos, self.canvas_rect);
         let view = Bounds::around(pixel_at(self.canvas_rect.min), pixel_at(self.canvas_rect.max));
-        self.project.doc.paste(clip, view);
+        if command == Command::PasteAsLayer {
+            self.project.doc.paste_as_layer(clip, view);
+        } else {
+            self.project.doc.paste(clip, view);
+        }
         // Ready for moving it into place.
         if !self.tool.selects() {
             self.tool = Tool::Marquee;
