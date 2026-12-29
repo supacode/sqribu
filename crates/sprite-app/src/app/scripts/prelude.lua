@@ -194,6 +194,9 @@ end
 
 local guarded, methods = host.guarded, host.methods
 
+for name, f in pairs(host.asking_io) do io[name] = guarded(f) end
+for name, f in pairs(host.asking_os) do os[name] = guarded(f) end
+
 app.open = guarded(host.open_sprite)
 methods("Sprite").saveAs = guarded(host.save_sprite)
 methods("Sprite").saveCopyAs = guarded(host.save_copy)

@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use super::{App, Request, host, parts::error};
-pub(super) use files::{name_in, real};
+pub(super) use files::{name_in, real, real_name};
 
 /// What can be allowed, as bits that can be combined.
 pub(super) const RUN: u8 = 1;
@@ -57,19 +57,18 @@ pub(super) struct Need {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[expect(dead_code, reason = "for files, programs and connections")]
 enum What {
     Files(Vec<PathBuf>),
-    /// From where to where.
-    Move(PathBuf, PathBuf),
+    /// From where to where, and whether something is there already.
+    Move(PathBuf, PathBuf, bool),
     /// A file, and what is in it.
     Code(PathBuf, String),
     /// A command or an address.
     Text(String),
+    #[expect(dead_code, reason = "for the clipboard")]
     Clipboard,
 }
 
-#[expect(dead_code, reason = "for files, programs and connections")]
 impl Need {
     /// Files that are read or written, or both, with links followed.
     pub(super) fn files(kind: u8, paths: impl IntoIterator<Item = impl AsRef<Path>>) -> mlua::Result<Self> {
@@ -83,7 +82,7 @@ impl Need {
     }
 
     pub(super) fn renaming(from: &Path, to: &Path) -> Self {
-        Self { kind: WRITE, what: What::Move(from.to_owned(), to.to_owned()) }
+        Self { kind: WRITE, what: What::Move(from.to_owned(), to.to_owned(), to.symlink_metadata().is_ok()) }
     }
 
     pub(super) fn code(path: &Path, content: &[u8]) -> Self {

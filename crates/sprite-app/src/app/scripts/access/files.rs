@@ -34,7 +34,6 @@ pub(in crate::app::scripts) fn real(path: &Path) -> mlua::Result<PathBuf> {
 }
 
 /// The same, but if it is a link itself, that stays.
-#[cfg_attr(not(test), expect(dead_code, reason = "for removing and renaming"))]
 pub(in crate::app::scripts) fn real_name(path: &Path) -> mlua::Result<PathBuf> {
     follow(path, false)
 }

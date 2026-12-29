@@ -47,7 +47,10 @@ impl Need {
     fn lines(&self) -> Vec<String> {
         match &self.what {
             What::Files(files) => files.iter().map(|file| plain(&file.to_string_lossy())).collect(),
-            What::Move(from, to) => vec![plain(&from.to_string_lossy()), format!("to {}", plain(&to.to_string_lossy()))],
+            What::Move(from, to, replaces) => {
+                let how = if *replaces { "in place of" } else { "to" };
+                vec![plain(&from.to_string_lossy()), format!("{how} {}", plain(&to.to_string_lossy()))]
+            }
             What::Code(file, _) => vec![plain(&file.to_string_lossy())],
             What::Text(text) => vec![plain(text)],
             What::Clipboard => Vec::new(),
