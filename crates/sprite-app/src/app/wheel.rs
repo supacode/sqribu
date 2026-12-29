@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use sprite_core::Tile;
 
 use super::{App, Command, menu::Menu};
+use crate::color_picker::Part;
 
 /// How far a step of the wheel pans.
 const PAN: f32 = 40.0;
@@ -13,6 +14,8 @@ const PAN: f32 = 40.0;
 const STEP: f32 = 24.0;
 /// How much a step changes an opacity, in percent.
 const FADE: i32 = 5;
+/// How much a step changes a hue, in degrees.
+const TURN: f64 = 10.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum WheelAction {
@@ -28,10 +31,21 @@ pub(super) enum WheelAction {
     RightColor,
     LayerOpacity,
     CelOpacity,
+    SameTools,
+    OtherTools,
+    Ink,
+    InkOpacity,
+    Hue,
+    Saturation,
+    Value,
+    /// Of HSL, where it means something else.
+    LightSaturation,
+    Lightness,
+    ColorOpacity,
 }
 
 impl WheelAction {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 22] = [
         Self::Zoom,
         Self::PanVertically,
         Self::PanHorizontally,
@@ -43,6 +57,16 @@ impl WheelAction {
         Self::Layer,
         Self::LayerOpacity,
         Self::CelOpacity,
+        Self::OtherTools,
+        Self::SameTools,
+        Self::Ink,
+        Self::InkOpacity,
+        Self::Hue,
+        Self::Saturation,
+        Self::Value,
+        Self::LightSaturation,
+        Self::Lightness,
+        Self::ColorOpacity,
         Self::Nothing,
     ];
 
@@ -60,6 +84,29 @@ impl WheelAction {
             Self::RightColor => "Right color",
             Self::LayerOpacity => "Layer opacity",
             Self::CelOpacity => "Cel opacity",
+            Self::OtherTools => "Tool",
+            Self::SameTools => "Similar tool",
+            Self::Ink => "Ink",
+            Self::InkOpacity => "Ink opacity",
+            Self::Hue => "Hue",
+            Self::Saturation => "Saturation (HSV)",
+            Self::Value => "Value (HSV)",
+            Self::LightSaturation => "Saturation (HSL)",
+            Self::Lightness => "Lightness (HSL)",
+            Self::ColorOpacity => "Color opacity",
+        }
+    }
+
+    /// The part of the left color that it changes.
+    fn part(self) -> Option<Part> {
+        match self {
+            Self::Hue => Some(Part::Hue),
+            Self::Saturation => Some(Part::Saturation),
+            Self::Value => Some(Part::Value),
+            Self::LightSaturation => Some(Part::LightSaturation),
+            Self::Lightness => Some(Part::Lightness),
+            Self::ColorOpacity => Some(Part::Opacity),
+            _ => None,
         }
     }
 }
@@ -167,6 +214,9 @@ impl App {
     }
 
     fn wheel_step(&mut self, action: WheelAction, up: bool, anchor: Pos2) {
+        if let Some(part) = action.part() {
+            return self.step_color_part(part, up);
+        }
         let command = match action {
             WheelAction::Nothing | WheelAction::PanVertically | WheelAction::PanHorizontally => return,
             WheelAction::Zoom => return self.project.canvas.zoom_step(up, self.canvas_rect, anchor),
@@ -179,6 +229,14 @@ impl App {
                 }
                 return;
             }
+            WheelAction::SameTools | WheelAction::OtherTools => {
+                if self.drag.is_none() {
+                    self.step_tool(!up, action == WheelAction::SameTools);
+                }
+                return;
+            }
+            WheelAction::Ink => return self.step_ink(!up),
+            WheelAction::InkOpacity => return self.change_ink_opacity(if up { FADE } else { -FADE }),
             WheelAction::BrushSize if up => Command::LargerBrush,
             WheelAction::BrushSize => Command::SmallerBrush,
             WheelAction::BrushAngle => Command::TurnBrush { clockwise: !up },
@@ -186,6 +244,8 @@ impl App {
             WheelAction::Frame => Command::PreviousFrame,
             WheelAction::Layer if up => Command::LayerAbove,
             WheelAction::Layer => Command::LayerBelow,
+            // Parts of the color, see above.
+            _ => return,
         };
         if self.can_run(command) {
             let ctx = self.ctx.clone();
@@ -216,6 +276,19 @@ impl App {
         let at = index.or_else(|| palette.iter().position(|color| *color == ink.color));
         if let Some(next) = next(at, palette.len()) {
             self.use_palette_color(next, secondary);
+        }
+    }
+
+    /// Changes a part of the left color.
+    fn step_color_part(&mut self, part: Part, up: bool) {
+        if self.project.doc.places_tiles() {
+            return;
+        }
+        let by = if part == Part::Hue { TURN / 360.0 } else { f64::from(FADE) / 100.0 };
+        let mut color = self.primary.color;
+        self.picker.change_part(&mut color, part, if up { by } else { -by });
+        if color != self.primary.color {
+            self.use_color(color, false);
         }
     }
 
@@ -253,6 +326,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::{Tool, inks::Kind};
     use eframe::egui::Context;
 
     fn turn(app: &mut App, action: WheelAction, steps: i32) {
@@ -320,6 +394,68 @@ mod tests {
         assert_eq!(app.project.doc.sprite().layers()[0].cel_opacity(0), 0);
         turn(&mut app, WheelAction::LayerOpacity, 20);
         assert_eq!(opacity(&app), 255);
+    }
+
+    #[test]
+    fn tools_go_around() {
+        let mut app = App::new(&Context::default());
+        app.tool = Tool::Rectangle;
+        turn(&mut app, WheelAction::SameTools, -1);
+        assert_eq!(app.tool, Tool::FilledRectangle);
+        turn(&mut app, WheelAction::OtherTools, -1);
+        assert_eq!(app.tool, Tool::Ellipse);
+        // Each button remembers the one it had.
+        turn(&mut app, WheelAction::OtherTools, 1);
+        assert_eq!(app.tool, Tool::FilledRectangle);
+        turn(&mut app, WheelAction::SameTools, -1);
+        assert_eq!(app.tool, Tool::Rectangle);
+        app.tool = Tool::Pencil;
+        turn(&mut app, WheelAction::OtherTools, 1);
+        assert_eq!(app.tool, Tool::Zoom);
+        turn(&mut app, WheelAction::OtherTools, 1);
+        assert_eq!(app.tool, Tool::Slice);
+        turn(&mut app, WheelAction::SameTools, 1);
+        assert_eq!(app.tool, Tool::Slice);
+    }
+
+    #[test]
+    fn inks_end_and_only_change_for_tools_that_use_them() {
+        let mut app = App::new(&Context::default());
+        turn(&mut app, WheelAction::Ink, 1);
+        assert_eq!(app.ink.kind, Kind::Simple);
+        turn(&mut app, WheelAction::Ink, -2);
+        assert_eq!(app.ink.kind, Kind::Copy);
+        turn(&mut app, WheelAction::InkOpacity, -3);
+        assert_eq!(app.ink.opacity, 85);
+        app.tool = Tool::Marquee;
+        turn(&mut app, WheelAction::Ink, 1);
+        turn(&mut app, WheelAction::InkOpacity, -3);
+        assert_eq!((app.ink.kind, app.ink.opacity), (Kind::Copy, 85));
+        app.tool = Tool::Pencil;
+        turn(&mut app, WheelAction::Ink, -9);
+        turn(&mut app, WheelAction::InkOpacity, -99);
+        assert_eq!((app.ink.kind, app.ink.opacity), (Kind::Shade, 1));
+    }
+
+    #[test]
+    fn parts_of_the_left_color() {
+        let mut app = App::new(&Context::default());
+        app.use_color([255, 0, 0, 255], false);
+        let right = app.secondary.color;
+        turn(&mut app, WheelAction::Hue, 6);
+        assert_eq!(app.primary.color, [255, 255, 0, 255]);
+        // Black, and back.
+        turn(&mut app, WheelAction::Value, -30);
+        assert_eq!(app.primary.color, [0, 0, 0, 255]);
+        turn(&mut app, WheelAction::Value, 30);
+        assert_eq!(app.primary.color, [255, 255, 0, 255]);
+        turn(&mut app, WheelAction::ColorOpacity, -10);
+        assert_eq!(app.primary.color, [255, 255, 0, 128]);
+        assert_eq!((app.primary.index, app.secondary.color), (None, right));
+        // What is chosen already stays that of the palette.
+        app.use_palette_color(1, false);
+        turn(&mut app, WheelAction::ColorOpacity, 1);
+        assert_eq!(app.primary.index, Some(1));
     }
 
     #[test]
