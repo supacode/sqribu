@@ -90,14 +90,16 @@ impl App {
         (self.project.doc.active_layer(), self.project.doc.active_frame())
     }
 
-    /// The cels that commands are for: those selected together, or the active
-    /// one. Going to another one by other means ends the selection.
+    /// The cels that commands are for: those selected together, those of several
+    /// selected layers, or the active one. Going to another one by other means
+    /// ends the selection.
     pub fn selected_cels(&self) -> CelRange {
         let active = self.active_cel();
         let selection = self.project.cels.filter(|selection| {
             selection.to == active && selection.range.fits(self.project.doc.sprite())
         });
-        selection.map_or(CelRange::between(active, active), |selection| selection.range)
+        let range = selection.map(|selection| selection.range).or_else(|| self.cels_of_layers());
+        range.unwrap_or(CelRange::between(active, active))
     }
 
     /// Selects everything from `from` to `to`, which becomes the active cel.
@@ -107,6 +109,7 @@ impl App {
         self.project.doc.select_frame(to.1);
         let range = CelRange::between(from, to);
         self.project.cels = Some(CelSelection { range, from, to });
+        self.project.layers = None;
     }
 
     pub(super) fn duplicate_cels(&mut self, linked: bool) {
@@ -126,6 +129,7 @@ impl App {
         };
         let from = (other(range.layers(), to.0), other(range.frames(), to.1));
         self.project.cels = Some(CelSelection { range, from, to });
+        self.project.layers = None;
     }
 
     pub(super) fn cel_grid(&mut self, ui: &mut Ui, grid: &Grid) {
@@ -237,7 +241,7 @@ impl App {
         let layer = &self.project.doc.sprite().layers()[index];
         let (name, level, continuous) = (layer.name.clone(), layer.level, layer.continuous);
         let is_group = layer.is_group();
-        let selected = index == self.project.doc.active_layer();
+        let selected = self.selected_layers().contains(&index);
         let showing = self.project.doc.sprite().is_visible(index);
         let top = grid.cell(row, 0).top();
         let rect = Rect::from_min_size(pos2(grid.names.left(), top), vec2(grid.names.width() - 6.0, ROW));
@@ -246,9 +250,7 @@ impl App {
         let response = ui.interact(rect, id, Sense::click());
         let label = format!("Cels of {name}");
         response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, selected, &label));
-        if response.is_pointer_button_down_on() && !selected {
-            self.project.doc.select_layer(index);
-        }
+        self.click_layer(ui, &response, index);
         if selected || response.hovered() {
             let colors = theme::colors();
             let fill = if selected { colors.raised } else { colors.line };
@@ -277,7 +279,7 @@ impl App {
         ui.painter()
             .with_clip_rect(text.intersect(ui.clip_rect()))
             .text(text.left_center(), Align2::LEFT_CENTER, name, font, color);
-        if anywhere.secondary_clicked() {
+        if anywhere.secondary_clicked() && !selected {
             self.project.doc.select_layer(index);
         }
         self.context_menu(&anywhere, Self::layer_menu);

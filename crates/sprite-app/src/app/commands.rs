@@ -96,11 +96,16 @@ pub(super) enum Command {
     /// Of everything, along with the canvas.
     TransformSprite(Transform),
 
-    // These are about the active layer.
+    // These are about the selected layers, or the active one.
     NewLayer,
     NewTilemap,
     RenameLayer,
     DuplicateLayer,
+    /// With what is selected of the artwork.
+    LayerFromSelection { cut: bool },
+    MergeLayers,
+    FlattenLayers { visible_only: bool },
+    SoloLayer,
     ToggleLayerVisible,
     ToggleLayerLocked,
     ToggleLayerContinuous,
@@ -313,6 +318,9 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::NewTilemap, &[shift(Key::T)]),
             (Command::RenameLayer, &[key(Key::F2)]),
             (Command::DuplicateLayer, &[command(Key::J)]),
+            (Command::LayerFromSelection { cut: true }, &[command_shift(Key::J)]),
+            (Command::MergeLayers, &[alt(Key::E)]),
+            (Command::SoloLayer, &[alt(Key::X)]),
             (Command::ToggleLayerVisible, &[shift(Key::X)]),
             (Command::ToggleLayerLocked, &[shift(Key::L)]),
             (Command::Group, &[command(Key::G)]),
@@ -391,6 +399,12 @@ const EVEN_LINE: &str = if cfg!(target_os = "macos") {
     "Shift Ctrl click"
 };
 
+const SEVERAL: &str = if cfg!(target_os = "macos") {
+    "Shift click, Cmd click"
+} else {
+    "Shift click, Ctrl click"
+};
+
 /// What the mouse does, for the list of shortcuts.
 const MOUSE: &[(&str, &str)] = &[
     ("Paint with the left / right color", "Left / right drag"),
@@ -404,6 +418,8 @@ const MOUSE: &[(&str, &str)] = &[
     ("Zoom", "Wheel, pinch"),
     ("Close a tab", "Middle-click"),
     ("Rename a layer", "Double-click"),
+    ("Select several layers", SEVERAL),
+    ("Show only one layer", "Alt click its eye"),
 ];
 
 fn bindings() -> impl Iterator<Item = &'static Binding> {
@@ -531,6 +547,12 @@ impl Command {
             Self::NewTilemap => "New Tilemap Layer…",
             Self::RenameLayer => "Rename Layer",
             Self::DuplicateLayer => "Duplicate Layer",
+            Self::LayerFromSelection { cut: false } => "New Layer via Copy",
+            Self::LayerFromSelection { cut: true } => "New Layer via Cut",
+            Self::MergeLayers => "Merge Down",
+            Self::FlattenLayers { visible_only: false } => "Flatten Layers",
+            Self::FlattenLayers { visible_only: true } => "Flatten Visible Layers",
+            Self::SoloLayer => "Show Only This Layer",
             Self::ToggleLayerVisible => "Show / Hide Layer",
             Self::ToggleLayerLocked => "Lock / Unlock Layer",
             Self::ToggleLayerContinuous => "Link Cels in New Frames",
@@ -664,6 +686,11 @@ impl Command {
             // A new frame starts as a copy of the active one.
             Self::DuplicateLayer | Self::DuplicateSlice | Self::NewFrame => icon::COPY,
             Self::ToggleLayerVisible => icon::EYE,
+            Self::LayerFromSelection { cut: false } => icon::COPY_SIMPLE,
+            Self::LayerFromSelection { cut: true } => icon::SCISSORS,
+            Self::MergeLayers => icon::ARROWS_MERGE,
+            Self::FlattenLayers { .. } => icon::STACK_SIMPLE,
+            Self::SoloLayer => icon::EYEGLASSES,
             Self::ToggleLayerLocked => icon::LOCK_SIMPLE,
             Self::ToggleLayerContinuous | Self::LinkCels => icon::LINK_SIMPLE,
             Self::DuplicateCels { linked: false } => icon::COPY_SIMPLE,
@@ -834,7 +861,11 @@ impl App {
     /// Some keys depend on the tool. With the slice tool they are for the slices
     /// instead of the layers.
     fn in_context(&self, command: Command) -> Command {
-        let selecting = self.tool.selects() && self.project.doc.selection().is_some();
+        let any_selected = self.project.doc.selection().is_some();
+        if any_selected && command == Command::DuplicateLayer && self.tool != Tool::Slice {
+            return Command::LayerFromSelection { cut: false };
+        }
+        let selecting = self.tool.selects() && any_selected;
         if selecting || self.tool == Tool::Move {
             return match command {
                 Command::PreviousFrame => Command::Nudge { x: -1, y: 0 },
@@ -904,10 +935,14 @@ impl App {
             Command::AddToPalette(_) => doc.can_add_palette_color(),
             Command::EditPaletteColor(index) => !sprite.is_transparent_index(index),
             Command::DeletePaletteColor(index) => doc.can_remove_palette_color(index),
-            Command::DuplicateLayer => doc.can_duplicate_layer(),
+            Command::DuplicateLayer => doc.can_duplicate_layers(&self.selected_layers()),
+            Command::LayerFromSelection { cut } => doc.can_make_layer(&self.selected_layers(), cut),
+            Command::MergeLayers => doc.can_merge_layers(&self.selected_layers()),
+            Command::FlattenLayers { visible_only } => doc.can_flatten(visible_only),
+            Command::SoloLayer => sprite.layers().len() > 1,
             Command::Ungroup => doc.can_ungroup(),
-            Command::DeleteLayer => doc.can_remove_layer(),
-            Command::ToggleLayerContinuous => !sprite.layers()[doc.active_layer()].is_group(),
+            Command::DeleteLayer => doc.can_remove_layers(&self.selected_layers()),
+            Command::ToggleLayerContinuous => self.layers_are(|layer| !layer.is_group()),
             Command::DuplicateCels { .. } => doc.can_duplicate_cels(&self.selected_cels()),
             Command::LinkCels => doc.can_link_cels(&self.selected_cels()),
             Command::UnlinkCels => doc.can_unlink_cels(&self.selected_cels()),

@@ -15,6 +15,7 @@ use sprite_core::{Document, Selection, Sprite, Tile};
 use super::{
     App, Command, Dialog, Pending, Reorder, menus, theme,
     cels::CelSelection,
+    layer_selection::LayerSelection,
     corners::Corners,
     export::{GifSettings, SheetSettings},
     menu::{Entry, Menu},
@@ -71,6 +72,7 @@ pub(super) struct Project {
     pub(super) sheet: SheetSettings,
     pub(super) scroll_to_frame: bool,
     pub(super) cels: Option<CelSelection>,
+    pub(super) layers: Option<LayerSelection>,
     /// The active layer when the grid of cels was last drawn.
     pub(super) shown_layer: Option<usize>,
 }
@@ -102,6 +104,7 @@ impl Project {
             sheet: SheetSettings::default(),
             scroll_to_frame: false,
             cels: None,
+            layers: None,
             shown_layer: None,
         }
     }

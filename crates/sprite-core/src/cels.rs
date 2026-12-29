@@ -543,16 +543,6 @@ impl Document {
             }
         });
     }
-
-    /// Whether new frames get links to what a layer has, instead of copies.
-    pub fn toggle_layer_continuous(&mut self, layer: usize) {
-        if !self.state.sprite.layers[layer].is_group() {
-            self.edit(None, |state| {
-                let layer = &mut state.sprite.layers[layer];
-                layer.continuous = !layer.continuous;
-            });
-        }
-    }
 }
 
 impl Sprite {
