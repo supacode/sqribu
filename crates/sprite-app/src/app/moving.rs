@@ -15,6 +15,8 @@ pub(super) struct ShiftDrag {
     wanted: (i32, i32),
     /// How far it is by now.
     pub(super) by: (i32, i32),
+    /// The layer that was pressed on, if it matters which one that is.
+    layer: Option<usize>,
 }
 
 /// Keeps to the longer one of two directions.
@@ -36,16 +38,31 @@ impl App {
         modifiers.command && !modifiers.shift && !selected
     }
 
-    /// The layer to go to before moving it.
-    fn layer_to_move(&self, pos: Pos2, modifiers: Modifiers) -> Option<usize> {
+    /// The layer whose artwork is at a position, if clicking there selects it.
+    fn layer_to_select(&self, pos: Pos2, modifiers: Modifiers) -> Option<usize> {
         if self.tool == Tool::Move && !self.auto_select && !modifiers.command {
             return None;
         }
         let doc = &self.project.doc;
         let (x, y) = doc.wrap_pixel(self.project.canvas.pixel_at(pos, self.canvas_rect));
-        let found = doc.sprite().layer_at(doc.active_frame(), x, y)?;
-        // Several selected ones are moved by any of them.
+        doc.sprite().layer_at(doc.active_frame(), x, y)
+    }
+
+    /// The layer to go to before moving it. Several selected ones are moved by any
+    /// of them.
+    fn layer_to_move(&self, pos: Pos2, modifiers: Modifiers) -> Option<usize> {
+        let found = self.layer_to_select(pos, modifiers)?;
         (!self.selected_cels().layers().contains(&found)).then_some(found)
+    }
+
+    /// If nothing was moved in the end, that was a click. It selects only the one
+    /// layer.
+    pub(super) fn finish_moving(&mut self) {
+        if let Some(Drag::Artwork(ShiftDrag { wanted: (0, 0), layer: Some(layer), .. })) = self.drag
+            && self.selected_layers().len() > 1
+        {
+            self.select_layers(vec![layer], layer, layer);
+        }
     }
 
     /// Begins moving artwork, if that is what a button does at a position.
@@ -54,13 +71,14 @@ impl App {
             return false;
         }
         self.project.playback = None;
+        let clicked = self.layer_to_select(pos, modifiers);
         if let Some(layer) = self.layer_to_move(pos, modifiers) {
             self.project.doc.select_layer(layer);
         }
         let from = self.project.canvas.pixel_at(pos, self.canvas_rect);
         let range = self.selected_cels();
         let shift = self.project.doc.grab(&range);
-        self.drag = shift.map(|shift| Drag::Artwork(ShiftDrag { shift, from, wanted: (0, 0), by: (0, 0) }));
+        self.drag = shift.map(|shift| Drag::Artwork(ShiftDrag { shift, from, wanted: (0, 0), by: (0, 0), layer: clicked }));
         true
     }
 
@@ -105,13 +123,13 @@ impl App {
 
     pub(super) fn move_options(&mut self, ui: &mut Ui) {
         check_box(ui, &mut self.auto_select, "Auto-select layer")
-            .on_hover_text("Moves the layer that you click on, instead of the active one");
+            .on_hover_text("Selects and moves the layer whose artwork you click on, instead of the active one");
         ui.add_space(GAP);
         let key = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
         if self.project.doc.reference_area().is_some() {
             tool_hint(ui, "Drag the picture to move it, and its corners to scale it. Shift stretches, Alt keeps the middle");
             return;
         }
-        tool_hint(ui, &format!("Drag to move artwork, with Shift in a straight line. With other tools, hold {key}"));
+        tool_hint(ui, &format!("Drag artwork, with Shift in a straight line. {key} click selects its layer with any tool"));
     }
 }

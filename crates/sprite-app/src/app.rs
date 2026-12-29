@@ -151,6 +151,7 @@ const LIGHT_KEY: &str = "light mode";
 const RIGHT_CLICK_KEY: &str = "right-click menus";
 const ONION_KEY: &str = "onion skin";
 const TIMELINE_KEY: &str = "timeline";
+const AUTO_SELECT_KEY: &str = "auto-select layer";
 const PLAYBACK_KEY: &str = "playback";
 const VIEWER_KEY: &str = "preview";
 const DIMMING_KEY: &str = "dim other layers";
@@ -725,6 +726,9 @@ impl App {
         }
         if let Some(settings) = eframe::get_value(storage, TIMELINE_KEY) {
             self.timeline_settings = settings;
+        }
+        if let Some(selects) = eframe::get_value(storage, AUTO_SELECT_KEY) {
+            self.auto_select = selects;
         }
         if let Some(playback) = eframe::get_value(storage, PLAYBACK_KEY) {
             self.playback = playback;
@@ -1733,6 +1737,7 @@ impl App {
         if !any_down {
             self.finish_selecting(ui, pos);
             self.finish_taking();
+            self.finish_moving();
             self.end_drag();
         }
     }
@@ -2589,6 +2594,7 @@ impl eframe::App for App {
         eframe::set_value(storage, RIGHT_CLICK_KEY, &self.right_click_menus);
         eframe::set_value(storage, ONION_KEY, &self.onion);
         eframe::set_value(storage, TIMELINE_KEY, &self.timeline_settings);
+        eframe::set_value(storage, AUTO_SELECT_KEY, &self.auto_select);
         eframe::set_value(storage, PLAYBACK_KEY, &self.playback);
         eframe::set_value(storage, VIEWER_KEY, &self.viewer);
         eframe::set_value(storage, DIMMING_KEY, &self.dimming);
