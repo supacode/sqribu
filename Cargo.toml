@@ -12,6 +12,12 @@ publish = false
 [profile.dev.package."*"]
 opt-level = 2
 
+# Tuned for a small app; the pixel code keeps full speed.
 [profile.release]
-lto = "thin"
+lto = "fat"
+codegen-units = 1
+opt-level = "z"
 strip = true
+
+[profile.release.package.sprite-core]
+opt-level = 3
