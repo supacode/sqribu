@@ -2408,6 +2408,29 @@ fn several_frames_at_once() {
 }
 
 #[test]
+fn one_duration_for_the_selected_frames() {
+    let mut harness = harness();
+    numbered_frames(&mut harness, 4);
+    let set = |harness: &mut Harness<'_, Option<App>>, duration: &str| {
+        type_into(harness, Role::SpinButton, "Frame duration", duration);
+        press(harness, Modifiers::NONE, Key::Enter);
+    };
+    click_frame(&mut harness, 1, Modifiers::NONE);
+    click_frame(&mut harness, 3, Modifiers::COMMAND);
+    set(&mut harness, "250");
+    assert_eq!(durations(&harness), [250, 2, 250, 4]);
+    // Those of selected cels, too.
+    let (from, to) = (cel(&harness, "Layer 1", 2), cel(&harness, "Layer 1", 3));
+    drag_to(&mut harness, from, to);
+    set(&mut harness, "40");
+    assert_eq!(durations(&harness), [250, 40, 40, 4]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(durations(&harness), [250, 2, 250, 4]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(durations(&harness), [1, 2, 3, 4]);
+}
+
+#[test]
 fn dragging_several_frames() {
     let mut harness = harness();
     numbered_frames(&mut harness, 5);

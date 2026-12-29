@@ -404,7 +404,8 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Several frames**: Shift-click or Cmd-click them in the timeline, or drag over their
   numbers. Delete, duplicate, reverse and tag them together, or drag them to another place;
   hold Alt to copy them there. Selected cels on several frames work for most of this, too.
-  A tag comes along if all of its frames move.
+  A tag comes along if all of its frames move. The duration in the timeline is for all
+  selected frames.
 - **Reversing frames**: select several frames or cels, and "Reverse Frames" in the Frame
   menu turns all layers around with their durations. "Reverse Cels" does it for only
   the selected layers. Tags stay where they are.

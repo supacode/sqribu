@@ -239,11 +239,10 @@ impl App {
             .suffix(" ms");
         let response = ui.add_sized(vec2(68.0, 28.0), value);
         ui.ctx().accesskit_node_builder(response.id, |node| node.set_label("Frame duration"));
-        if response
-            .on_hover_text("How long this frame shows")
-            .changed()
-        {
-            self.project.doc.set_frame_duration(frame, duration);
+        let frames = self.selected_frames();
+        let which = if frames.len() > 1 { "the selected frames show" } else { "this frame shows" };
+        if response.on_hover_text(format!("How long {which}")).changed() {
+            self.project.doc.set_frame_durations(&frames, duration);
         }
     }
 

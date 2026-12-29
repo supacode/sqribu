@@ -1,6 +1,6 @@
 //! Changing several frames at once. They are given in order, each once.
 
-use crate::{Document, MAX_FRAMES, Sprite};
+use crate::{Document, Frame, MAX_FRAMES, Sprite, document::Merge};
 
 impl Sprite {
     /// Tells tags and slices about new frames. Tags that end right before those
@@ -97,6 +97,17 @@ impl Document {
             });
         }
         (to..to + frames.len()).collect()
+    }
+
+    /// Has all of some frames show equally long. Another set of frames needs a
+    /// [`Self::commit`] in between, or it is the same undo step.
+    pub fn set_frame_durations(&mut self, frames: &[usize], duration_ms: u16) {
+        let frame = Frame { duration_ms: duration_ms.max(1) };
+        if frames.iter().any(|other| self.sprite().frames[*other] != frame) {
+            self.edit(Some(Merge::Durations), |state| {
+                frames.iter().for_each(|other| state.sprite.frames[*other] = frame.clone());
+            });
+        }
     }
 
     /// Turns the order of some frames around, on all layers and with their
@@ -309,6 +320,25 @@ mod tests {
         assert_eq!(moved((1, 4), &[1, 2], 6), (1, 2));
         assert_eq!(moved((1, 4), &[4, 5], 0), (3, 5));
         assert_eq!(moved((1, 4), &[4, 5], 3), (1, 5));
+    }
+
+    #[test]
+    fn one_duration_for_several() {
+        let mut doc = numbered(4);
+        let durations = |doc: &Document| -> Vec<u16> { doc.sprite().frames().iter().map(|f| f.duration_ms).collect() };
+        for duration in [50, 60, 0] {
+            doc.set_frame_durations(&[0, 3], duration);
+        }
+        assert_eq!(durations(&doc), [1, 2, 3, 1]);
+        doc.commit();
+        doc.set_frame_durations(&[1, 2], 80);
+        doc.set_frame_durations(&[1, 2], 90);
+        assert_eq!(durations(&doc), [1, 90, 90, 1]);
+        // Dragging is one step.
+        doc.undo();
+        assert_eq!(durations(&doc), [1, 2, 3, 1]);
+        doc.undo();
+        assert_eq!(durations(&doc), [1, 2, 3, 4]);
     }
 
     #[test]
