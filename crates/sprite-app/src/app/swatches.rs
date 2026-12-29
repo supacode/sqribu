@@ -32,6 +32,13 @@ impl SwatchSize {
     }
 }
 
+impl Swatches {
+    /// When something else gets them without a click.
+    pub(super) fn drop_keys(&mut self) {
+        self.picks.has_keys = false;
+    }
+}
+
 impl App {
     pub(super) fn palette_section(&mut self, ui: &mut egui::Ui) {
         let ink = *self.edited_ink();
@@ -351,6 +358,7 @@ impl App {
         self.select_swatches((0..count).filter(|place| found.contains(place) == used));
         self.swatches.picks.anchor = None;
         self.swatches.picks.has_keys = true;
+        self.tile_picks.picks.has_keys = false;
         self.layout.set_open(Section::Palette, true);
         if self.swatches.picks.selected.is_empty() {
             let which = if used { "uses none" } else { "uses all" };

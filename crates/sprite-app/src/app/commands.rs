@@ -259,6 +259,8 @@ pub(super) enum Command {
     /// After what is selected, or at the end.
     PasteTiles,
     DeleteTiles,
+    /// Those that the tilemaps have, or all others.
+    SelectTiles { used: bool },
     /// What drawing pixels does to the tiles.
     TilesetMode(TilesetMode),
     TilesetProperties,
@@ -868,6 +870,8 @@ impl Command {
             Self::CopyTiles => "Copy Tiles",
             Self::PasteTiles => "Paste Tiles",
             Self::DeleteTiles => "Delete Tiles",
+            Self::SelectTiles { used: true } => "Select Used Tiles",
+            Self::SelectTiles { used: false } => "Select Unused Tiles",
             Self::TilesetMode(mode) => tilesets::mode_name(mode),
             Self::TilesetProperties => "Tileset Properties…",
             Self::ZoomIn => "Zoom In",
@@ -996,8 +1000,8 @@ impl Command {
             Self::SwatchSize(SwatchSize::Small) => icon::GRID_NINE,
             Self::SwatchSize(SwatchSize::Medium) => icon::GRID_FOUR,
             Self::SwatchSize(SwatchSize::Large) => icon::SQUARE,
-            Self::SelectColors { used: true } => icon::SELECTION_ALL,
-            Self::SelectColors { used: false } => icon::SELECTION,
+            Self::SelectColors { used: true } | Self::SelectTiles { used: true } => icon::SELECTION_ALL,
+            Self::SelectColors { used: false } | Self::SelectTiles { used: false } => icon::SELECTION,
             Self::SortPalette(_) => icon::SORT_ASCENDING,
             Self::ReversePalette => icon::ARROWS_DOWN_UP,
             Self::Effect(kind) => kind.icon(),
@@ -1395,6 +1399,7 @@ impl App {
             Command::FlipTileX | Command::FlipTileY => self.current_tile() != Tile::EMPTY,
             Command::CutTiles | Command::CopyTiles | Command::DeleteTiles => !self.chosen_tiles().is_empty(),
             Command::PasteTiles => self.has_room_for_tiles(),
+            Command::SelectTiles { .. } => doc.active_tileset().is_some_and(|i| sprite.tilesets()[i].tiles().len() > 1),
             Command::TilesetMode(_) | Command::TilesetProperties => doc.active_tileset().is_some(),
             Command::SwapTileAxes => {
                 let square = doc.active_tileset().is_some_and(|i| {

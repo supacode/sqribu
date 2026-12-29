@@ -84,6 +84,13 @@ impl Document {
         self.rearrange_tiles(tileset, entries)
     }
 
+    /// The tiles that are anywhere on the layers with a tileset, on any frame, by
+    /// index. The empty one does not count.
+    pub fn used_tiles(&self, tileset: usize) -> Vec<usize> {
+        let uses = self.sprite().tile_uses(tileset);
+        (1..uses.len()).filter(|index| uses[*index] > 0).collect()
+    }
+
     /// Moves tiles next to each other, to before the one at an index. The artwork
     /// looks the same.
     pub fn move_tiles(&mut self, tileset: usize, which: &[usize], before: usize) -> Rearranged {
@@ -232,6 +239,27 @@ mod tests {
         doc.move_tiles(0, &[2, 3], 3);
         doc.undo();
         assert_ne!(doc.sprite(), &before);
+    }
+
+    #[test]
+    fn tiles_of_every_layer_and_frame_are_used() {
+        let mut doc = sample();
+        doc.set_tile_mode(true);
+        assert_eq!(doc.used_tiles(0), [1, 2, 3, 4]);
+        // The first layer still has them all.
+        doc.select_layer(1);
+        doc.clear();
+        assert_eq!(doc.used_tiles(0), [1, 2, 3, 4]);
+        doc.select_layer(2);
+        doc.remove_layer();
+        for frame in [0, 1] {
+            doc.select_frame(frame);
+            assert_eq!(doc.used_tiles(0), [1, 2, 3, 4]);
+            doc.clear();
+        }
+        assert_eq!(doc.used_tiles(0), []);
+        doc.stamp(2, 0, 1, Tile { index: 3, flip_y: true, ..Tile::EMPTY }.to_pixel());
+        assert_eq!(doc.used_tiles(0), [3]);
     }
 
     #[test]
