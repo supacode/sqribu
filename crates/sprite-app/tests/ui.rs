@@ -2636,6 +2636,62 @@ fn frames_can_be_counted_from_zero() {
 }
 
 #[test]
+fn cels_show_their_artwork() {
+    let mut harness = harness();
+    stroke(&mut harness, (2, 2), (28, 28));
+    click(&mut harness, "New layer");
+    stroke(&mut harness, (20, 4), (26, 4));
+    press(&mut harness, Modifiers::ALT, Key::N);
+    stroke(&mut harness, (20, 8), (26, 8));
+    press(&mut harness, Modifiers::ALT, Key::B);
+    let height = |harness: &Harness<'_, Option<App>>| {
+        harness.get_by_role_and_label(Role::Cell, "Layer 2, frame 1").rect().height()
+    };
+    let before = height(&harness);
+    click(&mut harness, "Timeline settings");
+    click(&mut harness, "Show the artwork of cels");
+    type_into(&mut harness, Role::SpinButton, "Picture size", "40");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    click(&mut harness, "Enlarge the one pointed at");
+    shot(&mut harness, "cel-picture-settings.png");
+    close_popup(&mut harness);
+    assert_eq!((before, height(&harness)), (24.0, 46.0));
+    shot(&mut harness, "cel-pictures.png");
+
+    // Pointing at one shows it larger, but not if there is nothing.
+    let point = |harness: &mut Harness<'_, Option<App>>, layer: &str, frame: usize| {
+        let pos = cel(harness, layer, frame);
+        harness.event(Event::PointerMoved(pos));
+        harness.run_steps(60);
+        harness.query_by_role_and_label(Role::Image, &format!("Artwork of {layer}, frame {frame}")).map(|image| image.rect().size())
+    };
+    assert_eq!(point(&mut harness, "Layer 2", 2), Some(Vec2::splat(160.0)));
+    shot(&mut harness, "cel-enlarged.png");
+    assert_eq!(point(&mut harness, "Layer 2", 3), None);
+
+    // Larger ones than the frames move those apart.
+    click(&mut harness, "Timeline settings");
+    type_into(&mut harness, Role::SpinButton, "Picture size", "96");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    click(&mut harness, "Crop to the artwork");
+    close_popup(&mut harness);
+    let distance = frame_tile(&harness, 2).0.x - frame_tile(&harness, 1).0.x;
+    assert_eq!(distance, 102.0);
+    assert_eq!(cel(&harness, "Layer 2", 2).x, frame_tile(&harness, 2).0.x);
+    click_frame(&mut harness, 2, Modifiers::NONE);
+    assert_eq!(app(&harness).document().active_frame(), 1);
+    menu(&mut harness, "View", "Light Mode");
+    shot(&mut harness, "cel-pictures-large.png");
+
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut second = self::harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    press(&mut second, Modifiers::ALT, Key::N);
+    assert_eq!(second.get_by_role_and_label(Role::Cell, "Layer 1, frame 1").rect().height(), 102.0);
+}
+
+#[test]
 fn dragging_several_frames() {
     let mut harness = harness();
     numbered_frames(&mut harness, 5);

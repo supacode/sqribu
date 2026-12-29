@@ -1,11 +1,13 @@
 //! How the timeline shows the frames.
 
+use std::ops::RangeInclusive;
+
 use eframe::egui::{self, Align2, Popup, PopupCloseBehavior, Sense, Ui, vec2};
 use egui_phosphor::regular as icon;
 use serde::{Deserialize, Serialize};
 
 use super::{App, theme};
-use crate::widgets::icon_button;
+use crate::widgets::{icon_button, slider, switch_row};
 
 const WIDTH: f32 = 236.0;
 const MAX_FIRST: usize = 9999;
@@ -16,11 +18,27 @@ const MAX_FIRST: usize = 9999;
 pub(super) struct TimelineSettings {
     /// The number of the first frame.
     pub(super) first: usize,
+    /// Whether cels show what is on them.
+    pub(super) pictures: bool,
+    /// In points.
+    pub(super) picture_size: u8,
+    /// Whether they leave out the empty space around the artwork.
+    pub(super) cropped: bool,
+    /// Whether pointing at a cel shows it larger.
+    pub(super) enlarged: bool,
+    pub(super) enlarged_size: u16,
 }
 
 impl Default for TimelineSettings {
     fn default() -> Self {
-        Self { first: 1 }
+        Self {
+            first: 1,
+            pictures: false,
+            picture_size: 32,
+            cropped: false,
+            enlarged: false,
+            enlarged_size: 160,
+        }
     }
 }
 
@@ -73,7 +91,31 @@ impl App {
                 ui.add_sized([54.0, 28.0], field).labelled_by(label);
             });
         });
+
+        switch_row(ui, &mut settings.pictures, "Show the artwork of cels");
+        if settings.pictures {
+            size_row(ui, "Picture size", &mut settings.picture_size, 16..=96);
+        }
+        switch_row(ui, &mut settings.enlarged, "Enlarge the one pointed at");
+        if settings.enlarged {
+            size_row(ui, "Enlarged size", &mut settings.enlarged_size, 64..=320);
+        }
+        if settings.pictures || settings.enlarged {
+            switch_row(ui, &mut settings.cropped, "Crop to the artwork");
+        }
     }
+}
+
+fn size_row<T: egui::emath::Numeric>(ui: &mut Ui, label: &str, size: &mut T, range: RangeInclusive<T>) {
+    ui.horizontal(|ui| {
+        let label = ui.colored_label(theme::colors().muted, label).id;
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let field = egui::DragValue::new(size).range(range.clone()).suffix(" px");
+            ui.add_sized([54.0, 28.0], field).labelled_by(label);
+            ui.spacing_mut().slider_width = 80.0;
+            slider(ui, egui::Slider::new(size, range).show_value(false)).labelled_by(label);
+        });
+    });
 }
 
 #[cfg(test)]
@@ -82,9 +124,9 @@ mod tests {
 
     #[test]
     fn numbers_start_anywhere() {
-        let settings = TimelineSettings { first: 0 };
+        let settings = TimelineSettings { first: 0, ..Default::default() };
         assert_eq!((settings.number(3), settings.frame(3)), (3, 3));
-        let settings = TimelineSettings { first: 100 };
+        let settings = TimelineSettings { first: 100, ..Default::default() };
         assert_eq!((settings.number(3), settings.frame(103), settings.frame(7)), (103, 3, 0));
     }
 }

@@ -1,4 +1,5 @@
 mod brushes;
+mod cel_pictures;
 mod cels;
 mod checkerboard;
 mod color_range;

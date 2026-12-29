@@ -186,6 +186,9 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Cels**: below the frames, the timeline shows what each layer has on them. A
   dot is artwork, a small ring is empty. Click one to go there; drag or Shift-click
   to select several, and right-click for what can be done with them.
+  They can also show the artwork itself, in any size, and the one you point at can be
+  enlarged: the gear button in the timeline has both, and whether empty space around the
+  artwork shows.
 - **Linked cels** are the same artwork on several frames, so drawing on one changes
   all of them. A bar in the timeline connects them. Link the selected ones, or
   duplicate a cel as a linked one with Alt M. The link button next to the name of a

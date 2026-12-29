@@ -8,7 +8,7 @@ use egui_phosphor::regular as icon;
 use sprite_core::Sprite;
 
 use super::{
-    App, Command, Reorder, cels::{self, Grid}, frame_selection::{Strip, paint_selected_number}, theme,
+    App, Command, Reorder, cels::Grid, frame_selection::{Strip, paint_selected_number}, theme,
 };
 use crate::{canvas::pixel_size, widgets::{checker, icon_button}};
 
@@ -165,15 +165,16 @@ impl App {
         let header = self.tags_height() + TILE + 16.0 + 6.0;
         let rows = self.layer_rows();
         let count = self.project.doc.sprite().frames().len();
-        let pitch = TILE + TILE_GAP;
+        let cel = self.cel_size();
+        let pitch = (TILE + TILE_GAP).max(cel.x);
         let size = vec2(
             names + count as f32 * pitch,
-            header + rows.len() as f32 * cels::ROW,
+            header + rows.len() as f32 * cel.y,
         );
         let origin = ui.cursor().min;
         ui.allocate_exact_size(size, Sense::hover());
         let shown = Rect::from_min_size(origin + viewport.min.to_vec2(), viewport.size());
-        let slide = (header + MIN_ROWS * cels::ROW - viewport.height()).clamp(0.0, header);
+        let slide = (header + MIN_ROWS * cel.y - viewport.height()).clamp(0.0, header);
         let top = shown.top() - viewport.min.y.clamp(0.0, slide);
         let split = pos2(shown.left() + names, top + header);
 
@@ -185,10 +186,12 @@ impl App {
         let builder = egui::UiBuilder::new().max_rect(content).id_salt("frame strip");
         let mut ui_strip = ui.new_child(builder.layout(Layout::top_down(Align::Min)));
         ui_strip.set_clip_rect(strip.intersect(ui.clip_rect()));
-        ui_strip.spacing_mut().item_spacing = vec2(TILE_GAP, 0.0);
+        ui_strip.spacing_mut().item_spacing = vec2(pitch - TILE, 0.0);
         self.tag_bars(&mut ui_strip, pitch, TILE_GAP);
         ui_strip.horizontal(|ui| {
             let left = ui.cursor().left();
+            // In the middle of what is below, if that is wider.
+            ui.add_space((pitch - TILE - TILE_GAP) / 2.0);
             for frame in 0..self.project.doc.sprite().frames().len() {
                 self.frame_tile(ui, frame, shown, names);
             }
@@ -202,6 +205,7 @@ impl App {
             cells: Rect::from_min_max(split - vec2(TILE_GAP / 2.0, 0.0), shown.max),
             names: Rect::from_min_max(pos2(shown.left(), split.y), pos2(split.x, shown.bottom())),
             pitch,
+            row: cel.y,
             rows,
         };
         self.cel_grid(ui, &grid);
