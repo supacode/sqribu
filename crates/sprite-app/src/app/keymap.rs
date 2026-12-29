@@ -9,6 +9,7 @@ use sprite_core::{TilesetMode, brand::APP_NAME};
 use super::{
     App, Command,
     commands::{BRUSHES, NUDGES, bindings},
+    open_with::With,
     run_command::Listed,
 };
 
@@ -104,6 +105,7 @@ fn is_about_one_thing(command: Command) -> bool {
         command,
         Command::OpenRecent(_)
             | Command::OpenRecentFolder(_)
+            | Command::OpenWith(With::Known(_))
             | Command::GoToStep(_)
             | Command::UseLayout(_)
             | Command::SelectLayer(_)

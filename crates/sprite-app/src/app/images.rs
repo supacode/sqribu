@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use sprite_core::{
-    Clip, ColorProfile, Image, ImageFormat, Loaded, PixelShape, Sprite, decode_aseprite, decode_image, decode_still, encode_aseprite, is_aseprite,
+    Clip, ColorProfile, Image, ImageFormat, Loaded, PaletteFormat, PixelShape, Sprite, decode_aseprite, decode_image, decode_still, encode_aseprite, is_aseprite,
 };
 
 use super::{ASEPRITE, has_extension};
@@ -25,6 +25,11 @@ pub(super) fn extensions() -> Vec<&'static str> {
 /// Whether a file has a sprite or an image in it, going by its name.
 pub(super) fn is_sprite(path: &Path) -> bool {
     has_extension(path, ASEPRITE) || format(path).is_some_and(ImageFormat::can_read)
+}
+
+/// Whether it is any file that this app can do something with, going by its name.
+pub(super) fn is_sprite_or_palette(path: &Path) -> bool {
+    is_sprite(path) || has_extension(path, &PaletteFormat::ALL.map(PaletteFormat::extension))
 }
 
 /// Reads a sprite, and names what in it would not be kept when saving. If it has no

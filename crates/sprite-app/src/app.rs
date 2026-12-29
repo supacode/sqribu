@@ -49,6 +49,7 @@ mod new_sprite;
 mod neighbors;
 pub(crate) mod numbered;
 mod onion;
+mod open_with;
 mod outside;
 pub(crate) mod palettes;
 mod picks;
@@ -587,6 +588,7 @@ pub struct App {
     /// Whether files that are dragged to a folder move right away.
     moves_without_asking: bool,
     recent: Recent,
+    other_apps: open_with::OtherApps,
     layout: Layout,
     layouts: Layouts,
     moving: Option<Moving>,
@@ -755,6 +757,7 @@ impl App {
             folder_colors: FolderColors::default(),
             moves_without_asking: false,
             recent: Recent::default(),
+            other_apps: Default::default(),
             layout: Layout::default(),
             layouts: Layouts::default(),
             moving: None,
@@ -2238,6 +2241,11 @@ impl App {
             Command::OpenRecent(place) => self.open_recent(place),
             Command::OpenRecentFolder(place) => self.open_recent_folder(place),
             Command::ClearRecent => self.recent = Recent::default(),
+            Command::OpenWith(with) => {
+                if let Some(file) = self.project.path.clone() {
+                    self.open_with(&file, with);
+                }
+            }
             Command::ReopenTab => self.reopen_tab(),
             Command::ImportSheet => self.ask_about_import(),
             Command::CloseTab => self.close_view(self.position, self.project.views.selected()),

@@ -26,6 +26,7 @@ use super::{
     App, Command, Dialog, Section, dialog_buttons, enter_pressed,
     menu::{Entry, Menu},
     menus::{self, Opening},
+    open_with::With,
     recent, second_view::Views, theme,
 };
 use crate::{shown, widgets::{checker, clicked_twice, icon_button, paint_folder, paint_icon, primary_button}};
@@ -224,6 +225,7 @@ pub(super) enum FileAction {
     Trash(PathBuf),
     CopyPath(PathBuf),
     Reveal(PathBuf),
+    OpenWith(PathBuf, With),
     Refresh,
     /// Something for all that are selected.
     Together(Together),
@@ -347,6 +349,7 @@ impl App {
         if in_front && !std::mem::replace(&mut self.files.in_front, in_front) {
             self.read_folder();
             self.looked_outside = None;
+            self.other_apps.forget();
         }
         self.files.in_front = in_front;
         self.files.thumbs.update(ctx);
@@ -456,6 +459,7 @@ impl App {
                     self.fail("show", &path, &e.to_string());
                 }
             }
+            FileAction::OpenWith(path, with) => self.open_with(&path, with),
             FileAction::ExpandAll(path) => self.files.expanding = Some(path),
             FileAction::CollapseInside(path) => {
                 self.files.expanded.retain(|folder| !folder.starts_with(&path));
@@ -874,6 +878,10 @@ impl App {
         }
         menu.separator();
         add_place_entries(&mut menu, &item.path);
+        if !is_folder {
+            let others = self.open_with_menu(Some(&item.path), |with| FileAction::OpenWith(item.path.clone(), with));
+            menu.submenu(icon::ARROW_SQUARE_OUT, "Open With", others);
+        }
         menu.separator();
         let rename = FileAction::Rename(item.path.clone());
         menu.add(Entry::new(icon::TEXTBOX, "Rename", true, rename));

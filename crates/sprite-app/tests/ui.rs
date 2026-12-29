@@ -10852,7 +10852,9 @@ fn looking_through_files_takes_one_tab() {
     assert_eq!(state(&harness), (names(&["hero", "b", "a"]), None));
     // And so does the menu, for a file and for a tab.
     right_click_file(&mut harness, "c.aseprite");
-    entry(&mut harness, "Open");
+    // Not "Open With".
+    harness.get_by_role_and_label(Role::Button, "Open").click();
+    harness.run();
     assert_eq!(state(&harness), (names(&["hero", "b", "a", "c"]), None));
     std::fs::remove_dir_all(&folder).unwrap();
 }
@@ -11267,6 +11269,31 @@ fn recent_files_and_folders_are_in_the_menu() {
     click(&mut harness, "OK");
     menu(&mut harness, "File", "Open Recent");
     assert!(harness.query_by_role_and_label(Role::Button, "hero.aseprite").is_none());
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn files_can_be_opened_with_other_programs() {
+    // Tests have none, and nothing to start them with.
+    let folder = art_folder("open-with");
+    let mut harness = harness();
+    menu(&mut harness, "File", "Open With");
+    assert!(harness.get_by_label("Default App").accesskit_node().is_disabled());
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    open_folder(&mut harness, &folder);
+    right_click_file(&mut harness, "dusk.hex");
+    entry(&mut harness, "Open With");
+    assert!(!harness.get_by_label("Other App…").accesskit_node().is_disabled());
+    shot(&mut harness, "open-with.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    double_click_file(&mut harness, "hero.aseprite");
+    menu(&mut harness, "File", "Open With");
+    shot(&mut harness, "open-with-file.png");
+    // It says so if it does not work.
+    click(&mut harness, "Default App");
+    harness.get_by_label_contains("Could not open");
     std::fs::remove_dir_all(&folder).unwrap();
 }
 

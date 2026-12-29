@@ -24,6 +24,7 @@ use super::{
     export::{GifSettings, LastExport, SheetSettings, StillSettings},
     menu::{Entry, Menu},
     onion::OnionKey,
+    open_with::With,
     outside::Known,
     select::Outline,
     slice_picks::MoreSlices,
@@ -227,6 +228,7 @@ pub(super) enum TabAction {
     Run(usize, usize, Command),
     CopyPath(PathBuf),
     Reveal(PathBuf),
+    OpenWith(PathBuf, With),
 }
 
 /// Goes on to tabs that are not in view while something is dragged to them.
@@ -683,6 +685,7 @@ impl App {
                     self.fail("show", &path, &e.to_string());
                 }
             }
+            TabAction::OpenWith(path, with) => self.open_with(&path, with),
         }
         None
     }
@@ -785,11 +788,13 @@ impl App {
         menu.add(run(Command::DuplicateView));
         menu.separator();
         // Only for sprites that have a file.
+        let others = self.open_with_menu(path, |with| TabAction::OpenWith(path.unwrap_or(Path::new("")).to_owned(), with));
         let (saved, path) = (path.is_some(), path.unwrap_or(Path::new("")).to_owned());
         let copy = TabAction::CopyPath(path.clone());
         menu.add(Entry::new(icon::COPY, "Copy Path", saved, copy));
         let reveal = TabAction::Reveal(path);
         menu.add(Entry::new(icon::FOLDER_OPEN, menus::REVEAL, saved, reveal));
+        menu.submenu(icon::ARROW_SQUARE_OUT, "Open With", others);
         menu.separator();
         if self.project_at(index).preview.is_some() {
             menu.add(Entry::new(icon::PUSH_PIN, "Keep Open", true, TabAction::KeepOpen(index)));

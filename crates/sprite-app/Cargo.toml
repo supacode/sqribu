@@ -27,15 +27,15 @@ skrifa = "0.49"
 sprite-core = { path = "../sprite-core" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# For the menu bar, context menus and the trash.
+# For the menu bar, context menus, the trash and the apps that can open a file.
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = [
     "std", "NSAppearance", "NSApplication", "NSCell", "NSColor", "NSEvent", "NSImage",
-    "NSMenu", "NSMenuItem", "NSResponder", "NSView", "NSWindow",
+    "NSMenu", "NSMenuItem", "NSResponder", "NSView", "NSWindow", "NSWorkspace",
     "objc2-core-foundation",
 ] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
-    "std", "NSError", "NSFileManager", "NSGeometry", "NSString", "NSURL",
+    "std", "NSArray", "NSError", "NSFileManager", "NSGeometry", "NSString", "NSURL",
     "objc2-core-foundation",
 ] }
 # Same version eframe uses; only needed to switch off winit's default menu.

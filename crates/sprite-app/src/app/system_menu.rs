@@ -556,6 +556,8 @@ fn symbol(icon: &str) -> &'static str {
         icon::ROWS => "rectangle.split.1x2",
         icon::BROWSERS => "rectangle.on.rectangle",
         icon::LIFEBUOY => "lifepreserver",
+        icon::ARROW_SQUARE_OUT => "arrow.up.forward.app",
+        icon::APP_WINDOW => "macwindow",
         _ => "",
     }
 }
