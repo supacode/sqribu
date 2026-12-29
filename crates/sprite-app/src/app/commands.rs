@@ -595,7 +595,7 @@ impl Command {
             Self::ImportSheet => "Import Sprite Sheet…",
             Self::Save => "Save",
             Self::SaveAs => "Save As…",
-            Self::ExportFrame => "Export Frame as PNG…",
+            Self::ExportFrame => "Export Frame…",
             Self::ExportGif => "Export Animated GIF…",
             Self::ExportSheet => "Export Sprite Sheet…",
             Self::CloseTab => "Close",

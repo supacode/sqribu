@@ -9,7 +9,7 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use sprite_app::{App, Tool};
-use sprite_core::{BlendMode, Bounds, Direction, TRANSPARENT};
+use sprite_core::{BlendMode, Bounds, Direction, ImageFormat, TRANSPARENT};
 
 fn harness() -> Harness<'static, Option<App>> {
     let mut harness = Harness::builder()
@@ -5524,6 +5524,69 @@ fn animated() -> Harness<'static, Option<App>> {
     click(&mut harness, "Create");
     assert_eq!(app(&harness).document().sprite().tags()[0].from, 1);
     harness
+}
+
+#[test]
+fn exporting_a_frame() {
+    let folder = Folder::new("frame");
+    let mut harness = animated();
+    let write = |harness: &mut Harness<'static, Option<App>>, name: &str| {
+        harness.state_mut().as_mut().unwrap().write_frame(&folder.0.join(name));
+        harness.run();
+    };
+    let read = |name: &str| {
+        let bytes = std::fs::read(folder.0.join(name)).unwrap();
+        sprite_core::decode_image(&bytes, name.rsplit('.').next().unwrap()).unwrap()
+    };
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::E);
+    harness.get_by_label("Preview, 32 × 32 px");
+    choose(&mut harness, "Size");
+    harness.get_by_role_and_label(Role::CheckBox, "3 ×").click();
+    harness.run();
+    harness.get_by_label("Preview, 96 × 96 px");
+    choose(&mut harness, "Format");
+    entry(&mut harness, "TGA");
+    // It is the last frame. The name decides what the file is.
+    let color = app(&harness).primary();
+    write(&mut harness, "hero.tga");
+    write(&mut harness, "hero.bmp");
+    for (name, format) in [("hero.tga", ImageFormat::Tga), ("hero.bmp", ImageFormat::Bmp)] {
+        let (found, loaded) = read(name);
+        let image = loaded.sprite.flatten(0);
+        assert_eq!((found, image.width()), (format, 96));
+        assert_eq!((image.get(18, 12), image.get(17, 12)), (Some(color), Some([0; 4])));
+    }
+    // Without an extension it gets one, but takes the place of nothing.
+    write(&mut harness, "v1.5");
+    assert_eq!(read("v1.5.tga").0, ImageFormat::Tga);
+    std::fs::write(folder.0.join("other.tga"), "mine").unwrap();
+    write(&mut harness, "other");
+    harness.get_by_label_contains("This file is there already.");
+    assert_eq!(std::fs::read_to_string(folder.0.join("other.tga")).unwrap(), "mine");
+    click(&mut harness, "OK");
+    write(&mut harness, "hero.gif");
+    harness.get_by_label_contains("Frames can't be exported as GIF.");
+    assert!(!folder.0.join("hero.gif").exists());
+    click(&mut harness, "OK");
+
+    // Palettes are kept, or it says so.
+    convert_to_indexed(&mut harness);
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::E);
+    choose(&mut harness, "Size");
+    entry(&mut harness, "1/2");
+    harness.get_by_label("Preview, 16 × 16 px");
+    assert!(harness.query_by_label_contains("The image has just the colors.").is_none());
+    write(&mut harness, "small.png");
+    assert!(read("small.png").1.sprite.is_indexed());
+    write(&mut harness, "small.qoi");
+    harness.get_by_label_contains("was exported without the palette");
+    click(&mut harness, "OK");
+    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::E);
+    choose(&mut harness, "Format");
+    entry(&mut harness, "QOI");
+    harness.get_by_label_contains("QOI files have no palette.");
+    write(&mut harness, "small.qoi");
+    assert!(harness.query_by_label_contains("was exported without the palette").is_none());
 }
 
 #[test]

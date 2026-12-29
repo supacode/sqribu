@@ -34,7 +34,7 @@ impl Sprite {
 
     /// The same picture with plain layers instead of tilemaps. The hidden ones are
     /// still there, as they count for the order that cels are drawn in.
-    fn without_tilemaps(&self) -> Self {
+    pub(crate) fn without_tilemaps(&self) -> Self {
         let all: Vec<usize> = (0..self.layers.len()).filter(|layer| self.layers[*layer].level == 0).collect();
         let mut plain = self.part(&all);
         for (layer, original) in std::iter::zip(&mut plain.layers, &self.layers) {
@@ -44,7 +44,7 @@ impl Sprite {
     }
 
     /// The layers that make up what is visible.
-    fn shown_layers(&self) -> Vec<usize> {
+    pub(crate) fn shown_layers(&self) -> Vec<usize> {
         let visible = |layer: &usize| self.is_visible(*layer) && self.layers[*layer].is_artwork();
         (0..self.layers.len()).filter(visible).collect()
     }
@@ -58,7 +58,7 @@ impl Sprite {
     /// What there is on a frame, as pixels for one layer. That includes what is
     /// outside of the canvas. There must not be any tilemaps. `shown` are the
     /// visible layers.
-    fn merged(&self, frame: usize, shown: &[usize]) -> Image {
+    pub(crate) fn merged(&self, frame: usize, shown: &[usize]) -> Image {
         let size = (self.width, self.height);
         let mut area = self.whole();
         for layer in shown {

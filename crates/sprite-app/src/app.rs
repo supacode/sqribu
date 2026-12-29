@@ -81,7 +81,7 @@ use brushes::Brushes;
 use checkerboard::CheckerboardDialog;
 use commands::Command;
 use converting::{ConversionDialog, ConversionSettings};
-use export::{GifPreview, SheetPreview};
+use export::{GifPreview, SheetPreview, StillPreview};
 use files::{Files, FolderColors, MoveFiles, RenameSeveral};
 use freehand::Freehand;
 use gradient::{GradientDrag, GradientOptions};
@@ -340,6 +340,7 @@ enum Dialog {
     Palette(PaletteChoice),
     Gif(GifPreview),
     Sheet(SheetPreview),
+    Still(StillPreview),
     ImportSheet(Box<SheetImport>),
     /// Whether an image is part of an animation.
     Numbered(Numbered),
@@ -2082,10 +2083,7 @@ impl App {
             Command::ZoomIn => self.project.canvas.zoom_step(true, self.canvas_rect, center),
             Command::ZoomOut => self.project.canvas.zoom_step(false, self.canvas_rect, center),
             Command::Fit => self.project.canvas.fit(),
-            Command::ExportFrame => {
-                let image = self.project.doc.sprite().flatten(self.project.doc.active_frame());
-                self.export(&image, "");
-            }
+            Command::ExportFrame => self.ask_about_frame(),
             Command::ExportGif => self.ask_about_gif(),
             Command::ExportSheet => self.ask_about_sheet(),
             Command::NewLayer => self.project.doc.add_layer(),
@@ -2481,6 +2479,7 @@ impl App {
                     Dialog::Palette(choice) => self.palette_dialog(ui, choice),
                     Dialog::Gif(preview) => self.gif_dialog(ui, preview),
                     Dialog::Sheet(preview) => self.sheet_dialog(ui, preview),
+                    Dialog::Still(preview) => self.still_dialog(ui, preview),
                     Dialog::ImportSheet(import) => self.import_dialog(ui, import),
                     Dialog::Numbered(images) => self.numbered_dialog(ui, images),
                     Dialog::SavePreset(name) => self.save_preset_dialog(ui, name),
