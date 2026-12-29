@@ -12,7 +12,7 @@ use eframe::egui::{
 use sprite_core::{Color, Image, PixelShape};
 
 use super::listing::{Item, Kind, Stamp};
-use crate::app::{images, palettes::read_palette};
+use crate::{app::{images, palettes::read_palette}, shown};
 
 /// Larger pictures are made smaller than this, in pixels.
 const SIZE: u32 = 64;
@@ -84,10 +84,15 @@ impl Thumbs {
                         wrap_mode: TextureWrapMode::ClampToEdge,
                         mipmap_mode: None,
                     };
-                    Thumb::Picture(ctx.load_texture("file", image, options))
+                    Thumb::Picture(ctx.load_texture("file", shown::srgb_picture(image), options))
                 }
             });
         }
+    }
+
+    /// Has all pictures made again.
+    pub(super) fn forget(&mut self) {
+        self.thumbs.clear();
     }
 
     /// Forgets those that are not on screen once there are many.

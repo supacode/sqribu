@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use sprite_core::{Color, FillOptions, Grid, LABEL_COLORS, MAX_SIZE};
 
 use super::{App, Command, Tool, theme};
-use crate::canvas::GridLines;
+use crate::{canvas::GridLines, shown};
 use crate::widgets::{color32, divider, numbers, slider, swatch, switch_row, toggle_button};
 
 const WIDTH: f32 = 236.0;
@@ -208,7 +208,7 @@ fn line_settings(ui: &mut Ui, lines: &mut Lines, drawing: Color, name: &str) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             for color in colors {
-                if swatch(ui, color, SWATCH, color == lines.color, Sense::click()).clicked() {
+                if shown::as_interface(|| swatch(ui, color, SWATCH, color == lines.color, Sense::click())).clicked() {
                     lines.color = color;
                     lines.on = true;
                 }

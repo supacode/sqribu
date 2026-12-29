@@ -1,6 +1,6 @@
 //! Changing the color profile of the open sprite.
 
-use crate::{ColorProfile, Document, ProfileError};
+use crate::{ColorProfile, Document, ProfileError, ProfileRule};
 
 impl Document {
     /// Changes what the colors stand for. Their numbers stay the same, so they may
@@ -23,6 +23,30 @@ impl Document {
         sprite.convert_color_profile(profile)?;
         self.named("Convert Color Profile").edit(None, |state| state.sprite = sprite);
         Ok(())
+    }
+
+    /// Goes by a rule for files. That belongs to opening the file, so it is only an
+    /// undo step if something else has been done by now.
+    pub fn settle_color_profile(&mut self, rule: ProfileRule, working: &ColorProfile) -> Result<(), ProfileError> {
+        self.commit();
+        if !self.is_modified() && !self.can_undo() && !self.can_redo() {
+            self.state.sprite.settle_color_profile(rule, working)?;
+            self.everything_changed();
+            return Ok(());
+        }
+        match rule {
+            ProfileRule::Keep => {}
+            ProfileRule::Convert => self.convert_color_profile(working)?,
+            ProfileRule::Assign => self.assign_color_profile(working),
+            ProfileRule::Leave => self.assign_color_profile(&ColorProfile::None),
+        }
+        Ok(())
+    }
+
+    /// For a new sprite that nothing has been done with.
+    pub fn start_with_color_profile(&mut self, profile: ColorProfile) {
+        self.state.sprite.color_profile = profile;
+        self.everything_changed();
     }
 }
 
@@ -97,6 +121,19 @@ mod tests {
         assert_eq!(doc.sprite().layers()[0].cel(0).pixels(), pixels);
         let new: Vec<Color> = look.pixels().iter().map(|color| converted(*color)).collect();
         assert_eq!(doc.sprite().flatten(0).pixels(), new);
+    }
+
+    #[test]
+    fn rules_for_files_are_only_steps_later() {
+        let mut doc = Document::from_sprite(Sprite::from_image(Image::from_pixels(1, 1, vec![RED])));
+        doc.settle_color_profile(ProfileRule::Convert, &wide()).unwrap();
+        assert_eq!(doc.sprite().flatten(0).pixels(), [converted(RED)]);
+        assert!(!doc.can_undo() && !doc.is_modified());
+        doc.rename_layer(0, "a");
+        doc.settle_color_profile(ProfileRule::Leave, &wide()).unwrap();
+        assert_eq!(doc.sprite().color_profile(), &ColorProfile::None);
+        doc.undo();
+        assert_eq!(doc.sprite().color_profile(), &wide());
     }
 
     #[test]

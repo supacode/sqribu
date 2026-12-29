@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use sprite_core::{Color, Ink};
 
 use super::{App, Tool, theme};
-use crate::widgets::{checker, choices, color32, icon_button, slider, swatch, toggle_button};
+use crate::{shown::sprite_color, widgets::{checker, choices, icon_button, slider, swatch, toggle_button}};
 
 const WIDTH: f32 = 276.0;
 const SWATCH: f32 = 22.0;
@@ -166,7 +166,7 @@ impl App {
 
     /// How a color looks before it is drawn. `None` if it does not matter.
     pub(super) fn inked_preview(&self, color: Color) -> Option<egui::Color32> {
-        let shown = color32(color);
+        let shown = sprite_color(color);
         match self.ink_kind() {
             Kind::Shade => None,
             Kind::Compose | Kind::LockAlpha => {
@@ -317,7 +317,7 @@ fn shade_strip(ui: &mut Ui, colors: &[Color], label: &str, width: f32, sense: Se
     for (index, color) in colors.iter().enumerate() {
         let left = rect.left() + index as f32 * step;
         let part = Rect::from_x_y_ranges(left..=left + step, rect.y_range());
-        painter.rect_filled(part, 0.0, color32(*color));
+        painter.rect_filled(part, 0.0, sprite_color(*color));
     }
     if response.hovered() && sense.senses_click() {
         let line = egui::Stroke::new(1.5, theme::colors().text);

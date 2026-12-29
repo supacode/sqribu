@@ -8,7 +8,7 @@ use egui_phosphor::regular as icon;
 use sprite_core::{MAX_TILE_SIZE, NewTileset, Sprite, Tile, TileFlips};
 
 use super::{App, Command, dialog_buttons, enter_pressed, size_fields, theme, menu::Menu, picks::Grid, tilesets};
-use crate::{canvas::pixel_size, widgets::{checker, choices, color32, icon_button, toggle_button, trash_button}};
+use crate::{canvas::pixel_size, shown, widgets::{checker, choices, color32, icon_button, toggle_button, trash_button}};
 
 /// Tiles in a row, or more if there is room.
 const COLUMNS: usize = 5;
@@ -45,15 +45,15 @@ impl Atlas {
         let mut image = ColorImage::filled(size, Color32::TRANSPARENT);
         for index in 0..self.count {
             let tile = sprite.tile_image(tileset, index);
+            let tile = shown::sprite_image(&tile);
             let left = index % columns * cell.0 as usize;
             let top = index / columns * cell.1 as usize;
             for y in 0..cell.1 {
                 for x in 0..cell.0 {
                     let from_x = (2 * x + 1) * width / (2 * cell.0);
                     let from_y = (2 * y + 1) * height / (2 * cell.1);
-                    let [r, g, b, a] = tile.get(from_x as i32, from_y as i32).unwrap_or_default();
                     image[(left + x as usize, top + y as usize)] =
-                        Color32::from_rgba_unmultiplied(r, g, b, a);
+                        color32(tile.get(from_x as i32, from_y as i32).unwrap_or_default());
                 }
             }
         }

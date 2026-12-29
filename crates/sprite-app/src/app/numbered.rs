@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{DragValue, Ui};
-use sprite_core::{ImageFormat, ImageSeries, Sprite, numbered_series, series_title};
+use sprite_core::{ImageFormat, ImageSeries, Loaded, Sprite, numbered_series, series_title};
 
 use super::{App, Dialog, dialog_fields, enter_pressed, images, theme};
 use crate::widgets::primary_button;
@@ -41,10 +41,13 @@ pub(crate) fn series_of(path: &Path) -> Option<Vec<(u32, PathBuf)>> {
     Some(series.into_iter().map(|(number, name)| (number, folder.join(name))).collect())
 }
 
-pub(crate) fn read(path: &Path) -> Result<(Sprite, Vec<&'static str>), String> {
+fn load(path: &Path) -> Result<Loaded, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let (_, loaded) = images::decode_other(path, &bytes)?;
-    Ok((loaded.sprite, loaded.unsupported))
+    Ok(images::decode_other(path, &bytes)?.1)
+}
+
+pub(crate) fn read(path: &Path) -> Result<(Sprite, Vec<&'static str>), String> {
+    load(path).map(|loaded| (loaded.sprite, loaded.unsupported))
 }
 
 impl App {
@@ -121,9 +124,12 @@ impl App {
 
     fn open_animation(&mut self, images: &Numbered) {
         let mut series = ImageSeries::default();
+        let mut has_profile = false;
         let mut missing: Vec<&str> = Vec::new();
         for (_, path) in images.range() {
-            let added = read(path).and_then(|(sprite, unsupported)| {
+            let added = load(path).and_then(|loaded| {
+                let Loaded { sprite, unsupported, has_profile: has } = loaded;
+                has_profile |= has;
                 missing.extend(unsupported);
                 series.add(sprite).map_err(|e| e.to_string())
             });
@@ -131,13 +137,20 @@ impl App {
                 return self.fail("open", path, &e);
             }
         }
-        let Some(sprite) = series.sprite(images.duration) else {
+        let Some(mut sprite) = series.sprite(images.duration) else {
             return;
         };
+        let (asks, problem) = self.colors.settle(&mut sprite, has_profile);
         let opened = &images.chosen[0];
         self.recent.add_file(opened);
         let name = self.free_name(&series_title(&opened.file_name().unwrap_or_default().to_string_lossy()));
         self.add_unsaved(sprite, Some(name));
+        if asks {
+            self.ask_about_profile(has_profile);
+        }
+        if let Some(problem) = problem {
+            self.message(problem);
+        }
         if !missing.is_empty() {
             missing.sort_unstable();
             missing.dedup();

@@ -17,7 +17,7 @@ use super::{
     ASEPRITE, App, Command, Dialog, Project, dialog_buttons, enter_pressed, has_extension, images, menu::Menu,
     stem, theme,
 };
-use crate::widgets::{checker, choices, color32, hex_code, small_icon};
+use crate::{shown::sprite_color, widgets::{checker, choices, hex_code, small_icon}};
 
 const ROW: f32 = 46.0;
 /// Most colours a sprite's palette can have.
@@ -339,7 +339,7 @@ impl App {
         ui.horizontal(|ui| {
             let (rect, _) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::hover());
             checker(ui.painter(), rect, 4.0);
-            ui.painter().rect_filled(rect, 0.0, color32(color));
+            ui.painter().rect_filled(rect, 0.0, sprite_color(color));
             ui.colored_label(theme::colors().muted, format!("{}, number {place}", hex_code(color)));
         });
         ui.add_space(8.0);
@@ -427,7 +427,7 @@ fn paint_preset(ui: &Ui, rect: Rect, name: &str, author: &str, colors: &[Color])
     let edge = |i: usize| strip.left() + strip.width() * i as f32 / colors.len() as f32;
     for (i, color) in colors.iter().enumerate() {
         let part = Rect::from_x_y_ranges(edge(i)..=edge(i + 1), strip.y_range());
-        painter.rect_filled(part, 0.0, color32(*color));
+        painter.rect_filled(part, 0.0, sprite_color(*color));
     }
 }
 

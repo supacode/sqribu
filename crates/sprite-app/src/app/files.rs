@@ -28,7 +28,7 @@ use super::{
     menus::{self, Opening},
     recent, second_view::Views, theme,
 };
-use crate::widgets::{checker, clicked_twice, color32, icon_button, paint_folder, paint_icon, primary_button};
+use crate::{shown, widgets::{checker, clicked_twice, icon_button, paint_folder, paint_icon, primary_button}};
 
 mod changes;
 mod choosing;
@@ -139,6 +139,11 @@ impl Default for Files {
 }
 
 impl Files {
+    /// Has the pictures of files made again, for another window profile.
+    pub(super) fn forget_pictures(&mut self) {
+        self.thumbs.forget();
+    }
+
     pub(super) fn folder(&self) -> Option<&Path> {
         self.folder.as_deref()
     }
@@ -908,7 +913,7 @@ impl App {
                     let index = index as f32;
                     let place = vec2(index % across, (index / across).floor());
                     let square = Rect::from_min_size(rect.min + place * size, Vec2::splat(size));
-                    painter.rect_filled(square, 0.0, color32(*color));
+                    painter.rect_filled(square, 0.0, shown::srgb_color(*color));
                 }
             }
             None => {

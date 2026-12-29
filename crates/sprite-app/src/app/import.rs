@@ -3,14 +3,14 @@
 use std::path::PathBuf;
 
 use eframe::egui::{self, Color32, Painter, Rect, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, pos2, vec2};
-use sprite_core::{CellOrder, Grid, SheetCells, Sprite};
+use sprite_core::{CellOrder, Grid, Loaded, SheetCells, Sprite};
 
 use super::{
     App, DIALOG_GAP, Dialog, dialog_buttons, enter_pressed,
     export::{number_field, paint_shaped, picture_box, reduced},
     images, stem, theme,
 };
-use crate::{canvas::pixel_size, widgets::check_box};
+use crate::{canvas::pixel_size, shown, widgets::check_box};
 
 /// Most lines around cells to draw. More would only cover the picture.
 const MOST_OUTLINES: usize = 4096;
@@ -52,8 +52,10 @@ impl App {
     /// The same for a file.
     pub fn import_sheet_file(&mut self, path: PathBuf) {
         let read = std::fs::read(&path).map_err(|e| e.to_string());
-        match read.and_then(|bytes| images::decode(&path, &bytes)) {
-            Ok((sprite, _)) => {
+        match read.and_then(|bytes| images::read(&path, &bytes)) {
+            Ok(Loaded { mut sprite, has_profile, .. }) => {
+                // The dialog shows it, and there is nothing to ask twice.
+                self.colors.settle(&mut sprite, has_profile);
                 let cells = cells_of(&sprite);
                 let import = SheetImport { file: Some((path, sprite)), cells, texture: None };
                 self.dialog = Some(Dialog::ImportSheet(Box::new(import)));
@@ -196,7 +198,7 @@ impl App {
         let SheetImport { file, cells, texture } = import;
         let texture = texture.get_or_insert_with(|| {
             let image = match file {
-                Some((_, sprite)) => sprite.flatten(0),
+                Some((_, sprite)) => shown::like_sprite(&sprite.flatten(0), sprite.color_profile(), sprite.is_gray()).into_owned(),
                 None => self.project.doc.sprite().flatten(self.project.doc.active_frame()),
             };
             ui.ctx().load_texture("sheet to import", reduced(&image), TextureOptions::NEAREST)

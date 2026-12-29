@@ -157,6 +157,10 @@ often they are made, and turns them off.
   nothing in particular, sRGB, Display P3, Adobe RGB, ProPhoto RGB, or any profile from an
   `.icc` or `.icm` file. "Assign" keeps the numbers, so the colors may look different, and
   "Convert" changes them so that all layers, tiles, references and palettes look the same.
+  The canvas, the palette, the color picker and all previews show colors the way their profile
+  says. File → Settings → Colors has the profile for new sprites and what to do with files that
+  have one or none: keep it, convert, assign, go without, or ask. It also has the profile of the
+  window. That is sRGB unless you choose that of your screen, as Sprite can't find it out itself.
 - **Layer IDs**: "Unique Layer IDs" in the Sprite menu gives every layer an ID that stays
   the same when it is renamed or moved, for programs that read the file. The layer
   properties show it. Copies of layers get their own.

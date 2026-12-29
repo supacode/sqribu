@@ -22,7 +22,8 @@ use super::{
 };
 use crate::{
     canvas::to_texture,
-    widgets::{check_box, checker, choices, color32, with_math},
+    shown::{self, sprite_color},
+    widgets::{check_box, checker, choices, with_math},
 };
 
 pub(super) use repeat::{Export, LastExport, Replacing};
@@ -280,7 +281,7 @@ impl App {
                 let (rect, _) = ui.allocate_exact_size(vec2(18.0, 28.0), Sense::hover());
                 let square = Rect::from_center_size(rect.center(), Vec2::splat(18.0));
                 checker(ui.painter(), square.shrink(1.0), 4.0);
-                ui.painter().rect_filled(square, 4.0, color32(self.secondary.color));
+                ui.painter().rect_filled(square, 4.0, sprite_color(self.secondary.color));
             });
         }
         self.format_fields(ui, gif.format, &mut gif.write, &mut gif.behind);
@@ -719,7 +720,7 @@ fn sheet_preview(ui: &mut Ui, options: &SheetOptions, preview: &mut SheetPreview
         let sheet = preview.sprite.sheet(options);
         let what = if preview.tiles { "tile" } else { "frame" };
         preview.result = Some(sheet.map_err(|e| e.to_string()).map(|sheet| {
-            let image = reduced(&sheet.image());
+            let image = reduced(&shown::like_sprite(&sheet.image(), sheet.color_profile(), false));
             let texture = ui.ctx().load_texture("sheet", image, TextureOptions::NEAREST);
             (texture, caption(&sheet, what))
         }));
@@ -946,8 +947,8 @@ pub(super) fn reduced(image: &Image) -> ColorImage {
     let columns: Vec<usize> = columns.collect();
     let start = |row: usize| row * image.width() as usize;
     let pixels = rows.flat_map(|row| columns.iter().map(move |column| start(row) + column));
-    let pixels = pixels.map(|i| color32(image.pixels()[i])).collect();
-    ColorImage::new([width, height], pixels)
+    let pixels = pixels.map(|i| image.pixels()[i]).collect();
+    to_texture(&Image::from_pixels(width as u32, height as u32, pixels))
 }
 
 /// Whether a file is what an earlier export has left, which may be replaced.

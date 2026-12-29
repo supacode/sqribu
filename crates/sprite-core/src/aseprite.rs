@@ -174,6 +174,7 @@ struct Loader {
     depth: Depth,
     transparent_index: u8,
     layer_opacity_valid: bool,
+    has_profile: bool,
     file_layers: Vec<FileLayer>,
     /// Level of the next layer if it is as deep as possible.
     deepest: u16,
@@ -251,6 +252,7 @@ pub fn decode_aseprite(bytes: &[u8]) -> Result<Loaded> {
         depth,
         transparent_index,
         layer_opacity_valid: flags & 1 != 0,
+        has_profile: false,
         file_layers: Vec::new(),
         deepest: 0,
         file_tilesets: Vec::new(),
@@ -332,6 +334,7 @@ impl Loader {
 
     fn color_profile(&mut self, data: &mut Reader<'_>) -> Result<()> {
         let (kind, flags, gamma) = (data.u16()?, data.u16()?, data.i32()?);
+        self.has_profile = kind <= 2;
         self.sprite.color_profile = match kind {
             // The gamma also counts if there is nothing else.
             0 | 1 if flags & FIXED_GAMMA != 0 => ColorProfile::Gamma(gamma),
@@ -883,7 +886,7 @@ impl Loader {
         }
         self.sprite.settle_layer_ids();
         Loaded {
-            has_profile: self.sprite.color_profile != ColorProfile::None,
+            has_profile: self.has_profile,
             sprite: self.sprite,
             unsupported: self.unsupported.into_iter().collect(),
         }

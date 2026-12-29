@@ -5,7 +5,7 @@ use eframe::egui::{RichText, Sense, Stroke, StrokeKind, Ui, Vec2};
 use sprite_core::{Color, Tile};
 
 use super::{App, Drag, Tool, theme};
-use crate::widgets::{checker, color32, hex_code};
+use crate::{shown::sprite_color, widgets::{checker, hex_code}};
 
 pub(super) const FONT_SIZE: f32 = 12.0;
 const SWATCH: f32 = 14.0;
@@ -167,7 +167,7 @@ impl App {
                 if color[3] != 255 {
                     checker(ui.painter(), rect, SWATCH / 2.0);
                 }
-                ui.painter().rect_filled(rect, 3.0, color32(color));
+                ui.painter().rect_filled(rect, 3.0, sprite_color(color));
                 ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, theme::colors().line), StrokeKind::Inside);
             }
             ui.spacing_mut().item_spacing.x = gap;

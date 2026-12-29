@@ -3,6 +3,8 @@
 use eframe::egui::{ColorImage, Context, TextureFilter, TextureHandle, TextureId, TextureOptions};
 use sprite_core::{Image, Region, Shrinking};
 
+use crate::shown;
+
 /// How many smaller versions to have at most. The last one is a hundredth of the
 /// picture or less, and nothing is ever shown that small.
 pub const SMALLER: usize = 7;
@@ -98,7 +100,9 @@ fn whole(image: &Image) -> Region {
     Region { x: 0, y: 0, width: image.width(), height: image.height() }
 }
 
+/// A picture of the sprite, with its colors as the window needs them.
 pub fn to_texture(image: &Image) -> ColorImage {
+    let image = shown::sprite_image(image);
     let size = [image.width() as usize, image.height() as usize];
     ColorImage::from_rgba_unmultiplied(size, image.pixels().as_flattened())
 }

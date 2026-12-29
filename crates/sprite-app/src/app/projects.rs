@@ -34,6 +34,7 @@ use super::{
 };
 use crate::{
     canvas::Canvas,
+    shown::Look,
     widgets::{clicked_twice, icon_button, paint_icon},
 };
 
@@ -51,6 +52,8 @@ pub(super) struct Preview {
     /// What it uses that would not be kept, which makes the sprite a copy. That
     /// is explained once it is more than a preview.
     pub(super) unsupported: Vec<&'static str>,
+    /// The same for asking about its color profile, with whether it has one.
+    pub(super) asks: Option<bool>,
 }
 
 /// An open sprite, with everything that is remembered while another one shows.
@@ -69,6 +72,8 @@ pub(super) struct Project {
     /// Until it is kept open.
     pub(super) preview: Option<Preview>,
     pub(super) canvas: Canvas,
+    /// The color profiles that the pictures were made for.
+    pub(super) look: Option<Look>,
     pub(super) views: Views,
     pub(super) flash: Option<super::flash::Flash>,
     pub(super) cel_pictures: super::cel_pictures::CelPictures,
@@ -119,6 +124,7 @@ impl Project {
         Self {
             id,
             canvas: Canvas::new(ctx, doc.sprite()),
+            look: None,
             views: Views::default(),
             doc,
             path,
@@ -265,6 +271,9 @@ impl App {
         self.recent.add_file(&preview.file);
         if !preview.unsupported.is_empty() {
             self.explain_copy(&preview.file, &preview.unsupported);
+        }
+        if let Some(has_profile) = preview.asks {
+            self.ask_about_profile(has_profile);
         }
     }
 
@@ -518,7 +527,9 @@ impl App {
         let place = self.position;
         let next = if self.others.is_empty() {
             let id = self.next_id();
-            Project::placeholder(&self.ctx, id, &self.default_palette)
+            let mut project = Project::placeholder(&self.ctx, id, &self.default_palette);
+            project.doc.start_with_color_profile(self.colors.working().clone());
+            project
         } else {
             // The one after it takes over, or the one before if it was the last.
             self.position = self.position.min(self.others.len() - 1);

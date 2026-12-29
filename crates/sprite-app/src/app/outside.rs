@@ -7,6 +7,7 @@ use std::{
 };
 
 use eframe::egui::Ui;
+use sprite_core::Loaded;
 
 use super::{App, Dialog, Pending, copy_name, images};
 use crate::widgets::primary_button;
@@ -108,15 +109,19 @@ impl App {
             return;
         };
         let read = std::fs::read(&path).map_err(|e| e.to_string());
-        let (bytes, (sprite, unsupported)) =
-            match read.and_then(|bytes| images::decode(&path, &bytes).map(|loaded| (bytes, loaded))) {
+        let (bytes, Loaded { mut sprite, unsupported, has_profile }) =
+            match read.and_then(|bytes| images::read(&path, &bytes).map(|loaded| (bytes, loaded))) {
                 Ok(loaded) => loaded,
                 Err(e) => return self.fail("reload", &path, &e),
             };
+        let (_, problem) = self.colors.settle(&mut sprite, has_profile);
         self.leave_project();
         self.project.forget_places();
         self.project.doc.replace_sprite(sprite);
         self.project.known = Some(Known::new(&bytes));
+        if let Some(problem) = problem {
+            self.message(problem);
+        }
         if !unsupported.is_empty() {
             self.project.name = copy_name(&path);
             self.project.path = None;
