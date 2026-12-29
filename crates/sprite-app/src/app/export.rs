@@ -21,7 +21,7 @@ use crate::{
     widgets::{check_box, checker, choices, color32},
 };
 
-pub(super) use stills::{StillPreview, StillSettings};
+pub(super) use stills::{Replacing, StillPreview, StillSettings};
 
 const GIF: &[&str] = &["gif"];
 const JSON: &str = "json";

@@ -646,15 +646,29 @@ fn tag_name(names: SheetNames<'_>, tag: &crate::Tag) -> String {
 }
 
 fn frame_name(names: SheetNames<'_>, sprite: &Sprite, frame: &SheetFrame) -> String {
+    let SheetFrame { layer, tag, frame, number, .. } = *frame;
+    named(sprite, names.pattern, names.sprite, Named { layer, tag, frame, number })
+}
+
+/// What a name is for. The number is what `{frame}` starts at 0 with.
+pub(crate) struct Named {
+    pub(crate) layer: Option<usize>,
+    pub(crate) tag: Option<usize>,
+    pub(crate) frame: usize,
+    pub(crate) number: usize,
+}
+
+/// Fills in a pattern for a frame. `file` is the name that `{title}` is from.
+pub(crate) fn named(sprite: &Sprite, pattern: &str, file: &str, frame: Named) -> String {
     let layer = frame.layer.map(|layer| sprite.layers[layer].name.as_str());
     let group = frame.layer.and_then(|layer| sprite.parents(layer).next());
     let around = || sprite.tags.iter().filter(|tag| tag.contains(frame.frame));
     let inner = around().min_by_key(|tag| tag.to - tag.from);
     let outer = around().max_by_key(|tag| tag.to - tag.from);
     let tag = frame.tag.map(|tag| &sprite.tags[tag]).or(inner);
-    fill_in(names.pattern, |mark| {
+    fill_in(pattern, |mark| {
         Some(match mark {
-            "title" | "name" | "extension" => file_mark(names.sprite, mark)?,
+            "title" | "name" | "extension" => file_mark(file, mark)?,
             "layer" => layer.unwrap_or_default().to_owned(),
             "group" => group.map(|group| sprite.layers[group].name.clone()).unwrap_or_default(),
             "tag" | "innertag" => tag.map(|tag| tag.name.clone()).unwrap_or_default(),

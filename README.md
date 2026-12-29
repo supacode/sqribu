@@ -315,15 +315,19 @@ Reloading is an undo step, so nothing that was drawn is lost.
   Sorting never changes the artwork. In an indexed sprite, another palette can
   give the artwork the closest colors, or those at the same positions. HEX, ACT and
   COL have no transparency, so transparent colors are left out there.
-- **Frames as images** (File menu): export the current frame as PNG, BMP, TGA or QOI, with
+- **Frames as images** (File → Export): export the current frame as PNG, BMP, TGA or QOI, with
   everything visible or a single layer. It can be enlarged up to 20 times, or reduced to
   a half or less. Indexed sprites keep their palette where the format allows it, and the
   dialog says so where it does not.
-- **Animated GIFs** (File menu): export all frames or a tag, everything visible or
+- **Series of images** (File → Export): all frames, a tag or a range, each as an image of its
+  own, in the same formats and sizes. Their names follow a pattern such as
+  `{title}_{tag}_{frame01}`. If some of the files are there already, Sprite says how many and
+  asks before it replaces them.
+- **Animated GIFs** (File → Export): export all frames or a tag, everything visible or
   a single layer, in any direction and enlarged up to 20 times. Up to 255 colors
   are kept exactly; with more, each frame gets its own. Pixels of a GIF are either
   opaque or fully transparent, so choose a background for artwork with faint colors.
-- **Sprite sheets** (File menu): as a strip, in rows or columns, or packed tightly,
+- **Sprite sheets** (File → Export): as a strip, in rows or columns, or packed tightly,
   with borders, spacing, trimming, extruded edges and merged duplicates. JSON data
   in the format of Aseprite can go next to the image, with tags, layers and slices.
   Frames and tags are named there by patterns such as `{title}_{tag}`. Trimming can go by

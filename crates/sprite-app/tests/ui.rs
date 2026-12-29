@@ -5589,11 +5589,87 @@ fn exporting_a_frame() {
     assert!(harness.query_by_label_contains("was exported without the palette").is_none());
 }
 
+fn export_menu(harness: &mut Harness<'_, Option<App>>, label: &str) {
+    harness.get_by_role_and_label(Role::Button, "File").click();
+    harness.run();
+    harness.get_by_label_contains("Export").click();
+    harness.run();
+    entry(harness, label);
+}
+
+#[test]
+fn exporting_a_series_of_images() {
+    let folder = Folder::new("series");
+    let mut harness = animated();
+    let write = |harness: &mut Harness<'static, Option<App>>| {
+        harness.state_mut().as_mut().unwrap().write_frames(&folder.0);
+        harness.run();
+    };
+    let there = || {
+        let names = std::fs::read_dir(&folder.0).unwrap().map(|entry| entry.unwrap().file_name());
+        let mut names: Vec<String> = names.map(|name| name.into_string().unwrap()).collect();
+        names.sort();
+        names
+    };
+    export_menu(&mut harness, "Export Frames as Images");
+    harness.get_by_label("Preview, 3 images, 32 × 32 px");
+    harness.get_by_label("Untitled_1.png to Untitled_3.png");
+    write(&mut harness);
+    assert_eq!(there(), ["Untitled_1.png", "Untitled_2.png", "Untitled_3.png"]);
+    let image = |name: &str| sprite_core::decode_png(&std::fs::read(folder.0.join(name)).unwrap()).unwrap();
+    for (x, name) in there().iter().enumerate() {
+        assert_eq!(image(name).pixels().iter().position(|pixel| pixel[3] != 0), Some(4 * 32 + 4 + x));
+    }
+
+    // A tag has its own names, and a range keeps the numbers.
+    choose(&mut harness, "Frames");
+    harness.get_by_role_and_label(Role::CheckBox, "Walk").click();
+    harness.run();
+    harness.get_by_label("Untitled_Walk_1.png to Untitled_Walk_2.png");
+    choose(&mut harness, "Frames");
+    harness.get_by_role_and_label(Role::CheckBox, "Range").click();
+    harness.run();
+    harness.get_by_label("Untitled_2.png to Untitled_3.png");
+    type_into(&mut harness, Role::SpinButton, "From frame", "1");
+    type_into(&mut harness, Role::SpinButton, "To frame", "2");
+    harness.get_by_label("Untitled_1.png to Untitled_2.png");
+
+    // Names have to differ.
+    type_into(&mut harness, Role::TextInput, "Names", "walk");
+    harness.get_by_label("Several images would be called walk.png. Put {frame1} in the names.");
+    write(&mut harness);
+    harness.get_by_label_contains("Several images would be called walk.png.");
+    click(&mut harness, "OK");
+    assert_eq!(there().len(), 3);
+
+    // It asks once before it replaces anything.
+    export_menu(&mut harness, "Export Frames as Images");
+    type_into(&mut harness, Role::TextInput, "Names", "Untitled_{frame2}");
+    std::fs::write(folder.0.join("Untitled_2.png"), "mine").unwrap();
+    std::fs::remove_file(folder.0.join("Untitled_3.png")).unwrap();
+    write(&mut harness);
+    harness.get_by_label("1 of 2 images is already in this folder:");
+    click(&mut harness, "Cancel");
+    assert_eq!(there(), ["Untitled_1.png", "Untitled_2.png"]);
+    assert_eq!(std::fs::read_to_string(folder.0.join("Untitled_2.png")).unwrap(), "mine");
+    write(&mut harness);
+    click(&mut harness, "Replace");
+    assert_eq!(there(), ["Untitled_1.png", "Untitled_2.png", "Untitled_3.png"]);
+    assert_eq!(image("Untitled_2.png").get(4, 4), Some(app(&harness).primary()));
+
+    // Never one that is open.
+    harness.state_mut().as_mut().unwrap().open(folder.0.join("Untitled_2.png"));
+    harness.run();
+    click(&mut harness, "Untitled.aseprite");
+    write(&mut harness);
+    harness.get_by_label_contains("This file is open.");
+}
+
 #[test]
 fn exporting_a_gif() {
     let folder = Folder::new("gif");
     let mut harness = animated();
-    menu(&mut harness, "File", "Export Animated GIF");
+    export_menu(&mut harness, "Export Animated GIF");
     harness.get_by_label("Preview, 32 × 32 px, 3 frames, 0.3 s");
     let export = |harness: &mut Harness<'static, Option<App>>, name: &str| {
         let path = folder.0.join(name);

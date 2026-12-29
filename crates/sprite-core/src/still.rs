@@ -1,12 +1,14 @@
 //! Single frames as image files, in any format that can be written.
 
-use std::{fmt, sync::Arc};
+use std::{collections::HashSet, fmt, sync::Arc};
 
-use crate::{Image, ImageError, ImageFormat, Sprite};
+use crate::{Image, ImageError, ImageFormat, Sprite, sheet::{Named, named}};
 
 /// Largest width or height.
 const MAX_SIDE: u64 = 16_384;
 const MAX_PIXELS: u64 = 1 << 26;
+/// What file names had better not end with.
+const NO_END: [char; 2] = ['.', ' '];
 
 /// How large an image gets, compared to the sprite.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +69,109 @@ impl StillScale {
 fn too_large() -> ImageError {
     ImageError::Other("The image gets too large.".into())
 }
+
+/// Which frames become images.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StillFrames {
+    #[default]
+    All,
+    Tag(usize),
+    Range { from: usize, to: usize },
+}
+
+impl StillFrames {
+    /// The first and the last one.
+    pub fn range(self, sprite: &Sprite) -> (usize, usize) {
+        match self {
+            Self::All => sprite.frame_range(None),
+            Self::Tag(tag) => sprite.frame_range(Some(tag)),
+            Self::Range { from, to } => {
+                let last = sprite.frames.len() - 1;
+                (from.min(last), to.clamp(from.min(last), last))
+            }
+        }
+    }
+
+    /// Where `{frame}` counts from. Parts of an animation keep their numbers,
+    /// except for tags.
+    fn start(self, sprite: &Sprite) -> usize {
+        match self {
+            Self::Tag(_) => self.range(sprite).0,
+            Self::All | Self::Range { .. } => 0,
+        }
+    }
+
+    /// What the images are called unless told otherwise: with numbers from 1 that
+    /// all have the same length.
+    pub fn usual_names(self, sprite: &Sprite) -> String {
+        let highest = self.range(sprite).1 - self.start(sprite) + 1;
+        let digits = highest.to_string().len();
+        let tag = if matches!(self, Self::Tag(_)) { "_{tag}" } else { "" };
+        format!("{{title}}{tag}_{{frame{:0digits$}}}", 1)
+    }
+
+    /// The file name of each image, by a pattern with marks. `title` is that of
+    /// the sprite. Characters that files can't have are replaced.
+    pub fn names(
+        self,
+        sprite: &Sprite,
+        layer: Option<usize>,
+        pattern: &str,
+        title: &str,
+        format: ImageFormat,
+    ) -> Result<Vec<String>, StillNameError> {
+        let extension = format.extensions()[0];
+        let file = format!("{title}.{extension}");
+        let (from, to) = self.range(sprite);
+        let start = self.start(sprite);
+        let tag = if let Self::Tag(tag) = self { Some(tag) } else { None };
+        let mut taken = HashSet::new();
+        let names = (from..=to).map(|frame| {
+            let name = named(sprite, pattern, &file, Named { layer, tag, frame, number: frame - start });
+            let name = safe(&name);
+            let ending = format!(".{extension}");
+            let name = name.trim_end_matches(NO_END);
+            let name = name.strip_suffix(&ending).unwrap_or(name).trim_end_matches(NO_END);
+            if name.is_empty() {
+                return Err(StillNameError::Empty);
+            }
+            let name = format!("{name}{ending}");
+            // Many systems take these for the same.
+            if !taken.insert(name.to_lowercase()) {
+                return Err(StillNameError::Twice(name));
+            }
+            Ok(name)
+        });
+        names.collect()
+    }
+}
+
+/// Without what separates folders or is not allowed on some system.
+fn safe(name: &str) -> String {
+    let forbidden = |c: char| c.is_control() || "/\\:*?\"<>|".contains(c);
+    name.trim().chars().map(|c| if forbidden(c) { '-' } else { c }).collect()
+}
+
+/// Why images can't be called like that.
+#[derive(Debug, PartialEq, Eq)]
+pub enum StillNameError {
+    Empty,
+    /// This one would come more than once.
+    Twice(String),
+}
+
+impl fmt::Display for StillNameError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Empty => f.write_str("Some images have no name."),
+            Self::Twice(name) => {
+                write!(f, "Several images would be called {name}. Put {{frame1}} in the names.")
+            }
+        }
+    }
+}
+
+impl std::error::Error for StillNameError {}
 
 /// The frames of a sprite, ready to become images.
 pub struct Stills {
@@ -211,6 +316,42 @@ mod tests {
         sprite.layers[0].opacity = 100;
         assert_eq!(lost(&sprite), [true; 4]);
         assert_eq!(lost(&small()), [false; 4]);
+    }
+
+    #[test]
+    fn names_of_a_series() {
+        let mut sprite = Sprite::new(1, 1);
+        sprite.frames = vec![Default::default(); 12];
+        sprite.tags = vec![crate::Tag {
+            name: "run/up".into(),
+            from: 2,
+            to: 4,
+            direction: crate::Direction::Forward,
+            repeat: 0,
+            color: RED,
+            text: String::new(),
+            properties: crate::Properties::new(),
+        }];
+        let names = |frames: StillFrames, pattern: &str| {
+            frames.names(&sprite, Some(0), pattern, "he.ro", ImageFormat::Tga)
+        };
+        let usual = |frames: StillFrames| names(frames, &frames.usual_names(&sprite)).unwrap();
+        let all = usual(StillFrames::All);
+        assert_eq!((all.len(), all[0].as_str(), all[11].as_str()), (12, "he.ro_01.tga", "he.ro_12.tga"));
+        // Tags start over, ranges do not.
+        assert_eq!(usual(StillFrames::Tag(0)), ["he.ro_run-up_1.tga", "he.ro_run-up_2.tga", "he.ro_run-up_3.tga"]);
+        let range = StillFrames::Range { from: 8, to: 9 };
+        assert_eq!(usual(range), ["he.ro_09.tga", "he.ro_10.tga"]);
+        assert_eq!(StillFrames::Range { from: 11, to: 40 }.range(&sprite), (11, 11));
+        assert_eq!(StillFrames::Range { from: 40, to: 3 }.range(&sprite), (11, 11));
+
+        let one = |pattern: &str| names(StillFrames::Range { from: 3, to: 3 }, pattern);
+        assert_eq!(one("../{layer}:{tagframe1}.tga"), Ok(vec!["..-Layer 1-2.tga".into()]));
+        assert_eq!(one(" {name} . "), Ok(vec!["he.ro.tga".into()]));
+        assert_eq!(one("{group}"), Err(StillNameError::Empty));
+        assert_eq!(one(".."), Err(StillNameError::Empty));
+        assert_eq!(names(range, "{title}"), Err(StillNameError::Twice("he.ro.tga".into())));
+        assert!(names(range, "{frame}{unknown}").is_ok());
     }
 
     #[test]

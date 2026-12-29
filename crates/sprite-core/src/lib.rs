@@ -113,7 +113,7 @@ pub use slice::{Bounds, Slice, SliceKey};
 pub use sprite::{Frame, Layer, LayerKind, MAX_FRAMES, MAX_LAYERS, Sprite};
 pub use sprite_properties::{PixelShape, SpriteProperties};
 pub use steady::Steady;
-pub use still::{StillFile, StillScale, Stills};
+pub use still::{StillFile, StillFrames, StillNameError, StillScale, Stills};
 pub use symmetry::Symmetry;
 pub use tag::{Direction, Tag};
 pub use tile::{MAX_TILE_SIZE, MAX_TILES, Tile, Tileset};

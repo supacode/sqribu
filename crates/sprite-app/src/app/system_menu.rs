@@ -415,6 +415,8 @@ fn symbol(icon: &str) -> &'static str {
         icon::FLOPPY_DISK_BACK => "square.and.arrow.down.on.square",
         icon::FILE_IMAGE => "photo",
         icon::GIF => "photo.stack",
+        icon::IMAGES => "photo.on.rectangle",
+        icon::EXPORT => "square.and.arrow.up",
         icon::SQUARES_FOUR => "square.grid.2x2",
         icon::X => "xmark",
         icon::X_SQUARE => "xmark.square",
