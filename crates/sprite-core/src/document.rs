@@ -92,6 +92,8 @@ pub(crate) enum Merge {
     FrameOrder,
     PaletteColor(usize),
     Slice(usize),
+    /// Moving several.
+    Slices,
     /// Drawing on the tiles of the active tilemap.
     Tiles,
     Select,
@@ -1025,25 +1027,7 @@ impl Document {
     /// Puts a copy of a slice next to it, or on top if there is no room, and
     /// returns its position.
     pub fn duplicate_slice(&mut self, index: usize) -> usize {
-        let State { sprite, frame, .. } = &self.state;
-        let mut copy = sprite.slices[index].clone();
-        copy.name = copy_name(&copy.name, |name| sprite.slices.iter().any(|s| s.name == name));
-        let key = copy.key(*frame).unwrap_or(&copy.keys[0]);
-        let bounds = key.bounds;
-        let (width, height) = (sprite.width as i32, sprite.height as i32);
-        let offset = if bounds.x + 2 * bounds.width <= width {
-            (bounds.width, 0)
-        } else if bounds.y + 2 * bounds.height <= height {
-            (0, bounds.height)
-        } else {
-            (0, 0)
-        };
-        for key in &mut copy.keys {
-            key.bounds.x += offset.0;
-            key.bounds.y += offset.1;
-        }
-        self.edit(None, |state| state.sprite.slices.push(copy));
-        self.state.sprite.slices.len() - 1
+        self.duplicate_slices(&[index])[0]
     }
 
     pub fn rename_slice(&mut self, index: usize, name: &str) {
@@ -1056,30 +1040,16 @@ impl Document {
 
     /// Changes where a slice is, from its last key up to the active frame on.
     pub fn set_slice_key(&mut self, index: usize, key: SliceKey) {
-        let frame = self.state.frame;
-        let current = self.state.sprite.slices[index].key(frame);
-        if current.is_some_and(|current| *current != key) {
-            self.edit(Some(Merge::Slice(index)), |state| {
-                state.sprite.slices[index].set_key(frame, key);
-            });
-        }
+        self.set_slice_keys(&[(index, key)]);
     }
 
     /// Lets a slice be somewhere else from the active frame on.
     pub fn add_slice_key(&mut self, index: usize) {
-        let frame = self.state.frame;
-        let current = self.state.sprite.slices[index].key(frame);
-        if current.is_some_and(|key| key.frame != frame) {
-            self.edit(None, |state| {
-                state.sprite.slices[index].add_key(frame);
-            });
-        }
+        self.add_slice_keys(&[index]);
     }
 
     pub fn remove_slice(&mut self, index: usize) {
-        self.edit(None, |state| {
-            state.sprite.slices.remove(index);
-        });
+        self.remove_slices(&[index]);
     }
 
     // Frames.

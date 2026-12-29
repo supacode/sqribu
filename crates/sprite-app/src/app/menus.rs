@@ -699,7 +699,7 @@ impl App {
     pub(super) fn slice_menu(&self, menu: &mut Menu) {
         let key = self.slice_key();
         self.item(menu, Command::RenameSlice);
-        self.item(menu, Command::DuplicateSlice);
+        self.item_as(menu, &self.slices_label("Duplicate"), Command::DuplicateSlice);
         self.item(menu, Command::SliceProperties);
         menu.separator();
         let nine = key.is_some_and(|key| key.center.is_some());
@@ -714,7 +714,8 @@ impl App {
         menu.separator();
         self.item(menu, Command::ExportSlice);
         menu.separator();
-        self.item(menu, Command::DeleteSlice);
+        self.item(menu, Command::SelectSlices);
+        self.item_as(menu, &self.slices_label("Delete"), Command::DeleteSlice);
     }
 
     pub(super) fn tile_menu(&self, menu: &mut Menu) {

@@ -50,6 +50,7 @@ mod select;
 mod selection_numbers;
 mod selection_settings;
 mod shapes;
+mod slice_picks;
 mod slices;
 mod spray;
 mod sprite_properties;
@@ -1883,7 +1884,7 @@ impl App {
             self.drag = Some(Drag::Pick { secondary });
         } else if self.tool == Tool::Slice {
             self.project.playback = None;
-            self.drag = Some(Drag::Slice(self.grab_slice(pos)));
+            self.drag = Some(Drag::Slice(self.grab_slice(pos, modifiers)));
         } else if let Some(shape) = self.tool.shape() {
             self.project.playback = None;
             self.drag = Some(Drag::Shape(self.start_shape(shape, cell, pixel)));
@@ -1964,7 +1965,9 @@ impl App {
     }
 
     fn end_drag(&mut self) {
-        self.drag = None;
+        if let Some(Drag::Slice(slice)) = self.drag.take() {
+            self.drop_slice(&slice);
+        }
         self.project.doc.commit();
     }
 
@@ -2251,6 +2254,8 @@ impl App {
             Command::NewTag => self.new_tag(),
             Command::EditTag(index) => self.edit_tag(index),
             Command::DeleteTag(index) => self.project.doc.remove_tag(index),
+            Command::SelectSlices => self.select_all_slices(),
+            Command::DeselectSlices => self.select_slices([]),
             Command::RenameSlice => self.rename_slice(),
             Command::DuplicateSlice => self.duplicate_slice(),
             Command::ToggleNineSlice => self.toggle_nine_slice(),

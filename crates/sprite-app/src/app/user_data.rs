@@ -141,7 +141,7 @@ pub(super) struct Notes {
 enum Target {
     Layers(Vec<usize>),
     Cels(CelRange),
-    Slice(usize),
+    Slices(Vec<usize>),
     /// The tileset and the tiles.
     Tiles(usize, Vec<usize>),
 }
@@ -231,8 +231,13 @@ impl App {
             return;
         };
         let slice = &self.project.doc.sprite().slices()[index];
-        let (title, notes) = (format!("Properties of {}", slice.name), Notes::new(slice.user_data()));
-        self.show_user_data(UserDataDialog { target: Target::Slice(index), title, id: None, notes });
+        let which = self.selected_slices();
+        let title = match which.len() {
+            1 => format!("Properties of {}", slice.name),
+            count => format!("Properties of {count} slices"),
+        };
+        let notes = Notes::new(slice.user_data());
+        self.show_user_data(UserDataDialog { target: Target::Slices(which), title, id: None, notes });
     }
 
     /// The same for the selected tiles, or the one to place.
@@ -264,7 +269,7 @@ impl App {
         let subject = match dialog.target {
             Target::Layers(_) => Subject::Layer,
             Target::Cels(_) => Subject::Cel,
-            Target::Slice(_) => Subject::Slice,
+            Target::Slices(_) => Subject::Slice,
             Target::Tiles(..) => Subject::Tile,
         };
         let enter = self.notes_fields(ui, &mut dialog.notes, subject, LIST_HEIGHT) && enter;
@@ -290,7 +295,7 @@ impl App {
             match &dialog.target {
                 Target::Layers(layers) => self.project.doc.change_user_data(layers, before, &after),
                 Target::Cels(range) => self.project.doc.change_cel_user_data(range, before, &after),
-                Target::Slice(index) => self.project.doc.set_slice_user_data(*index, after),
+                Target::Slices(which) => self.project.doc.change_slice_user_data(which, before, &after),
                 Target::Tiles(tileset, tiles) => {
                     self.project.doc.change_tile_user_data(*tileset, tiles, before, &after);
                 }
