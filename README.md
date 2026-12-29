@@ -107,6 +107,9 @@ color, custom properties and so on) open as a copy, which protects the original.
   the current brush, and choose what it brings back: its size, colors, ink and so on.
   New brushes are kept there right away. Alt 1 to 9 bring them back, also in the next
   run.
+- **Stabilizer**: the wave in the bar of the pencil, the eraser and the contour tool
+  evens out a shaky hand. The line is pulled along behind the pointer, further behind
+  the stronger it is. It catches up when you hold still, and when you let go.
 - **Speed**: the gauge in the bar of the pencil and the eraser has the brush change
   with how fast the pointer moves: its size, its angle, and its color, from that of the
   other button to that of the one you draw with, smoothly or as a pattern of both. Set

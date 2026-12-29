@@ -1564,6 +1564,50 @@ fn brushes_are_kept_with_what_belongs_to_them() {
 }
 
 #[test]
+fn the_stabilizer_pulls_strokes_behind_the_pointer() {
+    let mut harness = harness();
+    let last = |harness: &Harness<'_, Option<App>>| {
+        let cel = app(harness).document().active_cel();
+        (0..32).rfind(|x| (0..32).any(|y| cel.get(*x, y).unwrap()[3] != 0))
+    };
+    let hold = |harness: &mut Harness<'_, Option<App>>, pressed: bool, x: i32| {
+        let pos = at(harness, x, 16);
+        harness.event(Event::PointerMoved(pos));
+        let (button, modifiers) = (PointerButton::Primary, Modifiers::NONE);
+        harness.event(Event::PointerButton { pos, button, pressed, modifiers });
+        harness.step();
+    };
+    click(&mut harness, "Stabilizer");
+    harness.get_by_role_and_label(Role::Switch, "Even out shaky lines").click();
+    harness.run();
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    for (tool, key) in [(Tool::Pencil, Key::B), (Tool::Contour, Key::D)] {
+        press(&mut harness, Modifiers::NONE, key);
+        assert_eq!(app(&harness).tool(), tool);
+        hold(&mut harness, true, 4);
+        harness.event(Event::PointerMoved(at(&harness, 24, 16)));
+        harness.step();
+        let first = last(&harness).unwrap();
+        assert!((4..12).contains(&first), "{tool:?} {first}");
+        harness.run_steps(6);
+        let second = last(&harness).unwrap();
+        assert!(second > first && second < 24, "{tool:?} {first} {second}");
+        // It gets there without moving on.
+        harness.run_steps(90);
+        assert_eq!(last(&harness), Some(24));
+        // Letting go early goes all the way too.
+        harness.event(Event::PointerMoved(at(&harness, 30, 16)));
+        harness.step();
+        assert!(last(&harness).unwrap() < 30);
+        hold(&mut harness, false, 30);
+        harness.run();
+        assert_eq!(last(&harness), Some(30));
+        press(&mut harness, Modifiers::COMMAND, Key::Z);
+        assert_eq!(last(&harness), None);
+    }
+}
+
+#[test]
 fn speed_changes_the_brush() {
     let mut harness = harness();
     // How many are painted in a column.
@@ -2953,6 +2997,23 @@ fn screenshots() {
     let end = at(&harness, 28, 4);
     button(&mut harness, end, false);
     press(&mut harness, Modifiers::COMMAND, Key::Z);
+    click(&mut harness, "Stabilizer");
+    harness.get_by_role_and_label(Role::Switch, "Even out shaky lines").click();
+    harness.run();
+    save(&mut harness, "stabilizer-settings.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    button(&mut harness, start, true);
+    for (x, y) in points {
+        harness.event(Event::PointerMoved(at(&harness, x, y)));
+        harness.step();
+    }
+    save(&mut harness, "stabilizer-stroke.png");
+    button(&mut harness, end, false);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    click(&mut harness, "Stabilizer");
+    harness.get_by_role_and_label(Role::Switch, "Even out shaky lines").click();
+    harness.run();
+    press(&mut harness, Modifiers::NONE, Key::Escape);
     click(&mut harness, "Speed");
     for label in ["Size", "Angle", "Color"] {
         harness.get_by_role_and_label(Role::Switch, label).click();
