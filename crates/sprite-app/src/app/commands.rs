@@ -577,6 +577,7 @@ const MOUSE: &[(&str, &str)] = &[
     ("Copy selected frames, cels or colors", "Alt while dragging"),
     ("Show only one layer", "Alt click its eye"),
     ("Select the artwork of a layer", ARTWORK),
+    ("Select a layer by its artwork", if cfg!(target_os = "macos") { "Cmd click" } else { "Ctrl click" }),
 ];
 
 fn bindings() -> impl Iterator<Item = &'static Binding> {

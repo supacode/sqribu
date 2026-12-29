@@ -3799,6 +3799,52 @@ fn moving_layers_and_copying_by_dragging() {
 }
 
 #[test]
+fn clicking_artwork_selects_its_layer() {
+    let mut harness = harness();
+    stroke(&mut harness, (4, 4), (6, 4));
+    press(&mut harness, Modifiers::SHIFT, Key::N);
+    stroke(&mut harness, (20, 20), (20, 20));
+    let click_at = |harness: &mut Harness<'_, Option<App>>, x, y, modifiers| {
+        let pos = at(harness, x, y);
+        with_modifiers(harness, modifiers, |harness| {
+            button(harness, pos, true);
+            button(harness, pos, false);
+        });
+        app(harness).selected_layers()
+    };
+    let undo = |harness: &Harness<'_, Option<App>>| app(harness).document().sprite().clone();
+    let before = undo(&harness);
+    // With all kinds of tools, and where there is nothing it stays.
+    for key in [Key::B, Key::E, Key::U, Key::V, Key::M] {
+        press(&mut harness, Modifiers::NONE, key);
+        assert_eq!(click_at(&mut harness, 5, 4, Modifiers::COMMAND), [0], "{key:?}");
+        assert_eq!(click_at(&mut harness, 10, 10, Modifiers::COMMAND), [0], "{key:?}");
+        assert_eq!(click_at(&mut harness, 20, 20, Modifiers::COMMAND), [1], "{key:?}");
+    }
+    assert_eq!(undo(&harness), before);
+
+    // One of several, which dragging moves together.
+    let row = harness.get_by_role_and_label(Role::ListItem, "Layer 1").rect().center();
+    with_modifiers(&mut harness, Modifiers::SHIFT, |harness| drag_to(harness, row, row));
+    assert_eq!(app(&harness).selected_layers(), [0, 1]);
+    assert_eq!(click_at(&mut harness, 20, 20, Modifiers::COMMAND), [1]);
+
+    // The option does it without the key, and is still on the next time.
+    press(&mut harness, Modifiers::NONE, Key::V);
+    assert_eq!(click_at(&mut harness, 5, 4, Modifiers::NONE), [1]);
+    harness.get_by_role_and_label(Role::CheckBox, "Auto-select layer").click();
+    harness.run();
+    assert_eq!(click_at(&mut harness, 5, 4, Modifiers::NONE), [0]);
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut second = self::harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    press(&mut second, Modifiers::NONE, Key::V);
+    let option = second.get_by_role_and_label(Role::CheckBox, "Auto-select layer");
+    assert_eq!(option.accesskit_node().toggled(), Some(Toggled::True));
+}
+
+#[test]
 fn the_stabilizer_pulls_strokes_behind_the_pointer() {
     let mut harness = harness();
     let last = |harness: &Harness<'_, Option<App>>| {

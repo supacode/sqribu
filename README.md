@@ -297,7 +297,9 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Moving layers**: the move tool (V) drags everything on the active layer, or in all
   selected cels and groups, along with the selection. Shift keeps it straight, Escape
   puts it back, and the arrow keys work too. "Auto-select layer" goes to the one you
-  click on. With any other tool, hold Cmd and drag to do that right away. What goes
+  click on. With any other tool, hold Cmd and drag to do that right away, or just
+  click some artwork to select its layer. With several layers selected, a click leaves
+  only that one. What goes
   over an edge is still there: it comes back when you move the layer again, and is
   saved in `.aseprite` files. Tilemaps move by whole tiles.
 - **Copying by dragging**: with a selection tool, hold Cmd and drag what is selected.
