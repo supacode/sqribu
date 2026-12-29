@@ -64,7 +64,7 @@ use crate::{
 use brushes::Brushes;
 use commands::Command;
 use export::{GifPreview, SheetPreview};
-use files::{Files, FolderColors};
+use files::{Files, FolderColors, MoveFiles, RenameSeveral};
 use freehand::Freehand;
 use gradient::{GradientDrag, GradientOptions};
 use grid::GridView;
@@ -124,6 +124,7 @@ const BRUSHES_KEY: &str = "brushes";
 /// What was opened last.
 const RECENT_KEY: &str = "recent";
 const FOLDER_COLORS_KEY: &str = "folder colors";
+const MOVING_KEY: &str = "move files without asking";
 /// The open folder and its tabs.
 const FOLDER_KEY: &str = "folder";
 
@@ -275,8 +276,10 @@ enum Pending {
 enum Dialog {
     /// It is saved in the folder right away, if there is one.
     New { width: u32, height: u32, folder: Option<PathBuf> },
-    /// Whether to move a file or folder to the trash.
-    Trash { path: PathBuf, is_folder: bool },
+    /// Whether to move files or folders to the trash.
+    Trash { paths: Vec<PathBuf>, has_folder: bool },
+    RenameFiles(Box<RenameSeveral>),
+    MoveFiles(MoveFiles),
     SpriteSize(SpriteSize),
     CanvasSize(CanvasSize),
     Effect(Box<EffectDialog>),
@@ -389,6 +392,8 @@ pub struct App {
     scroll_to_tab: bool,
     files: Files,
     folder_colors: FolderColors,
+    /// Whether files that are dragged to a folder move right away.
+    moves_without_asking: bool,
     recent: Recent,
     layout: Layout,
     moving: Option<Moving>,
@@ -494,6 +499,7 @@ impl App {
             scroll_to_tab: false,
             files: Files::default(),
             folder_colors: FolderColors::default(),
+            moves_without_asking: false,
             recent: Recent::default(),
             layout: Layout::default(),
             moving: None,
@@ -588,6 +594,9 @@ impl App {
         if let Some(colors) = eframe::get_value(storage, FOLDER_COLORS_KEY) {
             self.folder_colors = colors;
         }
+        if let Some(moves) = eframe::get_value(storage, MOVING_KEY) {
+            self.moves_without_asking = moves;
+        }
         if let Some(session) = eframe::get_value(storage, FOLDER_KEY) {
             self.restore_folder(session);
         }
@@ -662,6 +671,7 @@ impl App {
             self.proceed(Pending::Quit { from: 0 }, &ctx);
         }
 
+        self.follow_file_keys(&ctx, popup_open);
         let mut command = self.system_choice();
         if self.dialog.is_none() && command.is_none() {
             if self.brushes.taking && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
@@ -673,6 +683,9 @@ impl App {
             {
                 self.project.doc.cancel_shift();
                 self.drag = None;
+            }
+            if self.files.is_dragging() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+                self.files.end_drag();
             }
             self.corner_keys(&ctx);
             self.shape_keys(&ctx);
@@ -713,6 +726,7 @@ impl App {
         self.follow_tool();
         if !ctx.input(|i| i.pointer.any_down()) {
             self.reorder = None;
+            self.files.end_drag();
         }
         if self.redraw(&ctx) {
             // The panels were drawn before this change; draw them again.
@@ -1769,6 +1783,9 @@ impl App {
     }
 
     fn run(&mut self, command: Command, ctx: &egui::Context) {
+        if self.run_for_files(command) {
+            return;
+        }
         if !command.is_instant() {
             self.end_drag();
             self.rename = None;
@@ -2228,7 +2245,9 @@ impl App {
                 ui.set_width(if wide { 640.0 } else if list { 440.0 } else { width });
                 match &mut dialog {
                     Dialog::New { width, height, folder } => self.new_dialog(ui, width, height, folder.as_deref()),
-                    Dialog::Trash { path, is_folder } => self.trash_dialog(ui, path, *is_folder),
+                    Dialog::Trash { paths, has_folder } => self.trash_dialog(ui, paths, *has_folder),
+                    Dialog::RenameFiles(about) => self.rename_files_dialog(ui, about),
+                    Dialog::MoveFiles(about) => self.move_files_dialog(ui, about),
                     Dialog::SpriteSize(size) => self.sprite_size_dialog(ui, size),
                     Dialog::CanvasSize(size) => self.canvas_size_dialog(ui, size),
                     Dialog::Effect(effect) => self.effect_dialog(ui, effect),
@@ -2385,6 +2404,7 @@ impl eframe::App for App {
         eframe::set_value(storage, BRUSHES_KEY, &self.brushes.saved);
         eframe::set_value(storage, RECENT_KEY, &self.recent);
         eframe::set_value(storage, FOLDER_COLORS_KEY, &self.folder_colors);
+        eframe::set_value(storage, MOVING_KEY, &self.moves_without_asking);
         eframe::set_value(storage, FOLDER_KEY, &self.session());
     }
 

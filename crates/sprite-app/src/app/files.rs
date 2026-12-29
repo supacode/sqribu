@@ -30,11 +30,16 @@ use super::{
 };
 use crate::widgets::{checker, clicked_twice, color32, icon_button, paint_folder, paint_icon, primary_button};
 
+mod changes;
+mod choosing;
 mod colors;
 mod listing;
 mod thumbs;
 mod trash;
 pub(super) use colors::FolderColors;
+use changes::History;
+use choosing::{Click, Together};
+pub(super) use choosing::{MoveFiles, RenameSeveral};
 use colors::FolderColor;
 use listing::{Item, Kind, Listing};
 use thumbs::{Thumb, Thumbs};
@@ -83,8 +88,23 @@ pub(super) struct Files {
     made: Option<PathBuf>,
     /// Whether the window was in front.
     in_front: bool,
-    /// Moves something to the trash.
-    discard: fn(&Path) -> io::Result<()>,
+    /// What is selected, and the same from top to bottom, as it was last shown.
+    selected: HashSet<PathBuf>,
+    chosen: Vec<PathBuf>,
+    /// Where selecting a range starts.
+    anchor: Option<PathBuf>,
+    /// To be selected once they are in the list.
+    arriving: Vec<PathBuf>,
+    /// Whether keys such as those to copy and undo are for the files.
+    has_keys: bool,
+    /// Where the section is.
+    area: Rect,
+    /// To be pasted.
+    copied: Vec<PathBuf>,
+    dragged: Option<Vec<PathBuf>>,
+    history: History,
+    /// Moves something to the trash. Returns where it is now, if that is known.
+    discard: fn(&Path) -> io::Result<Option<PathBuf>>,
 }
 
 impl Default for Files {
@@ -100,6 +120,15 @@ impl Default for Files {
             rename: None,
             made: None,
             in_front: true,
+            selected: HashSet::new(),
+            chosen: Vec::new(),
+            anchor: None,
+            arriving: Vec::new(),
+            has_keys: false,
+            area: Rect::NOTHING,
+            copied: Vec::new(),
+            dragged: None,
+            history: History::default(),
             discard: trash::discard,
         }
     }
@@ -108,6 +137,19 @@ impl Default for Files {
 impl Files {
     pub(super) fn folder(&self) -> Option<&Path> {
         self.folder.as_deref()
+    }
+
+    pub(super) fn is_dragging(&self) -> bool {
+        self.dragged.is_some()
+    }
+
+    pub(super) fn end_drag(&mut self) {
+        self.dragged = None;
+    }
+
+    /// Something else was copied since.
+    pub(super) fn forget_copied(&mut self) {
+        self.copied.clear();
     }
 
     /// Opens the folder that was asked for along with those inside of it, at any
@@ -165,6 +207,13 @@ pub(super) enum FileAction {
     CopyPath(PathBuf),
     Reveal(PathBuf),
     Refresh,
+    /// Something for all that are selected.
+    Together(Together),
+    PasteInto(PathBuf),
+    /// Undoes or redoes what was done to files.
+    Step { back: bool },
+    /// Whether to ask before moving what was dragged.
+    ToggleAsking,
     Run(Command),
 }
 
@@ -301,6 +350,11 @@ impl App {
         {
             self.start_rename(path);
         }
+        let arriving = std::mem::take(&mut self.files.arriving);
+        if !arriving.is_empty() {
+            self.files.anchor = arriving.first().cloned();
+            self.files.selected = arriving.into_iter().collect();
+        }
         self.files.listing = Some(listing);
     }
 
@@ -369,8 +423,8 @@ impl App {
             }
             FileAction::Rename(path) => self.start_rename(path),
             FileAction::Trash(path) => {
-                let is_folder = path.is_dir();
-                self.dialog = Some(Dialog::Trash { path, is_folder });
+                let has_folder = path.is_dir();
+                self.dialog = Some(Dialog::Trash { paths: vec![path], has_folder });
             }
             FileAction::CopyPath(path) => self.ctx.copy_text(path.display().to_string()),
             FileAction::Reveal(path) => {
@@ -385,6 +439,10 @@ impl App {
             FileAction::Color(path, color) => self.folder_colors.set(path, color),
             FileAction::CollapseAll => self.files.expanded.clear(),
             FileAction::Refresh => self.read_folder(),
+            FileAction::Together(action) => self.run_together(action),
+            FileAction::PasteInto(folder) => self.paste_files_into(&folder),
+            FileAction::Step { back } => self.step_files(back),
+            FileAction::ToggleAsking => self.moves_without_asking = !self.moves_without_asking,
             FileAction::Run(command) => self.command = Some(command),
         }
         self.ctx.request_repaint();
@@ -406,9 +464,9 @@ impl App {
     fn name_new(&mut self, path: PathBuf) {
         self.files.filter.clear();
         // Has to be on screen for that.
-        let root = self.files.folder.clone().unwrap_or_default();
-        let parents = path.ancestors().skip(1).take_while(|folder| *folder != root);
-        self.files.expanded.extend(parents.map(Path::to_owned));
+        if let Some(parent) = path.parent() {
+            self.reveal_inside(parent);
+        }
         self.files.made = Some(path);
         self.read_folder();
     }
@@ -417,73 +475,6 @@ impl App {
         let mut text = name(&path);
         text.truncate(text.len() - ending(&path).len());
         self.files.rename = Some(Rename { path, text, focused: false });
-    }
-
-    /// Gives a file or folder another name, which is without the extension.
-    fn rename_file(&mut self, path: &Path, text: &str) {
-        let text = text.trim();
-        let target = path.with_file_name(format!("{text}{}", ending(path)));
-        if text.is_empty() || target == path {
-            return;
-        }
-        if let Err(e) = check_name(text) {
-            return self.fail("rename", path, e);
-        }
-        // Where case does not matter, changing it finds the file itself.
-        let same = matches!((target.canonicalize(), path.canonicalize()), (Ok(a), Ok(b)) if a == b);
-        if target.symlink_metadata().is_ok() && !same {
-            let taken = format!("There already is something with the name {}.", name(&target));
-            return self.fail("rename", path, &taken);
-        }
-        let tabs = self.tabs_inside(path);
-        if let Err(e) = std::fs::rename(path, &target) {
-            return self.fail("rename", path, &e.to_string());
-        }
-        self.move_tabs(&tabs, &target);
-        self.recent.follow(path, &target);
-        self.folder_colors.follow(path, &target);
-        let expanded = std::mem::take(&mut self.files.expanded).into_iter();
-        let expanded = expanded.map(|folder| match folder.strip_prefix(path) {
-            Ok(rest) => join(&target, rest),
-            Err(_) => folder,
-        });
-        self.files.expanded = expanded.collect();
-        self.read_folder();
-    }
-
-    pub(super) fn trash_dialog(&mut self, ui: &mut Ui, path: &Path, is_folder: bool) -> bool {
-        let enter = enter_pressed(ui.ctx());
-        ui.heading("Move to the trash?");
-        ui.add_space(8.0);
-        let name = name(path);
-        let what = if is_folder {
-            format!("{name} and everything in it, also files that are not listed here.")
-        } else {
-            name
-        };
-        ui.label(what);
-        if self.tabs_inside(path).iter().any(|(id, _)| self.is_changed(*id)) {
-            ui.add_space(4.0);
-            ui.label("Sprites with unsaved changes stay open.");
-        }
-        ui.add_space(12.0);
-        let (discard, cancel) = dialog_buttons(ui, "Move to Trash", enter);
-        if discard {
-            self.discard_file(path);
-        }
-        discard || cancel
-    }
-
-    fn discard_file(&mut self, path: &Path) {
-        let tabs = self.tabs_inside(path);
-        if let Err(e) = (self.files.discard)(path) {
-            return self.fail("discard", path, &e.to_string());
-        }
-        self.drop_tabs(&tabs);
-        self.recent.forget(path);
-        self.folder_colors.forget(path);
-        self.files.expanded.retain(|folder| !folder.starts_with(path));
-        self.read_folder();
     }
 
     /// What is above the list: a filter, and buttons for something new.
@@ -519,7 +510,8 @@ impl App {
             return self.no_folder(ui);
         };
         ui.spacing_mut().item_spacing.y = 0.0;
-        self.folder_row(ui, &folder);
+        self.files.area = ui.clip_rect();
+        let header = self.folder_row(ui, &folder);
         // Taken out, as showing it needs the rest of the app.
         let listing = self.files.listing.take();
         let muted = theme::colors().muted;
@@ -533,7 +525,7 @@ impl App {
                 ui.colored_label(muted, format!("The folder could not be read.\n{e}"));
             }
             Some(Ok(listing)) => {
-                self.file_rows(ui, listing);
+                self.file_rows(ui, header, listing);
                 if listing.partial {
                     ui.add_space(6.0);
                     ui.colored_label(muted, "There is too much in this folder to list all of it.");
@@ -565,7 +557,7 @@ impl App {
     }
 
     /// The open folder itself.
-    fn folder_row(&mut self, ui: &mut Ui, folder: &Path) {
+    fn folder_row(&mut self, ui: &mut Ui, folder: &Path) -> Rect {
         let (rect, row) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
         let name = name(folder);
         let label = format!("Folder {name}");
@@ -591,6 +583,9 @@ impl App {
         menu.add(Entry::new(icon::ARROWS_IN_LINE_VERTICAL, "Collapse All Folders", can, FileAction::CollapseAll));
         menu.add(Entry::new(icon::ARROWS_CLOCKWISE, "Refresh", true, FileAction::Refresh));
         menu.separator();
+        menu.add(paste_entry(folder, !self.files.copied.is_empty()));
+        self.add_history_entries(&mut menu);
+        menu.separator();
         for command in [Command::OpenFolder, Command::CloseFolder] {
             menu.add(self.entry(command).map(FileAction::Run));
         }
@@ -598,6 +593,7 @@ impl App {
         let opens = row.clicked() || row.secondary_clicked();
         self.show_file_menu(Popup::menu(&row), opens, menu);
         row.on_hover_text(folder.display().to_string());
+        rect
     }
 
     fn show_file_menu(&mut self, popup: Popup<'_>, opens: bool, menu: Menu<FileAction>) {
@@ -612,8 +608,10 @@ impl App {
         }
     }
 
-    fn file_rows(&mut self, ui: &mut Ui, listing: &Listing) {
+    fn file_rows(&mut self, ui: &mut Ui, header: Rect, listing: &Listing) {
         let shown = listing.visible(&self.files.expanded, &self.files.filter);
+        let paths: Vec<&Path> = shown.iter().map(|index| listing.items[*index].path.as_path()).collect();
+        self.tidy_file_selection(&paths);
         if shown.is_empty() {
             ui.add_space(6.0);
             let text = if listing.items.is_empty() {
@@ -657,6 +655,7 @@ impl App {
         let lines = listing.lines(&shown);
         let root = self.files.folder.clone().unwrap_or_default();
         let mut on_screen = HashSet::new();
+        let mut clicked = None;
         for place in 0..shown.len() {
             // The field for a name stays, or it would lose what was typed.
             if (first..end).contains(&place) || Some(place) == renamed {
@@ -676,23 +675,47 @@ impl App {
                     corners: CornerRadius { nw: top, ne: top, sw: bottom, se: bottom },
                     lines: lines[place],
                 };
-                self.file_row(ui, row_at(place), item, look, tabs.get(&item.path).copied());
+                let click = self.file_row(ui, row_at(place), item, look, tabs.get(&item.path).copied(), listing);
+                clicked = click.map(|click| (paths[place], click)).or(clicked);
             }
         }
         self.files.thumbs.tidy(&on_screen);
+        if let Some((path, click)) = clicked {
+            self.click_file(path, click, &paths);
+        }
+        // Clicking below all of them selects none.
+        let below = area.with_min_y(area.bottom()).with_max_y(clip.bottom());
+        if below.is_positive() && ui.interact(below, Id::unique("below the files"), Sense::click()).clicked() {
+            self.files.selected.clear();
+        }
+        self.drag_files(ui, header, area, listing, &shown);
     }
 
-    /// `tab` is whether it has unsaved changes, if it is open.
-    fn file_row(&mut self, ui: &mut Ui, rect: Rect, item: &Item, look: Look, tab: Option<bool>) {
+    /// `tab` is whether it has unsaved changes, if it is open. Returns how it was
+    /// clicked.
+    fn file_row(
+        &mut self,
+        ui: &mut Ui,
+        rect: Rect,
+        item: &Item,
+        look: Look,
+        tab: Option<bool>,
+        listing: &Listing,
+    ) -> Option<Click> {
         let colors = theme::colors();
-        let row = ui.interact(rect, Id::unique(("file", &item.path)), Sense::click());
+        let row = ui.interact(rect, Id::unique(("file", &item.path)), Sense::click_and_drag());
         let is_folder = item.kind == Kind::Folder;
-        let selected = tab.is_some() && self.project.file() == Some(&item.path);
-        row.widget_info(|| WidgetInfo::selected(Role::TreeItem, true, selected, &item.name));
-        paint_row(ui, rect, &row, selected);
+        let showing = tab.is_some() && self.project.file() == Some(&item.path);
+        let selected = self.files.selected.contains(&item.path);
+        row.widget_info(|| WidgetInfo::selected(Role::TreeItem, true, selected || showing, &item.name));
+        paint_row(ui, rect, &row, selected || showing);
         if let Some((color, own)) = look.color {
             let tint = color.color().gamma_multiply(if own { TINT } else { TINT_INSIDE });
             ui.painter().rect_filled(rect, look.corners, tint);
+        }
+        // In gray, as above, while the keys are for something else.
+        if selected && self.files.has_keys {
+            ui.painter().rect_filled(rect, theme::RADIUS, theme::ACCENT.gamma_multiply(0.4));
         }
         paint_lines(ui, rect, item, look.lines);
 
@@ -728,7 +751,7 @@ impl App {
         }
         if self.files.rename.as_ref().is_some_and(|rename| rename.path == item.path) {
             self.file_name_field(ui, text);
-            return;
+            return None;
         }
         paint_name(ui, text, &item.name, colors.text);
 
@@ -738,10 +761,31 @@ impl App {
             Kind::Sprite => FileAction::Preview(path),
             Kind::Palette => FileAction::UsePalette(path),
         };
-        if row.clicked() {
+        let click = row.clicked().then(|| Click::new(ui.input(|i| i.modifiers)));
+        if click == Some(Click::Alone) {
             // The first click has opened it already.
             let keep = item.kind == Kind::Sprite && clicked_twice(&row);
             self.run_on_file(if keep { FileAction::Open(item.path.clone()) } else { main.clone() });
+        }
+        if row.drag_started_by(egui::PointerButton::Primary) || (row.secondary_clicked() && !selected) {
+            // What is not selected is dragged alone, and its menu is only about it.
+            if !selected {
+                self.files.selected = [item.path.clone()].into();
+                self.files.chosen = vec![item.path.clone()];
+                self.files.anchor = Some(item.path.clone());
+            }
+            if !row.secondary_clicked() {
+                self.files.dragged = Some(changes::outermost(&self.files.chosen));
+            }
+        }
+        if self.files.chosen.len() > 1 && self.files.selected.contains(&item.path) {
+            // Only made when it is needed, as it looks at all files.
+            let popup = Popup::context_menu(&row);
+            if popup.is_open() || row.secondary_clicked() {
+                let menu = self.together_menu(listing);
+                self.show_file_menu(popup, row.secondary_clicked(), menu);
+            }
+            return click;
         }
         let mut menu = Menu::default();
         match item.kind {
@@ -772,6 +816,12 @@ impl App {
         menu.separator();
         let rename = FileAction::Rename(item.path.clone());
         menu.add(Entry::new(icon::TEXTBOX, "Rename", true, rename));
+        for (label, action) in [("Copy", Together::Copy), ("Duplicate", Together::Duplicate)] {
+            menu.add(Entry::new(icon::COPY, label, true, FileAction::Together(action)));
+        }
+        if is_folder {
+            menu.add(paste_entry(&item.path, !self.files.copied.is_empty()));
+        }
         let trash = FileAction::Trash(item.path.clone());
         menu.add(Entry::new(icon::TRASH, "Move to Trash…", true, trash));
         self.show_file_menu(Popup::context_menu(&row), row.secondary_clicked(), menu);
@@ -781,6 +831,7 @@ impl App {
                 ui.colored_label(colors.muted, "Click to use these colors in the open sprite");
             }
         });
+        click
     }
 
     fn paint_thumb(&mut self, ui: &Ui, rect: Rect, item: &Item) {
@@ -831,6 +882,8 @@ impl App {
                 && !cancelled
             {
                 self.rename_file(&rename.path, &rename.text);
+                // Not after clicking somewhere else.
+                self.files.has_keys |= ui.input(|i| i.key_pressed(Key::Enter));
             }
         }
     }
@@ -843,6 +896,10 @@ fn new_entries(folder: &Path) -> (Entry<FileAction>, Entry<FileAction>) {
         Entry::new(icon::FILE_PLUS, "New Sprite…", true, sprite),
         Entry::new(icon::FOLDER_PLUS, "New Folder", true, inner),
     )
+}
+
+fn paste_entry(folder: &Path, enabled: bool) -> Entry<FileAction> {
+    Entry::new(icon::CLIPBOARD, "Paste", enabled, FileAction::PasteInto(folder.to_owned()))
 }
 
 /// A filter looks into all folders already.
@@ -973,18 +1030,18 @@ mod tests {
         let mut app = App::new(&Context::default());
         app.open_folder(folder.clone());
         // Not the real trash.
-        app.files.discard = |path| std::fs::remove_dir_all(path);
+        app.files.discard = |path| std::fs::remove_dir_all(path).map(|()| None);
         for file in ["enemies/bat.aseprite", "hero.aseprite", "enemies/slime.aseprite"] {
             app.open(folder.join(file));
         }
         draw(&mut app);
-        app.discard_file(&folder.join("enemies"));
+        app.discard_files(&[folder.join("enemies")]);
         assert_eq!(paths(&app), [Some(folder.join("hero.aseprite")), None]);
         assert_eq!(app.project.file_name(), "slime.aseprite");
         assert!(app.project.doc.is_modified());
 
         app.files.discard = |_| Err(io::Error::other("no trash"));
-        app.discard_file(&folder.join("hero.aseprite"));
+        app.discard_files(&[folder.join("hero.aseprite")]);
         assert!(matches!(app.dialog, Some(Dialog::Message(_))));
         assert_eq!(app.project_count(), 2);
         std::fs::remove_dir_all(&folder).unwrap();

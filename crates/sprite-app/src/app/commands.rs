@@ -459,7 +459,7 @@ const MOUSE: &[(&str, &str)] = &[
     ("Close a tab", "Middle-click"),
     ("Rename a layer", "Double-click"),
     ("Keep a file from the list open", "Double-click it or its tab"),
-    ("Select several layers", SEVERAL),
+    ("Select several layers or files", SEVERAL),
     ("Show only one layer", "Alt click its eye"),
 ];
 
@@ -923,6 +923,13 @@ impl App {
                         Event::PasteImage(image) => Some(&**image),
                         _ => None,
                     };
+                    let text = match &event {
+                        Event::Paste(text) => Some(text.as_str()),
+                        _ => None,
+                    };
+                    if self.paste_files(text) {
+                        continue;
+                    }
                     self.paste(image);
                     continue;
                 }
@@ -939,6 +946,9 @@ impl App {
     /// Some keys depend on the tool. With the slice tool they are for the slices
     /// instead of the layers.
     fn in_context(&self, command: Command) -> Command {
+        if self.can_run_on_files(command).is_some() {
+            return command;
+        }
         let any_selected = self.project.doc.selection().is_some();
         if any_selected && command == Command::DuplicateLayer && self.tool != Tool::Slice {
             return Command::LayerFromSelection { cut: false };
@@ -989,6 +999,9 @@ impl App {
 
     /// Whether a command would do anything.
     pub(super) fn can_run(&self, command: Command) -> bool {
+        if let Some(can) = self.can_run_on_files(command) {
+            return can;
+        }
         let doc = &self.project.doc;
         let sprite = doc.sprite();
         match command {

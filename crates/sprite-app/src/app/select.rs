@@ -376,6 +376,7 @@ impl App {
             let pixels = image.pixels().as_flattened();
             self.ctx.copy_image(ColorImage::from_rgba_unmultiplied(size, pixels));
             self.clip = Some(clip);
+            self.files.forget_copied();
         }
     }
 

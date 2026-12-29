@@ -86,8 +86,9 @@ impl FolderColors {
     }
 
     /// Leaves out what is gone, along with everything inside.
-    pub(super) fn forget(&mut self, path: &Path) {
-        self.0.retain(|folder, _| !folder.starts_with(path));
+    /// Returns what those were.
+    pub(super) fn forget(&mut self, path: &Path) -> Vec<(PathBuf, FolderColor)> {
+        self.0.extract_if(|folder, _| folder.starts_with(path)).collect()
     }
 
     /// Follows a folder that has moved, along with everything inside.
