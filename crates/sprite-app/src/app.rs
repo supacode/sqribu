@@ -2007,6 +2007,7 @@ impl App {
             Command::PasteColors { .. } => self.request_paste_for(command),
             Command::RemapArtwork => self.project.doc.remap_artwork(),
             Command::ToggleKeepArtwork => self.keeps_artwork = !self.keeps_artwork,
+            Command::ColorGradient { by_hue } => self.make_gradient(by_hue),
             Command::SelectColors { used } => self.select_used_colors(used),
             Command::ZoomIn => self.project.canvas.zoom_step(true, self.canvas_rect, center),
             Command::ZoomOut => self.project.canvas.zoom_step(false, self.canvas_rect, center),

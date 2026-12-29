@@ -328,6 +328,9 @@ Reloading is an undo step, so nothing that was drawn is lost.
 - **Remapping**: when the palette of an indexed sprite was changed or reordered and the
   artwork looks different, "Remap Artwork to Its Former Colors" in the Palette menu gives
   it the colors it had before, or the closest ones that are there now.
+- **Gradients**: "Make Gradient" in the right-click menu of several selected colors changes
+  those between the first and the last one in even steps, and "Make Hue Gradient" goes
+  through the hues. With only two selected, it is all colors between them.
 - **Number of colors**: "Number of Colors" in the Palette menu adds black at the end of the
   palette or removes the last colors.
 - **Frames as images** (File → Export): export the current frame as PNG, BMP, TGA or QOI, with
