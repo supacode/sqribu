@@ -12650,7 +12650,32 @@ fn a_start_page_is_there_while_nothing_is_open() {
     harness.get_by_label("Recover unsaved work?");
     press(&mut harness, Modifiers::NONE, Key::Escape);
 
-    // It can be turned off, also for the next run.
+    // The box on the page turns it off once something is opened, so it can be taken back.
+    let label = "Show this page when nothing is open";
+    click(&mut harness, label);
+    shot(&mut harness, "start-page-off.png");
+    assert!(app(&harness).shows_start_page());
+    click(&mut harness, label);
+    let close_new = |harness: &mut Harness<'_, Option<App>>| {
+        press(harness, Modifiers::COMMAND, Key::N);
+        click(harness, "Create");
+        press(harness, Modifiers::COMMAND, Key::W);
+    };
+    close_new(&mut harness);
+    assert!(app(&harness).shows_start_page());
+    click(&mut harness, label);
+    let mut later = next_run(&mut harness);
+    later.state_mut().as_mut().unwrap().use_start_page();
+    later.run();
+    assert!(!app(&later).shows_start_page());
+    close_new(&mut harness);
+    assert!(!app(&harness).shows_start_page());
+    menu(&mut harness, "File", "Settings…");
+    click(&mut harness, "Start page");
+    click(&mut harness, "Done");
+    assert!(app(&harness).shows_start_page());
+
+    // The settings do it right away, also for the next run.
     menu(&mut harness, "File", "Settings…");
     click(&mut harness, "Start page");
     shot(&mut harness, "start-page-settings.png");

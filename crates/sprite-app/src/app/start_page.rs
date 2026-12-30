@@ -9,7 +9,7 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 
 use super::{App, Command, files, recent, theme};
-use crate::widgets::{paint_icon, primary_button_sized};
+use crate::widgets::{check_box, paint_icon, primary_button_sized};
 
 const WIDTH: f32 = 640.0;
 /// With less room, the folders go below the files.
@@ -18,17 +18,22 @@ const MARGIN: f32 = 24.0;
 const ROW: f32 = 44.0;
 const PICTURE: f32 = 32.0;
 const BUTTON: f32 = 32.0;
+/// The line with the check box, which stays at the bottom.
+const FOOTER: f32 = 48.0;
 
 pub(super) struct StartPage {
     /// Without this, the empty sprite is always ready to draw on.
     used: bool,
     /// Whether the user wants it.
     pub(super) on: bool,
+    /// Whether it was turned off on the page itself. It stays until something is
+    /// opened then, so that a wrong click can be taken back.
+    pub(super) stays: bool,
 }
 
 impl Default for StartPage {
     fn default() -> Self {
-        Self { used: false, on: true }
+        Self { used: false, on: true, stays: false }
     }
 }
 
@@ -40,7 +45,7 @@ impl App {
 
     pub fn shows_start_page(&self) -> bool {
         let nothing = self.others.is_empty() && self.project.is_unused() && self.project.views.count() == 1;
-        self.start_page.used && self.start_page.on && nothing
+        self.start_page.used && (self.start_page.on || self.start_page.stays) && nothing
     }
 
     pub(super) fn start_page(&mut self, ui: &mut Ui) {
@@ -55,7 +60,8 @@ impl App {
         self.look_at_files(&ctx, &files);
 
         let width = WIDTH.min(area.width() - 2.0 * MARGIN).max(0.0);
-        ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
+        let (lists, footer) = area.split_top_bottom_at_y((area.bottom() - FOOTER).max(area.top()));
+        ui.scope_builder(UiBuilder::new().max_rect(lists), |ui| {
             ScrollArea::vertical().id_salt("start page").auto_shrink(false).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
@@ -71,6 +77,15 @@ impl App {
                     });
                 });
             });
+        });
+        ui.scope_builder(UiBuilder::new().max_rect(footer).layout(Layout::top_down(Align::Center)), |ui| {
+            ui.add_space((FOOTER - 28.0) / 2.0);
+            let page = &mut self.start_page;
+            let shown = check_box(ui, &mut page.on, "Show this page when nothing is open")
+                .on_hover_text("If not, there is an empty sprite to draw on. This is in the settings too");
+            if shown.changed() {
+                page.stays = !page.on;
+            }
         });
         if self.shows_only_canvas() {
             self.only_canvas_hint(ui);

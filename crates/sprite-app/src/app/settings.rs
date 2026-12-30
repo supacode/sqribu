@@ -468,8 +468,11 @@ impl App {
         self.scale_row(ui);
         self.font_rows(ui);
         number_row(ui, "Tips appear after", &mut self.options.tip_delay, 0..=3000, "ms");
-        switch_row(ui, &mut self.start_page.on, "Start page")
+        let page = switch_row(ui, &mut self.start_page.on, "Start page")
             .on_hover_text("While nothing is open. Without it there is an empty sprite to draw on");
+        if page.changed() {
+            self.start_page.stays = false;
+        }
         self.trusted_scripts_row(ui);
         if let Some(folder) = self.settings_folder() {
             ui.add_space(8.0);
