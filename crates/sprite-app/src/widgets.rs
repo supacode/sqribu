@@ -308,6 +308,47 @@ pub fn choices(ui: &mut Ui, labels: &[&str], selected: Option<usize>, gap: f32) 
     clicked
 }
 
+/// The area of one of several choices that are more than a text.
+pub fn card(ui: &mut Ui, size: Vec2, label: &str, selected: bool) -> Response {
+    let colors = theme::colors();
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let hot = response.hovered() || response.has_focus();
+    ui.painter().rect_filled(rect, theme::RADIUS, if selected || hot { colors.hover } else { colors.raised });
+    if selected {
+        ui.painter().rect_stroke(rect, theme::RADIUS, Stroke::new(1.5, colors.accent), StrokeKind::Inside);
+    }
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label));
+    response
+}
+
+/// Like [`choices`], with a picture above each. `paint` gets the place for it.
+pub fn picture_choices(
+    ui: &mut Ui,
+    labels: &[&str],
+    selected: Option<usize>,
+    paint: impl Fn(usize, &Painter, Rect),
+) -> Option<usize> {
+    const GAP: f32 = 6.0;
+    let mut clicked = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = GAP;
+        let count = labels.len() as f32;
+        let size = vec2((ui.available_width() - GAP * (count - 1.0)) / count, 54.0);
+        for (index, label) in labels.iter().enumerate() {
+            let response = card(ui, size, label, selected == Some(index));
+            let rect = response.rect;
+            paint(index, ui.painter(), Rect::from_min_max(rect.min + vec2(8.0, 7.0), pos2(rect.right() - 8.0, rect.top() + 29.0)));
+            let font = egui::FontId::proportional(12.0);
+            let color = theme::colors().text;
+            ui.painter().text(pos2(rect.center().x, rect.bottom() - 13.0), egui::Align2::CENTER_CENTER, label, font, color);
+            if response.clicked() {
+                clicked = Some(index);
+            }
+        }
+    });
+    clicked
+}
+
 /// Labelled number fields, two to a row.
 pub fn numbers(ui: &mut Ui, fields: &mut [(&str, &mut i32, std::ops::RangeInclusive<i32>)]) {
     let width = (ui.available_width() - 8.0) / 2.0;

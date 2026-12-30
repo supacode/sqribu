@@ -71,7 +71,8 @@ often they are made, and turns them off.
   tabs to reorder them; the middle mouse button closes them. A dot marks unsaved
   changes.
 - **New sprites** (Cmd N) are RGB, grayscale or indexed, and transparent or with a background in white,
-  black or the color you draw with. Sprite suggests what you took the last time.
+  black or the color you draw with. Sprite suggests what you took the last time. The dialog
+  shows the canvas as it will be, with a slime of 16 pixels on it to see how large that is.
 - **Folders**: File → Open Folder (Cmd Shift O) lists the sprites, images and palettes
   of a project in the Files section, with small pictures. Any folder will do, and nothing
   is added to it. Click a sprite to look at it, or a palette to use its colors in the open
@@ -180,7 +181,7 @@ often they are made, and turns them off.
   properties for the sprite as a whole. In an indexed sprite, it is also where to choose the
   palette entry that means transparent. The artwork keeps its look: what was drawn with that
   entry goes to another one. Pixels can be double-wide or double-high, as on old computers,
-  or have any other ratio of width and height. That can also be chosen for a new sprite.
+  or have any other ratio of width and height. For a new sprite, that is under "Pixel shape".
   The canvas and all previews show them that way; exported images have square ones.
 - **Color profiles**: Sprite Properties (Cmd P) shows what the numbers of the colors stand for:
   nothing in particular, sRGB, Display P3, Adobe RGB, ProPhoto RGB, or any profile from an

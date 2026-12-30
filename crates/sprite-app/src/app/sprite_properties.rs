@@ -5,7 +5,7 @@ use sprite_core::{ColorMode, MAX_INDEXED, SpriteProperties, TRANSPARENT};
 
 use super::{
     App, Dialog, color_profiles::ProfileChoice, dialog_buttons, enter_pressed,
-    pixel_shapes::{ShapeChoice, shape_fields},
+    pixel_shapes::{HINT, ShapeChoice, shape_fields},
     theme,
     user_data::{Notes, Subject, named},
 };
@@ -47,6 +47,7 @@ impl App {
         }
         self.color_profile_row(ui, &mut dialog.profile);
         ui.add_space(8.0);
+        ui.colored_label(theme::colors().muted, "Pixels").on_hover_text(HINT);
         shape_fields(ui, &mut dialog.pixels);
         ui.add_space(8.0);
         let enter = self.notes_fields(ui, &mut dialog.notes, Subject::Sprite, LIST_HEIGHT) && enter;

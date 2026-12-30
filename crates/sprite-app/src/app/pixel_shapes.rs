@@ -1,11 +1,11 @@
 //! Choosing the shape of pixels, in the dialogs for sprites.
 
-use eframe::egui::{DragValue, Ui};
+use eframe::egui::{DragValue, Painter, Rect, Ui, Vec2, vec2};
 use serde::{Deserialize, Serialize};
 use sprite_core::PixelShape;
 
 use super::{dialog_fields, theme};
-use crate::widgets::choices;
+use crate::{canvas::shape_size, widgets::picture_choices};
 
 /// What is chosen. A ratio stays as it was put in, also if it could be shorter.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -36,12 +36,19 @@ impl ShapeChoice {
     }
 }
 
+/// For what is above the fields.
+pub(super) const HINT: &str = "Only how pixels are shown. Exported images have square ones";
+
 pub(super) fn shape_fields(ui: &mut Ui, choice: &mut ShapeChoice) {
-    ui.colored_label(theme::colors().muted, "Pixels")
-        .on_hover_text("Only how they are shown. Exported images have square ones");
     let named = ShapeChoice::NAMED.iter().position(|shape| *shape == choice.shape());
     let selected = if choice.other { ShapeChoice::NAMED.len() } else { named.unwrap_or(0) };
-    if let Some(chosen) = choices(ui, &["Square", "Double-Wide", "Double-High", "Other"], Some(selected), 6.0) {
+    let own = choice.shape();
+    let labels = ["Square", "Double-Wide", "Double-High", "Other"];
+    let chosen = picture_choices(ui, &labels, Some(selected), |place, painter, room| {
+        let shape = ShapeChoice::NAMED.get(place).copied().unwrap_or(if choice.other { own } else { PixelShape::of(3, 2) });
+        paint_pixels(painter, room, shape_size(shape), place == ShapeChoice::NAMED.len() && !choice.other);
+    });
+    if let Some(chosen) = chosen {
         match ShapeChoice::NAMED.get(chosen) {
             Some(shape) => *choice = ShapeChoice::of(*shape),
             None => choice.other = true,
@@ -53,5 +60,21 @@ pub(super) fn shape_fields(ui: &mut Ui, choice: &mut ShapeChoice) {
             ("Pixel width", DragValue::new(&mut choice.width).range(1..=u8::MAX).speed(0.05)),
             ("Pixel height", DragValue::new(&mut choice.height).range(1..=u8::MAX).speed(0.05)),
         ]);
+    }
+}
+
+/// A few pixels of a shape, like stairs. `open` is without filling them.
+fn paint_pixels(painter: &Painter, room: Rect, shape: Vec2, open: bool) {
+    let colors = theme::colors();
+    let scale = (room.width() * 0.6 / shape.x).min(room.height() / shape.y) / 2.0;
+    let size = (shape * scale).max(Vec2::splat(1.0));
+    let corner = room.center() - size;
+    for (x, y) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+        let pixel = Rect::from_min_size(corner + vec2(x, y) * size, size).shrink(0.75);
+        if open || (x, y) == (1.0, 0.0) {
+            painter.rect_filled(pixel, 1.0, colors.muted.gamma_multiply(0.45));
+        } else {
+            painter.rect_filled(pixel, 1.0, colors.accent);
+        }
     }
 }
