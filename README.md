@@ -521,8 +521,9 @@ often they are made, and turns them off.
   a name, which shows when you point at it. Sprites, your own presets and GPL files keep
   names, and the X11 and Solarized presets come with them.
 - **Several colors**: Cmd-click, Shift-click or drag over the colors of the palette to
-  select them. A click alone still chooses the color to draw with. Delete, Cmd A and Cmd D
-  are for the colors then, until you click elsewhere. The Palette menu selects the colors
+  select them. Delete, Cmd A and Cmd D are for the colors then, until you click elsewhere. A
+  click alone chooses the color to draw with; Delete, cut and copy are for that one until you
+  draw. When it is deleted, the next one takes its place. The Palette menu selects the colors
   that the artwork uses, or those it does not use. In an indexed sprite, artwork in
   deleted colors takes the closest ones that are left.
 - **Moving and copying colors**: drag selected colors to another place in the palette, or
@@ -545,8 +546,9 @@ often they are made, and turns them off.
   those between the first and the last one in even steps, and "Make Hue Gradient" goes
   through the hues. With only two selected, it is all colors between them.
 - **Swatch size**: small, medium or large, with "Swatch Size" in the Palette menu.
-- **Number of colors**: "Number of Colors" in the Palette menu adds black at the end of the
-  palette or removes the last colors.
+- **Number of colors**: drag the handle after the last color to add black ones to change, or
+  to remove the last ones. "Number of Colors" in the Palette menu does the same with a number.
+  The plus button adds the color you draw with, if the palette does not have it yet.
 - **Frames as images** (File → Export): export the current frame as PNG, JPEG, WebP, BMP, TGA,
   QOI, ICO, PCX, SVG or CSS, with everything visible or a single layer. It can be enlarged up to 20
   times, or reduced to a half or less. Indexed sprites keep their palette where the format

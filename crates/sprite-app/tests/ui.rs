@@ -8431,7 +8431,7 @@ fn selecting_several_colors() {
     let chosen = |harness: &Harness<'_, Option<App>>| app(harness).selected_colors();
     // A click is for drawing, and the first of several.
     click_color(&mut harness, 3, Modifiers::NONE);
-    assert_eq!((app(&harness).primary(), chosen(&harness)), (before[3], vec![]));
+    assert_eq!((app(&harness).primary(), chosen(&harness)), (before[3], vec![3]));
     click_color(&mut harness, 6, Modifiers::COMMAND);
     assert_eq!((app(&harness).primary(), chosen(&harness)), (before[3], vec![3, 6]));
     click_color(&mut harness, 3, Modifiers::COMMAND);
@@ -8475,6 +8475,99 @@ fn selecting_several_colors() {
     assert_eq!(palette(&harness), before);
     press(&mut harness, Modifiers::COMMAND, Key::D);
     assert_eq!(chosen(&harness), []);
+}
+
+#[test]
+fn a_clicked_color_can_be_deleted_and_added() {
+    let mut harness = harness();
+    let before = palette(&harness);
+    let chosen = |harness: &Harness<'_, Option<App>>| app(harness).selected_colors();
+    let plus = |harness: &Harness<'_, Option<App>>| {
+        !harness.get_by_role_and_label(Role::Button, "Add color to palette").accesskit_node().is_disabled()
+    };
+    stroke(&mut harness, (3, 3), (5, 3));
+    let art = app(&harness).document().active_cel().clone();
+    click_color(&mut harness, 4, Modifiers::NONE);
+    shot(&mut harness, "palette-clicked.png");
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    // The next one takes its place, and pressing it again does nothing.
+    let less = [&before[..4], &before[5..]].concat();
+    assert_eq!((palette(&harness), app(&harness).primary()), (less.clone(), before[5]));
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert_eq!((palette(&harness), app(&harness).document().active_cel()), (less.clone(), &art));
+    // Of the last one it is the one before.
+    click_color(&mut harness, 30, Modifiers::NONE);
+    press(&mut harness, Modifiers::NONE, Key::Backspace);
+    assert_eq!((palette(&harness).len(), app(&harness).primary()), (30, before[30]));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(palette(&harness), before);
+
+    // Once something is drawn, it is only the one to draw with.
+    click_color(&mut harness, 4, Modifiers::NONE);
+    assert_eq!(chosen(&harness), [4]);
+    stroke(&mut harness, (9, 9), (9, 9));
+    assert_eq!(chosen(&harness), []);
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert!(app(&harness).document().active_cel().is_blank() && palette(&harness) == before);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    // Selecting everything is about the artwork, too.
+    click_color(&mut harness, 4, Modifiers::NONE);
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    assert!(app(&harness).document().selection().is_some());
+    press(&mut harness, Modifiers::COMMAND, Key::D);
+    assert!(app(&harness).document().selection().is_none());
+
+    // Only what is not there yet can be added, and is selected then.
+    assert!(!plus(&harness));
+    set_hex(&mut harness, "123456");
+    assert!(plus(&harness));
+    click(&mut harness, "Add color to palette");
+    assert_eq!(palette(&harness), [&before[..], &[[0x12, 0x34, 0x56, 255]]].concat());
+    assert!(chosen(&harness) == [32] && !plus(&harness));
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert_eq!(palette(&harness), before);
+}
+
+#[test]
+fn the_handle_after_the_last_color_changes_their_number() {
+    let mut harness = harness();
+    let before = palette(&harness);
+    let label = "Drag to add or remove colors";
+    let handle = |harness: &Harness<'_, Option<App>>| harness.get_by_label(label).rect().center();
+    // By how many places in the first row, or over the ones above.
+    let step = color_at(&harness, 1) - color_at(&harness, 0);
+    let from = handle(&harness);
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(from + step * 3.0));
+    harness.run();
+    harness.get_by_label(label);
+    shot(&mut harness, "palette-handle-more.png");
+    assert_eq!(palette(&harness), before);
+    button(&mut harness, from + step * 3.0, false);
+    assert_eq!(palette(&harness), [&before[..], &[[0, 0, 0, 255]; 3]].concat());
+
+    let (from, to) = (handle(&harness), color_at(&harness, 20));
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(to));
+    harness.run();
+    shot(&mut harness, "palette-handle-less.png");
+    button(&mut harness, to, false);
+    assert_eq!(palette(&harness), before[..20]);
+    // Each was one step.
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(palette(&harness), before);
+    // Escape leaves them, and one has to stay.
+    let (from, to) = (handle(&harness), color_at(&harness, 0));
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(to));
+    harness.run();
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    button(&mut harness, to, false);
+    assert_eq!(palette(&harness), before);
+    drag_to(&mut harness, from, to);
+    assert_eq!(palette(&harness), before[..1]);
 }
 
 #[test]

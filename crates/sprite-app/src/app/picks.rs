@@ -7,7 +7,10 @@ use eframe::egui::{
     vec2,
 };
 
+use egui_phosphor::regular as icon;
+
 use super::theme;
+use crate::widgets::paint_icon;
 
 /// Which ones are selected, to do something with all of them. The one to draw with
 /// has nothing to do with that.
@@ -183,15 +186,53 @@ impl Picks {
         let count = self.selected.len();
         let what = if copy { "Copy" } else { "Move" };
         let text = if count == 1 { format!("{what} {name}") } else { format!("{what} {count} {name}s") };
-        let painter = ui.ctx().layer_painter(LayerId::new(Order::Tooltip, Id::unique("dragged")));
-        let text = painter.layout_no_wrap(text, FontId::proportional(13.0), theme::colors().on_accent);
-        let label = Align2::LEFT_CENTER.anchor_size(pos + vec2(14.0, 14.0), text.size() + vec2(16.0, 10.0));
-        painter.rect_filled(label, theme::RADIUS, theme::colors().accent);
-        painter.galley(label.min + vec2(8.0, 5.0), text, theme::colors().on_accent);
+        label_at_pointer(ui, pos, text);
 
         if ui.input(|i| i.pointer.any_released()) {
             self.drag = None;
             return target.map(|(before, _)| (before, copy));
+        }
+        None
+    }
+
+    /// The handle after the last color. Dragging it changes how many there are, and
+    /// shows them until it is let go. Returns the new number then.
+    pub(super) fn follow_handle(&mut self, ui: &mut Ui, grid: &Grid, sizes: RangeInclusive<usize>) -> Option<usize> {
+        let resizes = matches!(self.drag, Some(Drag::Resize));
+        let pos = ui.input(|i| i.pointer.interact_pos()).filter(|_| resizes);
+        let count = pos.map_or(grid.count, |pos| grid.place_at(pos).clamp(*sizes.start(), *sizes.end()));
+        // Also if it is in a row of its own.
+        ui.expand_to_include_rect(grid.rect(count.max(grid.count)));
+        let colors = theme::colors();
+        for place in count..grid.count {
+            ui.painter().rect_filled(grid.rect(place).expand(grid.gap / 2.0), 0.0, colors.panel);
+        }
+        for place in grid.count..count {
+            ui.painter().rect_filled(grid.rect(place), 4.0, egui::Color32::BLACK);
+        }
+
+        // It is still the same one while it is somewhere else.
+        let handle = ui.interact(grid.rect(count), Id::unique("palette handle"), Sense::drag());
+        let label = "Drag to add or remove colors";
+        handle.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Button, true, label));
+        let hot = resizes || handle.hovered();
+        let color = if hot { colors.text } else { colors.muted };
+        paint_icon(ui.painter(), grid.rect(count), icon::ARROWS_HORIZONTAL, (grid.size * 0.7).min(18.0), color);
+        if handle.drag_started_by(PointerButton::Primary) {
+            self.drag = Some(Drag::Resize);
+        }
+        if hot {
+            ui.set_cursor_icon(CursorIcon::ResizeHorizontal);
+        }
+        let Some(pos) = pos else {
+            handle.on_hover_text(label);
+            return None;
+        };
+        scroll_at_ends(ui, grid, pos);
+        label_at_pointer(ui, pos, if count == 1 { "1 color".to_owned() } else { format!("{count} colors") });
+        if ui.input(|i| i.pointer.any_released()) {
+            self.drag = None;
+            return Some(count).filter(|count| *count != grid.count);
         }
         None
     }
@@ -202,7 +243,7 @@ impl Picks {
         if !ctx.input(|i| i.pointer.any_down() || i.pointer.any_released()) {
             self.drag = None;
         }
-        if matches!(self.drag, Some(Drag::Carry))
+        if matches!(self.drag, Some(Drag::Carry | Drag::Resize))
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
         {
             self.drag = None;
@@ -216,6 +257,15 @@ impl Picks {
             self.has_keys = false;
         }
     }
+}
+
+/// Says what letting go would do.
+fn label_at_pointer(ui: &Ui, pos: Pos2, text: String) {
+    let painter = ui.ctx().layer_painter(LayerId::new(Order::Tooltip, Id::unique("dragged")));
+    let text = painter.layout_no_wrap(text, FontId::proportional(13.0), theme::colors().on_accent);
+    let label = Align2::LEFT_CENTER.anchor_size(pos + vec2(14.0, 14.0), text.size() + vec2(16.0, 10.0));
+    painter.rect_filled(label, theme::RADIUS, theme::colors().accent);
+    painter.galley(label.min + vec2(8.0, 5.0), text, theme::colors().on_accent);
 }
 
 /// Goes on to what is not in view while something is dragged to them.
@@ -285,4 +335,6 @@ pub(super) enum Drag {
     },
     /// Taking what is selected to another place.
     Carry,
+    /// Changing how many there are.
+    Resize,
 }
