@@ -244,7 +244,7 @@ impl App {
         let new = Bounds::around(inside(from), inside(to));
         let Some((index, before)) = drag.slice else {
             if pixel != drag.start && matches!(drag.grab, Grab::Create) {
-                let index = self.project.doc.add_slice(new);
+                let index = self.project.doc.add_slice_in(new, self.options.slice_color);
                 self.select_slices([index]);
                 let key = self.project.doc.sprite().slices()[index].keys()[0];
                 drag.slice = Some((index, key));

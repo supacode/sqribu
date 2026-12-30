@@ -108,7 +108,8 @@ impl App {
         }
     }
 
-    pub(super) fn cursor_rows(&mut self, ui: &mut Ui) {
+    /// The color picker is not wider than `width`.
+    pub(super) fn cursor_rows(&mut self, ui: &mut Ui, width: f32) {
         let mut menu = Menu::default();
         for (place, choice) in Crosshair::ALL.iter().enumerate() {
             menu.choice(choice.name(), *choice == self.display.cursor.crosshair, place);
@@ -120,7 +121,10 @@ impl App {
         switch_row(ui, &mut cursor.one_color, "One color for crosshair and edges")
             .on_hover_text("If not, they are black and white, which can be seen everywhere");
         if cursor.one_color {
-            self.cursor_picker.opaque_ui(ui, &mut cursor.color);
+            ui.scope(|ui| {
+                ui.set_max_width(width);
+                self.cursor_picker.opaque_ui(ui, &mut cursor.color);
+            });
         }
     }
 }

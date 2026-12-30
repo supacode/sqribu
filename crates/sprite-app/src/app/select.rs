@@ -324,7 +324,7 @@ impl App {
                     i.pointer.button_double_clicked(button) || i.pointer.button_triple_clicked(button)
                 });
                 let shapes = matches!(self.tool, Tool::Marquee | Tool::EllipseMarquee | Tool::Lasso);
-                if double && shapes {
+                if double && shapes && self.options.double_click_selects {
                     self.select_cell(pos);
                 }
             }

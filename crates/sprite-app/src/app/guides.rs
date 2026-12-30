@@ -6,6 +6,7 @@ use eframe::egui::{Align2, Color32, FontId, Modifiers, Painter, Pos2, Rect, Shap
 use sprite_core::{Alignment, Bounds, Distance, alignments, distances};
 
 use super::{App, Drag, theme};
+use crate::widgets::color32;
 
 const LABEL_SIZE: f32 = 11.0;
 
@@ -27,6 +28,10 @@ impl Guides {
 }
 
 impl App {
+    fn guide_color(&self) -> Color32 {
+        self.options.guide_color.map_or(theme::colors().accent, color32)
+    }
+
     /// Where the thing is that is being moved, once it has.
     fn moved_bounds(&self) -> Option<Bounds> {
         match &self.drag {
@@ -105,9 +110,10 @@ impl App {
             return;
         };
         let other = below.filter(|layer| *layer != active).and_then(|layer| self.known_artwork(layer));
+        let color = self.guide_color();
         for bounds in [Some(own), other].into_iter().flatten() {
             let rect = self.project.canvas.screen_rect(bounds, self.canvas_rect);
-            painter.rect_stroke(rect, 0.0, Stroke::new(1.0, theme::colors().accent), StrokeKind::Outside);
+            painter.rect_stroke(rect, 0.0, Stroke::new(1.0, color), StrokeKind::Outside);
         }
         for distance in distances(own, other.unwrap_or_else(|| self.whole_canvas())) {
             self.paint_distance(painter, distance);
@@ -124,25 +130,26 @@ impl App {
 
     fn paint_alignment(&self, painter: &Painter, line: Alignment) {
         let ends = [line.from, line.to].map(|along| self.guide_place(line.across, along, line.at));
-        paint_line(painter, ends);
+        paint_line(painter, ends, self.guide_color());
     }
 
     fn paint_distance(&self, painter: &Painter, distance: Distance) {
         let Distance { across, from, to, at, edge } = distance;
+        let color = self.guide_color();
         let ends = [from, to].map(|along| self.guide_place(across, along, at));
-        paint_line(painter, ends);
+        paint_line(painter, ends, color);
         let side = if across { vec2(0.0, 4.0) } else { vec2(4.0, 0.0) };
         for end in ends {
-            paint_line(painter, [end - side, end + side]);
+            paint_line(painter, [end - side, end + side], color);
         }
         // Goes on from the edge if that is not as long.
         let nearest = at.clamp(2 * edge.0, 2 * edge.1);
         if nearest != at {
             let from = self.guide_place(across, to, nearest);
-            painter.extend(Shape::dashed_line(&[from, ends[1]], Stroke::new(1.0, theme::colors().accent), 2.0, 3.0));
+            painter.extend(Shape::dashed_line(&[from, ends[1]], Stroke::new(1.0, color), 2.0, 3.0));
         }
 
-        let text = painter.layout_no_wrap(format!("{} px", distance.length()), FontId::proportional(LABEL_SIZE), Color32::WHITE);
+        let text = painter.layout_no_wrap(format!("{} px", distance.length()), FontId::proportional(LABEL_SIZE), on_color(color));
         let size = text.size() + vec2(8.0, 4.0);
         let length = (ends[1] - ends[0]).length();
         let mut center = ends[0].lerp(ends[1], 0.5);
@@ -157,15 +164,20 @@ impl App {
             return;
         }
         let center = pos2(center.x.clamp(area.left(), area.right()), center.y.clamp(area.top(), area.bottom()));
-        painter.rect_filled(Rect::from_center_size(center, size), 4.0, theme::colors().accent);
+        painter.rect_filled(Rect::from_center_size(center, size), 4.0, color);
         let corner = Align2::CENTER_CENTER.anchor_size(center, text.size()).min;
-        painter.galley(corner, text, Color32::WHITE);
+        painter.galley(corner, text, on_color(color));
     }
 }
 
+/// For texts on a color. The one of the interface is made for white.
+fn on_color(color: Color32) -> Color32 {
+    if color == theme::colors().accent || theme::brightness(color) < 0.4 { Color32::WHITE } else { Color32::BLACK }
+}
+
 /// A line from left to right or from top to bottom, exactly one point wide.
-fn paint_line(painter: &Painter, ends: [Pos2; 2]) {
+fn paint_line(painter: &Painter, ends: [Pos2; 2], color: Color32) {
     let line = Rect::from_two_pos(ends[0], ends[1]);
     let line = Rect::from_min_max(line.min.floor(), line.max.floor() + vec2(1.0, 1.0));
-    painter.rect_filled(line, 0.0, theme::colors().accent);
+    painter.rect_filled(line, 0.0, color);
 }

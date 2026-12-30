@@ -76,13 +76,16 @@ impl App {
     }
 
     fn show_timeline_settings(&mut self, ui: &mut Ui) {
-        let settings = &mut self.timeline_settings;
         ui.set_width(WIDTH);
         ui.spacing_mut().item_spacing.y = 6.0;
         let (rect, _) = ui.allocate_exact_size(vec2(WIDTH, 24.0), Sense::hover());
         let (font, color) = (theme::semibold(13.0), theme::colors().text);
         ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, "Timeline", font, color);
+        self.timeline_rows(ui);
+    }
 
+    pub(super) fn timeline_rows(&mut self, ui: &mut Ui) {
+        let settings = &mut self.timeline_settings;
         ui.horizontal(|ui| {
             let label = ui.colored_label(theme::colors().muted, "Number of the first frame").id;
             let layout = egui::Layout::right_to_left(egui::Align::Center);

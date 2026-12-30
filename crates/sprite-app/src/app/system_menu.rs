@@ -29,6 +29,8 @@ use super::{
 
 /// The number of the entry for quitting, which is not in one of our menus.
 const QUIT: isize = -1;
+/// The same for the settings.
+const SETTINGS: isize = -2;
 /// The numbers of the entries of each menu in the bar start at a multiple of it.
 const PER_MENU: usize = 1000;
 /// Context menus have numbers of their own.
@@ -86,8 +88,37 @@ pub(super) struct SystemMenu {
     bar: Vec<(Menu, Retained<NSMenu>)>,
     /// The mode that the system was told about.
     light: Option<bool>,
-    quit: Retained<NSMenuItem>,
-    quit_key: Option<KeyboardShortcut>,
+    quit: OwnItem,
+    settings: OwnItem,
+}
+
+/// An entry of ours among those of the system, with the shortcut that it shows.
+struct OwnItem {
+    item: Retained<NSMenuItem>,
+    key: Option<KeyboardShortcut>,
+}
+
+impl OwnItem {
+    fn new(label: &str, symbol: &str, tag: isize, target: &Retained<Target>) -> Self {
+        let item = system_item(label, sel!(choose:), "", symbol, target.mtm());
+        item.setTag(tag);
+        let target: &AnyObject = target;
+        // SAFETY: The target has a method for the action, and is kept in `SystemMenu`.
+        unsafe { item.setTarget(Some(target)) };
+        Self { item, key: None }
+    }
+
+    /// Without Cmd it stays with the window, or it could not be typed.
+    fn set_key(&mut self, shortcut: Option<KeyboardShortcut>) {
+        let shortcut = shortcut.filter(|shortcut| shortcut.modifiers.command);
+        if self.key != shortcut {
+            self.key = shortcut;
+            let (key, modifiers) = shortcut.and_then(key_equivalent)
+                .unwrap_or((String::new(), NSEventModifierFlags::empty()));
+            self.item.setKeyEquivalent(&NSString::from_str(&key));
+            self.item.setKeyEquivalentModifierMask(modifiers);
+        }
+    }
 }
 
 /// Something chosen from a system menu.
@@ -125,6 +156,9 @@ impl SystemMenu {
             mtm,
         ));
         first.addItem(&NSMenuItem::separatorItem(mtm));
+        let settings = OwnItem::new("Settings…", "gear", SETTINGS, &target);
+        first.addItem(&settings.item);
+        first.addItem(&NSMenuItem::separatorItem(mtm));
         let hide = format!("Hide {APP_NAME}");
         first.addItem(&system_item(&hide, sel!(hide:), "h", "eye.slash", mtm));
         let others = sel!(hideOtherApplications:);
@@ -137,12 +171,8 @@ impl SystemMenu {
         first.addItem(&system_item("Show All", all, "", "", mtm));
         first.addItem(&NSMenuItem::separatorItem(mtm));
         // Ours, as there may be something to save.
-        let quit = format!("Quit {APP_NAME}");
-        let quit = system_item(&quit, sel!(choose:), "", "xmark.rectangle", mtm);
-        quit.setTag(QUIT);
-        // SAFETY: The target has a method for the action, and is kept in `self`.
-        unsafe { quit.setTarget(Some(&target)) };
-        first.addItem(&quit);
+        let quit = OwnItem::new(&format!("Quit {APP_NAME}"), "xmark.rectangle", QUIT, &target);
+        first.addItem(&quit.item);
 
         let mut menus = Vec::new();
         for title in titles {
@@ -157,7 +187,7 @@ impl SystemMenu {
             menus.push((Menu::default(), menu));
         }
         app.setMainMenu(Some(&bar));
-        Some(Self { target, bar: menus, light: None, quit, quit_key: None })
+        Some(Self { target, bar: menus, light: None, quit, settings })
     }
 
     /// Makes the bar show these menus, in the order of the titles.
@@ -175,17 +205,11 @@ impl SystemMenu {
         }
     }
 
-    /// This one is not only shown, as it is among the entries of the system.
-    /// Without Cmd it stays with the window, or it could not be typed.
-    pub(super) fn set_quit_key(&mut self, shortcut: Option<KeyboardShortcut>) {
-        let shortcut = shortcut.filter(|shortcut| shortcut.modifiers.command);
-        if self.quit_key != shortcut {
-            self.quit_key = shortcut;
-            let (key, modifiers) = shortcut.and_then(key_equivalent)
-                .unwrap_or((String::new(), NSEventModifierFlags::empty()));
-            self.quit.setKeyEquivalent(&NSString::from_str(&key));
-            self.quit.setKeyEquivalentModifierMask(modifiers);
-        }
+    /// The shortcuts of the entries that are among those of the system. The system
+    /// takes these keys itself.
+    pub(super) fn set_own_keys(&mut self, quit: Option<KeyboardShortcut>, settings: Option<KeyboardShortcut>) {
+        self.quit.set_key(quit);
+        self.settings.set_key(settings);
     }
 
     /// Shows everything of the system in our mode, whatever its own is.
@@ -208,6 +232,9 @@ impl SystemMenu {
         let choices = chosen.into_iter().filter_map(|tag| {
             if tag == QUIT {
                 return Some(Choice::Command(Command::Quit));
+            }
+            if tag == SETTINGS {
+                return Some(Choice::Command(Command::Settings));
             }
             let tag = usize::try_from(tag).ok()?;
             if tag >= CONTEXT {

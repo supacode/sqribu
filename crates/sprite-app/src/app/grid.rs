@@ -157,11 +157,29 @@ impl App {
         let (rect, _) = ui.allocate_exact_size(vec2(WIDTH, 24.0), Sense::hover());
         let (font, color) = (theme::semibold(13.0), theme::colors().text);
         ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, "Grid", font, color);
+        self.grid_rows(ui);
+    }
 
+    pub(super) fn grid_rows(&mut self, ui: &mut Ui) {
         let hint = self.hint(ui.ctx(), Command::ToggleGrid);
         switch_row(ui, &mut self.grid_view.grid.on, "Show the grid").on_hover_text(hint);
         let hint = self.hint(ui.ctx(), Command::ToggleSnap);
         switch_row(ui, &mut self.grid_view.snap, "Snap to the grid").on_hover_text(hint);
+        // Each sprite has its own.
+        if !self.shows_start_page() {
+            self.grid_size_rows(ui);
+        }
+        let drawing = self.primary();
+        line_settings(ui, &mut self.grid_view.grid, drawing, "Grid");
+
+        divider(ui);
+        ui.add_space(-6.0);
+        let hint = self.hint(ui.ctx(), Command::TogglePixelGrid);
+        switch_row(ui, &mut self.grid_view.pixels.on, "Lines between pixels").on_hover_text(hint);
+        line_settings(ui, &mut self.grid_view.pixels, drawing, "Pixel grid");
+    }
+
+    fn grid_size_rows(&mut self, ui: &mut Ui) {
         let before = self.project.doc.sprite().grid();
         let mut grid = before;
         let (most, sizes) = (MAX_SIZE as i32, 1..=MAX_SIZE as i32);
@@ -178,20 +196,12 @@ impl App {
         }
         let selected = self.project.doc.selection().is_some();
         let button = egui::Button::new("Use the selection");
-        if ui.add_enabled_ui(selected, |ui| ui.add_sized(vec2(WIDTH, 30.0), button)).inner.clicked() {
+        if ui.add_enabled_ui(selected, |ui| ui.add_sized(vec2(ui.available_width(), 30.0), button)).inner.clicked() {
             self.use_selection_as_grid();
         }
         if self.project.doc.active_tileset().is_some() {
             ui.colored_label(theme::colors().muted, "On this layer, the size of its tiles counts instead.");
         }
-        let drawing = self.primary();
-        line_settings(ui, &mut self.grid_view.grid, drawing, "Grid");
-
-        divider(ui);
-        ui.add_space(-6.0);
-        let hint = self.hint(ui.ctx(), Command::TogglePixelGrid);
-        switch_row(ui, &mut self.grid_view.pixels.on, "Lines between pixels").on_hover_text(hint);
-        line_settings(ui, &mut self.grid_view.pixels, drawing, "Pixel grid");
     }
 }
 

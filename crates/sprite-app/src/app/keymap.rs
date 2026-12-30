@@ -49,7 +49,7 @@ impl Default for Keymap {
 /// Commands that menus have only sometimes, or only context menus, in the groups
 /// of the list. Without being here they could lose their shortcuts.
 const MORE: &[(&str, &[Command])] = &[
-    ("File", &[Command::ClearRecent, Command::RecoverWork, Command::Quit]),
+    ("File", &[Command::ClearRecent, Command::RecoverWork, Command::Settings, Command::Quit]),
     ("Edit", &[Command::SelectArtwork, Command::SelectionAsGrid]),
     ("Sprite", &[Command::ConvertToRgb, Command::ConvertToGray, Command::ConvertToIndexed]),
     (

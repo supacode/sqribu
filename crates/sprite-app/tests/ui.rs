@@ -4518,7 +4518,7 @@ fn the_history_lists_steps_and_goes_to_them() {
 #[test]
 fn steps_that_were_undone_can_stay() {
     let mut harness = harness();
-    menu(&mut harness, "File", "Settings…");
+    settings(&mut harness, "Undo");
     click(&mut harness, "Keep steps that were undone");
     click(&mut harness, "Done");
     // It is kept between runs.
@@ -4547,7 +4547,7 @@ fn steps_that_were_undone_can_stay() {
     assert_eq!(layers(&harness), 2);
 
     // Without the setting they go, but not before something is done.
-    menu(&mut harness, "File", "Settings…");
+    settings(&mut harness, "Undo");
     click(&mut harness, "Keep steps that were undone");
     click(&mut harness, "Done");
     go_to_step(&mut harness, "Rectangle, on another branch");
@@ -5225,7 +5225,7 @@ fn the_brush_shows_what_a_click_would_do() {
     let mut harness = harness();
     let show = |harness: &mut Harness<'_, Option<App>>, what: &str| {
         menu(harness, "File", "Settings…");
-        click(harness, "Canvas");
+        click(harness, "Cursor");
         choose(harness, "Brush preview");
         click(harness, what);
         click(harness, "Done");
@@ -5281,7 +5281,7 @@ fn the_crosshair_and_its_color() {
     let mut harness = harness();
     let set = |harness: &mut Harness<'_, Option<App>>, what: &str| {
         menu(harness, "File", "Settings…");
-        click(harness, "Canvas");
+        click(harness, "Cursor");
         choose(harness, "Crosshair");
         click(harness, what);
     };
@@ -9440,6 +9440,7 @@ fn unsaved_work_is_offered_after_a_crash() {
 fn settings_are_kept_between_runs() {
     let mut first = harness();
     menu(&mut first, "File", "Settings…");
+    click(&mut first, "Files");
     click(&mut first, "More back up every");
     click(&mut first, "Done");
     let mut storage = Memory::default();
@@ -9448,6 +9449,7 @@ fn settings_are_kept_between_runs() {
     let mut second = harness();
     second.state_mut().as_mut().unwrap().restore(&storage);
     menu(&mut second, "File", "Settings…");
+    click(&mut second, "Files");
     let minutes = second.get_by_role_and_label(Role::SpinButton, "Back up every");
     assert_eq!(minutes.accesskit_node().numeric_value(), Some(3.0));
     click(&mut second, "Back up unsaved changes");
@@ -9473,7 +9475,7 @@ fn the_interface_can_be_larger() {
 #[test]
 fn the_interface_can_have_another_font() {
     let mut first = harness();
-    let height = |harness: &Harness<'_, Option<App>>| harness.get_by_label("Back up unsaved changes").rect().height();
+    let height = |harness: &Harness<'_, Option<App>>| harness.get_by_label("Start page").rect().height();
     menu(&mut first, "File", "Settings…");
     let usual = height(&first);
     assert!(first.get_by_role_and_label(Role::Button, "Reset Font").accesskit_node().is_disabled());
@@ -9481,8 +9483,10 @@ fn the_interface_can_have_another_font() {
     click(&mut first, "120%");
     assert!(height(&first) >= usual);
     // The switches stay below each other.
+    click(&mut first, "Files");
     let right = |label| first.get_by_role_and_label(Role::Switch, label).rect().right();
-    assert_eq!(right("Back up unsaved changes"), right("Keep steps that were undone"));
+    assert_eq!(right("Back up unsaved changes"), right("Ask before moving files"));
+    click(&mut first, "General");
     // Enter in the list only chooses a font.
     choose(&mut first, "Interface font");
     first.event(Event::Text("inter".into()));
@@ -9510,13 +9514,13 @@ fn the_interface_can_have_another_font() {
 #[test]
 fn dialogs_fit_in_small_windows() {
     let mut harness = harness();
-    menu(&mut harness, "File", "Settings…");
-    click(&mut harness, "Mouse");
+    menu(&mut harness, "View", "Show on Canvas");
+    click(&mut harness, "Checkerboard…");
     harness.set_size(Vec2::new(860.0, 420.0));
     harness.run();
     let height = |harness: &Harness<'_, Option<App>>| harness.ctx.content_rect().height();
     assert!(harness.get_by_role_and_label(Role::Button, "Done").rect().bottom() > height(&harness));
-    harness.hover_at(harness.get_by_label("Settings").rect().center());
+    harness.hover_at(harness.get_by_label("Checkerboard").rect().center());
     harness.event(Event::MouseWheel {
         unit: MouseWheelUnit::Page,
         delta: Vec2::new(0.0, -4.0),
@@ -9532,7 +9536,241 @@ fn dialogs_fit_in_small_windows() {
         harness.render().unwrap().save(std::path::Path::new(&folder).join("dialog-small.png")).unwrap();
     }
     click(&mut harness, "Done");
+    assert!(harness.query_by_label("Checkerboard").is_none());
+}
+
+/// Opens the settings on a page.
+fn settings(harness: &mut Harness<'_, Option<App>>, page: &str) {
+    menu(harness, "File", "Settings…");
+    // Sections have tabs too, which are behind the window.
+    harness.get_all_by_role_and_label(Role::Tab, page).last().unwrap().click();
+    harness.run();
+}
+
+/// Another run of the app, with what the first one has kept.
+fn next_run(first: &mut Harness<'_, Option<App>>) -> Harness<'static, Option<App>> {
+    let mut storage = Memory::default();
+    eframe::App::save(first.state_mut().as_mut().unwrap(), &mut storage);
+    let mut next = harness();
+    next.state_mut().as_mut().unwrap().restore(&storage);
+    next.run();
+    next
+}
+
+#[test]
+fn every_setting_is_on_its_page() {
+    let mut harness = harness();
+    menu(&mut harness, "File", "Settings…");
+    let done = |harness: &Harness<'_, Option<App>>| harness.get_by_role_and_label(Role::Button, "Done").rect();
+    let place = done(&harness);
+    for (page, settings) in App::settings_by_page() {
+        harness.get_by_role_and_label(Role::Tab, page).click();
+        harness.run();
+        // Nothing moves from page to page.
+        assert_eq!(done(&harness), place, "{page}");
+        for setting in settings {
+            assert!(harness.query_all_by_label(setting).next().is_some(), "{setting} is not on {page}");
+        }
+        shot(&mut harness, &format!("settings-{}.png", page.to_lowercase().replace(' ', "-")));
+    }
+    click(&mut harness, "Done");
+    menu(&mut harness, "View", "Light Mode");
+    menu(&mut harness, "File", "Settings…");
+    shot(&mut harness, "settings-light.png");
+    // All of it fits in small windows as well.
+    harness.set_size(Vec2::new(860.0, 420.0));
+    harness.run();
+    harness.run();
+    assert!(done(&harness).bottom() < 420.0, "{}", done(&harness));
+    shot(&mut harness, "settings-small.png");
+}
+
+#[test]
+fn settings_can_be_searched() {
+    let mut harness = harness();
+    menu(&mut harness, "File", "Settings…");
+    type_into(&mut harness, Role::TextInput, "Search settings", "GRID opacity");
+    harness.get_by_role_and_label(Role::Button, "Pixel grid opacity");
+    assert!(harness.query_by_label("Theme").is_none());
+    shot(&mut harness, "settings-search.png");
+    harness.get_by_role_and_label(Role::Button, "Grid opacity").click();
+    harness.run();
+    harness.get_by_role_and_label(Role::Switch, "Show the grid");
+    // Enter goes to the first one, and only then closes the window.
+    type_into(&mut harness, Role::TextInput, "Search settings", "memory");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    harness.get_by_role_and_label(Role::Switch, "Limit the memory for undo");
+    type_into(&mut harness, Role::TextInput, "Search settings", "nonsense");
+    harness.get_by_label("No setting has that in its name.");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    harness.get_by_label("Settings");
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    press(&mut harness, Modifiers::NONE, Key::Backspace);
+    press(&mut harness, Modifiers::NONE, Key::Enter);
     assert!(harness.query_by_label("Settings").is_none());
+    // It has a key.
+    press(&mut harness, Modifiers::COMMAND, Key::Comma);
+    harness.get_by_label("Settings");
+}
+
+#[test]
+fn settings_for_selections() {
+    let mut harness = harness();
+    let pixel = |harness: &Harness<'_, Option<App>>, x, y| app(harness).document().active_cel().get(x, y).unwrap()[3];
+    stroke(&mut harness, (4, 4), (10, 4));
+    press(&mut harness, Modifiers::NONE, Key::M);
+    stroke(&mut harness, (2, 2), (12, 12));
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert!(pixel(&harness, 6, 4) == 0 && selected(&harness).is_some());
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    settings(&mut harness, "Selection");
+    click(&mut harness, "Deselect after deleting");
+    click(&mut harness, "Double-click selects a grid cell");
+    click(&mut harness, "Done");
+    let mut next = next_run(&mut harness);
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert!(pixel(&harness, 6, 4) == 0 && selected(&harness).is_none());
+    // That was one step.
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert!(pixel(&harness, 6, 4) == 255 && selected(&harness).is_some());
+
+    press(&mut next, Modifiers::NONE, Key::M);
+    let pos = at(&next, 5, 20);
+    double_click(&mut next, pos);
+    assert_eq!(selected(&next), None);
+}
+
+#[test]
+fn zooming_goes_where_the_settings_say() {
+    let mut harness = harness();
+    let wheel = |harness: &mut Harness<'_, Option<App>>| {
+        harness.event(Event::MouseWheel {
+            unit: MouseWheelUnit::Line,
+            delta: Vec2::new(0.0, 1.0),
+            phase: TouchPhase::Move,
+            source: MouseWheelSource::Wheel,
+            modifiers: Modifiers::NONE,
+        });
+        harness.run();
+    };
+    // How far the pixel under the pointer goes away from it.
+    let moves = |harness: &mut Harness<'_, Option<App>>, zoom: &dyn Fn(&mut Harness<'_, Option<App>>)| {
+        press(harness, Modifiers::COMMAND, Key::Num0);
+        point(harness, 4, 4);
+        let (before, width) = (at(harness, 4, 4), app(harness).sprite_rect().width());
+        zoom(harness);
+        assert!(app(harness).sprite_rect().width() > width);
+        before.distance(at(harness, 4, 4))
+    };
+    let key = |harness: &mut Harness<'_, Option<App>>| press(harness, Modifiers::COMMAND, Key::Equals);
+    assert!(moves(&mut harness, &wheel) < 8.0);
+    assert!(moves(&mut harness, &key) > 20.0);
+    settings(&mut harness, "Canvas");
+    click(&mut harness, "Wheel zooms around the middle");
+    click(&mut harness, "Keys zoom around the pointer");
+    click(&mut harness, "Done");
+    assert!(moves(&mut harness, &wheel) > 20.0);
+    let far = moves(&mut harness, &key);
+    assert!(far < 8.0, "{far}");
+}
+
+#[test]
+fn new_slices_and_guides_have_the_colors_of_the_settings() {
+    let mut harness = harness();
+    let [r, g, b, _] = app(&harness).primary();
+    settings(&mut harness, "Guides and Slices");
+    // The one that is drawn with is the last one.
+    let own = |harness: &mut Harness<'_, Option<App>>, below: &str| {
+        let top = harness.get_by_label(below).rect().bottom();
+        let name = format!("#{r:02X}{g:02X}{b:02X}");
+        let mut row = harness.query_all_by_label_contains(&name).map(|node| node.rect());
+        let last = row.find(|rect| rect.top() >= top && rect.top() < top + 20.0).unwrap().center();
+        drop(row);
+        button(harness, last, true);
+        button(harness, last, false);
+        harness.run();
+    };
+    own(&mut harness, "Color of guides");
+    own(&mut harness, "Color of new slices");
+    shot(&mut harness, "settings-colors-of-guides.png");
+    click(&mut harness, "Done");
+
+    press(&mut harness, Modifiers::NONE, Key::S);
+    stroke(&mut harness, (20, 20), (28, 28));
+    let slice = app(&harness).document().sprite().slices()[0].clone();
+    assert_eq!(slice.color, [r, g, b, 255]);
+    press(&mut harness, Modifiers::NONE, Key::B);
+    stroke(&mut harness, (20, 12), (20, 12));
+    press(&mut harness, Modifiers::NONE, Key::V);
+    let start = at(&harness, 20, 12);
+    button(&mut harness, start, true);
+    point(&mut harness, 16, 16);
+    let way = at(&harness, 2, 16);
+    assert_eq!(colors_at(&mut harness, &[way]), [[r, g, b]]);
+}
+
+#[test]
+fn numbered_images_open_without_a_question_if_wanted() {
+    let folder = Folder::new("numbered-setting");
+    let mut harness = harness();
+    let files: Vec<_> = (1..=3).map(|number| folder.0.join(format!("run_{number}.png"))).collect();
+    for file in &files {
+        let image = sprite_core::Image::from_pixels(8, 8, vec![[9, 0, 0, 255]; 64]);
+        std::fs::write(file, sprite_core::encode_png(&image).unwrap()).unwrap();
+    }
+    for (setting, frames) in [("Open as an animation", 3), ("Open on their own", 1)] {
+        settings(&mut harness, "Files");
+        choose(&mut harness, "Images with numbers");
+        entry_of_dialog(&mut harness, setting);
+        click(&mut harness, "Done");
+        drop_files(&mut harness, &files[..1]);
+        harness.run();
+        assert_eq!(app(&harness).document().sprite().frames().len(), frames, "{setting}");
+    }
+}
+
+#[test]
+fn settings_can_be_reset() {
+    let mut harness = harness();
+    let shows = |harness: &mut Harness<'_, Option<App>>, page: &str, name: &str| {
+        harness.get_by_role_and_label(Role::Tab, page).click();
+        harness.run();
+        let switch = harness.get_by_role_and_label(Role::Switch, name);
+        switch.accesskit_node().toggled() == Some(eframe::egui::accesskit::Toggled::True)
+    };
+    press(&mut harness, Modifiers::NONE, Key::CloseBracket);
+    settings(&mut harness, "Files");
+    click(&mut harness, "Ask before exports replace files");
+    assert!(!shows(&mut harness, "Files", "Ask before exports replace files"));
+    click(&mut harness, "Reset");
+    click(&mut harness, "Reset…");
+    harness.get_by_label("•  All settings");
+    shot(&mut harness, "settings-reset-question.png");
+    click(&mut harness, "Cancel");
+    assert!(!shows(&mut harness, "Files", "Ask before exports replace files"));
+    click(&mut harness, "Reset");
+    click(&mut harness, "Reset…");
+    harness.get_all_by_role_and_label(Role::Button, "Reset").last().unwrap().click();
+    harness.run();
+    harness.get_by_label("Everything you chose was reset.");
+    assert!(shows(&mut harness, "Files", "Ask before exports replace files"));
+    click(&mut harness, "Done");
+    let size = |harness: &Harness<'_, Option<App>>| harness.get_by_role_and_label(Role::SpinButton, "Size").value();
+    // Only what was chosen.
+    assert_eq!(size(&harness).as_deref(), Some("2 px"));
+    settings(&mut harness, "Reset");
+    click(&mut harness, "All settings");
+    assert!(harness.get_by_label("Reset…").accesskit_node().is_disabled());
+    for part in ["Tools", "Keyboard shortcuts", "Layout of the sections", "Recent files and folders", "Saved brushes", "Saved palettes", "Extensions"] {
+        harness.get_by_role_and_label(Role::CheckBox, part).click();
+        harness.run();
+    }
+    click(&mut harness, "Reset…");
+    harness.get_all_by_role_and_label(Role::Button, "Reset").last().unwrap().click();
+    harness.run();
+    harness.get_by_label("Everything you chose was reset.");
+    click(&mut harness, "Done");
+    assert_eq!(size(&harness).as_deref(), Some("1 px"));
 }
 
 /// Runs a script, and goes on until nothing moves.
@@ -10229,7 +10467,7 @@ fn the_memory_for_undo_can_be_limited() {
     };
     let all = steps(&mut harness, 0);
     assert!(all > 24);
-    menu(&mut harness, "File", "Settings…");
+    settings(&mut harness, "Undo");
     click(&mut harness, "Limit the memory for undo");
     type_into(&mut harness, Role::SpinButton, "Use at most", "3");
     click(&mut harness, "Done");
@@ -10558,6 +10796,13 @@ fn exporting_a_series_of_images() {
     write(&mut harness);
     click(&mut harness, "Replace");
     assert_eq!(there(), ["Untitled_1.png", "Untitled_2.png", "Untitled_3.png"]);
+    assert_eq!(image("Untitled_2.png").get(4, 4), Some(app(&harness).primary()));
+    // Unless it is not to ask.
+    settings(&mut harness, "Files");
+    click(&mut harness, "Ask before exports replace files");
+    click(&mut harness, "Done");
+    std::fs::write(folder.0.join("Untitled_2.png"), "mine").unwrap();
+    write(&mut harness);
     assert_eq!(image("Untitled_2.png").get(4, 4), Some(app(&harness).primary()));
 
     // Never one that is open.
@@ -12319,6 +12564,11 @@ fn recent_files_and_folders_are_in_the_menu() {
     let name = folder.file_name().unwrap().to_str().unwrap();
     recent(&mut harness, name);
     assert_eq!(app(&harness).folder(), Some(folder.as_path()));
+    // None are kept if there is to be no list.
+    let mut without = next_run(&mut harness);
+    settings(&mut without, "Files");
+    type_into(&mut without, Role::SpinButton, "Recent files and folders", "0");
+    assert!(without.get_by_label("Clear Recent Files").accesskit_node().is_disabled());
 
     // One that is gone says so and leaves the list.
     press(&mut harness, Modifiers::COMMAND, Key::W);

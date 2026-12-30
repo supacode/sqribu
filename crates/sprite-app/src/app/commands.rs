@@ -425,6 +425,7 @@ const BINDINGS: &[(&str, &[Binding])] = &[
                     Key::Tab,
                 )],
             ),
+            (Command::Settings, &[command(Key::Comma)]),
             (Command::Quit, &[command(Key::Q)]),
         ],
     ),

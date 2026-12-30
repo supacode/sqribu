@@ -347,7 +347,7 @@ impl App {
             self.position = self.others.len();
         }
         self.show_tab();
-        if animated {
+        if animated && self.options.shows_timeline {
             self.show_timeline(true);
         }
     }

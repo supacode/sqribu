@@ -175,7 +175,7 @@ use color_settings::{ColorSettings, ProfileQuestion};
 use numbered::Numbered;
 use select::{EdgeSettings, MoveDrag, SelectDrag};
 use selection_settings::SelectionSettings;
-use settings::{SettingsPage, UndoSettings};
+use settings::{Options, SettingsDialog, UndoSettings};
 use shapes::{Held, RADIUS_WIDTH, ShapeDrag, shape_hint};
 use shortcuts::ShortcutsDialog;
 use slices::SliceDrag;
@@ -238,6 +238,7 @@ const CONVERSION_KEY: &str = "conversion";
 const NEW_KEY: &str = "new sprite";
 const BACKUPS_KEY: &str = "backups";
 const UNDO_KEY: &str = "undo";
+const OPTIONS_KEY: &str = "options";
 const COLORS_KEY: &str = "color profiles";
 const START_PAGE_KEY: &str = "start page";
 const SHORTCUTS_KEY: &str = "shortcuts";
@@ -507,7 +508,7 @@ enum Dialog {
     Outside(Outside),
     Shortcuts(ShortcutsDialog),
     Extensions(Box<extensions::ExtensionsDialog>),
-    Settings(SettingsPage),
+    Settings(Box<SettingsDialog>),
     RunCommand(run_command::CommandSearch),
     /// What a run of the app has left that crashed.
     Recovery(backups::Recovery),
@@ -732,6 +733,7 @@ pub struct App {
     dialog: Option<Dialog>,
     backups: Backups,
     undo_settings: UndoSettings,
+    options: Options,
     colors: ColorSettings,
     /// About the color profiles of sprites that were opened.
     profile_questions: Vec<ProfileQuestion>,
@@ -863,6 +865,7 @@ impl App {
             dialog: None,
             backups: Backups::default(),
             undo_settings: UndoSettings::default(),
+            options: Options::default(),
             colors: ColorSettings::default(),
             profile_questions: Vec::new(),
             keymap: Keymap::default(),
@@ -974,6 +977,9 @@ impl App {
         if let Some(settings) = eframe::get_value(storage, UNDO_KEY) {
             self.undo_settings = settings;
         }
+        if let Some(options) = eframe::get_value(storage, OPTIONS_KEY) {
+            self.options = options;
+        }
         if let Some(settings) = eframe::get_value(storage, COLORS_KEY) {
             self.use_color_settings(settings);
         }
@@ -1083,6 +1089,7 @@ impl App {
         self.limit_undo();
         self.follow_scale(&ctx);
         self.follow_font();
+        self.follow_tip_delay(&ctx);
         self.follow_screenshot(&ctx);
         self.follow_work(&ctx);
         self.follow_script_files(&ctx);
@@ -2237,6 +2244,18 @@ impl App {
         self.name_steps_after_drag();
     }
 
+    /// Clears what is selected, or the cel. That is one step, whatever else it does.
+    fn clear(&mut self) {
+        let doc = &mut self.project.doc;
+        if !self.options.clear_deselects || doc.selection().is_none() || !doc.can_clear() {
+            return doc.clear();
+        }
+        let group = doc.start_group();
+        doc.clear();
+        doc.select(None);
+        doc.end_group(group, "Clear");
+    }
+
     /// Takes the colour, or tile, at a position on the sprite.
     fn pick(&mut self, at: (f64, f64), secondary: bool) {
         let (layer, frame) = (self.project.doc.active_layer(), self.project.doc.active_frame());
@@ -2254,6 +2273,9 @@ impl App {
             let (color, index) = sprite.picked(self.picking, found, current);
             self.editing_secondary = secondary;
             *self.edited_ink() = Ink { color, index };
+            if self.options.picking_drops_brush {
+                self.brushes.put_away();
+            }
         }
     }
 
@@ -2279,7 +2301,8 @@ impl App {
             self.rename = None;
         }
         self.name_steps_after(command);
-        let center = self.canvas_rect.center();
+        let pointer = ctx.pointer_latest_pos().filter(|pos| self.options.keys_zoom_pointer && self.canvas_rect.contains(*pos));
+        let center = pointer.unwrap_or(self.canvas_rect.center());
         let layer = self.project.doc.active_layer();
         let layers = self.selected_layers();
         match command {
@@ -2299,7 +2322,7 @@ impl App {
             Command::CloseFolder => self.close_folder(),
             Command::OpenRecent(place) => self.open_recent(place),
             Command::OpenRecentFolder(place) => self.open_recent_folder(place),
-            Command::ClearRecent => self.recent = Recent::default(),
+            Command::ClearRecent => self.recent.clear(),
             Command::OpenWith(with) => {
                 if let Some(file) = self.project.path.clone() {
                     self.open_with(&file, with);
@@ -2349,7 +2372,7 @@ impl App {
                     self.project.doc.stroke_selection(pixel);
                 }
             }
-            Command::Clear => self.project.doc.clear(),
+            Command::Clear => self.clear(),
             Command::SelectAll => self.project.doc.select_all(),
             Command::Reselect => self.project.doc.reselect(),
             Command::InvertSelection => self.project.doc.invert_selection(),
@@ -2647,7 +2670,7 @@ impl App {
             Command::UseLook(look) => self.use_look(look),
             Command::Shortcuts => self.dialog = Some(Dialog::Shortcuts(self.open_shortcuts())),
             Command::RunByName => self.search_commands(),
-            Command::Settings => self.dialog = Some(Dialog::Settings(SettingsPage::General)),
+            Command::Settings => self.dialog = Some(Dialog::Settings(Box::default())),
             Command::RecoverWork => self.offer_recovery(),
         }
         ctx.request_repaint();
@@ -2892,7 +2915,7 @@ impl App {
                 let list = matches!(dialog, Dialog::Palette(_) | Dialog::Recovery(_) | Dialog::RunCommand(_) | Dialog::Extensions(_));
                 let data = matches!(dialog, Dialog::UserData(_) | Dialog::Sprite(_) | Dialog::Tileset(_) | Dialog::Tag { .. });
                 let settings = matches!(dialog, Dialog::Settings(_));
-                let width = if data { user_data::WIDTH } else if settings { 380.0 } else { 300.0 };
+                let width = if data { user_data::WIDTH } else if settings { settings::WIDTH } else { 300.0 };
                 ui.set_width(if wide { 640.0 } else if list { 440.0 } else { width });
                 let kind = egui::Id::unique(("dialog height", std::mem::discriminant(&dialog)));
                 scale::fitted(ui, kind, |ui| match &mut dialog {
@@ -2941,7 +2964,7 @@ impl App {
                     Dialog::Outside(about) => self.outside_dialog(ui, *about),
                     Dialog::Shortcuts(dialog) => self.shortcuts_dialog(ui, dialog),
                     Dialog::Extensions(about) => self.extensions_dialog(ui, about),
-                    Dialog::Settings(page) => self.settings_dialog(ui, page),
+                    Dialog::Settings(about) => self.settings_dialog(ui, about),
                     Dialog::RunCommand(search) => self.run_command_dialog(ui, search),
                     Dialog::Recovery(recovery) => self.recovery_dialog(ui, recovery),
                     Dialog::Message(message) => {
@@ -3081,6 +3104,7 @@ impl eframe::App for App {
         eframe::set_value(storage, MOVING_KEY, &self.moves_without_asking);
         eframe::set_value(storage, BACKUPS_KEY, &self.backups.settings);
         eframe::set_value(storage, UNDO_KEY, &self.undo_settings);
+        eframe::set_value(storage, OPTIONS_KEY, &self.options);
         eframe::set_value(storage, COLORS_KEY, &self.colors);
         eframe::set_value(storage, START_PAGE_KEY, &self.start_page.on);
         eframe::set_value(storage, SHORTCUTS_KEY, self.changed_shortcuts());

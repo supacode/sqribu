@@ -10,7 +10,7 @@ use mlua::{FromLua, IntoLua, Lua, MetaMethod, UserData, UserDataFields, UserData
 use sprite_core::{Bounds, Combine, FillOptions, Grid, PickSource, Picking, Symmetry, Tiled, TilesetMode};
 
 use super::{
-    super::{App, Ink, Tool, freehand::Freehand, inks::Kind, new_sprite, onion::MAX_FRAMES, projects::Project},
+    super::{App, Ink, Tool, freehand::Freehand, inks::Kind, new_sprite, onion::MAX_FRAMES, projects::Project, settings::Series},
     brushes, commands,
     color::Color,
     geometry::Rectangle,
@@ -224,6 +224,29 @@ impl App {
 
     fn app_setting(&mut self, name: &str, slot: &Slot<'_>) -> Found {
         match name {
+            "general.autoshow_timeline" => slot.flag(&mut self.options.shows_timeline),
+            "general.show_home" => slot.flag(&mut self.start_page.on),
+            "editor.show_scrollbars" => slot.flag(&mut self.display.scroll_bars),
+            "editor.zoom_from_center_with_wheel" => slot.flag(&mut self.options.wheel_zooms_center),
+            "editor.zoom_from_center_with_keys" => {
+                let mut center = !self.options.keys_zoom_pointer;
+                let found = slot.flag(&mut center);
+                self.options.keys_zoom_pointer = !center;
+                found
+            }
+            "selection.move_edges" => slot.flag(&mut self.selection_settings.drag_edges),
+            "selection.keep_selection_after_clear" => {
+                let mut keeps = !self.options.clear_deselects;
+                let found = slot.flag(&mut keeps);
+                self.options.clear_deselects = !keeps;
+                found
+            }
+            "selection.doubleclick_select_tile" => slot.flag(&mut self.options.double_click_selects),
+            "eyedropper.discard_brush" => slot.flag(&mut self.options.picking_drops_brush),
+            "open_file.open_sequence" => {
+                use Series::{Always, Ask, Never};
+                slot.choice(&mut self.options.series, &[(0, Ask), (1, Always), (2, Never)])
+            }
             "general.rewind_on_stop" => slot.flag(&mut self.playback.returns),
             "undo.allow_nonlinear_history" => slot.flag(&mut self.undo_settings.branches),
             // No limit is 0 for scripts.
@@ -692,6 +715,13 @@ mod tests {
         // What the user does counts.
         app.ink.opacity = 50;
         assert_eq!(run(&mut app, "print(app.preferences.tool('line').opacity, app.preferences.tool('pencil').opacity)"), "128\t128");
+        let source = "local all = app.preferences
+             all.editor.zoom_from_center_with_keys = false
+             all.selection.keep_selection_after_clear = false
+             all.open_file.open_sequence = 2
+             print(all.editor.zoom_from_center_with_keys, all.selection.keep_selection_after_clear, all.open_file.open_sequence)";
+        assert_eq!(run(&mut app, source), "false\tfalse\t2");
+        assert!(app.options.keys_zoom_pointer && app.options.clear_deselects && app.options.series == Series::Never);
         assert_eq!(run(&mut app, "app.preferences.tool('no')"), "! test:1: tool preferences not found");
         assert_eq!(run(&mut app, "app.preferences.tool('pencil').brush = 3"), "! test:1: 'brush' is a section of preferences and can't be set");
         assert_eq!(run(&mut app, "app.preferences.tool('pencil').brush.size = 'x'"), "! test:1: brush.size: a number is expected here");
