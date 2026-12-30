@@ -152,6 +152,43 @@ fn new_sprites_have_a_color_mode_and_a_background() {
 }
 
 #[test]
+fn the_dialog_for_new_sprites_shows_what_they_are_like() {
+    let mut harness = harness();
+    press(&mut harness, Modifiers::COMMAND, Key::N);
+    shot(&mut harness, "new-sprite.png");
+    let swap = |harness: &Harness<'_, Option<App>>| {
+        !harness.get_by_label("Swap width and height").accesskit_node().is_disabled()
+    };
+    assert!(!swap(&harness));
+    type_into(&mut harness, Role::SpinButton, "Width", "160");
+    type_into(&mut harness, Role::SpinButton, "Height", "144");
+    harness.get_by_label("Preview, 160 × 144 px");
+    click(&mut harness, "Swap width and height");
+    harness.get_by_label("Preview, 144 × 160 px");
+    click(&mut harness, "Indexed");
+    click(&mut harness, "Current");
+    shot(&mut harness, "new-sprite-indexed.png");
+    assert!(harness.query_by_label("Double-Wide").is_none());
+    click(&mut harness, "Pixel shape");
+    click(&mut harness, "Double-Wide");
+    click(&mut harness, "Other");
+    click(&mut harness, "Grayscale");
+    click(&mut harness, "White");
+    click(&mut harness, "16");
+    shot(&mut harness, "new-sprite-gray.png");
+    // Nobody fits on these.
+    type_into(&mut harness, Role::SpinButton, "Width", "8");
+    harness.get_by_label("Preview, 8 × 16 px");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    menu(&mut harness, "View", "Light Mode");
+    press(&mut harness, Modifiers::COMMAND, Key::N);
+    shot(&mut harness, "new-sprite-light.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press(&mut harness, Modifiers::COMMAND, Key::P);
+    shot(&mut harness, "new-sprite-properties.png");
+}
+
+#[test]
 fn sprites_open_in_tabs() {
     let mut harness = harness();
     let blank = |harness: &Harness<'_, Option<App>>| app(harness).document().active_cel().is_blank();
@@ -2389,6 +2426,7 @@ fn pixels_can_have_any_ratio() {
         size.x / size.y
     };
     press(&mut harness, Modifiers::COMMAND, Key::N);
+    click(&mut harness, "Pixel shape");
     assert!(harness.query_by_label("Pixel width").is_none());
     click(&mut harness, "Other");
     type_into(&mut harness, Role::SpinButton, "Pixel width", "5");
