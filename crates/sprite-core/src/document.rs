@@ -1082,13 +1082,18 @@ impl Document {
     /// Adds a slice that is the same on every frame and returns its position.
     /// Further changes until the next commit belong to the same undo step.
     pub fn add_slice(&mut self, bounds: Bounds) -> usize {
+        self.add_slice_in(bounds, None)
+    }
+
+    /// The same in a color. Without one, each gets another.
+    pub fn add_slice_in(&mut self, bounds: Bounds, color: Option<Color>) -> usize {
         let slices = &self.state.sprite.slices;
         let index = slices.len();
         let slice = Slice {
             name: unused_name("Slice", index + 1, |name| {
                 slices.iter().any(|s| s.name == name)
             }),
-            color: LABEL_COLORS[index % LABEL_COLORS.len()],
+            color: color.unwrap_or(LABEL_COLORS[index % LABEL_COLORS.len()]),
             text: String::new(),
             properties: Default::default(),
             extensions: Default::default(),

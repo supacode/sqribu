@@ -17,7 +17,7 @@ impl SystemMenu {
         match *self {}
     }
 
-    pub(super) fn set_quit_key(&mut self, _: Option<KeyboardShortcut>) {
+    pub(super) fn set_own_keys(&mut self, _: Option<KeyboardShortcut>, _: Option<KeyboardShortcut>) {
         match *self {}
     }
 

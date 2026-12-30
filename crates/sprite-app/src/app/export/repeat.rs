@@ -245,7 +245,7 @@ impl App {
     }
 
     pub(super) fn replace_or_ask(&mut self, about: Replacing) {
-        if about.asked == 0 {
+        if about.asked == 0 || !self.options.asks_to_replace {
             self.export_to(about.export, &about.place, &about.there, about.again);
         } else {
             self.dialog = Some(Dialog::Replace(Box::new(about)));

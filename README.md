@@ -42,7 +42,7 @@ folders in the Files section, and a palette gives its colors to the sprite you s
 
 While nothing is open, a start page has buttons for a new sprite, a file or a folder, and the
 last files and folders, with small pictures of the files. After a crash it also has the
-unsaved work that you put off. File → Settings turns it off, and then there is an empty
+unsaved work that you put off. Settings → General turns it off, and then there is an empty
 sprite to draw on right away.
 
 File → Open Recent has the last files and folders. File → Reopen Closed Tab (Cmd Shift T)
@@ -61,7 +61,7 @@ Sprites with unsaved changes are backed up every two minutes. After a crash, the
 offers to open or discard them, and those you put off are under File → Recover Unsaved Work.
 Your own files stay as they are until you save. Backups are Aseprite files, so they have
 everything in the sprite, but not the steps to undo, what was selected, or the colors that
-Remap Artwork goes by. They are deleted once you save or close a sprite. File → Settings has how
+Remap Artwork goes by. They are deleted once you save or close a sprite. Settings → Files has how
 often they are made, and turns them off.
 
 ## Working with it
@@ -114,18 +114,33 @@ often they are made, and turns them off.
   History section. The layout is
   remembered. View → Layouts keeps others under a name to switch between, turns the left and
   right side around, and has Reset Layout for the original one.
-- **Interface font**: File → Settings has all installed fonts for the interface, and a size for
+- **Settings**: on macOS they are in the menu with the name of the app, elsewhere in the File
+  menu, and Cmd , opens them anywhere. There is a page for each subject and a field that finds
+  settings by name; Enter goes to the first one. Changes show right away and are kept. What
+  belongs to a tool is in its bar instead. The last page goes back to how things were at first:
+  all settings, the tools, shortcuts, the layout, recent files, saved brushes and palettes, or
+  extensions, whichever you choose. Among what is found nowhere else:
+  - how long the pointer has to stay for a tip, and the folder that all of this is kept in,
+  - how many recent files and folders there are, up to 50, or none,
+  - whether images with numbers open as an animation, on their own, or after a question,
+  - whether exports ask before they replace files,
+  - whether the wheel and the keys zoom around the pointer or the middle of the canvas,
+  - whether picking a color puts a custom brush away,
+  - whether deleting also deselects, and whether a double click selects a cell of the grid,
+  - whether the timeline shows up for animations,
+  - the colors of guides and of new slices.
+- **Interface font**: Settings → General has all installed fonts for the interface, and a size for
   the letters alone, from 90% to 120%. Fonts are made as large as the usual one looks, so that
   everything still fits. If a font is gone, damaged or without the usual letters, the
   built-in one is used. Reset Font goes back to that.
-- **Interface size**: File → Settings makes everything smaller or larger, from 75% to 300%,
+- **Interface size**: Settings → General makes everything smaller or larger, from 75% to 300%,
   as far as the screen has room for it. Dialogs that are too high for the window scroll.
 - **Menus**: on macOS they are those of the system, at the top of the screen.
   Everywhere, right-click layers, frames, tags, slices, tiles, colors, tabs or the
   canvas for what can be done with them. On the canvas, dragging with the right
   button still paints with the right color. To do that with single clicks too,
   turn off Edit → Right-Click Opens Menus.
-- **Right mouse button**: File → Settings → Mouse chooses what dragging with it does on the
+- **Right mouse button**: Settings → Mouse chooses what dragging with it does on the
   canvas: painting with the right color, picking a color, erasing, panning, selecting, also
   with a lasso, or moving the layer that is there. The tool is the same as before afterwards.
   Selection tools, the eraser and others with their own use for the button keep that,
@@ -171,7 +186,7 @@ often they are made, and turns them off.
   `.icc` or `.icm` file. "Assign" keeps the numbers, so the colors may look different, and
   "Convert" changes them so that all layers, tiles, references and palettes look the same.
   The canvas, the palette, the color picker and all previews show colors the way their profile
-  says. File → Settings → Colors has the profile for new sprites and what to do with files that
+  says. Settings → Colors has the profile for new sprites and what to do with files that
   have one or none: keep it, convert, assign, go without, or ask. It also has the profile of the
   window. That is sRGB unless you choose that of your screen, as Sprite can't find it out itself.
 - **Layer IDs**: "Unique Layer IDs" in the Sprite menu gives every layer an ID that stays
@@ -216,7 +231,7 @@ often they are made, and turns them off.
   as dots, with gaps where the pointer is fast. Brushes are square, round
   or a thin line, up to 64 pixels wide. Lines and squares can be turned by an angle.
 - **Brush preview**: before you click, the canvas shows what a click would do, with the ink,
-  the symmetry and everything else that matters. File → Settings → Canvas chooses between
+  the symmetry and everything else that matters. Settings → Cursor chooses between
   that, only the edges of the brush, both, or nothing. With only the result, tools that take
   something away still have edges.
 - **Crosshair**: on the same page, the pointer for drawing can be the crosshair of the system,
@@ -247,19 +262,19 @@ often they are made, and turns them off.
   Keys to hold, such as Space and Alt, stay as they are.
 - **Mouse wheel**: it zooms the canvas, pans to the sides with Shift, and changes the size of
   the brush with Cmd, the frame with Shift Cmd, and the left or right color with Alt or
-  Shift Alt. File → Settings → Mouse has other things for each of these, such as the layer,
+  Shift Alt. Settings → Mouse has other things for each of these, such as the layer,
   its opacity, the angle of the brush, the tool, the ink and how strong it is, or the
   hue, saturation, brightness and opacity of the left color. Two fingers on a trackpad pan
   as long as no key is held.
 - **Change values by dragging**: hold Alt and Cmd and drag sideways on the canvas to change
-  the size of the brush. It shows the new size, and the brush where the drag began. File →
+  the size of the brush. It shows the new size, and the brush where the drag began.
   Settings → Dragging has all that the wheel can change, for any of the keys, and another
   value for dragging up or down.
 - **Undo history**: the clock next to the undo buttons, or File → Undo History, shows the
   steps by name. Click one to go back or forward to it; those that are undone stay in
   the list until something else is changed. A disk marks what the file has. All steps are kept,
-  unless File → Settings limits the memory they take; then the oldest ones go first.
-- **Undo history with branches**: with File → Settings → Keep steps that were undone, they
+  unless Settings → Undo limits the memory they take; then the oldest ones go first.
+- **Undo history with branches**: with "Keep steps that were undone" in Settings → Undo, they
   also stay when something new is done, so every state that there was can be reached again.
   The undo history lists them in the order they were made. The line at the left has the steps
   that led to what there is now, and those that Redo leads to in gray. Other branches leave it
@@ -313,7 +328,7 @@ often they are made, and turns them off.
   Canvas → Smooth When Zoomed Out.
 - **Scrolling**: when the sprite is larger than what can be seen of it, there are scroll bars
   at the edges of the canvas. Draw, select or move something past an edge and the view
-  comes along. File → Settings → Canvas turns either of them off.
+  comes along. Settings → Canvas turns either of them off.
 - **Zoom and hand** are tools as well (Z and H). Click with the first one to zoom in, with Alt
   or the right button to zoom out, or drag to the sides to go through the levels around
   that place. Drag with the hand to move the view; Space does that with any tool.
@@ -754,7 +769,7 @@ runs a program, uses code from another file, opens a connection, or reads or cha
 clipboard, you see which script it is and the full path, command or address, with links
 followed. Allow it once, always let this script do that, or trust it with everything; or stop
 it, which it can't get around. The answers are kept for the script's file with just what is in
-it: when it changes, or code that it uses, it asks again. File → Settings… can take all of them
+it: when it changes, or code that it uses, it asks again. Settings → General can take all of them
 back. Scripts without a file ask every time. While there is a window, each script file has its
 own global variables, so that no script can change what another one uses. Without a window
 nobody is asked: whoever starts a script there can do all of it anyway. Commands ask in the
@@ -970,6 +985,7 @@ On Windows and Linux, use Ctrl for Cmd.
 | Pan                               | Trackpad scroll, middle-drag, Space-drag  |
 | Save / save as                    | Cmd S / Cmd Shift S                       |
 | Close tab / all tabs              | Cmd W or middle-click / Cmd Shift W       |
+| Settings                          | Cmd ,                                     |
 | Reopen the closed tab             | Cmd Shift T                               |
 | Next / previous tab               | Ctrl Tab / Ctrl Shift Tab                 |
 | Undo / Redo                       | Cmd Z / Cmd Shift Z                       |

@@ -92,6 +92,18 @@ pub(super) struct Brushes {
     chosen: Option<usize>,
 }
 
+impl Brushes {
+    /// Goes back to a square or round one. The other is still there to be chosen.
+    pub(super) fn put_away(&mut self) {
+        self.on = false;
+    }
+
+    /// For when the saved ones are gone.
+    pub(super) fn forget_chosen(&mut self) {
+        self.chosen = None;
+    }
+}
+
 /// What a saved brush brings back. The rest stays as it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Keeps {

@@ -263,6 +263,19 @@ impl App {
         done
     }
 
+    /// Removes all that were installed. Returns what did not work.
+    pub(super) fn remove_extensions(&mut self) -> Vec<String> {
+        let installed = self.extensions.list.iter().filter(|extension| installing::can_remove(&extension.folder));
+        let names: Vec<String> = installed.map(|extension| extension.package.name.clone()).collect();
+        let removed = names.iter().map(|name| self.remove_extension(name).map_err(|e| format!("Could not remove {name}: {e}")));
+        removed.filter_map(Result::err).collect()
+    }
+
+    /// The folder of the app, which has the settings and everything else it keeps.
+    pub(super) fn settings_folder(&self) -> Option<PathBuf> {
+        Some(self.extensions.folder.as_ref()?.parent()?.to_owned())
+    }
+
     /// Asks whether to install extensions from files, one after the other.
     pub(super) fn offer_extensions(&mut self, paths: Vec<PathBuf>) {
         if paths.is_empty() || !self.has_extensions() {

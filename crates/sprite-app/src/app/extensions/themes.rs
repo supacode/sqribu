@@ -1,7 +1,7 @@
 //! The colors of themes that extensions bring along. Only those are used: this
 //! interface has no pictures of buttons, and sizes and letters of its own.
 
-use eframe::egui::Color32;
+use eframe::egui::{Color32, Ui};
 use roxmltree::Document;
 
 use crate::{
@@ -122,6 +122,26 @@ impl App {
             }
         };
         self.follow_theme();
+    }
+
+    pub(in crate::app) fn use_usual_look(&mut self) {
+        self.use_look(Look::Dark);
+    }
+
+    /// The choice between all looks, for the settings.
+    pub(in crate::app) fn look_row(&mut self, ui: &mut Ui) {
+        let own = theme::has_own_colors();
+        let mut looks = vec![(Look::Dark, !own && !theme::light_mode()), (Look::Light, !own && theme::light_mode())];
+        for (place, given) in self.extensions.themes.iter().enumerate() {
+            looks.push((Look::Given(place), own && Some(&given.key) == self.extensions.theme.as_ref()));
+        }
+        let mut list = Menu::default();
+        for (place, (look, chosen)) in looks.iter().enumerate() {
+            list.choice(&self.look_name(*look), *chosen, place);
+        }
+        if let Some(place) = self.choice_row(ui, "Theme", list) {
+            self.use_look(looks[place].0);
+        }
     }
 
     /// What the look is called.

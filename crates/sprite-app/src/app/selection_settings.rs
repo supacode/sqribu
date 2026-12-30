@@ -59,6 +59,22 @@ impl App {
             });
     }
 
+    /// Those that are kept, for sprites of any kind.
+    pub(super) fn selection_rows(&mut self, ui: &mut Ui) {
+        let settings = &mut self.selection_settings;
+        switch_row(ui, &mut settings.drag_edges, "Drag the edges on their own")
+            .on_hover_text("Dragging the dashes around the selection moves them, but not what is in it");
+        let empty = switch_row(ui, &mut settings.opaque, "Cover with empty pixels")
+            .on_hover_text("What you move covers what is below also where it is empty");
+        let background = switch_row(ui, &mut settings.opaque_background, "Cover with the background color")
+            .on_hover_text("The same on the background, where it has the right color");
+        if empty.changed() || background.changed() {
+            let doc = &mut self.project.doc;
+            doc.set_opaque(settings.opaque());
+            doc.cover_again();
+        }
+    }
+
     fn selection_settings(&mut self, ui: &mut Ui) {
         let doc = &mut self.project.doc;
         let settings = &mut self.selection_settings;

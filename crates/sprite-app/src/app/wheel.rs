@@ -243,7 +243,10 @@ impl App {
         }
         let command = match action {
             WheelAction::Nothing | WheelAction::PanVertically | WheelAction::PanHorizontally => return,
-            WheelAction::Zoom => return self.project.canvas.zoom_step(up, self.canvas_rect, anchor),
+            WheelAction::Zoom => {
+                let anchor = if self.options.wheel_zooms_center { self.canvas_rect.center() } else { anchor };
+                return self.project.canvas.zoom_step(up, self.canvas_rect, anchor);
+            }
             WheelAction::LeftColor => return self.step_color(!up, false),
             WheelAction::RightColor => return self.step_color(!up, true),
             WheelAction::LayerOpacity | WheelAction::CelOpacity => {

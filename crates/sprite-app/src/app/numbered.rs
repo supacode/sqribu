@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use eframe::egui::{DragValue, Ui};
 use sprite_core::{ImageFormat, ImageSeries, Loaded, Sprite, numbered_series, series_title};
 
-use super::{App, Dialog, dialog_fields, enter_pressed, images, theme};
+use super::{App, Dialog, dialog_fields, enter_pressed, images, settings::Series, theme};
 use crate::widgets::primary_button;
 
 /// How long a frame can show, in milliseconds.
@@ -75,6 +75,14 @@ impl App {
                     waiting.push(Numbered { chosen: vec![path], files, from, to, duration: 100 });
                 }
                 None => self.open_later(path, false),
+            }
+        }
+        match self.options.series {
+            Series::Ask => {}
+            Series::Always => return waiting.iter().for_each(|images| self.open_animation(images)),
+            Series::Never => {
+                let alone = waiting.into_iter().flat_map(|images| images.chosen);
+                return alone.for_each(|path| self.open_later(path, false));
             }
         }
         waiting.reverse();

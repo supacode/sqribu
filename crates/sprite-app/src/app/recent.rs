@@ -6,23 +6,56 @@ use serde::{Deserialize, Serialize};
 
 use super::{App, Command, files, menu::Entry, menu::Menu};
 
-/// How many files, and how many folders.
-const MOST: usize = 10;
+/// How many files, and how many folders, that can be kept.
+pub(super) const MOST: usize = 50;
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub(super) struct Recent {
     /// The last one comes first.
     files: Vec<PathBuf>,
     folders: Vec<PathBuf>,
+    /// How many of each.
+    #[serde(default = "usual_most")]
+    most: usize,
+}
+
+fn usual_most() -> usize {
+    10
+}
+
+impl Default for Recent {
+    fn default() -> Self {
+        Self { files: Vec::new(), folders: Vec::new(), most: usual_most() }
+    }
 }
 
 impl Recent {
     pub(super) fn add_file(&mut self, path: &Path) {
-        put_first(&mut self.files, path);
+        put_first(&mut self.files, path, self.most);
     }
 
     pub(super) fn add_folder(&mut self, path: &Path) {
-        put_first(&mut self.folders, path);
+        put_first(&mut self.folders, path, self.most);
+    }
+
+    pub(super) fn most(&self) -> usize {
+        self.most
+    }
+
+    /// With fewer than before, the oldest ones go.
+    pub(super) fn keep(&mut self, most: usize) {
+        self.most = most.min(MOST);
+        self.files.truncate(self.most);
+        self.folders.truncate(self.most);
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.files.is_empty() && self.folders.is_empty()
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.files.clear();
+        self.folders.clear();
     }
 
     pub(super) fn files(&self) -> &[PathBuf] {
@@ -50,7 +83,7 @@ impl Recent {
     }
 }
 
-fn put_first(list: &mut Vec<PathBuf>, path: &Path) {
+fn put_first(list: &mut Vec<PathBuf>, path: &Path, most: usize) {
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
     // The settings are text, and one name that is not would lose all of them.
     if path.to_str().is_none() {
@@ -58,7 +91,7 @@ fn put_first(list: &mut Vec<PathBuf>, path: &Path) {
     }
     list.retain(|other| *other != path);
     list.insert(0, path);
-    list.truncate(MOST);
+    list.truncate(most);
 }
 
 /// Their names. Where several have the same one, also the folder that they are in.
@@ -117,10 +150,10 @@ mod tests {
         for n in 0..12 {
             recent.add_file(Path::new(&format!("/art/{n}.png")));
         }
-        assert_eq!(recent.files.len(), MOST);
+        assert_eq!(recent.files.len(), 10);
         recent.add_file(Path::new("/art/5.png"));
         assert_eq!(recent.files[..2], ["/art/5.png", "/art/11.png"].map(PathBuf::from));
-        assert_eq!(recent.files.len(), MOST);
+        assert_eq!(recent.files.len(), 10);
 
         recent.follow(Path::new("/art"), Path::new("/pictures"));
         assert_eq!(recent.files[0], Path::new("/pictures/5.png"));
@@ -128,6 +161,12 @@ mod tests {
         assert_eq!(recent.files[0], Path::new("/pictures/five.png"));
         recent.forget(Path::new("/pictures/five.png"));
         assert_eq!(recent.files[0], Path::new("/pictures/11.png"));
+
+        recent.keep(2);
+        recent.add_file(Path::new("/art/new.png"));
+        assert_eq!(recent.files, ["/art/new.png", "/pictures/11.png"].map(PathBuf::from));
+        recent.clear();
+        assert!(recent.is_empty() && recent.most() == 2);
     }
 
     #[test]

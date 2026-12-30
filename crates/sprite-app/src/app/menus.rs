@@ -113,10 +113,10 @@ impl App {
         self.item(menu, Command::CloseTab);
         self.item(menu, Command::CloseAllTabs);
         self.item(menu, Command::CloseFolder);
-        menu.separator();
-        self.item(menu, Command::Settings);
-        // macOS has it in the menu of the app.
+        // macOS has these in the menu of the app.
         if !self.has_system_menus() {
+            menu.separator();
+            self.item(menu, Command::Settings);
             self.item(menu, Command::Quit);
         }
     }
@@ -349,9 +349,11 @@ impl App {
             entry.enabled = !blocked && (entry.enabled || (typing && for_text));
         }
         // The system takes this key before the window gets it.
-        let quit = if self.waits_for_shortcut() { None } else { self.keymap.keys(Command::Quit).first().copied() };
+        let waits = self.waits_for_shortcut();
+        let key = |command| self.keymap.keys(command).first().copied().filter(|_| !waits);
+        let (quit, settings) = (key(Command::Quit), key(Command::Settings));
         if let Some(system) = &mut self.system_menu {
-            system.set_quit_key(quit);
+            system.set_own_keys(quit, settings);
             system.update(menus);
         }
     }

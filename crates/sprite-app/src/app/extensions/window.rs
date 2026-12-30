@@ -8,9 +8,9 @@ use eframe::egui::{
 
 use super::{Extension, Offer, installing, package::{Kind, Package}};
 use crate::{
-    app::{App, dialog_buttons, enter_pressed, open_with::With, scripts},
+    app::{App, Dialog, dialog_buttons, enter_pressed, open_with::With, scripts},
     theme,
-    widgets::{check_box, primary_button_sized},
+    widgets::{check_box, primary_button_sized, switch_row},
 };
 
 /// Longer lists of what is in one are cut off.
@@ -117,6 +117,31 @@ fn row(ui: &mut Ui, extension: &Extension, notes: &[String], selected: bool) -> 
 }
 
 impl App {
+    /// Turns extensions on and off in the settings. The rest is in their own window.
+    pub(in crate::app) fn extension_rows(&mut self, ui: &mut Ui) {
+        if self.extensions.list.is_empty() {
+            ui.colored_label(theme::colors().muted, "None are installed.");
+        }
+        let mut turned = None;
+        for extension in &self.extensions.list {
+            let mut on = extension.on;
+            let response = switch_row(ui, &mut on, &title(&extension.package));
+            if response.changed() {
+                turned = Some((extension.package.name.clone(), on));
+            }
+            if !extension.package.description.is_empty() {
+                response.on_hover_text(extension.package.description.as_str());
+            }
+        }
+        if let Some((name, on)) = turned {
+            self.turn_extension(&name, on);
+        }
+        ui.add_space(8.0);
+        if ui.button("Manage Extensions…").on_hover_text("To add and remove them, and to see what is in them").clicked() {
+            self.dialog = Some(Dialog::Extensions(Box::default()));
+        }
+    }
+
     pub(in crate::app) fn extensions_dialog(&mut self, ui: &mut Ui, dialog: &mut ExtensionsDialog) -> bool {
         dialog.next();
         match dialog.question.take() {

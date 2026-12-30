@@ -81,13 +81,37 @@ impl App {
         let enter = enter_pressed(ui.ctx());
         ui.heading("Checkerboard");
         ui.add_space(8.0);
+        self.checkerboard_rows(ui, dialog);
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = DIALOG_GAP;
+            let size = vec2((ui.available_width() - DIALOG_GAP) / 2.0, 34.0);
+            self.reset_checkerboard_button(ui, dialog, size);
+            primary_button_sized(ui, "Done", size).clicked() || enter
+        })
+        .inner
+    }
+
+    /// Goes back to the usual one, on the canvas or in the preview.
+    pub(super) fn reset_checkerboard_button(&mut self, ui: &mut Ui, dialog: &CheckerboardDialog, size: Vec2) {
+        let (board, first) = if dialog.preview {
+            (&mut self.display.preview, Board::PREVIEW)
+        } else {
+            (&mut self.display.canvas, Board::CANVAS)
+        };
+        if ui.add_enabled_ui(*board != first, |ui| ui.add_sized(size, Button::new("Reset"))).inner.clicked() {
+            *board = first;
+        }
+    }
+
+    pub(super) fn checkerboard_rows(&mut self, ui: &mut Ui, dialog: &mut CheckerboardDialog) {
         if let Some(choice) = choices(ui, &["Canvas", "Preview"], Some(dialog.preview.into()), 6.0) {
             dialog.preview = choice == 1;
         }
-        let (board, first, usual) = if dialog.preview {
-            (&mut self.display.preview, Board::PREVIEW, theme::colors().checker)
+        let (board, usual) = if dialog.preview {
+            (&mut self.display.preview, theme::colors().checker)
         } else {
-            (&mut self.display.canvas, Board::CANVAS, theme::colors().canvas_checker)
+            (&mut self.display.canvas, theme::colors().canvas_checker)
         };
         ui.add_space(8.0);
         amount(ui, "Cell size", &mut board.size, 1..=MAX_CELL, " px");
@@ -109,18 +133,6 @@ impl App {
         ui.add_space(4.0);
         let (this, other) = if theme::is_light() { ("light", "Dark") } else { ("dark", "Light") };
         ui.colored_label(theme::colors().muted, format!("Colors for {this} mode. {other} mode has its own."));
-        ui.add_space(12.0);
-
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = DIALOG_GAP;
-            let size = vec2((ui.available_width() - DIALOG_GAP) / 2.0, 34.0);
-            let reset = Button::new("Reset");
-            if ui.add_enabled_ui(*board != first, |ui| ui.add_sized(size, reset)).inner.clicked() {
-                *board = first;
-            }
-            primary_button_sized(ui, "Done", size).clicked() || enter
-        })
-        .inner
     }
 
     pub(super) fn set_up_checkerboard(&mut self) {

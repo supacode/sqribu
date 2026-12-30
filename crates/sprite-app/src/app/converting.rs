@@ -8,7 +8,7 @@ use sprite_core::{Conversion, DITHER_SIZES, DitherMatrix, Dithering, Matching, T
 use super::{
     App, Command, Dialog, dialog_buttons, dither_patterns::OwnPattern, effects::amount, enter_pressed, menu::Menu, theme,
 };
-use crate::widgets::{check_box, choices};
+use crate::widgets::{check_box, choices, switch_row};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 enum Mixing {
@@ -151,6 +151,25 @@ impl App {
         menu.separator();
         self.check_item(&mut menu, rough, Command::ToggleRoughMatching);
         menu
+    }
+
+    /// The same for the settings.
+    pub(super) fn matching_rows(&mut self, ui: &mut Ui) {
+        let names = ["Weighted RGB", "RGB", "Light", "CIEXYZ", "CIELAB"];
+        let mut menu = Menu::default();
+        for (place, (matching, name)) in Matching::ALL.into_iter().zip(names).enumerate() {
+            menu.choice(name, matching == self.conversion.matching().0, place);
+        }
+        if let Some(place) = self.choice_row(ui, "Compare colors by", menu) {
+            self.conversion.match_by(Matching::ALL[place]);
+        }
+        switch_row(ui, &mut self.conversion.rough, "Compare them roughly")
+            .on_hover_text("Colors that are almost the same always get the same entry then");
+    }
+
+    pub(super) fn reset_matching(&mut self) {
+        let usual = ConversionSettings::default();
+        (self.conversion.closest, self.conversion.rough) = (usual.closest, usual.rough);
     }
 
     pub(super) fn start_conversion(&mut self) {
