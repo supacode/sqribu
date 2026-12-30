@@ -634,6 +634,9 @@ pub(super) const MOUSE: &[(&str, &str)] = &[
     ("Round the corners of a rectangle", "C while dragging"),
     ("Replace the left color with the right one", "Right drag with the eraser"),
     ("Add to / subtract from selection", "Shift / Alt drag"),
+    ("Pick up a stroke or shape", "Click with the move tool on Element"),
+    ("Add a stroke or shape / take it away", "Shift click"),
+    ("Pick up only one color of it", "Double-click"),
     ("Select a cell of the grid", "Double-click with a marquee or lasso"),
     ("Pan", "Space drag, middle drag"),
     ("Zoom", "Pinch"),
@@ -1395,8 +1398,8 @@ impl App {
         if command == Command::RenameLayer && self.has_several_frames() {
             return Command::LoopFrames;
         }
-        let selecting = self.tool.selects() && any_selected;
-        if selecting || self.tool == Tool::Move {
+        let selecting = self.uses_selection() && any_selected;
+        if selecting || self.tool == Tool::Move && !self.picks_elements() {
             return match command {
                 Command::PreviousFrame => Command::Nudge { x: -1, y: 0 },
                 Command::NextFrame => Command::Nudge { x: 1, y: 0 },
@@ -1488,10 +1491,10 @@ impl App {
             Command::DuplicateSprite { merged: true } => doc.can_flatten(false),
             Command::Deselect | Command::ReshapeSelection(_) | Command::SaveSelection | Command::SelectionAsGrid => doc.selection().is_some(),
             Command::Reselect => doc.can_reselect(),
-            Command::Nudge { .. } if self.tool == Tool::Move => doc.can_shift(&self.selected_cels()),
+            Command::Nudge { .. } if self.tool == Tool::Move && !self.picks_elements() => doc.can_shift(&self.selected_cels()),
             Command::Nudge { .. } => {
-                let possible = doc.can_draw() || self.selection_settings.only_edges;
-                self.tool.selects() && doc.selection().is_some() && possible
+                let possible = doc.can_draw() || self.moves_only_edges();
+                self.uses_selection() && doc.selection().is_some() && possible
             }
             Command::Transform(transform) => doc.can_transform(transform),
             Command::TurnBrush { .. } => self.uses_brush() && self.can_turn_brush(),

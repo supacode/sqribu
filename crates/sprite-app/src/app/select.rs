@@ -56,6 +56,8 @@ pub(super) struct MoveDrag {
     corner: (i32, i32),
     /// The layers and frames it is about.
     cels: CelRange,
+    /// Where it was grabbed on screen.
+    start: Pos2,
     /// Whether it is only about the edges.
     edges: bool,
     moved: bool,
@@ -72,6 +74,10 @@ impl MoveDrag {
     pub(super) fn has_moved(&self) -> bool {
         self.moved
     }
+
+    pub(super) fn start(&self) -> Pos2 {
+        self.start
+    }
 }
 
 /// The lines around a selection, kept until there is another one.
@@ -82,6 +88,12 @@ pub(super) struct Outline {
 }
 
 impl App {
+    /// Whether what is selected stays where it is when its edges move. The move tool
+    /// is for the artwork.
+    pub(super) fn moves_only_edges(&self) -> bool {
+        self.selection_settings.only_edges && !self.picks_elements()
+    }
+
     /// How a selection made now goes together with the one there is.
     fn combine(&self, modifiers: Modifiers) -> Combine {
         match (modifiers.shift, modifiers.alt) {
@@ -94,6 +106,9 @@ impl App {
 
     /// Whether dragging from a position would move what is selected.
     pub(super) fn would_move(&self, pos: Pos2, modifiers: Modifiers) -> bool {
+        if self.picks_elements() {
+            return !modifiers.shift && !modifiers.alt && self.is_on_selected(pos);
+        }
         let doc = &self.project.doc;
         let (x, y) = self.project.canvas.pixel_at(pos, self.canvas_rect);
         self.combine(modifiers) == Combine::Replace
@@ -167,16 +182,9 @@ impl App {
         let doc = &self.project.doc;
         let edges = self.would_move_edges(pos, modifiers);
         if (edges || self.would_move(pos, modifiers))
-            && let Some(corner) = doc.selected_corner()
+            && let Some(drag) = self.move_drag(pos, modifiers.command && !edges, edges)
         {
-            return Some(Drag::Move(MoveDrag {
-                from,
-                corner,
-                cels: self.selected_cels(),
-                edges,
-                moved: false,
-                copies: modifiers.command && !edges,
-            }));
+            return Some(drag);
         }
         let how = self.combine(modifiers);
         if self.tool == Tool::Wand {
@@ -198,6 +206,19 @@ impl App {
             self.update_selection(&mut drag);
         }
         Some(Drag::Select(drag))
+    }
+
+    /// Moving what is selected from a position on.
+    pub(super) fn move_drag(&self, pos: Pos2, copies: bool, edges: bool) -> Option<Drag> {
+        Some(Drag::Move(MoveDrag {
+            from: self.cell_at(pos),
+            corner: self.project.doc.selected_corner()?,
+            cels: self.selected_cels(),
+            start: pos,
+            edges,
+            moved: false,
+            copies,
+        }))
     }
 
     /// Selects something in the way that is set in the bar.
@@ -552,7 +573,7 @@ impl App {
             self.project.doc.paste(clip, view);
         }
         // Ready for moving it into place.
-        if !self.tool.selects() {
+        if !self.uses_selection() {
             self.tool = Tool::Marquee;
         }
         self.ctx.request_repaint();

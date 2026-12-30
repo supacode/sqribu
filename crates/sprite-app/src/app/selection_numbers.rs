@@ -63,13 +63,13 @@ fn degrees(angle: f64) -> f64 {
 impl App {
     /// The box to scale and turn, if the settings allow that by now.
     fn box_to_change(&self) -> Option<Placement> {
-        self.project.doc.placement().filter(|_| !self.selection_settings.only_edges)
+        self.project.doc.placement().filter(|_| !self.moves_only_edges())
     }
 
     /// Whether there is anything to type numbers for.
     pub(super) fn has_selection_numbers(&self) -> bool {
         let doc = &self.project.doc;
-        let changes = doc.can_draw() || self.selection_settings.only_edges;
+        let changes = doc.can_draw() || self.moves_only_edges();
         doc.selection().is_some() && changes && self.project.corners.is_none()
     }
 
@@ -161,12 +161,13 @@ impl App {
     fn set_selection_number(&mut self, number: Number, new: f64) {
         self.project.playback = None;
         if number.is_position() {
+            let only_edges = self.moves_only_edges();
             let doc = &mut self.project.doc;
             let Some((x, y)) = doc.selected_corner() else {
                 return;
             };
             let corner = if number == Number::X { (new as i32, y) } else { (x, new as i32) };
-            return match self.selection_settings.only_edges {
+            return match only_edges {
                 true => doc.move_edges(corner),
                 false => doc.move_selected(corner),
             };
