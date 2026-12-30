@@ -42,8 +42,9 @@ folders in the Files section, and a palette gives its colors to the sprite you s
 
 While nothing is open, a start page has buttons for a new sprite, a file or a folder, and the
 last files and folders, with small pictures of the files. After a crash it also has the
-unsaved work that you put off. Settings → General turns it off, and then there is an empty
-sprite to draw on right away.
+unsaved work that you put off. The check box at its bottom turns it off
+once you open something, and Settings → General right away or on again. Without it there is an
+empty sprite to draw on.
 
 File → Open Recent has the last files and folders. File → Reopen Closed Tab (Cmd Shift T)
 brings back the tab closed last, with its undo history, and then those before it.

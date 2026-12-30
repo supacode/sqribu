@@ -1705,6 +1705,7 @@ impl App {
         if self.shows_start_page() {
             return self.start_page(ui);
         }
+        self.start_page.stays = false;
         self.canvas_space = ui.available_rect_before_wrap();
         let rect = self.choose_view(ui, popup_open);
         self.canvas_rect = rect;
