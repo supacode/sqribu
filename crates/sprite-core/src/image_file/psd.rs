@@ -90,11 +90,11 @@ impl Header {
             3 => Colors::Rgb,
             4 => return Err(ImageError::Unsupported("CMYK colors")),
             8 => {
-                notes.insert("duotone colors");
+                notes.insert(t!("core.image_file.psd.duotone_colors"));
                 Colors::Gray
             }
-            9 => return Err(ImageError::Unsupported("Lab colors")),
-            _ => return Err(ImageError::Unsupported("channels for special inks")),
+            9 => return Err(ImageError::Unsupported(t!("core.image_file.psd.lab_colors"))),
+            _ => return Err(ImageError::Unsupported(t!("core.image_file.psd.channels_for_special_inks"))),
         };
         let known = match colors {
             Colors::Bits => depth == 1,
@@ -105,7 +105,7 @@ impl Header {
             return Err(ImageError::Damaged);
         }
         if depth > 8 {
-            notes.insert("more than 8 bits for each color");
+            notes.insert(t!("core.image_file.psd.more_than_8_bits_for_each_color"));
         }
         Ok(Self { large, channels, width, height, depth, colors })
     }
@@ -155,7 +155,7 @@ fn merged(
     // A single one is what other programs write for that. More are selections.
     let has_opacity = extra > 0 && header.colors != Colors::Indexed && (clear || extra == 1);
     if extra > usize::from(has_opacity) {
-        notes.insert("extra channels");
+        notes.insert(t!("core.image_file.psd.extra_channels"));
     }
     let kind = be16(&mut reader)?;
     let mut rows = Rows::new(reader, kind, size, header.depth, header.channels, header.large)?;
@@ -333,7 +333,7 @@ fn blend_mode(key: &[u8; 4], notes: &mut Notes) -> Option<BlendMode> {
         b"fsub" => BlendMode::Subtract,
         b"fdiv" => BlendMode::Divide,
         _ => {
-            notes.insert("other blend modes");
+            notes.insert(t!("core.image_file.psd.other_blend_modes"));
             BlendMode::Normal
         }
     })
@@ -367,16 +367,16 @@ impl<'a> Record<'a> {
         let blend = reader.array()?;
         let [opacity, clipping, flags, _] = reader.array()?;
         if clipping != 0 {
-            notes.insert("clipping masks");
+            notes.insert(t!("core.image_file.psd.clipping_masks"));
         }
         let mut extra = section(reader, false)?;
         let mask = Mask::read(section(&mut extra, false)?)?;
         if mask.is_some() {
-            notes.insert("layer masks");
+            notes.insert(t!("core.image_file.psd.layer_masks"));
         }
         let ranges = section(&mut extra, false)?;
         if ranges.rest().as_chunks().0.iter().any(|range| *range != [0, 0, 255, 255]) {
-            notes.insert("blending that depends on the brightness");
+            notes.insert(t!("core.image_file.psd.blending_that_depends_on_the_brightness"));
         }
         let name = extra.u8()?;
         let short = extra.take(name.into())?;
@@ -424,13 +424,13 @@ impl<'a> Record<'a> {
             }
             _ => {
                 let what = match key {
-                    b"lfx2" | b"lrFX" | b"lfxs" | b"lmfx" => "layer effects",
-                    b"TySh" | b"tySh" => "text that can be edited",
-                    b"SoLd" | b"SoLE" | b"PlLd" | b"plLd" => "smart objects",
-                    b"vmsk" | b"vsms" => "vector masks",
-                    b"SoCo" | b"GdFl" | b"PtFl" => "fill layers",
+                    b"lfx2" | b"lrFX" | b"lfxs" | b"lmfx" => t!("core.image_file.psd.layer_effects"),
+                    b"TySh" | b"tySh" => t!("core.image_file.psd.text_that_can_be_edited"),
+                    b"SoLd" | b"SoLE" | b"PlLd" | b"plLd" => t!("core.image_file.psd.smart_objects"),
+                    b"vmsk" | b"vsms" => t!("core.image_file.psd.vector_masks"),
+                    b"SoCo" | b"GdFl" | b"PtFl" => t!("core.image_file.psd.fill_layers"),
                     b"levl" | b"curv" | b"expA" | b"brit" | b"hue " | b"hue2" | b"blnc" | b"selc" | b"thrs" | b"nvrt" | b"post"
-                    | b"mixr" | b"phfl" | b"blwh" | b"vibA" | b"clrL" | b"grdm" => "adjustment layers",
+                    | b"mixr" | b"phfl" | b"blwh" | b"vibA" | b"clrL" | b"grdm" => t!("core.image_file.psd.adjustment_layers"),
                     _ => return Ok(()),
                 };
                 notes.insert(what);
@@ -525,21 +525,21 @@ fn build(header: &Header, records: Vec<Record>, notes: &mut Notes) -> Result<Spr
             let kept = if is_near(bounds) { reachable(bounds, canvas) } else { Bounds::default() };
             // More than a layer can be read at all.
             if area(bounds) > MAX_LAYER {
-                notes.insert("very large layers");
+                notes.insert(t!("core.image_file.psd.very_large_layers"));
             } else if is_near(bounds) {
                 pixels += area(bounds) + u64::from(canvas.0) * u64::from(canvas.1);
                 if pixels > MAX_PIXELS {
-                    return Err(ImageError::Other("The layers are too large to be opened.".into()));
+                    return Err(ImageError::Other(t!("core.image_file.psd.the_layers_are_too_large_to_be").into()));
                 }
                 if let Some(content) = record.image(header)?.filter(|content| !content.is_blank()) {
                     let placed = Image::placed(canvas, (bounds.x, bounds.y), &content);
                     if kept != bounds && placed.painted_anywhere() != content.painted_anywhere() {
-                        notes.insert("artwork far outside the canvas");
+                        notes.insert(t!("core.image_file.psd.artwork_far_outside_the_canvas"));
                     }
                     image = Arc::new(placed);
                 }
             } else {
-                notes.insert("artwork far outside the canvas");
+                notes.insert(t!("core.image_file.psd.artwork_far_outside_the_canvas"));
             }
         }
         if kind == LayerKind::Group {
@@ -552,7 +552,7 @@ fn build(header: &Header, records: Vec<Record>, notes: &mut Notes) -> Result<Spr
         let covers = record.bounds == Bounds { x: 0, y: 0, width: canvas.0 as i32, height: canvas.1 as i32 };
         let background = layers.is_empty() && kind == LayerKind::Image && solid && covers;
         layers.push(Layer {
-            name: if record.name.is_empty() { format!("Layer {}", layers.len() + 1) } else { record.name },
+            name: if record.name.is_empty() { t!("core.image_file.psd.layer_layers", layers = layers.len() + 1) } else { record.name },
             kind,
             level,
             visible: record.visible,
@@ -571,9 +571,9 @@ fn build(header: &Header, records: Vec<Record>, notes: &mut Notes) -> Result<Spr
     // Groups that have a start but no end.
     while level > 0 {
         level -= 1;
-        notes.insert("groups that are damaged");
+        notes.insert(t!("core.image_file.psd.groups_that_are_damaged"));
         let mut group = Sprite::new(1, 1).layers.remove(0);
-        (group.name, group.kind, group.level) = ("Group".into(), LayerKind::Group, level);
+        (group.name, group.kind, group.level) = (t!("core.image_file.psd.group").into(), LayerKind::Group, level);
         group.cels = Cels::new(Arc::clone(&blank), 1);
         layers.push(group);
     }
@@ -581,7 +581,7 @@ fn build(header: &Header, records: Vec<Record>, notes: &mut Notes) -> Result<Spr
         return Err(ImageError::Damaged);
     }
     if passing && merging {
-        notes.insert("groups that mix with what is below");
+        notes.insert(t!("core.image_file.psd.groups_that_mix_with_what_is_below"));
     }
     let mut sprite = Sprite::new(canvas.0, canvas.1);
     sprite.layers = layers;

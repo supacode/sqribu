@@ -74,7 +74,7 @@ impl App {
             return;
         }
         let area = self.canvas_rect;
-        let names = ["Scroll left and right", "Scroll up and down"];
+        let names = [t!("scrolling.scroll_left_and_right"), t!("scrolling.scroll_up_and_down")];
         for (index, name) in names.into_iter().enumerate() {
             let along = self.along()[index];
             let Some(handle) = along.handle() else {

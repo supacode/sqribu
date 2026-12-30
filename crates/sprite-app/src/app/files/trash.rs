@@ -40,14 +40,27 @@ pub(super) fn discard(path: &Path) -> io::Result<Option<PathBuf>> {
     finish(command).map(|()| None)
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+/// Browsers have none, so files go to a place of the app until the next visit.
+#[cfg(target_arch = "wasm32")]
+pub(super) fn discard(path: &Path) -> io::Result<Option<PathBuf>> {
+    use crate::disk;
+
+    let own = disk::storage_folder().ok_or_else(|| io::Error::other(t!("files.trash.the_browser_keeps_no_files_for_this")))?;
+    let folder = own.join("trash").join(disk::run_number().to_string());
+    disk::fs::create_dir_all(&folder)?;
+    let place = folder.join(path.file_name().unwrap_or_default());
+    disk::fs::rename(path, &place)?;
+    Ok(Some(place))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_arch = "wasm32")))]
 pub(super) fn discard(path: &Path) -> io::Result<Option<PathBuf>> {
     let mut command = std::process::Command::new("gio");
     command.arg("trash").arg("--").arg(path);
     finish(command).map(|()| None)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_arch = "wasm32")))]
 fn finish(mut command: std::process::Command) -> io::Result<()> {
     let output = command.output()?;
     if output.status.success() {

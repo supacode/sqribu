@@ -14,7 +14,7 @@ use crate::widgets::icon_button;
 const ROW_LENGTH: usize = 400;
 /// How many lines that were typed can be brought back.
 const MOST_TYPED: usize = 100;
-const TITLE: &str = "Console";
+const TITLE: &str = key!("console.console");
 
 /// What is shown in one row.
 struct Row {
@@ -88,7 +88,7 @@ impl App {
         let area = ctx.content_rect();
         let size = vec2(460.0, 240.0).min(area.size() - vec2(2.0 * GAP, 2.0 * GAP));
         let blocked = self.dialog.is_some();
-        egui::Window::new(TITLE)
+        egui::Window::new(t!(TITLE))
             .id(Id::unique("console"))
             .title_bar(false)
             .frame(theme::floating(12, 10))
@@ -103,16 +103,16 @@ impl App {
 
     fn console_content(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.heading(TITLE);
+            ui.heading(t!(TITLE));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if icon_button(ui, icon::X, "Close Console", "", true).clicked() {
+                if icon_button(ui, icon::X, t!("console.close_console"), "", true).clicked() {
                     self.scripts.console.open = false;
                 }
                 let any = !self.scripts.lines.is_empty();
-                if icon_button(ui, icon::BROOM, "Clear Console", "", any).clicked() {
+                if icon_button(ui, icon::BROOM, t!("console.clear_console"), "", any).clicked() {
                     self.scripts.clear();
                 }
-                if icon_button(ui, icon::COPY, "Copy Console", "", any).clicked() {
+                if icon_button(ui, icon::COPY, t!("console.copy_console"), "", any).clicked() {
                     let lines: Vec<&str> = self.scripts.lines.iter().map(|line| line.text.as_str()).collect();
                     ui.ctx().copy_text(lines.join("\n"));
                 }
@@ -148,9 +148,9 @@ impl App {
                 console.recall(up);
             }
         }
-        let field = egui::TextEdit::singleline(&mut console.typed).id(id).hint_text("Run a line of Lua, such as app.sprite.width").code_editor();
+        let field = egui::TextEdit::singleline(&mut console.typed).id(id).hint_text(t!("console.run_a_line_of_lua_such_as")).code_editor();
         let field = ui.add_sized(size, field.desired_width(size.x).align(egui::Align2::LEFT_CENTER));
-        field.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, "Run a line of Lua"));
+        field.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, t!("console.run_a_line_of_lua")));
         if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
             field.request_focus();
             let line = std::mem::take(&mut console.typed);

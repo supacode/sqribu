@@ -77,7 +77,7 @@ impl App {
 
     pub(super) fn color_range_dialog(&mut self, ui: &mut Ui, dialog: &mut ColorRange) -> bool {
         let enter = enter_pressed(ui.ctx());
-        ui.heading("Select color range");
+        ui.heading(t!("color_range.select_color_range"));
         ui.add_space(8.0);
         // Small windows have no room for all of it, but the buttons always show.
         let most = ui.ctx().content_rect().height() - 150.0;
@@ -85,7 +85,7 @@ impl App {
         area.show(ui, |ui| self.color_range_settings(ui, dialog));
         ui.add_space(12.0);
 
-        let (select, cancel) = dialog_buttons(ui, "Select", enter);
+        let (select, cancel) = dialog_buttons(ui, t!("color_range.select"), enter);
         self.find_range(dialog);
         if select {
             self.project.doc.select(dialog.found.as_deref().cloned());
@@ -100,25 +100,25 @@ impl App {
         ui.add_space(4.0);
         let settings = &mut dialog.settings;
         let mut value = settings.tolerance.into();
-        amount(ui, "Tolerance", &mut value, 0..=255, "");
+        amount(ui, t!("color_range.tolerance"), &mut value, 0..=255, "");
         settings.tolerance = value as u8;
         ui.add_space(4.0);
-        ui.colored_label(theme::colors().muted, "Click the canvas to pick a color from it.");
+        ui.colored_label(theme::colors().muted, t!("color_range.click_the_canvas_to_pick_a_color"));
         ui.add_space(8.0);
         ui.add_enabled_ui(self.project.doc.selection().is_some(), |ui| {
             let all = [Combine::Replace, Combine::Add, Combine::Subtract, Combine::Intersect];
             let selected = all.iter().position(|how| *how == dialog.how);
-            if let Some(choice) = choices(ui, &["Replace", "Add", "Subtract", "Intersect"], selected, 4.0) {
+            if let Some(choice) = choices(ui, &[t!("color_range.replace"), t!("color_range.add"), t!("color_range.subtract"), t!("color_range.intersect")], selected, 4.0) {
                 dialog.how = all[choice];
             }
         });
         ui.add_space(8.0);
-        check_box(ui, &mut settings.all_layers, "Look at all visible layers")
-            .on_hover_text("Goes by the colors that you see, instead of those on the active layer");
-        check_box(ui, &mut settings.preview, "Show on canvas");
+        check_box(ui, &mut settings.all_layers, t!("color_range.look_at_all_visible_layers"))
+            .on_hover_text(t!("color_range.goes_by_the_colors_that_you_see"));
+        check_box(ui, &mut settings.preview, t!("color_range.show_on_canvas"));
         if dialog.found.is_none() {
             ui.add_space(4.0);
-            ui.colored_label(theme::colors().muted, "Nothing would be selected.");
+            ui.colored_label(theme::colors().muted, t!("color_range.nothing_would_be_selected"));
         }
     }
 

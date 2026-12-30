@@ -155,9 +155,7 @@ impl App {
     pub(super) fn export_slice(&mut self) {
         if let (Some(index), Some(_)) = (self.selected_slice(), self.slice_region()) {
             let name = file_safe(&self.project.doc.sprite().slices()[index].name);
-            if let Some(path) = self.ask_where(&format!("-{name}"), "PNG image", PNG) {
-                self.write_slice(&path);
-            }
+            self.ask_where(&format!("-{name}"), t!("slices.png_image"), PNG, Self::write_slice);
         }
     }
 
@@ -217,10 +215,10 @@ impl App {
     }
 
     pub(super) fn slice_options(&mut self, ui: &mut Ui) {
-        check_box(ui, &mut self.move_slice_art, "Move artwork")
-            .on_hover_text("Dragging a slice takes along what the selected layers have there");
+        check_box(ui, &mut self.move_slice_art, t!("slices.move_artwork"))
+            .on_hover_text(t!("slices.dragging_a_slice_takes_along_what_the"));
         ui.add_space(8.0);
-        tool_hint(ui, "Drag to make a slice, or to move and resize one. Shift selects several");
+        tool_hint(ui, t!("slices.drag_to_make_a_slice_or_to"));
     }
 
     /// When the button is let go of.
@@ -351,12 +349,12 @@ impl App {
         let count = self.project.doc.sprite().slices().len();
         ui.add_space(6.0);
         let text = match (selected, count) {
-            (_, 1) => "1 slice".into(),
-            (0 | 1, _) => format!("{count} slices"),
-            _ => format!("{selected} of {count} slices"),
+            (_, 1) => t!("slices.1_slice").into(),
+            (0 | 1, _) => t!("slices.count_slices", count = count),
+            _ => t!("slices.selected_of_count_slices", selected = selected, count = count),
         };
         ui.colored_label(theme::colors().muted, text);
-        if trash_button(ui, if selected > 1 { "Delete selected slices" } else { "Delete slice" }, selected > 0) {
+        if trash_button(ui, if selected > 1 { t!("slices.delete_selected_slices") } else { t!("slices.delete_slice") }, selected > 0) {
             self.delete_slice();
         }
     }
@@ -364,7 +362,7 @@ impl App {
     pub(super) fn slices_section(&mut self, ui: &mut Ui) {
         let selected = self.selected_slices();
         if self.project.doc.sprite().slices().is_empty() {
-            let hint = "Drag on the canvas with the slice tool to mark a part of the sprite.";
+            let hint = t!("slices.drag_on_the_canvas_with_the_slice");
             ui.colored_label(theme::colors().muted, hint);
             return;
         }
@@ -406,7 +404,7 @@ impl App {
         let mut name = typing.map_or_else(|| slice.name.clone(), |(_, name)| name);
         let edit = egui::TextEdit::singleline(&mut name)
             .char_limit(200)
-            .hint_text("Slice name")
+            .hint_text(t!("slices.slice_name"))
             .desired_width(f32::INFINITY);
         // Named after the slice, so that selecting another one ends editing.
         let response = ui.add(edit.id_salt(("slice name", index)));
@@ -425,11 +423,11 @@ impl App {
         if which.len() == 1 {
             self.slice_name_field(ui, index);
         } else {
-            let text = format!("{} slices, changed together", which.len());
+            let text = t!("slices.which_slices_changed_together", which = which.len());
             ui.colored_label(theme::colors().muted, text);
         }
         let Some(before) = self.slice_key() else {
-            ui.colored_label(theme::colors().muted, "Not on this frame yet.");
+            ui.colored_label(theme::colors().muted, t!("slices.not_on_this_frame_yet"));
             return;
         };
         let mut key = before;
@@ -446,8 +444,8 @@ impl App {
         let (width, height) = (key.bounds.width, key.bounds.height);
 
         let mut nine = key.center.is_some();
-        check_box(ui, &mut nine, "9-slice")
-            .on_hover_text("Marks the middle part that stretches");
+        check_box(ui, &mut nine, t!("slices.9_slice"))
+            .on_hover_text(t!("slices.marks_the_middle_part_that_stretches"));
         key.center = nine.then(|| key.center.unwrap_or(middle(key.bounds)));
         if let Some(center) = &mut key.center {
             numbers(
@@ -462,8 +460,8 @@ impl App {
         }
 
         let mut pivot = key.pivot.is_some();
-        check_box(ui, &mut pivot, "Pivot")
-            .on_hover_text("Marks the point it turns around or stands on");
+        check_box(ui, &mut pivot, t!("slices.pivot"))
+            .on_hover_text(t!("slices.marks_the_point_it_turns_around_or"));
         key.pivot = pivot.then(|| key.pivot.unwrap_or((width / 2, height / 2)));
         if let Some((x, y)) = &mut key.pivot {
             numbers(ui, &mut [("X", x, -LIMIT..=LIMIT), ("Y", y, -LIMIT..=LIMIT)]);
@@ -473,13 +471,13 @@ impl App {
         if self.project.doc.sprite().frames().len() > 1 {
             ui.add_space(4.0);
             if which.len() == 1 {
-                let text = format!("Set on frame {}, lasts until changed.", self.frame_number(key.frame));
+                let text = t!("slices.set_on_frame_frame_number_lasts_until", frame_number = self.frame_number(key.frame));
                 ui.colored_label(theme::colors().muted, text);
             }
-            let button = egui::Button::new("Change from this frame on");
+            let button = egui::Button::new(t!("slices.change_from_this_frame_on"));
             if ui
                 .add_enabled(self.can_run(Command::ChangeSliceFromHere), button)
-                .on_hover_text("Lets the slice move or resize during the animation")
+                .on_hover_text(t!("slices.lets_the_slice_move_or_resize_during"))
                 .clicked()
             {
                 self.change_slice_from_here();

@@ -1,5 +1,8 @@
 //! The sprite document model. Knows nothing about windows or UI.
 
+#[macro_use]
+pub mod text;
+
 mod adding;
 mod along_slice;
 mod around;

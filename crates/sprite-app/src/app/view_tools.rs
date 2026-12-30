@@ -87,18 +87,18 @@ impl App {
         let button = |ui: &mut Ui, text: &str, width: f32, hint: &str| {
             ui.add_sized(vec2(width, 28.0), Button::new(text)).on_hover_text(hint).clicked()
         };
-        if button(ui, "Actual size", 88.0, "One point of the screen for each pixel") {
+        if button(ui, t!("view_tools.actual_size"), 88.0, t!("view_tools.one_point_of_the_screen_for_each")) {
             let canvas = &mut self.project.canvas;
             canvas.zoom_by(1.0 / canvas.zoom(), self.canvas_rect, self.canvas_rect.center());
         }
-        if button(ui, "Fit", 48.0, "Shows all of the sprite") {
+        if button(ui, t!("view_tools.fit"), 48.0, t!("view_tools.shows_all_of_the_sprite")) {
             self.project.canvas.fit();
         }
         ui.add_space(GAP);
         let hint = if self.tool == Tool::Zoom {
-            "Click to zoom in, with Alt or the right button to zoom out. Or drag to the sides"
+            t!("view_tools.click_to_zoom_in_with_alt_or")
         } else {
-            "Drag to move the view. Holding Space does that with any tool"
+            t!("view_tools.drag_to_move_the_view_holding_space")
         };
         tool_hint(ui, hint);
     }

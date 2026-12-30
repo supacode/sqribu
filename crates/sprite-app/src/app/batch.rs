@@ -7,6 +7,7 @@ use eframe::egui::Context;
 use sprite_core::Document;
 
 use super::{App, Ink, scripts::Line};
+use crate::disk;
 
 /// A sprite of the command line.
 pub(crate) struct Lent {
@@ -46,11 +47,11 @@ impl App {
         sprites: &mut Vec<Lent>,
         print: &mut dyn FnMut(&str, bool),
     ) -> Result<Ended, String> {
-        let source = std::fs::read(path).map_err(|e| e.to_string())?;
+        let source = disk::fs::read(path).map_err(|e| e.to_string())?;
         self.scripts.failed = false;
         self.scripts.result = 0;
         let places = self.take_sprites(sprites);
-        self.run_script("Script", &String::from_utf8_lossy(&source), &format!("@{}", path.display()), parameters);
+        self.run_script(t!("batch.script"), &String::from_utf8_lossy(&source), &format!("@{}", path.display()), parameters);
         self.finish_and_print(print);
         self.give_back(&places, sprites);
         Ok(if self.scripts.failed { Ended::Failed } else { Ended::Returned(self.scripts.result) })

@@ -12,6 +12,12 @@ use egui_phosphor::regular as icon;
 use super::theme;
 use crate::widgets::paint_icon;
 
+/// The keys of what is said about carrying one thing, and several.
+pub(super) struct CarriedNames {
+    pub(super) copying: (&'static str, &'static str),
+    pub(super) moving: (&'static str, &'static str),
+}
+
 /// Which ones are selected, to do something with all of them. The one to draw with
 /// has nothing to do with that.
 pub(super) struct Picks {
@@ -165,7 +171,7 @@ impl Picks {
     /// Shows where dragged ones would go. Returns the place to put them before when
     /// they are let go, and whether to copy them. That takes `room`. `name` is what
     /// one of them is.
-    pub(super) fn follow_carried(&mut self, ui: &Ui, grid: &Grid, name: &str, room: bool) -> Option<(usize, bool)> {
+    pub(super) fn follow_carried(&mut self, ui: &Ui, grid: &Grid, names: &CarriedNames, room: bool) -> Option<(usize, bool)> {
         if !matches!(self.drag, Some(Drag::Carry)) {
             return None;
         }
@@ -184,8 +190,8 @@ impl Picks {
             Some(_) => CursorIcon::Grabbing,
         });
         let count = self.selected.len();
-        let what = if copy { "Copy" } else { "Move" };
-        let text = if count == 1 { format!("{what} {name}") } else { format!("{what} {count} {name}s") };
+        let (one, many) = if copy { names.copying } else { names.moving };
+        let text = if count == 1 { t!(one).to_owned() } else { t!(many, count = count) };
         label_at_pointer(ui, pos, text);
 
         if ui.input(|i| i.pointer.any_released()) {
@@ -213,7 +219,7 @@ impl Picks {
 
         // It is still the same one while it is somewhere else.
         let handle = ui.interact(grid.rect(count), Id::unique("palette handle"), Sense::drag());
-        let label = "Drag to add or remove colors";
+        let label = t!("picks.drag_to_add_or_remove_colors");
         handle.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Button, true, label));
         let hot = resizes || handle.hovered();
         let color = if hot { colors.text } else { colors.muted };
@@ -229,7 +235,7 @@ impl Picks {
             return None;
         };
         scroll_at_ends(ui, grid, pos);
-        label_at_pointer(ui, pos, if count == 1 { "1 color".to_owned() } else { format!("{count} colors") });
+        label_at_pointer(ui, pos, if count == 1 { t!("picks.1_color").to_owned() } else { t!("picks.count_colors", count = count) });
         if ui.input(|i| i.pointer.any_released()) {
             self.drag = None;
             return Some(count).filter(|count| *count != grid.count);

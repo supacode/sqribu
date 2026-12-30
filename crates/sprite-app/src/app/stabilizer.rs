@@ -76,7 +76,7 @@ impl App {
 
     pub(super) fn stabilizer_button(&mut self, ui: &mut Ui) {
         let Stabilizer { on, strength, .. } = &mut self.stabilizer;
-        let button = toggle_button(ui, icon::WAVE_SINE, "Stabilizer", "evens out shaky lines", *on, true);
+        let button = toggle_button(ui, icon::WAVE_SINE, t!("stabilizer.stabilizer"), t!("stabilizer.evens_out_shaky_lines"), *on, true);
         Popup::from_toggle_button_response(&button)
             .frame(theme::floating(12, 12))
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -84,10 +84,10 @@ impl App {
                 ui.set_width(236.0);
                 ui.spacing_mut().item_spacing.y = 6.0;
                 let muted = theme::colors().muted;
-                switch_row(ui, on, "Even out shaky lines");
+                switch_row(ui, on, t!("stabilizer.even_out_shaky_lines"));
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    let label = ui.colored_label(muted, "Strength").id;
+                    let label = ui.colored_label(muted, t!("stabilizer.strength")).id;
                     ui.spacing_mut().slider_width = 110.0;
                     let changed = slider(ui, egui::Slider::new(strength, 1..=100).show_value(false)).labelled_by(label).changed();
                     let value = egui::DragValue::new(strength).range(1..=100).suffix("%");
@@ -95,7 +95,7 @@ impl App {
                     // Nobody would change it to leave it off.
                     *on |= changed;
                 });
-                ui.colored_label(muted, "The line is pulled along behind the pointer.");
+                ui.colored_label(muted, t!("stabilizer.the_line_is_pulled_along_behind_the"));
             });
     }
 }

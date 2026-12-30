@@ -27,7 +27,7 @@ impl Default for StillScale {
 impl fmt::Display for StillScale {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Times(1) => f.write_str("Same size"),
+            Self::Times(1) => f.write_str(t!("core.still.same_size")),
             Self::Times(times) => write!(f, "{times} ×"),
             Self::Part(part) => write!(f, "1/{part}"),
         }
@@ -64,7 +64,7 @@ impl StillScale {
 }
 
 pub(crate) fn too_large() -> ImageError {
-    ImageError::Other("The image gets too large.".into())
+    ImageError::Other(t!("core.still.the_image_gets_too_large").into())
 }
 
 /// Which frames become images.
@@ -160,9 +160,9 @@ pub enum StillNameError {
 impl fmt::Display for StillNameError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Empty => f.write_str("Some images have no name."),
+            Self::Empty => f.write_str(t!("core.still.some_images_have_no_name")),
             Self::Twice(name) => {
-                write!(f, "Several images would be called {name}. Put {{frame1}} in the names.")
+                write!(f, "{}", t!("core.still.several_images_would_be_called_name_put", name = name))
             }
         }
     }

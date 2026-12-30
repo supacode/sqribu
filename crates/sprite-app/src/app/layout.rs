@@ -89,16 +89,16 @@ impl Section {
 
     pub(super) fn title(self) -> &'static str {
         match self {
-            Self::Canvas => "Canvas",
-            Self::Layers => "Layers",
-            Self::Palette => "Palette",
-            Self::Timeline => "Timeline",
-            Self::Color => "Color",
-            Self::Tileset => "Tileset",
-            Self::Slices => "Slices",
-            Self::Preview => "Preview",
-            Self::Files => "Files",
-            Self::History => "History",
+            Self::Canvas => t!("layout.canvas"),
+            Self::Layers => t!("layout.layers"),
+            Self::Palette => t!("layout.palette"),
+            Self::Timeline => t!("layout.timeline"),
+            Self::Color => t!("layout.color"),
+            Self::Tileset => t!("layout.tileset"),
+            Self::Slices => t!("layout.slices"),
+            Self::Preview => t!("layout.preview"),
+            Self::Files => t!("layout.files"),
+            Self::History => t!("layout.history"),
         }
     }
 
@@ -817,7 +817,7 @@ impl Behavior<Section> for Sections<'_> {
         }
         response
             .on_hover_cursor(CursorIcon::Grab)
-            .on_hover_text("Drag to move, right-click for more")
+            .on_hover_text(t!("layout.drag_to_move_right_click_for_more"))
     }
 
     /// The button for the shown section's menu.
@@ -843,7 +843,7 @@ impl Behavior<Section> for Sections<'_> {
             theme::colors().muted
         };
         paint_icon(ui.painter(), rect, icon::DOTS_THREE_VERTICAL, 18.0, color);
-        let label = format!("{} options", section.title());
+        let label = t!("layout.title_options", title = section.title());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
         self.menu(egui::Popup::menu(&response), section);
     }
@@ -1132,7 +1132,7 @@ impl App {
 
     fn section_title(&self, section: Section) -> &'static str {
         if section == Section::Palette && self.project.doc.sprite().is_indexed() {
-            "Palette (indexed)"
+            t!("layout.palette_indexed")
         } else {
             section.title()
         }

@@ -93,14 +93,14 @@ impl App {
         // The list of fonts has a use for Enter itself.
         let enter = enter_pressed(ui.ctx()) && !Popup::is_any_open(ui.ctx());
         ui.set_width(WIDTH);
-        ui.heading("Insert text");
+        ui.heading(t!("text.insert.insert_text"));
         ui.add_space(8.0);
         text_field(ui, &mut dialog.text, std::mem::take(&mut dialog.new));
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             let width = ui.available_width() - 62.0;
-            self.family_field(ui, "font to insert", width, "Font", &mut dialog.settings.family);
+            self.family_field(ui, "font to insert", width, t!("text.insert.font"), &mut dialog.settings.family);
             dialog.settings.size_field(ui);
         });
         ui.horizontal(|ui| {
@@ -119,7 +119,7 @@ impl App {
         ui.add_space(4.0);
         preview(ui, dialog);
         ui.add_space(12.0);
-        let (insert, cancel) = dialog_buttons(ui, "Insert", enter);
+        let (insert, cancel) = dialog_buttons(ui, t!("text.insert.insert"), enter);
         if let (true, Ok(image)) = (insert, &dialog.made) {
             self.text.settings = dialog.settings.clone();
             self.text.inserted = std::mem::take(&mut dialog.text);
@@ -147,13 +147,13 @@ fn text_field(ui: &mut Ui, text: &mut String, new: bool) {
     ScrollArea::vertical().id_salt("text to insert").max_height(76.0).show(ui, |ui| {
         let field = egui::TextEdit::multiline(text)
             .id(Id::unique("text to insert"))
-            .hint_text("Type something. Shift-Enter starts a line")
+            .hint_text(t!("text.insert.type_something_shift_enter_starts_a_line"))
             .char_limit(MOST)
             .desired_rows(2)
             .desired_width(f32::INFINITY)
             .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter));
         let mut field = field.show(ui);
-        field.response.response.widget_info(|| WidgetInfo::labeled(Role::MultilineTextInput, true, "Text to insert"));
+        field.response.response.widget_info(|| WidgetInfo::labeled(Role::MultilineTextInput, true, t!("text.insert.text_to_insert")));
         if new {
             field.response.response.request_focus();
             let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(text.chars().count()));
@@ -166,8 +166,8 @@ fn text_field(ui: &mut Ui, text: &mut String, new: bool) {
 fn color_fields(ui: &mut Ui, dialog: &mut TextDialog) {
     let both = dialog.settings.parts == Parts::Both;
     ui.horizontal(|ui| {
-        for (index, label) in ["Color", "Outline"].into_iter().take(1 + usize::from(both)).enumerate() {
-            let name = if index == 0 { "Text color" } else { "Outline color" };
+        for (index, label) in [t!("text.insert.color"), t!("text.insert.outline")].into_iter().take(1 + usize::from(both)).enumerate() {
+            let name = if index == 0 { t!("text.insert.text_color") } else { t!("text.insert.outline_color") };
             ui.colored_label(theme::colors().muted, label);
             let button = swatch(ui, dialog.colors[index], 28.0, false, Sense::click());
             button.widget_info(|| WidgetInfo::labeled(Role::ColorWell, true, name));
@@ -199,13 +199,13 @@ fn preview(ui: &mut Ui, dialog: &TextDialog) {
             checker(&painter, place, 6.0);
             let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             painter.image(picture.id(), place, whole, Color32::WHITE);
-            format!("Preview, {} × {} px", image.width(), image.height())
+            t!("text.insert.preview_width_height_px", width = image.width(), height = image.height())
         }
         (missing, _) => {
             let text = match missing {
-                Err(Missing::Room) => "This is too large. Use a smaller size or less text.",
+                Err(Missing::Room) => t!("text.insert.this_is_too_large_use_a_smaller"),
                 _ if dialog.text.trim().is_empty() => "",
-                _ => "This font has no pictures of these letters.",
+                _ => t!("text.insert.this_font_has_no_pictures_of_these"),
             };
             let font = egui::TextStyle::Body.resolve(ui.style());
             painter.text(rect.center(), egui::Align2::CENTER_CENTER, text, font, theme::colors().muted);

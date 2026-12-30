@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use sprite_core::Tile;
 
 use super::{App, Command, menu::Menu};
+use crate::platform::is_mac;
 use crate::color_picker::Part;
 
 /// How far a step of the wheel pans.
@@ -75,28 +76,28 @@ impl WheelAction {
 
     pub(super) fn name(self) -> &'static str {
         match self {
-            Self::Nothing => "Nothing",
-            Self::Zoom => "Zoom",
-            Self::PanVertically => "Pan vertically",
-            Self::PanHorizontally => "Pan horizontally",
-            Self::BrushSize => "Brush size",
-            Self::BrushAngle => "Brush angle",
-            Self::Frame => "Frame",
-            Self::Layer => "Layer",
-            Self::LeftColor => "Left color",
-            Self::RightColor => "Right color",
-            Self::LayerOpacity => "Layer opacity",
-            Self::CelOpacity => "Cel opacity",
-            Self::OtherTools => "Tool",
-            Self::SameTools => "Similar tool",
-            Self::Ink => "Ink",
-            Self::InkOpacity => "Ink opacity",
-            Self::Hue => "Hue",
-            Self::Saturation => "Saturation (HSV)",
-            Self::Value => "Value (HSV)",
-            Self::LightSaturation => "Saturation (HSL)",
-            Self::Lightness => "Lightness (HSL)",
-            Self::ColorOpacity => "Color opacity",
+            Self::Nothing => t!("wheel.nothing"),
+            Self::Zoom => t!("wheel.zoom"),
+            Self::PanVertically => t!("wheel.pan_vertically"),
+            Self::PanHorizontally => t!("wheel.pan_horizontally"),
+            Self::BrushSize => t!("wheel.brush_size"),
+            Self::BrushAngle => t!("wheel.brush_angle"),
+            Self::Frame => t!("wheel.frame"),
+            Self::Layer => t!("wheel.layer"),
+            Self::LeftColor => t!("wheel.left_color"),
+            Self::RightColor => t!("wheel.right_color"),
+            Self::LayerOpacity => t!("wheel.layer_opacity"),
+            Self::CelOpacity => t!("wheel.cel_opacity"),
+            Self::OtherTools => t!("wheel.tool"),
+            Self::SameTools => t!("wheel.similar_tool"),
+            Self::Ink => t!("wheel.ink"),
+            Self::InkOpacity => t!("wheel.ink_opacity"),
+            Self::Hue => t!("wheel.hue"),
+            Self::Saturation => t!("wheel.saturation_hsv"),
+            Self::Value => t!("wheel.value_hsv"),
+            Self::LightSaturation => t!("wheel.saturation_hsl"),
+            Self::Lightness => t!("wheel.lightness_hsl"),
+            Self::ColorOpacity => t!("wheel.color_opacity"),
         }
     }
 
@@ -126,29 +127,31 @@ impl WheelAction {
 pub(super) const COMBINATIONS: usize = 8;
 
 /// The keys of each combination, see [`combination`].
-const KEYS: [&str; COMBINATIONS] = if cfg!(target_os = "macos") {
-    [
-        "Wheel",
-        "Shift wheel",
-        "Cmd wheel",
-        "Shift Cmd wheel",
-        "Alt wheel",
-        "Shift Alt wheel",
-        "Alt Cmd wheel",
-        "Shift Alt Cmd wheel",
-    ]
-} else {
-    [
-        "Wheel",
-        "Shift wheel",
-        "Ctrl wheel",
-        "Ctrl Shift wheel",
-        "Alt wheel",
-        "Shift Alt wheel",
-        "Ctrl Alt wheel",
-        "Ctrl Shift Alt wheel",
-    ]
-};
+fn keys() -> [&'static str; COMBINATIONS] {
+    if is_mac() {
+        [
+            t!("wheel.wheel"),
+            t!("wheel.shift_wheel"),
+            t!("wheel.cmd_wheel"),
+            t!("wheel.shift_cmd_wheel"),
+            t!("wheel.alt_wheel"),
+            t!("wheel.shift_alt_wheel"),
+            t!("wheel.alt_cmd_wheel"),
+            t!("wheel.shift_alt_cmd_wheel"),
+        ]
+    } else {
+        [
+            t!("wheel.wheel"),
+            t!("wheel.shift_wheel"),
+            t!("wheel.ctrl_wheel"),
+            t!("wheel.ctrl_shift_wheel"),
+            t!("wheel.alt_wheel"),
+            t!("wheel.shift_alt_wheel"),
+            t!("wheel.ctrl_alt_wheel"),
+            t!("wheel.ctrl_shift_alt_wheel"),
+        ]
+    }
+}
 
 pub(super) fn combination(modifiers: Modifiers) -> usize {
     let command = modifiers.command || modifiers.ctrl || modifiers.mac_cmd;
@@ -177,7 +180,7 @@ impl Default for WheelSettings {
 impl WheelSettings {
     /// For the list of shortcuts.
     pub(super) fn rows(self) -> impl Iterator<Item = (&'static str, &'static str)> {
-        let rows = self.0.into_iter().zip(KEYS);
+        let rows = self.0.into_iter().zip(keys());
         rows.filter(|(action, _)| *action != WheelAction::Nothing).map(|(action, keys)| (action.name(), keys))
     }
 }
@@ -337,7 +340,7 @@ impl App {
     }
 
     pub(super) fn wheel_rows(&mut self, ui: &mut Ui) {
-        for (index, keys) in KEYS.iter().enumerate() {
+        for (index, keys) in keys().iter().enumerate() {
             let mut menu = Menu::default();
             for (place, action) in WheelAction::ALL.iter().enumerate() {
                 menu.choice(action.name(), *action == self.wheel.0[index], place);

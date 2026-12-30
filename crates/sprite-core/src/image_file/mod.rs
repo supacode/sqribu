@@ -73,24 +73,20 @@ pub enum ImageError {
 impl fmt::Display for ImageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unknown => f.write_str("This is not a sprite or an image that can be opened."),
-            Self::Unreadable(format) => write!(f, "This is not a readable {} file.", format.name()),
-            Self::Damaged => f.write_str("The file is damaged or cut off."),
+            Self::Unknown => f.write_str(t!("core.image_file.this_is_not_a_sprite_or_an")),
+            Self::Unreadable(format) => write!(f, "{}", t!("core.image_file.this_is_not_a_readable_name_file", name = format.name())),
+            Self::Damaged => f.write_str(t!("core.image_file.the_file_is_damaged_or_cut_off")),
             Self::TooLarge { width, height } => {
-                write!(f, "The image is {width}×{height}; the limit is {MAX_SIZE}×{MAX_SIZE}.")
+                write!(f, "{}", t!("core.image_file.the_image_is_width_height_the_limit", width = width, height = height, max_size = MAX_SIZE))
             }
-            Self::TooLong => f.write_str("The animation is too large to be opened."),
-            Self::Unsupported(what) => write!(f, "Images with {what} can't be opened."),
+            Self::TooLong => f.write_str(t!("core.image_file.the_animation_is_too_large_to_be")),
+            Self::Unsupported(what) => write!(f, "{}", t!("core.image_file.images_with_what_cant_be_opened", what = what)),
             Self::Other(error) => f.write_str(error),
-            Self::CannotHold(format) => write!(
-                f,
-                "{} can't hold everything in this sprite. Save as .aseprite, or use Export.",
-                format.name()
-            ),
-            Self::CannotWrite(format) => {
-                let but = if format.can_read() { "files can be opened, but not saved" } else { "files can't be saved" };
-                write!(f, "{} {but}. Save as .aseprite, or use Export.", format.name())
+            Self::CannotHold(format) => f.write_str(&t!("core.image_file.cant_hold", format = format.name())),
+            Self::CannotWrite(format) if format.can_read() => {
+                f.write_str(&t!("core.image_file.only_opened", format = format.name()))
             }
+            Self::CannotWrite(format) => f.write_str(&t!("core.image_file.never_saved", format = format.name())),
         }
     }
 }
@@ -255,7 +251,7 @@ impl ImageFormat {
             Self::Png => {
                 let png_io::Read { picture, animated, profile } = png_io::read(bytes)?;
                 if animated {
-                    unsupported.push("animation in PNG files");
+                    unsupported.push(t!("core.image_file.animation_in_png_files"));
                 }
                 says_srgb = profile == Some(ColorProfile::Srgb);
                 let mut sprite = picture.into_sprite();
@@ -276,7 +272,7 @@ impl ImageFormat {
             Self::Ico => {
                 let (sprite, damaged) = ico::decode(bytes, most)?;
                 if damaged {
-                    unsupported.push("pictures that are damaged");
+                    unsupported.push(t!("core.image_file.pictures_that_are_damaged"));
                 }
                 sprite
             }

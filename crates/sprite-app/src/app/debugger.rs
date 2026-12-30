@@ -16,7 +16,7 @@ use super::{
 };
 use crate::widgets::{icon_button, paint_icon, toggle_button};
 
-const TITLE: &str = "Debugger";
+const TITLE: &str = key!("debugger.debugger");
 const FIELD: f32 = 28.0;
 /// Of rows in lists.
 const ROW: f32 = 20.0;
@@ -56,7 +56,7 @@ impl App {
         let most = area.size() - vec2(2.0 * GAP, 2.0 * GAP);
         let size = vec2(820.0, 480.0).min(most);
         let blocked = self.dialog.is_some();
-        let shown = egui::Window::new(TITLE)
+        let shown = egui::Window::new(t!(TITLE))
             .id(Id::unique("debugger"))
             .title_bar(false)
             .frame(theme::floating(12, 10))
@@ -79,12 +79,12 @@ impl App {
 
     fn debugger_content(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.heading(TITLE);
+            ui.heading(t!(TITLE));
             ui.add_space(8.0);
             ui.spacing_mut().item_spacing.x = 2.0;
             self.debugger_buttons(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if icon_button(ui, icon::X, "Close Debugger", "", true).clicked() {
+                if icon_button(ui, icon::X, t!("debugger.close_debugger"), "", true).clicked() {
                     self.toggle_debugger();
                 }
                 ui.add_space(8.0);
@@ -103,12 +103,12 @@ impl App {
         let stack = (area.height() * 0.24).clamp(3.0 * ROW, 8.0 * ROW);
         let row = |top: f32, height: f32| Rect::from_min_size(pos2(right.left(), top), vec2(right.width(), height));
         let stack = row(right.top() + HEADING, stack);
-        heading(ui, pos2(right.left() + 2.0, right.top() + HEADING / 2.0 - 1.0), "Stack");
+        heading(ui, pos2(right.left() + 2.0, right.top() + HEADING / 2.0 - 1.0), t!("debugger.stack"));
         part(ui, "stack", stack, |ui| self.stack_view(ui));
         let field = row(right.bottom() - FIELD, FIELD);
         let said = row(field.top() - said - 4.0, said);
         let top = stack.bottom() + HEADING + 2.0;
-        heading(ui, pos2(right.left() + 2.0, top - HEADING / 2.0 - 1.0), "Variables");
+        heading(ui, pos2(right.left() + 2.0, top - HEADING / 2.0 - 1.0), t!("debugger.variables"));
         let bottom = if said.height() > 0.0 { said.top() } else { field.top() } - 4.0;
         part(ui, "variables", row(top, (bottom - top).max(ROW)), |ui| self.variables_view(ui));
         if said.height() > 0.0 {
@@ -121,7 +121,7 @@ impl App {
 
     fn debugger_buttons(&mut self, ui: &mut Ui) {
         let on = self.is_debugging();
-        if toggle_button(ui, icon::BUG, "Debug Scripts", "Scripts stop at their first line, at breakpoints and at errors", on, true).clicked() {
+        if toggle_button(ui, icon::BUG, t!("debugger.debug_scripts"), t!("debugger.scripts_stop_at_their_first_line_at"), on, true).clicked() {
             self.set_debugging(!on);
         }
         ui.add_space(6.0);
@@ -129,17 +129,17 @@ impl App {
         let (stops, is_over) = (stopped.is_some(), stopped.is_some_and(|stopped| matches!(stopped.why, Why::Error(_))));
         let mut next = None;
         if stops {
-            if icon_button(ui, icon::PLAY, "Continue", "", true).clicked() {
+            if icon_button(ui, icon::PLAY, t!("debugger.continue"), "", true).clicked() {
                 next = Some(Next::Continue);
             }
-        } else if icon_button(ui, icon::PAUSE, "Pause", "", on && self.is_script_busy()).clicked() {
+        } else if icon_button(ui, icon::PAUSE, t!("debugger.pause"), "", on && self.is_script_busy()).clicked() {
             self.pause_script();
         }
         for (icon, label, step) in [
-            (icon::ARROW_ELBOW_RIGHT_DOWN, "Step Into", Next::Into),
-            (icon::ARROW_BEND_UP_RIGHT, "Step Over", Next::Over),
-            (icon::ARROW_ELBOW_RIGHT_UP, "Step Out", Next::Out),
-            (icon::STOP, "Stop Script", Next::Stop),
+            (icon::ARROW_ELBOW_RIGHT_DOWN, t!("debugger.step_into"), Next::Into),
+            (icon::ARROW_BEND_UP_RIGHT, t!("debugger.step_over"), Next::Over),
+            (icon::ARROW_ELBOW_RIGHT_UP, t!("debugger.step_out"), Next::Out),
+            (icon::STOP, t!("debugger.stop_script"), Next::Stop),
         ] {
             if icon_button(ui, icon, label, "", stops && !is_over).clicked() {
                 next = Some(step);
@@ -174,7 +174,7 @@ impl App {
         let width = (room.width() - LABEL - 8.0).clamp(60.0, 220.0);
         let place = UiBuilder::new().max_rect(room.with_min_x(room.right() - width - LABEL)).layout(egui::Layout::left_to_right(egui::Align::Center));
         let mut inside = ui.new_child(place);
-        let label = inside.colored_label(theme::colors().muted, "Script").id;
+        let label = inside.colored_label(theme::colors().muted, t!("debugger.script")).id;
         inside.add_space(room.right() - width - inside.cursor().left());
         if let Some(chunk) = self.drop_down(&mut inside, "debugger script", width, label, menu).and_then(|index| chunks.get(index)) {
             self.scripts.debugger.show(chunk, None);
@@ -193,22 +193,22 @@ impl App {
                         // The folder would take up all the room.
                         let from = text.find(&format!("{place}:")).unwrap_or(0);
                         let text = &text[from..];
-                        (format!("Error: {text}"), colors.error)
+                        (t!("debugger.error_text", text = text), colors.error)
                     }
-                    Why::Breakpoint => (format!("Stopped at a breakpoint, {place}"), colors.text),
-                    Why::Pause => (format!("Paused at {place}"), colors.text),
-                    Why::Start | Why::Step => (format!("Stopped at {place}"), colors.text),
+                    Why::Breakpoint => (t!("debugger.stopped_at_a_breakpoint_place", place = place), colors.text),
+                    Why::Pause => (t!("debugger.paused_at_place", place = place), colors.text),
+                    Why::Start | Why::Step => (t!("debugger.stopped_at_place", place = place), colors.text),
                 }
             }
-            None if !self.is_debugging() => ("Scripts run without stopping.".to_owned(), colors.muted),
-            None if self.is_script_busy() => ("A script is running.".to_owned(), colors.muted),
-            None => ("The next script stops at its first line.".to_owned(), colors.muted),
+            None if !self.is_debugging() => (t!("debugger.scripts_run_without_stopping").to_owned(), colors.muted),
+            None if self.is_script_busy() => (t!("debugger.a_script_is_running").to_owned(), colors.muted),
+            None => (t!("debugger.the_next_script_stops_at_its_first").to_owned(), colors.muted),
         };
         let has_changed = debugger.source().is_some_and(|source| source.has_changed);
         ui.horizontal(|ui| {
             if has_changed {
-                let about = ui.label(RichText::new("The file has changed").color(colors.error));
-                about.on_hover_text("This is the text that the script was started with. Run it again for the new one.");
+                let about = ui.label(RichText::new(t!("debugger.the_file_has_changed")).color(colors.error));
+                about.on_hover_text(t!("debugger.this_is_the_text_that_the_script"));
             }
             ui.add(egui::Label::new(RichText::new(text.replace('\n', "  ")).color(color)).truncate()).on_hover_text(text);
         });
@@ -219,7 +219,7 @@ impl App {
         let colors = theme::colors();
         let debugger = &mut self.scripts.debugger;
         let Some(chunk) = debugger.shown.clone() else {
-            ui.colored_label(colors.muted, "Run a script, or choose one above.");
+            ui.colored_label(colors.muted, t!("debugger.run_a_script_or_choose_one_above"));
             return;
         };
         let looks_for = debugger.looks_for.take();
@@ -227,7 +227,7 @@ impl App {
         let here = debugger.frame().filter(|frame| frame.chunk == chunk).map(|frame| (frame.line, debugger.level == 0));
         let breakpoints = self.breakpoints(&chunk);
         let Some(source) = self.scripts.debugger.source() else {
-            ui.colored_label(colors.muted, "There is no text for this one.");
+            ui.colored_label(colors.muted, t!("debugger.there_is_no_text_for_this_one"));
             return;
         };
         let font = egui::TextStyle::Monospace.resolve(ui.style());
@@ -268,7 +268,7 @@ impl App {
     fn stack_view(&mut self, ui: &mut Ui) {
         let debugger = &self.scripts.debugger;
         let Some(stopped) = &debugger.stopped else {
-            ui.colored_label(theme::colors().muted, "Nothing has stopped.");
+            ui.colored_label(theme::colors().muted, t!("debugger.nothing_has_stopped"));
             return;
         };
         let mut chosen = None;
@@ -333,10 +333,10 @@ impl App {
 
     fn evaluation_field(&mut self, ui: &mut Ui, size: Vec2) {
         let id = Id::unique("debugger line");
-        let hint = if self.scripts.debugger.stopped.is_some() { "Evaluate Lua here" } else { "Evaluate Lua" };
+        let hint = if self.scripts.debugger.stopped.is_some() { t!("debugger.evaluate_lua_here") } else { t!("debugger.evaluate_lua") };
         let field = egui::TextEdit::singleline(&mut self.scripts.debugger.typed).id(id).hint_text(hint).code_editor();
         let field = ui.add_sized(size, field.desired_width(size.x).align(Align2::LEFT_CENTER));
-        field.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, "Evaluate Lua"));
+        field.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, t!("debugger.evaluate_lua")));
         if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
             field.request_focus();
             let line = std::mem::take(&mut self.scripts.debugger.typed);
@@ -359,7 +359,7 @@ fn source_line(ui: &Ui, rect: Rect, gutter: f32, number: u32, text: &str, font: 
     }
     let beside = rect.with_max_x(rect.left() + gutter - 4.0);
     let response = ui.interact(beside, ui.scope_id().with(("breakpoint", number)), Sense::click());
-    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, has_breakpoint, format!("Breakpoint at line {number}")));
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, has_breakpoint, t!("debugger.breakpoint_at_line_number", number = number)));
     let dot = pos2(rect.left() + 8.0, rect.center().y);
     if has_breakpoint {
         painter.circle_filled(dot, 4.5, colors.error);
@@ -374,7 +374,7 @@ fn source_line(ui: &Ui, rect: Rect, gutter: f32, number: u32, text: &str, font: 
     }
     let shown: String = text.chars().take(LONGEST).collect();
     let line = ui.interact(rect.with_min_x(beside.right()), ui.scope_id().with(("line", number)), Sense::hover());
-    let label = if here.is_some() { format!("Stopped here: {}", shown.trim()) } else { shown.trim().to_owned() };
+    let label = if here.is_some() { t!("debugger.stopped_here_shown", shown = shown.trim()) } else { shown.trim().to_owned() };
     line.widget_info(|| WidgetInfo::labeled(Role::Label, true, &label));
     painter.text(pos2(rect.left() + gutter, rect.center().y), Align2::LEFT_CENTER, shown, font.clone(), colors.text);
     response.clicked()

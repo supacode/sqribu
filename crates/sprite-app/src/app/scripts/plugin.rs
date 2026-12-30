@@ -1,8 +1,9 @@
 //! What the scripts of an extension get to add commands with, and to remember things.
 
-use std::{path::PathBuf, rc::Rc, time::{Duration, Instant}};
+use std::{path::PathBuf, rc::Rc, time::Duration};
 
 use mlua::{AnyUserData, FromLuaMulti, Function, IntoLuaMulti, Lua, MultiValue, Table, UserData, UserDataFields, UserDataMethods, Value};
+use web_time::Instant;
 
 use super::{App, HOST, Request, TOO_LONG, access::{self, number_of}, code, error_text, host, ids::Version, truth};
 use crate::app::extensions::running::{Added, AddedCommand, Running, What};
@@ -124,7 +125,7 @@ impl UserData for Plugin {
         });
         methods.add_method("newFileFormat", |_, this, _: Value| {
             // Not in the console, as it would be there at every start.
-            let note = "It has a file format of its own, which can't be used here.";
+            let note = t!("scripts.plugin.it_has_a_file_format_of_its");
             this.with(|running| {
                 if running.notes.is_empty() {
                     running.notes.push(note.to_owned());
@@ -163,7 +164,7 @@ fn is_plain(value: &Value) -> bool {
 
 fn write(value: &Value, text: &mut Vec<u8>, depth: usize) -> Result<(), String> {
     if text.len() > LONGEST {
-        return Err(format!("The preferences are longer than {} MB, so they are not saved.", LONGEST >> 20));
+        return Err(t!("scripts.plugin.the_preferences_are_longer_than_value_mb", value = LONGEST >> 20));
     }
     match value {
         Value::Boolean(value) => text.extend(value.to_string().bytes()),
@@ -197,7 +198,7 @@ fn write_text(value: &[u8], text: &mut Vec<u8>) {
 
 fn write_table(table: &Table, text: &mut Vec<u8>, depth: usize) -> Result<(), String> {
     if depth == DEEPEST {
-        return Err("The preferences have too many tables inside each other, so they are not saved.".into());
+        return Err(t!("scripts.plugin.the_preferences_have_too_many_tables_inside").into());
     }
     let mut named = Vec::new();
     let mut other = Vec::new();
@@ -268,7 +269,7 @@ impl App {
         let start = || -> mlua::Result<(Function, MultiValue)> {
             let real = access::real(&folder)?;
             // The number is no content that anything has, now or in the next run.
-            let content = content.unwrap_or_else(|| format!("unknown {number} {:?}", std::time::SystemTime::now()));
+            let content = content.unwrap_or_else(|| format!("unknown {number} {:?}", web_time::SystemTime::now()));
             let lua = self.scripts.lua_for(real, content)?;
             code::use_folder(&lua, &folder)?;
             let list = lua.create_table()?;
@@ -353,7 +354,7 @@ impl App {
                 }
                 match values.front().and_then(Value::as_userdata).and_then(|data| data.take::<Request>().ok()) {
                     Some(Request::Access(ask)) => {
-                        return Err(mlua::Error::runtime(format!("It wants to {}, which nobody can be asked about now.", ask.need.in_words())));
+                        return Err(mlua::Error::runtime(t!("scripts.plugin.it_wants_to_in_words_which_nobody", in_words = ask.need.in_words())));
                     }
                     Some(Request::Clipboard) => return Err(mlua::Error::runtime("There is no time for the clipboard now.")),
                     // The others get no answer.

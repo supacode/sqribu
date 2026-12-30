@@ -95,7 +95,7 @@ impl SheetSettings {
         match flag {
             Flag::Sheet => {
                 let path = PathBuf::from(value);
-                Target::of(&path).map_err(|e| failure(format!("Could not save {value}: {e}")))?;
+                Target::of(&path).map_err(|e| failure(t!("cli.sheets.could_not_save_value_error", value = value, error = e)))?;
                 self.image = Some(path);
             }
             Flag::Data => self.data = Some(value.into()),
@@ -152,7 +152,7 @@ impl Job<'_> {
         }
         let settings = std::mem::take(&mut self.sheet);
         if self.opened.is_empty() {
-            return Err(failure("There is no file to make a sheet of."));
+            return Err(failure(t!("cli.sheets.there_is_no_file_to_make_a")));
         }
         let options = self.sheet_options(&settings);
         let files: Vec<String> = self.opened.iter().map(|open| open.path.to_string_lossy().into_owned()).collect();
@@ -162,7 +162,7 @@ impl Job<'_> {
             taken.extend(item.take(open.doc.sprite()).map_err(|e| open.failed(&e))?);
         }
         if options.trim == SheetTrim::Sprite && taken.iter().any(|part| part.split_grid) {
-            return Err(Failure::Usage("--split-grid takes whole cells, which --trim-sprite can't cut off.".into()));
+            return Err(Failure::Usage(t!("cli.sheets.split_grid_takes_whole_cells_which_trim").into()));
         }
         let parts: Vec<SheetPart> = taken.iter().map(|part| SheetPart {
             sprite: &part.sprite,
@@ -176,19 +176,19 @@ impl Job<'_> {
             tiles: part.tiles,
         }).collect();
 
-        let failed = |error: &dyn ToString| failure(format!("Could not make the sheet: {}", error.to_string()));
+        let failed = |error: &dyn ToString| failure(t!("cli.sheets.could_not_make_the_sheet_error", error = error.to_string()));
         if [options.border, options.spacing, options.padding].iter().any(|space| *space > MOST) {
-            return Err(failed(&"The padding is too large."));
+            return Err(failed(&t!("cli.sheets.the_padding_is_too_large")));
         }
         let mut sheet = Sheet::of(&parts, &options).map_err(|e| failed(&e))?;
         // Layouts that do not go by a size still have at least that one.
         for (side, wanted) in [(&mut sheet.width, options.width), (&mut sheet.height, options.height)] {
             let wanted = wanted.unwrap_or(*side);
             if wanted < *side && !options.power_of_two {
-                return Err(failed(&"The frames do not fit in a sheet of that size."));
+                return Err(failed(&t!("cli.sheets.the_frames_do_not_fit_in_a")));
             }
             if wanted > MOST {
-                return Err(failed(&"This gets too large for a single sheet."));
+                return Err(failed(&t!("cli.sheets.this_gets_too_large_for_a_single")));
             }
             *side = wanted.max(*side);
         }
@@ -201,16 +201,16 @@ impl Job<'_> {
             self.check_place(path, false)?;
         }
         if settings.image == settings.data {
-            return Err(failed(&"The image and the data need different names."));
+            return Err(failed(&t!("cli.sheets.the_image_and_the_data_need_different")));
         }
         if let Some(path) = &settings.image {
-            let bytes = encode(path, &sheet).map_err(|e| failure(format!("Could not save {}: {e}", path.display())))?;
-            self.put(path, &bytes, &format!("{} × {}, frames: {}", sheet.width, sheet.height, sheet.frames.len()))?;
+            let bytes = encode(path, &sheet).map_err(|e| failure(t!("cli.sheets.could_not_save_path_error", path = path.display(), error = e)))?;
+            self.put(path, &bytes, &t!("cli.sheets.width_height_frames_frames", width = sheet.width, height = sheet.height, frames = sheet.frames.len()))?;
         }
         match &settings.data {
-            Some(path) => self.put(path, data.as_bytes(), "the data of the sheet"),
+            Some(path) => self.put(path, data.as_bytes(), t!("cli.sheets.the_data_of_the_sheet")),
             None if self.preview => {
-                self.say("Would print the data of the sheet");
+                self.say(t!("cli.sheets.would_print_the_data_of_the_sheet"));
                 Ok(())
             }
             None => {
@@ -243,7 +243,7 @@ impl Job<'_> {
         ] {
             if limit.is_some() && options.layout != layout {
                 let kind = LAYOUTS.iter().find(|(_, other)| *other == layout).map_or("", |(name, _)| name);
-                self.note(&format!("--{} changed nothing, as it is for --sheet-type {kind}.", flag.name()));
+                self.note(&t!("cli.sheets.name_changed_nothing_as_it_is_for", name = flag.name(), kind = kind));
             }
         }
         options

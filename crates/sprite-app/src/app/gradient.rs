@@ -91,14 +91,14 @@ impl App {
 
     pub(super) fn gradient_options(&mut self, ui: &mut Ui) {
         if self.project.doc.places_tiles() {
-            return super::tool_hint(ui, "Gradients are made of pixels, not tiles");
+            return super::tool_hint(ui, t!("gradient.gradients_are_made_of_pixels_not_tiles"));
         }
         self.ink_button(ui);
         let options = &mut self.gradient;
         ui.spacing_mut().item_spacing.x = 2.0;
         for (kind, icon, label) in [
-            (GradientKind::Linear, icon::GRADIENT, "Linear gradient"),
-            (GradientKind::Radial, icon::SUN_DIM, "Radial gradient"),
+            (GradientKind::Linear, icon::GRADIENT, t!("gradient.linear_gradient")),
+            (GradientKind::Radial, icon::SUN_DIM, t!("gradient.radial_gradient")),
         ] {
             if toggle_button(ui, icon, label, "", options.kind == kind, true).clicked() {
                 options.kind = kind;
@@ -106,19 +106,19 @@ impl App {
         }
         ui.add_space(6.0);
         ui.spacing_mut().item_spacing.x = 8.0;
-        ui.colored_label(theme::colors().muted, "Dither");
+        ui.colored_label(theme::colors().muted, t!("gradient.dither"));
         let layout = egui::Layout::left_to_right(egui::Align::Center);
         ui.allocate_ui_with_layout(vec2(196.0, 30.0), layout, |ui| {
             ui.set_width(196.0);
             let sizes: Vec<_> = std::iter::once(None).chain(DITHER_SIZES.map(Some)).collect();
             let selected = sizes.iter().position(|size| *size == options.dither);
-            if let Some(choice) = choices(ui, &["Off", "2×2", "4×4", "8×8"], selected, 4.0) {
+            if let Some(choice) = choices(ui, &[t!("gradient.off"), "2×2", "4×4", "8×8"], selected, 4.0) {
                 options.dither = sizes[choice];
             }
         });
-        let button = icon_button(ui, icon::SLIDERS_HORIZONTAL, "What to fill", "", true);
+        let button = icon_button(ui, icon::SLIDERS_HORIZONTAL, t!("gradient.what_to_fill"), "", true);
         fill_popup(&button, &mut options.fill);
-        super::tool_hint(ui, "Drag from the left color to the right one");
+        super::tool_hint(ui, t!("gradient.drag_from_the_left_color_to_the"));
     }
 }
 
@@ -129,8 +129,8 @@ fn fill_popup(button: &egui::Response, fill: &mut FillOptions) {
         .show(|ui| {
             ui.set_width(236.0);
             ui.horizontal(|ui| tolerance_field(ui, &mut fill.tolerance));
-            switch_row(ui, &mut fill.connected, "Connected")
-                .on_hover_text("Only what touches, instead of everything that looks the same");
+            switch_row(ui, &mut fill.connected, t!("gradient.connected"))
+                .on_hover_text(t!("gradient.only_what_touches_instead_of_everything_that"));
             super::fill_switches(ui, fill);
         });
 }

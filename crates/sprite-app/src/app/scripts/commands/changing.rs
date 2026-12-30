@@ -373,7 +373,7 @@ pub(super) fn clear(app: &mut App, _: &Params) -> bool {
     if app.project.doc.selection().is_none() {
         return app.try_command(Command::ClearCels);
     }
-    then_deselect(app, "Clear", |app| app.try_command(Command::Clear))
+    then_deselect(app, t!("scripts.commands.changing.clear"), |app| app.try_command(Command::Clear))
 }
 
 /// Scripts go on without a selection after what empties it.
@@ -392,7 +392,7 @@ fn then_deselect(app: &mut App, name: &'static str, change: impl FnOnce(&mut App
 }
 
 pub(super) fn cut(app: &mut App, _: &Params) -> bool {
-    let copied = has_part(app, Command::Cut) && then_deselect(app, "Cut", |app| app.try_command(Command::Cut));
+    let copied = has_part(app, Command::Cut) && then_deselect(app, t!("scripts.commands.changing.cut"), |app| app.try_command(Command::Cut));
     app.scripts.copied |= copied;
     copied
 }
@@ -447,7 +447,7 @@ fn paste_at(doc: &mut Document, clip: &Clip, view: Bounds, to: Option<(i32, i32)
     if let Some(to) = to {
         doc.move_selected(to);
     }
-    doc.end_group(group, "Paste");
+    doc.end_group(group, t!("scripts.commands.changing.paste"));
 }
 
 // Layers.
@@ -506,7 +506,7 @@ pub(super) fn new_layer(app: &mut App, params: &Params) -> bool {
         if let Some(name) = &name {
             doc.rename_layer(doc.active_layer(), name);
         }
-        doc.end_group(group, "Group");
+        doc.end_group(group, t!("scripts.commands.changing.group"));
         return doc.sprite().layers().len() > count;
     }
     let active = doc.active_layer();

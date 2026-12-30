@@ -239,7 +239,7 @@ impl Document {
 
     pub(crate) fn change_palette(&mut self, sprite: Sprite) {
         if sprite != *self.sprite() {
-            self.or_named("Change Palette").edit(None, |state| state.sprite = sprite);
+            self.or_named(t!("core.palette_change.change_palette")).edit(None, |state| state.sprite = sprite);
             self.commit();
         }
     }

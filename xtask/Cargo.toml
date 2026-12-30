@@ -7,3 +7,6 @@ publish.workspace = true
 
 [dependencies]
 sprite-core = { path = "../crates/sprite-core" }
+sha2 = "0.11"
+# Has to be the version that the app uses.
+wasm-bindgen-cli-support = "=0.2.131"

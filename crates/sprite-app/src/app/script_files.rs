@@ -1,14 +1,14 @@
 //! The scripts in the user's folder, for File → Scripts, and those from anywhere else.
 
 use std::{
-    fs,
     path::{Path, PathBuf},
 };
 
 use eframe::egui::Context;
 use egui_phosphor::regular as icon;
 
-use super::{App, Command, extensions::Place, files, menu::Menu, open_with::With};
+use super::{App, Command, extensions::Place, files, menu::Menu};
+use crate::disk::{self, FileDialog, Wanted, fs};
 
 /// How many scripts and how many folders inside of each other are looked at.
 const MOST: usize = 500;
@@ -55,7 +55,7 @@ impl ScriptFiles {
         for name in names {
             let path = path.join(&name);
             let is_script = path.extension().is_some_and(|kind| kind.eq_ignore_ascii_case("lua"));
-            if path.is_dir() {
+            if disk::is_dir(&path) {
                 if depth < DEEPEST {
                     let inside = self.look(&path, &format!("{within}{name}/"), depth + 1, left);
                     if !inside.folders.is_empty() || !inside.scripts.is_empty() {
@@ -176,43 +176,56 @@ impl App {
                 }
             }
             Command::RunScriptFile => {
-                let mut dialog = rfd::FileDialog::new().set_title("Run script").add_filter("Lua scripts", &["lua"]);
+                let mut dialog = FileDialog::new().set_title(t!("script_files.run_script")).add_filter(t!("script_files.lua_scripts"), &["lua"]);
                 if let Some(folder) = self.script_files.last.as_ref().and_then(|last| last.parent()) {
                     dialog = dialog.set_directory(folder);
                 }
-                if let Some(path) = dialog.pick_file() {
-                    self.run_script_file(&path);
-                }
+                self.ask_for_file(dialog, Wanted::File, |app, path| app.run_script_file(&path));
             }
             Command::RunLastScript => {
                 if let Some(path) = self.script_files.last.clone() {
-                    self.run_script_file(&path);
+                    self.with_places(&[path.clone()], move |app| app.run_script_file(&path));
                 }
             }
+            #[cfg(target_arch = "wasm32")]
+            Command::OpenScriptsFolder => {
+                let dialog = FileDialog::new().set_title(t!("script_files.folder_for_scripts"));
+                self.ask_for_file(dialog, Wanted::Folder, |app, folder| {
+                    app.scripts_folder = Some(folder.clone());
+                    app.use_scripts(folder);
+                });
+            }
+            #[cfg(not(target_arch = "wasm32"))]
             Command::OpenScriptsFolder => {
                 let Some(folder) = self.script_files.folder.clone() else {
                     return;
                 };
                 match fs::create_dir_all(&folder) {
-                    Ok(()) => self.open_with(&folder, With::Default),
-                    Err(e) => self.fail("make", &folder, &e.to_string()),
+                    Ok(()) => self.open_with(&folder, super::open_with::With::Default),
+                    Err(e) => self.fail(key!("could_not.make"), &folder, &e.to_string()),
                 }
             }
-            _ => self.look_for_scripts(),
+            _ => {
+                let folder: Vec<_> = self.script_files.folder.iter().cloned().collect();
+                #[cfg(target_arch = "wasm32")]
+                self.with_places(&folder, |_| disk::look(Self::look_for_scripts));
+                #[cfg(not(target_arch = "wasm32"))]
+                self.with_places(&folder, Self::look_for_scripts);
+            }
         }
     }
 
     /// Runs the script in a file.
     pub fn run_script_file(&mut self, path: &Path) {
         // Errors say where they are, so it should be clear from anywhere.
-        let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+        let path = disk::absolute(path);
         match fs::read(&path) {
             Ok(source) => {
                 let source = String::from_utf8_lossy(&source);
                 self.run_script(&title(&path), &source, &format!("@{}", path.display()), &[]);
                 self.script_files.last = Some(path);
             }
-            Err(e) => self.fail("run", &path, &e.to_string()),
+            Err(e) => self.fail(key!("could_not.run"), &path, &e.to_string()),
         }
     }
 }

@@ -9,6 +9,7 @@ use super::{
     access::{Need, guard, name_in, real},
     parts::error,
 };
+use crate::disk;
 
 /// The most that a file with code may have.
 const LARGEST: u64 = 64 << 20;
@@ -50,22 +51,22 @@ fn folder_of_caller(lua: &Lua) -> Option<PathBuf> {
 /// that asks for it, or beside what has run last.
 fn find(lua: &Lua, name: &str) -> PathBuf {
     let path = PathBuf::from(name);
-    if path.is_file() {
+    if disk::is_file(&path) {
         return path;
     }
     let caller = folder_of_caller(lua);
     let last = lua.app_data_ref::<Folders>().map_or_else(Vec::new, |folders| folders.0.iter().rev().cloned().collect());
-    let beside = caller.into_iter().chain(last).map(|folder| folder.join(name)).find(|path| path.is_file());
+    let beside = caller.into_iter().chain(last).map(|folder| folder.join(name)).find(|path| disk::is_file(path));
     beside.unwrap_or(path)
 }
 
 /// The code in a file, without what is only for the shell.
 fn read(path: &Path) -> Result<Vec<u8>, String> {
-    let about = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    let about = disk::fs::metadata(path).map_err(|e| e.to_string())?;
     if !about.is_file() || about.len() > LARGEST {
         return Err("This is no file with code.".into());
     }
-    let mut code = std::fs::read(path).map_err(|e| e.to_string())?;
+    let mut code = disk::fs::read(path).map_err(|e| e.to_string())?;
     if code.starts_with(b"\xef\xbb\xbf") {
         code.drain(..3);
     }

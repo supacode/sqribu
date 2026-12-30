@@ -14,7 +14,7 @@ const CLOSING: f32 = 5.0;
 const CURVE_POINTS: usize = 4;
 
 pub(super) const CORNERS_HINT: &str =
-    "Double-click or Enter finishes, Delete takes a corner back, Esc cancels";
+    key!("corners.double_click_or_enter_finishes_delete_takes");
 
 /// The points that have been clicked. Nothing changes until there are enough.
 pub(super) struct Corners {
@@ -203,10 +203,10 @@ impl App {
 
     pub(super) fn curve_hint(&self) -> &'static str {
         match self.project.corners.as_ref().map(|made| made.corners.len()) {
-            None => "Drag a line, then click twice to bend it",
-            Some(1) => "Click where it ends. Shift for even steps",
-            Some(2) => "Click to bend the start, or press Enter for a straight line",
-            Some(_) => "Click to bend the end, or press Enter to finish",
+            None => t!("corners.drag_a_line_then_click_twice_to"),
+            Some(1) => t!("corners.click_where_it_ends_shift_for_even"),
+            Some(2) => t!("corners.click_to_bend_the_start_or_press"),
+            Some(_) => t!("corners.click_to_bend_the_end_or_press"),
         }
     }
 

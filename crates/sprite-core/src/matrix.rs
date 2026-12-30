@@ -19,7 +19,9 @@ pub struct Matrix {
 
 /// A matrix that comes with the app.
 pub struct ReadyMade {
+    /// What scripts call it, which is the same in every language.
     pub name: &'static str,
+    pub label: &'static str,
     pub matrix: Matrix,
     /// Whether it is meant to change how opaque pixels are, too. The others
     /// would make most of a picture transparent.
@@ -94,31 +96,31 @@ impl Matrix {
                 i32::from((x, y) == (0, 0) || at_end && on(x.abs() / half, y.abs() / half))
             })
         };
-        let keeps_shape = |name, matrix| ReadyMade { name, matrix, alpha: false };
-        let changes_shape = |name, matrix| ReadyMade { name, matrix, alpha: true };
+        let keeps_shape = |name, label, matrix| ReadyMade { name, label, matrix, alpha: false };
+        let changes_shape = |name, label, matrix| ReadyMade { name, label, matrix, alpha: true };
         vec![
-            changes_shape("Soft Blur", three([0, 1, 0, 1, 8, 1, 0, 1, 0])),
-            changes_shape("Blur", blur(3)),
-            changes_shape("Blur 5 × 5", blur(5)),
-            changes_shape("Blur 7 × 7", blur(7)),
-            changes_shape("Blur 9 × 9", blur(9)),
-            changes_shape("Blur 17 × 17", blur(17)),
-            changes_shape("Motion Blur, Horizontal", line(|_, y| y == 0)),
-            changes_shape("Motion Blur, Vertical", line(|x, _| x == 0)),
-            changes_shape("Motion Blur, Falling", line(|x, y| x == y)),
-            changes_shape("Motion Blur, Rising", line(|x, y| x == -y)),
-            keeps_shape("Sharpen", three([-1, -1, -1, -1, 16, -1, -1, -1, -1])),
-            keeps_shape("Sharpen More", three([-1, -1, -1, -1, 9, -1, -1, -1, -1])),
-            keeps_shape("Find Edges", three([-1, -1, -1, -1, 8, -1, -1, -1, -1])),
-            keeps_shape("Find Horizontal Edges", three([-1, -2, -1, 0, 0, 0, 1, 2, 1])),
-            keeps_shape("Find Vertical Edges", three([-1, 0, 1, -2, 0, 2, -1, 0, 1])),
-            keeps_shape("Contour", three([1, 1, 1, 1, -8, 1, 1, 1, 1]).divided(1, 255)),
-            keeps_shape("Emboss", three([-4, -2, -1, -2, 1, 2, 1, 2, 4])),
-            keeps_shape("Relief", three([-4, -2, -1, -2, 0, 2, 1, 2, 4]).divided(1, 128)),
-            keeps_shape("Texture", three([-2, -2, 1, -2, 1, 2, -1, 2, 2]).divided(1, 0)),
-            keeps_shape("Marble", three([-1, -1, 1, -1, 0, 1, -1, 1, 1]).divided(2, 128)),
-            changes_shape("Ghosts, Straight", ghosts(9, |x, y| x + y == 1)),
-            changes_shape("Ghosts, Diagonal", ghosts(9, |x, y| x * y == 1)),
+            changes_shape("Soft Blur", t!("core.matrix.soft_blur"), three([0, 1, 0, 1, 8, 1, 0, 1, 0])),
+            changes_shape("Blur", t!("core.matrix.blur"), blur(3)),
+            changes_shape("Blur 5 × 5", t!("core.matrix.blur_5_5"), blur(5)),
+            changes_shape("Blur 7 × 7", t!("core.matrix.blur_7_7"), blur(7)),
+            changes_shape("Blur 9 × 9", t!("core.matrix.blur_9_9"), blur(9)),
+            changes_shape("Blur 17 × 17", t!("core.matrix.blur_17_17"), blur(17)),
+            changes_shape("Motion Blur, Horizontal", t!("core.matrix.motion_blur_horizontal"), line(|_, y| y == 0)),
+            changes_shape("Motion Blur, Vertical", t!("core.matrix.motion_blur_vertical"), line(|x, _| x == 0)),
+            changes_shape("Motion Blur, Falling", t!("core.matrix.motion_blur_falling"), line(|x, y| x == y)),
+            changes_shape("Motion Blur, Rising", t!("core.matrix.motion_blur_rising"), line(|x, y| x == -y)),
+            keeps_shape("Sharpen", t!("core.matrix.sharpen"), three([-1, -1, -1, -1, 16, -1, -1, -1, -1])),
+            keeps_shape("Sharpen More", t!("core.matrix.sharpen_more"), three([-1, -1, -1, -1, 9, -1, -1, -1, -1])),
+            keeps_shape("Find Edges", t!("core.matrix.find_edges"), three([-1, -1, -1, -1, 8, -1, -1, -1, -1])),
+            keeps_shape("Find Horizontal Edges", t!("core.matrix.find_horizontal_edges"), three([-1, -2, -1, 0, 0, 0, 1, 2, 1])),
+            keeps_shape("Find Vertical Edges", t!("core.matrix.find_vertical_edges"), three([-1, 0, 1, -2, 0, 2, -1, 0, 1])),
+            keeps_shape("Contour", t!("core.matrix.contour"), three([1, 1, 1, 1, -8, 1, 1, 1, 1]).divided(1, 255)),
+            keeps_shape("Emboss", t!("core.matrix.emboss"), three([-4, -2, -1, -2, 1, 2, 1, 2, 4])),
+            keeps_shape("Relief", t!("core.matrix.relief"), three([-4, -2, -1, -2, 0, 2, 1, 2, 4]).divided(1, 128)),
+            keeps_shape("Texture", t!("core.matrix.texture"), three([-2, -2, 1, -2, 1, 2, -1, 2, 2]).divided(1, 0)),
+            keeps_shape("Marble", t!("core.matrix.marble"), three([-1, -1, 1, -1, 0, 1, -1, 1, 1]).divided(2, 128)),
+            changes_shape("Ghosts, Straight", t!("core.matrix.ghosts_straight"), ghosts(9, |x, y| x + y == 1)),
+            changes_shape("Ghosts, Diagonal", t!("core.matrix.ghosts_diagonal"), ghosts(9, |x, y| x * y == 1)),
         ]
     }
 }

@@ -56,13 +56,10 @@ pub enum AsepriteError {
 impl fmt::Display for AsepriteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotAseprite => write!(f, "not an Aseprite file"),
-            Self::Damaged => write!(f, "the file is damaged or incomplete"),
-            Self::TooLarge { width, height } => write!(
-                f,
-                "sprite is {width}×{height}; the limit is {MAX_SIZE}×{MAX_SIZE}"
-            ),
-            Self::TooManyCels => write!(f, "too many layers and frames"),
+            Self::NotAseprite => write!(f, "{}", t!("core.aseprite.not_an_aseprite_file")),
+            Self::Damaged => write!(f, "{}", t!("core.aseprite.the_file_is_damaged_or_incomplete")),
+            Self::TooLarge { width, height } => write!(f, "{}", t!("core.aseprite.sprite_is_width_height_the_limit_is", width = width, height = height, max_size = MAX_SIZE)),
+            Self::TooManyCels => write!(f, "{}", t!("core.aseprite.too_many_layers_and_frames")),
         }
     }
 }
@@ -332,7 +329,7 @@ impl Loader {
             TILESET => self.tileset(&mut data)?,
             EXTERNAL_FILES => external::read(&mut data, &mut self.external_files)?,
             USER_DATA => self.user_data(&mut data)?,
-            _ => self.note("other extra data"),
+            _ => self.note(t!("core.aseprite.other_extra_data")),
         }
         Ok(())
     }
@@ -351,12 +348,12 @@ impl Loader {
                 ColorProfile::embedded(data.bytes(length)?.to_vec())
             }
             _ => {
-                self.note("an unknown kind of color profile");
+                self.note(t!("core.aseprite.an_unknown_kind_of_color_profile"));
                 return Ok(());
             }
         };
         if flags & !FIXED_GAMMA != 0 || kind == 2 && flags != 0 {
-            self.note("an unknown kind of color profile");
+            self.note(t!("core.aseprite.an_unknown_kind_of_color_profile"));
         }
         Ok(())
     }
@@ -386,12 +383,12 @@ impl Loader {
                 let known = self.file_tilesets.iter().position(|(known, _)| *known == id);
                 file_layer.tileset = known;
                 if known.is_none() {
-                    self.note("tilemaps without a tileset");
+                    self.note(t!("core.aseprite.tilemaps_without_a_tileset"));
                 }
                 known.map_or(LayerKind::Image, |tileset| LayerKind::Tilemap { tileset })
             }
             _ => {
-                self.note("unknown kinds of layers");
+                self.note(t!("core.aseprite.unknown_kinds_of_layers"));
                 self.file_layers.push(file_layer);
                 return Ok(());
             }
@@ -407,7 +404,7 @@ impl Loader {
             _ if plain => BlendMode::Normal,
             Some(mode) => *mode,
             None => {
-                self.note("unknown blend modes");
+                self.note(t!("core.aseprite.unknown_blend_modes"));
                 BlendMode::Normal
             }
         };
@@ -491,7 +488,7 @@ impl Loader {
         }
         // Pixels only make sense in image layers.
         if kind > 3 || is_group || tileset.is_some() {
-            self.note("unknown kinds of cels");
+            self.note(t!("core.aseprite.unknown_kinds_of_cels"));
             return Ok(());
         }
 
@@ -528,7 +525,7 @@ impl Loader {
         };
         let layer = &mut self.sprite.layers[layer];
         if !layer.is_reference() {
-            self.note("other extra data");
+            self.note(t!("core.aseprite.other_extra_data"));
         } else if area[2] > 0 && area[3] > 0 && !layer.cels[frame].is_blank() {
             layer.cels.set_area(frame, Area::from_file(area));
         }
@@ -545,7 +542,7 @@ impl Loader {
         };
         let image = Image::placed(size, corner, content);
         if image.painted_anywhere() != content.painted_anywhere() {
-            self.note("artwork far outside the canvas");
+            self.note(t!("core.aseprite.artwork_far_outside_the_canvas"));
         }
         let cels = &mut self.sprite.layers[layer].cels;
         cels[frame] = Arc::new(image);
@@ -595,14 +592,14 @@ impl Loader {
             });
         }
         if missing {
-            self.note("missing tiles");
+            self.note(t!("core.aseprite.missing_tiles"));
         }
 
         let set = &self.sprite.tilesets[tileset];
         let (tile_width, tile_height) = (set.tile_width as i32, set.tile_height as i32);
         let on_grid = left % tile_width == 0 && top % tile_height == 0;
         if !on_grid && self.sprite.layers[layer].kind != LayerKind::Image {
-            self.note("tilemaps off the tile grid");
+            self.note(t!("core.aseprite.tilemaps_off_the_tile_grid"));
             self.make_image(layer);
         }
         if tiles.is_empty() {
@@ -662,7 +659,7 @@ impl Loader {
             let (file, id) = (data.u32()?, data.u32()?);
             match self.external_files.get(&file) {
                 Some(file) => tileset.external = Some(ExternalTileset { file: file.name.clone(), id }),
-                None => self.note("external tilesets"),
+                None => self.note(t!("core.aseprite.external_tilesets")),
             }
             if flags & 2 == 0 {
                 if pixels * count > MAX_CEL_PIXELS {
@@ -803,7 +800,7 @@ impl Loader {
         }
         lost |= !found.is_empty();
         if lost {
-            self.note("custom labels or properties");
+            self.note(t!("core.aseprite.custom_labels_or_properties"));
         }
         Ok(())
     }
@@ -897,7 +894,7 @@ impl Loader {
         let proper = self.sprite.has_background() && self.sprite.has_proper_background();
         if flagged > 0 && !(flagged == 1 && proper) {
             // It would change if it had to follow our rules.
-            self.unsupported.insert("an unusual background layer");
+            self.unsupported.insert(t!("core.aseprite.an_unusual_background_layer"));
             self.sprite.layers.iter_mut().for_each(|layer| layer.background = false);
             self.sprite.settle_solid_index(&[]);
         }

@@ -3,13 +3,14 @@
 use std::{
     hash::{DefaultHasher, Hash as _, Hasher as _},
     path::Path,
-    time::SystemTime,
 };
 
 use eframe::egui::Ui;
 use sprite_core::Loaded;
+use web_time::SystemTime;
 
 use super::{App, Dialog, Pending, copy_name, images};
+use crate::disk;
 use crate::widgets::primary_button;
 
 /// What a file held when it was last read or written here.
@@ -39,18 +40,18 @@ impl Known {
 
     /// Whether the file still holds that.
     pub(super) fn is_in(&self, path: &Path) -> bool {
-        std::fs::read(path).is_ok_and(|bytes| Self::new(&bytes).contents == self.contents)
+        disk::fs::read(path).is_ok_and(|bytes| Self::new(&bytes).contents == self.contents)
     }
 
     /// What the file holds now, if that is something else. A file that is gone
     /// or can't be read has nothing to offer instead.
     fn newer(&mut self, path: &Path) -> Option<Self> {
-        let about = std::fs::metadata(path).ok()?;
+        let about = disk::fs::metadata(path).ok()?;
         let stamp = about.modified().ok().map(|time| (time, about.len()));
         if stamp.is_some() && stamp == self.stamp {
             return None;
         }
-        let now = Self { stamp, ..Self::new(&std::fs::read(path).ok()?) };
+        let now = Self { stamp, ..Self::new(&disk::fs::read(path).ok()?) };
         if now.contents == self.contents {
             self.stamp = stamp;
             return None;
@@ -100,7 +101,7 @@ impl App {
             self.dialog = Some(Dialog::Outside(Outside::Saving(pending)));
             return false;
         }
-        self.save(path)
+        self.save_then(path, pending)
     }
 
     /// Takes in what the file holds now. Undoing brings back what was here.
@@ -108,11 +109,11 @@ impl App {
         let Some(path) = self.project.path.clone() else {
             return;
         };
-        let read = std::fs::read(&path).map_err(|e| e.to_string());
+        let read = disk::fs::read(&path).map_err(|e| e.to_string());
         let (bytes, Loaded { mut sprite, unsupported, has_profile }) =
             match read.and_then(|bytes| images::read(&path, &bytes).map(|loaded| (bytes, loaded))) {
                 Ok(loaded) => loaded,
-                Err(e) => return self.fail("reload", &path, &e),
+                Err(e) => return self.fail(key!("could_not.reload"), &path, &e),
             };
         let (_, problem) = self.colors.settle(&mut sprite, has_profile);
         self.leave_project();
@@ -134,21 +135,16 @@ impl App {
         let name = self.project.file_name();
         let (heading, text) = match about {
             Outside::Noticed { unsaved: false } => (
-                "Reload sprite?",
-                format!("{name} was changed outside this tab."),
+                t!("outside.reload_sprite"),
+                t!("outside.name_was_changed_outside_this_tab", name = name),
             ),
             Outside::Noticed { unsaved: true } => (
-                "Reload sprite?",
-                format!(
-                    "{name} was changed outside this tab, and has unsaved changes here. \
-                     Reloading replaces them, but Undo brings them back."
-                ),
+                t!("outside.reload_sprite"),
+                t!("outside.name_was_changed_outside_this_tab_and", name = name),
             ),
             Outside::Saving(_) => (
-                "Replace the file?",
-                format!(
-                    "{name} was changed outside this tab. Saving replaces those changes for good."
-                ),
+                t!("outside.replace_the_file"),
+                t!("outside.name_was_changed_outside_this_tab_saving", name = name),
             ),
         };
         ui.heading(heading);
@@ -157,26 +153,22 @@ impl App {
         ui.add_space(12.0);
         ui.horizontal(|ui| match about {
             Outside::Noticed { .. } => {
-                let reload = primary_button(ui, "Reload").clicked();
+                let reload = primary_button(ui, t!("outside.reload")).clicked();
                 if reload {
                     self.reload();
                 }
-                reload || ui.button("Keep This Version").clicked()
+                reload || ui.button(t!("outside.keep_this_version")).clicked()
             }
             Outside::Saving(pending) => {
-                if primary_button(ui, "Replace").clicked() {
-                    if self.save(self.project.path.clone())
-                        && let Some(pending) = pending
-                    {
-                        self.proceed(pending, ui.ctx());
-                    }
+                if primary_button(ui, t!("outside.replace")).clicked() {
+                    self.save_then(self.project.path.clone(), pending);
                     return true;
                 }
-                if ui.button("Reload").clicked() {
+                if ui.button(t!("outside.reload")).clicked() {
                     self.reload();
                     return true;
                 }
-                ui.button("Cancel").clicked()
+                ui.button(t!("common.cancel")).clicked()
             }
         })
         .inner

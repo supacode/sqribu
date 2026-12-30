@@ -107,13 +107,13 @@ impl App {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             let hint = self.hint(ui.ctx(), Command::PreviousFrame);
-            if icon_button(ui, icon::CARET_LEFT, "Previous frame", &hint, several).clicked() {
+            if icon_button(ui, icon::CARET_LEFT, t!("timeline.previous_frame"), &hint, several).clicked() {
                 self.step_frame(false);
             }
             let (icon, label) = if self.project.playback.is_some() {
-                (icon::PAUSE, "Pause")
+                (icon::PAUSE, t!("timeline.pause"))
             } else {
-                (icon::PLAY, "Play")
+                (icon::PLAY, t!("timeline.play"))
             };
             let hint = self.hint(ui.ctx(), Command::Play);
             let play = icon_button(ui, icon, label, &hint, several);
@@ -121,16 +121,16 @@ impl App {
                 self.toggle_playback(ui.ctx(), false);
             }
             self.context_menu(&play, Self::playback_menu);
-            let settings = icon_button(ui, icon::CARET_DOWN, "Playback settings", "", true);
+            let settings = icon_button(ui, icon::CARET_DOWN, t!("timeline.playback_settings"), "", true);
             self.button_menu(&settings, Self::playback_menu);
             let hint = self.hint(ui.ctx(), Command::NextFrame);
-            if icon_button(ui, icon::CARET_RIGHT, "Next frame", &hint, several).clicked() {
+            if icon_button(ui, icon::CARET_RIGHT, t!("timeline.next_frame"), &hint, several).clicked() {
                 self.step_frame(true);
             }
             // The buttons on the right need this much; the tiles have numbers too.
             if ui.available_width() > 376.0 {
                 ui.add_space(6.0);
-                ui.colored_label(theme::colors().muted, self.frame_of_all(" / "));
+                ui.colored_label(theme::colors().muted, self.frame_of_all());
             }
             self.timeline_settings_button(ui);
 
@@ -215,23 +215,23 @@ impl App {
     fn frame_buttons(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.x = 2.0;
         let whole = self.has_several_frames();
-        let which = if whole { "copies those selected" } else { "copies this one" };
+        let which = if whole { t!("timeline.copies_those_selected") } else { t!("timeline.copies_this_one") };
         let hint = format!("{which}, {}", self.hint(ui.ctx(), Command::NewFrame));
-        let label = if whole { "Duplicate frames" } else { "New frame" };
+        let label = if whole { t!("timeline.duplicate_frames") } else { t!("timeline.new_frame") };
         let copy = icon_button(ui, icon::COPY, label, &hint, self.can_run(Command::NewFrame));
         if copy.clicked() {
             self.add_frame(true);
         }
         let hint = self.hint(ui.ctx(), Command::NewEmptyFrame);
-        if icon_button(ui, icon::PLUS, "New empty frame", &hint, true).clicked() {
+        if icon_button(ui, icon::PLUS, t!("timeline.new_empty_frame"), &hint, true).clicked() {
             self.add_frame(false);
         }
         let hint = self.hint(ui.ctx(), Command::DeleteFrame);
-        let label = if self.selected_frames().len() > 1 { "Delete frames" } else { "Delete frame" };
+        let label = if self.selected_frames().len() > 1 { t!("timeline.delete_frames") } else { t!("timeline.delete_frame") };
         if icon_button(ui, icon::TRASH, label, &hint, self.can_run(Command::DeleteFrame)).clicked() {
             self.delete_frames();
         }
-        if icon_button(ui, icon::TAG, "New tag", "names a run of frames", true).clicked() {
+        if icon_button(ui, icon::TAG, t!("timeline.new_tag"), t!("timeline.names_a_run_of_frames"), true).clicked() {
             self.new_tag();
         }
         self.onion_buttons(ui);
@@ -243,10 +243,10 @@ impl App {
             .range(1..=u16::MAX)
             .suffix(" ms");
         let response = ui.add_sized(vec2(68.0, 28.0), value);
-        ui.ctx().accesskit_node_builder(response.id, |node| node.set_label("Frame duration"));
+        ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(t!("timeline.frame_duration")));
         let frames = self.selected_frames();
-        let which = if frames.len() > 1 { "the selected frames show" } else { "this frame shows" };
-        if response.on_hover_text(format!("How long {which}")).changed() {
+        let hint = if frames.len() > 1 { t!("timeline.how_long_the_selected_frames_show") } else { t!("timeline.how_long_this_frame_shows") };
+        if response.on_hover_text(hint).changed() {
             self.project.doc.set_frame_durations(&frames, duration);
         }
     }
@@ -256,7 +256,7 @@ impl App {
             ui.allocate_exact_size(vec2(TILE, TILE + 16.0), Sense::click_and_drag());
         let active = frame == self.project.doc.active_frame();
         let selected = self.is_frame_selected(frame);
-        let label = format!("Frame {}", self.frame_number(frame));
+        let label = t!("timeline.frame_frame_number", frame_number = self.frame_number(frame));
         response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, selected, &label));
         let number = rect.with_min_y(rect.top() + TILE);
         self.click_frame(ui, &response, frame, number);

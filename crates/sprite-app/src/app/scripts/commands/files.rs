@@ -8,6 +8,7 @@ use super::{
     App, Command, Dialog, Given, Params,
     super::access::{Need, PASTE, READ, WRITE, real},
 };
+use crate::disk;
 use crate::{
     app::{images, numbered, palettes::{keep_places, read_palette}, projects::TabAction},
     cli::from_scripts::export,
@@ -80,7 +81,7 @@ pub(super) fn open(app: &mut App, params: &Params) -> bool {
     let Some(path) = file(params) else {
         return params.asks() && app.try_command(Command::Open);
     };
-    let path = std::path::absolute(&path).unwrap_or(path);
+    let path = disk::absolute(&path);
     match opens(params) {
         Opens::Alone => app.open(path),
         Opens::Series => app.open_series(path),
@@ -175,13 +176,13 @@ fn is_plain(app: &App, path: &Path, params: &Params, moves: bool) -> bool {
 
 /// Writes the sprite. It `moves` to the new file unless that is just a copy.
 fn save_to(app: &mut App, path: &Path, params: &Params, moves: bool) -> bool {
-    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+    let path = disk::absolute(path);
     app.project.doc.commit();
     if is_plain(app, &path, params, moves) {
         return app.save(Some(path));
     }
     if moves && app.tab_of(&path).is_some_and(|tab| tab != app.position) {
-        app.fail("save", &path, "It is open in another tab. Close that first.");
+        app.fail(key!("could_not.save"), &path, t!("scripts.commands.files.it_is_open_in_another_tab_close"));
         return false;
     }
     if let Err(error) = write(app, &path, params, false) {
@@ -408,7 +409,7 @@ pub(super) fn load_palette(app: &mut App, params: &Params) -> bool {
         match read_palette(&path) {
             Ok(read) => read,
             Err(error) => {
-                app.fail("load", &path, &error);
+                app.fail(key!("could_not.load"), &path, &error);
                 return false;
             }
         }
@@ -442,7 +443,7 @@ pub(super) fn save_palette(app: &mut App, params: &Params) -> bool {
 
 /// All files that saving would write.
 fn saved(app: &App, path: &Path, params: &Params, moves: bool) -> mlua::Result<Option<Need>> {
-    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+    let path = disk::absolute(path);
     if is_plain(app, &path, params, moves) {
         return Need::files(WRITE, [path]).map(Some);
     }
@@ -457,7 +458,7 @@ pub(super) fn reach(app: &App, name: &str, params: &Params) -> mlua::Result<Opti
     let one = |kind: u8, file: Option<PathBuf>| file.map(|file| Need::files(kind, [file])).transpose();
     match name {
         "OpenFile" => {
-            let Some(path) = file.map(|path| std::path::absolute(&path).unwrap_or(path)) else {
+            let Some(path) = file.map(|path| disk::absolute(&path)) else {
                 return Ok(None);
             };
             if app.tab_of(&path).is_some() {
@@ -487,7 +488,7 @@ pub(super) fn reach(app: &App, name: &str, params: &Params) -> mlua::Result<Opti
                 return Ok(None);
             };
             let path = real(&path)?;
-            Ok(std::fs::read(&path).ok().map(|content| Need::code(&path, &content)))
+            Ok(disk::fs::read(&path).ok().map(|content| Need::code(&path, &content)))
         }
         // What the user has copied, here or elsewhere.
         "Paste" if !app.scripts.copied && !app.timeline_clipboard.has_copied() => Ok(Some(Need::clipboard(PASTE))),

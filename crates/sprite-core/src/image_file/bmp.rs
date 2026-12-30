@@ -59,7 +59,7 @@ fn header(data: &mut Reader<'_>, icon: bool, room: Option<usize>) -> Result<Head
     let mut header = Reader::new(data.take((length as usize).checked_sub(4).ok_or(ImageError::Damaged)?)?);
     let old = length == OLD_HEADER;
     if !old && length < HEADER {
-        return Err(ImageError::Unsupported("a header of this kind"));
+        return Err(ImageError::Unsupported(t!("core.image_file.bmp.a_header_of_this_kind")));
     }
     let (width, height) = if old {
         (u32::from(header.u16()?), i32::from(header.u16()?))
@@ -91,10 +91,10 @@ fn header(data: &mut Reader<'_>, icon: bool, room: Option<usize>) -> Result<Head
         RUNS_OF_8 => bits == 8,
         RUNS_OF_4 => bits == 4,
         MASKS | MASKS_WITH_ALPHA => matches!(bits, 16 | 32),
-        _ => return Err(ImageError::Unsupported("this kind of compression")),
+        _ => return Err(ImageError::Unsupported(t!("core.image_file.bmp.this_kind_of_compression"))),
     };
     if !fits {
-        return Err(ImageError::Unsupported("this many bits per pixel"));
+        return Err(ImageError::Unsupported(t!("core.image_file.bmp.this_many_bits_per_pixel")));
     }
 
     let mut palette = Vec::new();

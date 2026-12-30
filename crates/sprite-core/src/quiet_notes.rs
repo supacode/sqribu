@@ -24,13 +24,13 @@ pub enum Part {
 impl Part {
     fn step_name(self) -> &'static str {
         match self {
-            Self::Sprite => "Sprite Properties",
-            Self::Layer(_) => "Layer Properties",
-            Self::Cel(_) => "Cel Properties",
-            Self::Tag(_) => "Tag Properties",
-            Self::Slice(_) => "Slice Properties",
-            Self::Tileset(_) => "Tileset Properties",
-            Self::Tile(..) => "Tile Properties",
+            Self::Sprite => t!("core.quiet_notes.sprite_properties"),
+            Self::Layer(_) => t!("core.quiet_notes.layer_properties"),
+            Self::Cel(_) => t!("core.quiet_notes.cel_properties"),
+            Self::Tag(_) => t!("core.quiet_notes.tag_properties"),
+            Self::Slice(_) => t!("core.quiet_notes.slice_properties"),
+            Self::Tileset(_) => t!("core.quiet_notes.tileset_properties"),
+            Self::Tile(..) => t!("core.quiet_notes.tile_properties"),
         }
     }
 }

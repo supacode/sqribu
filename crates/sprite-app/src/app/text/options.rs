@@ -43,18 +43,18 @@ pub(super) struct Names {
 impl App {
     pub(in crate::app) fn text_options(&mut self, ui: &mut Ui) {
         if self.project.doc.places_tiles() {
-            return tool_hint(ui, "Text is made of pixels, not tiles");
+            return tool_hint(ui, t!("text.options.text_is_made_of_pixels_not_tiles"));
         }
         ui.spacing_mut().item_spacing.x = 6.0;
         let mut settings = std::mem::take(&mut self.text.settings);
-        self.family_field(ui, "font of the text", 132.0, "Font", &mut settings.family);
+        self.family_field(ui, "font of the text", 132.0, t!("text.options.font"), &mut settings.family);
         settings.size_field(ui);
         settings.look_fields(ui);
         self.text.settings = settings;
         ui.add_space(GAP);
         tool_hint(ui, match self.project.typing {
-            Some(_) => "Enter or a click next to it finishes, Shift-Enter starts a line, Esc cancels",
-            None => "Click where to type",
+            Some(_) => t!("text.options.enter_or_a_click_next_to_it"),
+            None => t!("text.options.click_where_to_type"),
         });
     }
 
@@ -91,17 +91,17 @@ impl App {
 impl TextSettings {
     pub(super) fn size_field(&mut self, ui: &mut Ui) {
         let size = egui::DragValue::new(&mut self.size).range(1..=MAX_SIZE).speed(0.2).suffix(" px");
-        let size = ui.add_sized(vec2(56.0, 28.0), size).on_hover_text("How large the letters are");
-        size.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, "Text size"));
+        let size = ui.add_sized(vec2(56.0, 28.0), size).on_hover_text(t!("text.options.how_large_the_letters_are"));
+        size.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, t!("text.options.text_size")));
     }
 
     pub(super) fn look_fields(&mut self, ui: &mut Ui) {
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             for (on, icon, label, hint) in [
-                (&mut self.bold, icon::TEXT_B, "Bold", ""),
-                (&mut self.italic, icon::TEXT_ITALIC, "Italic", ""),
-                (&mut self.smooth, icon::CIRCLE_HALF, "Smooth edges", "with colors in between"),
+                (&mut self.bold, icon::TEXT_B, t!("text.options.bold"), ""),
+                (&mut self.italic, icon::TEXT_ITALIC, t!("text.options.italic"), ""),
+                (&mut self.smooth, icon::CIRCLE_HALF, t!("text.options.smooth_edges"), t!("text.options.with_colors_in_between")),
             ] {
                 if toggle_button(ui, icon, label, hint, *on, true).clicked() {
                     *on = !*on;
@@ -109,7 +109,7 @@ impl TextSettings {
             }
         });
         let layout = egui::Layout::left_to_right(egui::Align::Center);
-        let kinds = [(Parts::Fill, "Fill"), (Parts::Outline, "Outline"), (Parts::Both, "Both")];
+        let kinds = [(Parts::Fill, t!("text.options.fill")), (Parts::Outline, t!("text.options.outline")), (Parts::Both, t!("text.options.both"))];
         ui.allocate_ui_with_layout(vec2(186.0, 30.0), layout, |ui| {
             ui.set_width(186.0);
             let selected = kinds.iter().position(|(parts, _)| *parts == self.parts);
@@ -120,8 +120,8 @@ impl TextSettings {
         if self.parts != Parts::Fill {
             let width = egui::DragValue::new(&mut self.outline).range(1..=MAX_OUTLINE).speed(0.05).suffix(" px");
             let width = ui.add_sized(vec2(48.0, 28.0), width);
-            let width = width.on_hover_text("How wide the outline is. With both, it has the right color");
-            width.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, "Outline width"));
+            let width = width.on_hover_text(t!("text.options.how_wide_the_outline_is_with_both"));
+            width.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, t!("text.options.outline_width")));
         }
     }
 }
@@ -132,9 +132,9 @@ impl Names {
         if self.families.is_empty() {
             self.families = fonts.families();
         }
-        let field = egui::TextEdit::singleline(&mut self.filter).id(Id::unique("find a font")).hint_text("Find a font");
+        let field = egui::TextEdit::singleline(&mut self.filter).id(Id::unique("find a font")).hint_text(t!("text.options.find_a_font"));
         let field = ui.add_sized(vec2(ui.available_width(), 28.0), field);
-        field.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, "Find a font"));
+        field.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, t!("text.options.find_a_font")));
         if opened {
             field.request_focus();
         }
@@ -142,7 +142,7 @@ impl Names {
         let wanted = self.filter.trim().to_lowercase();
         let found: Vec<_> = self.families.iter().filter(|name| name.to_lowercase().contains(&wanted)).cloned().collect();
         if found.is_empty() {
-            ui.colored_label(theme::colors().muted, "No font has that name.");
+            ui.colored_label(theme::colors().muted, t!("text.options.no_font_has_that_name"));
             return None;
         }
         // The first one is what typing its name was for.

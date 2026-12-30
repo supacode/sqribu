@@ -9,6 +9,7 @@ use eframe::egui::{ColorImage, Context};
 use egui_phosphor::regular as icon;
 use sprite_core::{Image, MAX_SIZE, Sprite, encode_png};
 
+use crate::disk::{self, FileDialog};
 use crate::shown;
 
 use super::{App, Command, menu::Menu};
@@ -41,7 +42,7 @@ impl App {
         for purpose in [Screenshot::Save, Screenshot::Copy, Screenshot::Open] {
             self.item(&mut inside, Command::Screenshot(purpose));
         }
-        menu.submenu(icon::CAMERA, "Screenshot", inside);
+        menu.submenu(icon::CAMERA, t!("screenshot.screenshot"), inside);
     }
 
     pub(super) fn ask_for_screenshot(&mut self, purpose: Screenshot) {
@@ -77,26 +78,24 @@ impl App {
         let purpose = wanted.purpose;
         self.screenshot = None;
         match purpose {
-            Screenshot::Save => self.ask_where_to_save_screenshot(&taken),
+            Screenshot::Save => self.ask_where_to_save_screenshot(ColorImage::clone(&*taken)),
             Screenshot::Copy => ctx.copy_image(ColorImage::clone(&*taken)),
             Screenshot::Open if taken.width().max(taken.height()) > MAX_SIZE as usize => {
-                self.message(format!("The screenshot is larger than the {MAX_SIZE} × {MAX_SIZE} px of a sprite."));
+                self.message(t!("screenshot.the_screenshot_is_larger_than_the_max", max_size = MAX_SIZE));
             }
-            Screenshot::Open => self.add_unsaved(Sprite::from_image(opaque(&taken)), Some(self.free_name("Screenshot"))),
+            Screenshot::Open => self.add_unsaved(Sprite::from_image(opaque(&taken)), Some(self.free_name(t!("screenshot.screenshot")))),
         }
     }
 
-    fn ask_where_to_save_screenshot(&mut self, taken: &ColorImage) {
-        let mut dialog = rfd::FileDialog::new()
-            .set_title("Save screenshot")
-            .set_file_name("Screenshot.png")
-            .add_filter("PNG image", &["png"]);
+    fn ask_where_to_save_screenshot(&mut self, taken: ColorImage) {
+        let mut dialog = FileDialog::new()
+            .set_title(t!("screenshot.save_screenshot"))
+            .set_file_name(t!("screenshot.screenshot_png"))
+            .add_filter(t!("screenshot.png_image"), &["png"]);
         if let Some(folder) = self.files.folder() {
             dialog = dialog.set_directory(folder);
         }
-        if let Some(path) = dialog.save_file() {
-            self.save_screenshot(taken, path);
-        }
+        self.ask_for_file(dialog, disk::Wanted::Save, move |app, path| app.save_screenshot(&taken, path));
     }
 
     fn save_screenshot(&mut self, taken: &ColorImage, mut path: PathBuf) {
@@ -104,8 +103,8 @@ impl App {
             path.set_extension("png");
         }
         let bytes = encode_png(&opaque(taken)).map_err(|e| e.to_string());
-        if let Err(error) = bytes.and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string())) {
-            self.fail("save", &path, &error);
+        if let Err(error) = bytes.and_then(|bytes| disk::fs::write(&path, bytes).map_err(|e| e.to_string())) {
+            self.fail(key!("could_not.save"), &path, &error);
         }
     }
 }

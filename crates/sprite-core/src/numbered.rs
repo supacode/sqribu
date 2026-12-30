@@ -68,7 +68,7 @@ pub fn numbered_series<'a>(name: &str, others: impl IntoIterator<Item = &'a str>
 pub fn series_title(name: &str) -> String {
     let before = Name::new(name).map_or(name, |name| name.before);
     let title = before.trim_end_matches(|c: char| c.is_whitespace() || "_-.([#".contains(c));
-    if title.is_empty() { "Animation".to_owned() } else { title.to_owned() }
+    if title.is_empty() { t!("core.numbered.animation").to_owned() } else { title.to_owned() }
 }
 
 /// Opened images that follow each other in an animation.

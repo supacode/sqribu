@@ -20,10 +20,10 @@ const SHAPES: [(&str, Directions); 4] = {
     const N: bool = false;
     const Y: bool = true;
     [
-        ("Round", [N, Y, N, Y, N, Y, N, Y, N]),
-        ("Square", [Y, Y, Y, Y, N, Y, Y, Y, Y]),
-        ("Horizontal", [N, N, N, Y, N, Y, N, N, N]),
-        ("Vertical", [N, Y, N, N, N, N, N, Y, N]),
+        (key!("neighbors.round"), [N, Y, N, Y, N, Y, N, Y, N]),
+        (key!("neighbors.square"), [Y, Y, Y, Y, N, Y, Y, Y, Y]),
+        (key!("neighbors.horizontal"), [N, N, N, Y, N, Y, N, N, N]),
+        (key!("neighbors.vertical"), [N, Y, N, N, N, N, N, Y, N]),
     ]
 };
 
@@ -85,14 +85,14 @@ impl App {
         let chosen = made.iter().position(|made| made.matrix == *matrix);
         let mut menu = Menu::default();
         if chosen.is_none() {
-            menu.choice("Custom", true, made.len());
+            menu.choice(t!("neighbors.custom"), true, made.len());
             menu.separator();
         }
         for (index, made) in made.iter().enumerate() {
-            menu.choice(made.name, Some(index) == chosen, index);
+            menu.choice(made.label, Some(index) == chosen, index);
         }
         ui.horizontal(|ui| {
-            let label = ui.colored_label(theme::colors().muted, "Matrix").id;
+            let label = ui.colored_label(theme::colors().muted, t!("neighbors.matrix")).id;
             let width = ui.available_width();
             let picked = self.drop_down(ui, "matrix", width, label, menu);
             if let Some(made) = picked.and_then(|index| made.into_iter().nth(index)) {
@@ -111,19 +111,19 @@ impl App {
         if size.is_some() {
             matrix_grid(ui, matrix);
         } else {
-            ui.colored_label(theme::colors().muted, "This one is too large to edit.");
+            ui.colored_label(theme::colors().muted, t!("neighbors.this_one_is_too_large_to_edit"));
         }
         ui.add_space(6.0);
         let mut by_sum = matrix.divisor.is_none();
         let before = matrix.divides_by();
         let (mut divisor, mut bias) = (before, matrix.bias);
-        numbers(ui, &mut [("Divide by", &mut divisor, -9999..=9999), ("Add", &mut bias, -255..=255)]);
+        numbers(ui, &mut [(t!("neighbors.divide_by"), &mut divisor, -9999..=9999), (t!("neighbors.add"), &mut bias, -255..=255)]);
         matrix.bias = bias;
         if divisor != before {
             matrix.divisor = Some(divisor);
         }
-        let hint = "Keeps the picture as bright as it was";
-        if check_box(ui, &mut by_sum, "Divide by the sum").on_hover_text(hint).changed() {
+        let hint = t!("neighbors.keeps_the_picture_as_bright_as_it");
+        if check_box(ui, &mut by_sum, t!("neighbors.divide_by_the_sum")).on_hover_text(hint).changed() {
             matrix.divisor = (!by_sum).then_some(before);
         }
     }
@@ -147,7 +147,7 @@ fn matrix_grid(ui: &mut Ui, matrix: &mut Matrix) {
                 for (column, value) in values.iter_mut().enumerate() {
                     let field = DragValue::new(value).range(-999..=999).speed(0.1);
                     let response = ui.add_sized(vec2(width, 26.0), field);
-                    response.on_hover_text(format!("Row {}, column {}", row + 1, column + 1));
+                    response.on_hover_text(t!("neighbors.row_row_column_column", row = row + 1, column = column + 1));
                 }
             });
         }
@@ -155,7 +155,7 @@ fn matrix_grid(ui: &mut Ui, matrix: &mut Matrix) {
 }
 
 pub(super) fn outline_settings(ui: &mut Ui, inside: &mut bool, directions: &mut Directions) {
-    if let Some(choice) = choices(ui, &["Outside", "Inside"], Some((*inside).into()), 6.0) {
+    if let Some(choice) = choices(ui, &[t!("neighbors.outside"), t!("neighbors.inside")], Some((*inside).into()), 6.0) {
         *inside = choice == 1;
     }
     ui.add_space(8.0);
@@ -164,7 +164,7 @@ pub(super) fn outline_settings(ui: &mut Ui, inside: &mut bool, directions: &mut 
         ui.add_space(8.0);
         ui.vertical(|ui| {
             for shapes in SHAPES.chunks(2) {
-                let labels = [shapes[0].0, shapes[1].0];
+                let labels = [t!(shapes[0].0), t!(shapes[1].0)];
                 let selected = shapes.iter().position(|(_, shape)| shape == directions);
                 if let Some(choice) = choices(ui, &labels, selected, 6.0) {
                     *directions = shapes[choice].1;
@@ -179,7 +179,7 @@ pub(super) fn outline_settings(ui: &mut Ui, inside: &mut bool, directions: &mut 
 fn direction_grid(ui: &mut Ui, directions: &mut Directions) {
     const CELL: f32 = 24.0;
     const NAMES: [&str; 9] =
-        ["Up left", "Up", "Up right", "Left", "", "Right", "Down left", "Down", "Down right"];
+        [key!("neighbors.up_left"), key!("neighbors.up"), key!("neighbors.up_right"), key!("neighbors.left"), "", key!("neighbors.right"), key!("neighbors.down_left"), key!("neighbors.down"), key!("neighbors.down_right")];
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(CELL * 3.0), Sense::hover());
     let colors = theme::colors();
     for (index, name) in NAMES.into_iter().enumerate() {
@@ -189,6 +189,7 @@ fn direction_grid(ui: &mut Ui, directions: &mut Directions) {
             ui.painter().rect_filled(cell, CornerRadius::same(3), colors.muted);
             continue;
         }
+        let name = t!(name);
         let on = &mut directions[index];
         let mut response = ui.interact(cell, ui.scope_id().with(("direction", index)), Sense::click());
         if response.clicked() {

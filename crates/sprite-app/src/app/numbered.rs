@@ -6,6 +6,7 @@ use eframe::egui::{DragValue, Ui};
 use sprite_core::{ImageFormat, ImageSeries, Loaded, Sprite, numbered_series, series_title};
 
 use super::{App, Dialog, dialog_fields, enter_pressed, images, settings::Series, theme};
+use crate::disk;
 use crate::widgets::primary_button;
 
 /// How long a frame can show, in milliseconds.
@@ -25,10 +26,10 @@ pub(super) struct Numbered {
 /// The images that go on from this one, with itself. `None` if there are no
 /// others, or if it is animated on its own.
 pub(crate) fn series_of(path: &Path) -> Option<Vec<(u32, PathBuf)>> {
-    let format = images::format(path).filter(|_| path.is_file())?;
+    let format = images::format(path).filter(|_| disk::is_file(path))?;
     let (name, folder) = (path.file_name()?.to_str()?, path.parent()?);
     let here = if folder.as_os_str().is_empty() { Path::new(".") } else { folder };
-    let names = std::fs::read_dir(here).ok()?.filter_map(|entry| entry.ok()?.file_name().into_string().ok());
+    let names = disk::fs::read_dir(here).ok()?.filter_map(|entry| entry.ok()?.file_name().into_string().ok());
     let names: Vec<String> = names.collect();
     let series = numbered_series(name, names.iter().map(String::as_str));
     if series.len() < 2 {
@@ -42,7 +43,7 @@ pub(crate) fn series_of(path: &Path) -> Option<Vec<(u32, PathBuf)>> {
 }
 
 fn load(path: &Path) -> Result<Loaded, String> {
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let bytes = disk::fs::read(path).map_err(|e| e.to_string())?;
     Ok(images::decode_other(path, &bytes)?.1)
 }
 
@@ -98,18 +99,18 @@ impl App {
 
     pub(super) fn numbered_dialog(&mut self, ui: &mut Ui, images: &mut Numbered) -> bool {
         let enter = enter_pressed(ui.ctx());
-        ui.heading("Open as an animation?");
+        ui.heading(t!("numbered.open_as_an_animation"));
         ui.add_space(8.0);
         let (first, last) = (images.files[0].0, images.files[images.files.len() - 1].0);
         ui.label(images.summary());
         ui.add_space(8.0);
         // Neither can go past the other.
         let from = DragValue::new(&mut images.from).range(first..=images.to).speed(0.1);
-        dialog_fields(ui, [("From number", from), ("To number", DragValue::new(&mut images.to).range(first..=last).speed(0.1))]);
+        dialog_fields(ui, [(t!("numbered.from_number"), from), (t!("numbered.to_number"), DragValue::new(&mut images.to).range(first..=last).speed(0.1))]);
         images.to = images.to.max(images.from);
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            let label = ui.colored_label(theme::colors().muted, "Duration of each frame").id;
+            let label = ui.colored_label(theme::colors().muted, t!("numbered.duration_of_each_frame")).id;
             let field = DragValue::new(&mut images.duration).range(DURATIONS).suffix(" ms");
             ui.add_sized([80.0, 28.0], field).labelled_by(label);
         });
@@ -117,10 +118,10 @@ impl App {
         let (mut animate, mut alone, mut cancel) = (enter, false, false);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            animate |= primary_button(ui, "Open Animation").clicked();
-            let label = if images.chosen.len() == 1 { "Only This One" } else { "Separately" };
+            animate |= primary_button(ui, t!("numbered.open_animation")).clicked();
+            let label = if images.chosen.len() == 1 { t!("numbered.only_this_one") } else { t!("numbered.separately") };
             alone = ui.button(label).clicked();
-            cancel = ui.button("Cancel").clicked();
+            cancel = ui.button(t!("common.cancel")).clicked();
         });
         if alone {
             std::mem::take(&mut images.chosen).into_iter().for_each(|path| self.open_later(path, false));
@@ -154,7 +155,7 @@ impl App {
                 series.add(sprite).map_err(|e| e.to_string())
             });
             if let Err(e) = added {
-                return self.fail("open", path, &e);
+                return self.fail(key!("could_not.open"), path, &e);
             }
         }
         let Some(mut sprite) = series.sprite(images.duration) else {
@@ -174,7 +175,7 @@ impl App {
         if !missing.is_empty() {
             missing.sort_unstable();
             missing.dedup();
-            self.message(format!("Something in these images could not be read: {}.", missing.join(", ")));
+            self.message(t!("numbered.something_in_these_images_could_not_be", missing = missing.join(", ")));
         }
     }
 }
@@ -196,8 +197,8 @@ impl Numbered {
         let mut names = self.range().map(|(_, path)| name(path));
         let (first, count) = (names.next().unwrap_or_default(), self.to - self.from + 1);
         match names.last() {
-            Some(last) => format!("{count} images, from {first} to {last}, have numbers that follow each other."),
-            None => format!("1 image, {first}."),
+            Some(last) => t!("numbered.count_images_from_first_to_last_have", count = count, first = first, last = last),
+            None => t!("numbered.1_image_first", first = first),
         }
     }
 }

@@ -13,6 +13,7 @@ use super::{
     palettes::{self, Palette},
     parts::{SpriteRef, error},
 };
+use crate::disk;
 use crate::cli::Target;
 
 /// A path that does not depend on the folder that the app was started in.
@@ -38,7 +39,7 @@ pub(super) fn read(app: &App, path: &Path, only_one: bool) -> Result<Loaded, Str
             Loaded { sprite, unsupported, has_profile: true }
         }
         None => {
-            let bytes = std::fs::read(path).map_err(|e| whole(e.to_string()))?;
+            let bytes = disk::fs::read(path).map_err(|e| whole(e.to_string()))?;
             images::read(path, &bytes).map_err(whole)?
         }
     };
@@ -86,7 +87,7 @@ fn open_now(path: PathBuf, only_one: bool, anew: bool) -> mlua::Result<Option<Sp
         let name = path.file_name().map(|name| name.to_string_lossy().into_owned());
         // Saving must not lose what this app can't keep, or write over what is open.
         let is_copy = tab.is_some() || !loaded.unsupported.is_empty();
-        let known = std::fs::read(&path).ok().map(|bytes| Known::new(&bytes));
+        let known = disk::fs::read(&path).ok().map(|bytes| Known::new(&bytes));
         app.add_project(loaded.sprite, (!is_copy).then(|| path.clone()), name);
         if !is_copy {
             app.project.known = known;
@@ -155,7 +156,7 @@ fn save_now(sprite: SpriteRef, picture: &Sprite, path: PathBuf, target: Target, 
             Ok(())
         });
     }
-    let known = std::fs::read(&first).ok().map(|bytes| Known::new(&bytes));
+    let known = disk::fs::read(&first).ok().map(|bytes| Known::new(&bytes));
     host::with(|app| {
         app.recent.add_file(&first);
         app.wrote(&first);

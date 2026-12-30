@@ -4,6 +4,8 @@ use std::path::Path;
 
 use sprite_core::{Json, is_plain_name, plain_path};
 
+use crate::disk;
+
 /// Something that an extension brings along.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::app) struct Part {
@@ -40,12 +42,12 @@ impl Kind {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            Self::Keys => "Shortcuts",
-            Self::Languages => "Languages, which are not used",
-            Self::Themes => "Themes",
-            Self::Palettes => "Palettes",
-            Self::Matrices => "Dithering matrices",
-            Self::Scripts => "Scripts",
+            Self::Keys => t!("extensions.package.shortcuts"),
+            Self::Languages => t!("extensions.package.languages_which_are_not_used"),
+            Self::Themes => t!("extensions.package.themes"),
+            Self::Palettes => t!("extensions.package.palettes"),
+            Self::Matrices => t!("extensions.package.dithering_matrices"),
+            Self::Scripts => t!("extensions.package.scripts"),
         }
     }
 }
@@ -63,7 +65,7 @@ pub(in crate::app) struct Package {
 
 impl Package {
     pub(super) fn parse(text: &str) -> Result<Self, String> {
-        let json = Json::parse(text).map_err(|problem| format!("Its package.json is damaged. {problem}"))?;
+        let json = Json::parse(text).map_err(|problem| t!("extensions.package.its_package_json_is_damaged_problem", problem = problem))?;
         // Each is shown in one line.
         let text = |value: &Json| -> String {
             let text = value.text().unwrap_or_default();
@@ -71,10 +73,10 @@ impl Package {
         };
         let name = json.get("name").text().unwrap_or_default();
         if name.is_empty() {
-            return Err("Its package.json has no name for it.".to_owned());
+            return Err(t!("extensions.package.its_package_json_has_no_name_for").to_owned());
         }
         if !is_plain_name(name) || name.starts_with('.') || name.len() > 100 {
-            return Err(format!("Extensions can't have a name like {name}."));
+            return Err(t!("extensions.package.extensions_cant_have_a_name_like_name", name = name));
         }
         let author = json.get("author");
         let mut package = Self {
@@ -109,7 +111,7 @@ impl Package {
     }
 
     pub(super) fn read(folder: &Path) -> Result<Self, String> {
-        let text = std::fs::read(folder.join(super::PACKAGE)).map_err(|e| e.to_string())?;
+        let text = disk::fs::read(folder.join(super::PACKAGE)).map_err(|e| e.to_string())?;
         Self::parse(&String::from_utf8_lossy(&text))
     }
 

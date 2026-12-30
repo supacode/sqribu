@@ -7,8 +7,13 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 use sprite_core::{MAX_TILE_SIZE, NewTileset, Sprite, Tile, TileFlips};
 
-use super::{App, Command, dialog_buttons, enter_pressed, size_fields, theme, menu::Menu, picks::Grid, tilesets};
+use super::{App, Command, dialog_buttons, enter_pressed, size_fields, theme, menu::Menu, picks::{CarriedNames, Grid}, tilesets};
 use crate::{canvas::pixel_size, shown, widgets::{checker, choices, color32, icon_button, toggle_button, trash_button}};
+
+const CARRIED: CarriedNames = CarriedNames {
+    copying: (key!("tiles.copy_tile"), key!("tiles.copy_tiles")),
+    moving: (key!("tiles.move_tile"), key!("tiles.move_tiles")),
+};
 
 /// Tiles in a row, or more if there is room.
 const COLUMNS: usize = 5;
@@ -115,7 +120,7 @@ impl App {
     /// Chooses between drawing pixels and placing tiles.
     pub(super) fn tile_mode_switch(&mut self, ui: &mut Ui) {
         let selected = usize::from(self.project.doc.places_tiles());
-        if let Some(choice) = choices(ui, &["Pixels", "Tiles"], Some(selected), 6.0) {
+        if let Some(choice) = choices(ui, &[t!("tiles.pixels"), t!("tiles.tiles")], Some(selected), 6.0) {
             self.project.doc.set_tile_mode(choice == 1);
             if self.current_tile() == Tile::EMPTY {
                 self.project.tile.index = 1;
@@ -127,14 +132,14 @@ impl App {
         let Some(tileset) = self.project.doc.active_tileset() else {
             return;
         };
-        let menu = icon_button(ui, icon::GRID_FOUR, "Tileset menu", "", true);
+        let menu = icon_button(ui, icon::GRID_FOUR, t!("tiles.tileset_menu"), "", true);
         self.button_menu(&menu, Self::tileset_menu);
         ui.add_space(6.0);
         let name = &self.project.doc.sprite().tilesets()[tileset].name;
         let name = egui::RichText::new(name).color(theme::colors().muted);
         ui.add(egui::Label::new(name).truncate());
         let several = self.chosen_tiles().len() > 1;
-        let label = if several { "Delete selected tiles" } else { "Delete tile" };
+        let label = if several { t!("tiles.delete_selected_tiles") } else { t!("tiles.delete_tile") };
         if trash_button(ui, label, self.can_run(Command::DeleteTiles)) {
             self.delete_tiles();
         }
@@ -142,7 +147,7 @@ impl App {
 
     pub(super) fn tileset_section(&mut self, ui: &mut Ui) {
         let Some(tileset) = self.project.doc.active_tileset() else {
-            let hint = "Shows the tiles when a tilemap layer is selected.";
+            let hint = t!("tiles.shows_the_tiles_when_a_tilemap_layer");
             ui.colored_label(theme::colors().muted, hint);
             return;
         };
@@ -153,7 +158,7 @@ impl App {
         let current = self.current_tile();
 
         if count < 2 {
-            let hint = "No tiles yet. Switch to Pixels and draw on the canvas to make some.";
+            let hint = t!("tiles.no_tiles_yet_switch_to_pixels_and");
             ui.colored_label(theme::colors().muted, hint);
             return;
         }
@@ -166,9 +171,9 @@ impl App {
             ui.add_space(4.0);
             let tile = &mut self.project.tile;
             for (icon, label, flag, enabled) in [
-                (icon::FLIP_HORIZONTAL, "Flip tile horizontally", &mut tile.flip_x, true),
-                (icon::FLIP_VERTICAL, "Flip tile vertically", &mut tile.flip_y, true),
-                (icon::SWAP, "Swap tile rows and columns", &mut tile.swap_axes, square),
+                (icon::FLIP_HORIZONTAL, t!("tiles.flip_tile_horizontally"), &mut tile.flip_x, true),
+                (icon::FLIP_VERTICAL, t!("tiles.flip_tile_vertically"), &mut tile.flip_y, true),
+                (icon::SWAP, t!("tiles.swap_tile_rows_and_columns"), &mut tile.swap_axes, square),
             ] {
                 // Would leave holes in tiles that are not square.
                 *flag &= enabled;
@@ -204,7 +209,7 @@ impl App {
                     self.click_tile(place, None, egui::Modifiers::NONE);
                 }
                 let room = self.has_room_for_tiles();
-                if let Some((place, copy)) = self.tile_picks.picks.follow_carried(ui, &grid, "tile", room) {
+                if let Some((place, copy)) = self.tile_picks.picks.follow_carried(ui, &grid, &CARRIED, room) {
                     self.place_tiles(place + 1, copy);
                 }
             });
@@ -242,7 +247,7 @@ impl App {
             self.context_menu(&response, Self::tile_menu);
         }
         let set = self.project.doc.active_tileset().map(|tileset| &self.project.doc.sprite().tilesets()[tileset]);
-        let label = format!("Tile {}", set.map_or(0, |set| set.number(index.into())));
+        let label = t!("tiles.tile_map_or", map_or = set.map_or(0, |set| set.number(index.into())));
         let notes = set.map(|set| set.tile_user_data(index.into()));
         if let Some(color) = notes.and_then(|notes| notes.color) {
             let corner = Rect::from_min_size(rect.right_top() - vec2(10.0, -3.0), Vec2::splat(7.0));
@@ -265,21 +270,21 @@ impl App {
         flips: &mut TileFlips,
     ) -> bool {
         let enter = enter_pressed(ui.ctx());
-        ui.heading(if convert { "Convert to tilemap" } else { "New tilemap layer" });
+        ui.heading(if convert { t!("tiles.convert_to_tilemap") } else { t!("tiles.new_tilemap_layer") });
         ui.add_space(8.0);
 
         let tilesets = self.project.doc.sprite().tilesets();
         if !tilesets.is_empty() {
             // The first one is for a new tileset.
             let mut menu = Menu::default();
-            menu.choice("New Tileset", tileset.is_none(), 0);
+            menu.choice(t!("tiles.new_tileset"), tileset.is_none(), 0);
             menu.separator();
             for (index, set) in tilesets.iter().enumerate() {
                 let (width, height) = (set.tile_width(), set.tile_height());
                 let label = format!("{} ({width} × {height})", set.name);
                 menu.choice(&label, *tileset == Some(index), index + 1);
             }
-            let heading = ui.colored_label(theme::colors().muted, "Tileset").id;
+            let heading = ui.colored_label(theme::colors().muted, t!("tiles.tileset")).id;
             let room = ui.available_width();
             if let Some(chosen) = self.drop_down(ui, "tileset", room, heading, menu) {
                 *tileset = chosen.checked_sub(1);
@@ -296,13 +301,13 @@ impl App {
                 (*width, *height) = (SIZE_PRESETS[choice], SIZE_PRESETS[choice]);
             }
             ui.add_space(4.0);
-            let fields = [("Tile width", &mut *width), ("Tile height", &mut *height)];
+            let fields = [(t!("tiles.tile_width"), &mut *width), (t!("tiles.tile_height"), &mut *height)];
             size_fields(ui, fields, MAX_TILE_SIZE);
             ui.add_space(4.0);
             tilesets::flip_boxes(ui, flips, width == height);
         }
         ui.add_space(12.0);
-        let (create, cancel) = dialog_buttons(ui, if convert { "Convert" } else { "Create" }, enter);
+        let (create, cancel) = dialog_buttons(ui, if convert { t!("tiles.convert") } else { t!("common.create") }, enter);
         if create {
             let doc = &mut self.project.doc;
             let new = NewTileset { tile_width: *width, tile_height: *height, flips: *flips };

@@ -3,15 +3,16 @@
 
 use std::{
     collections::{BTreeMap, HashMap},
-    fs,
     path::{Path, PathBuf},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use eframe::egui::{Context, Event};
 use mlua::{Function, Table};
+use web_time::Instant;
 
 use super::{INFO, PACKAGE, PREFERENCES, installing, package::Kind, places::{self, Node, Place}, small};
+use crate::disk::fs;
 use crate::app::{App, Command, Dialog, keymap::ExtraKey, scripts::{self, TOO_LONG}, writing};
 
 /// How long the last function of an extension may take. Nobody can wait for it.
@@ -327,7 +328,7 @@ impl App {
             }
             // It would be a way to write to any other file.
             if running.folder.join(PREFERENCES).is_symlink() {
-                problems.push(format!("{}: {PREFERENCES} is a link, so nothing is saved there.", running.title));
+                problems.push(t!("extensions.running.title_preferences_is_a_link_so_nothing", title = running.title, preferences = PREFERENCES));
                 continue;
             }
             match writing::replace(&running.folder.join(PREFERENCES), text.clone()) {

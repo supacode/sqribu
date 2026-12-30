@@ -20,31 +20,31 @@ impl App {
     pub(super) fn mixing_options(&mut self, ui: &mut Ui) {
         let jumbles = self.tool == Tool::Jumble;
         if self.project.doc.places_tiles() {
-            let hint = if jumbles { "Only pixels can be jumbled, not tiles" } else { "Only pixels can be blurred, not tiles" };
+            let hint = if jumbles { t!("mixing.only_pixels_can_be_jumbled_not_tiles") } else { t!("mixing.only_pixels_can_be_blurred_not_tiles") };
             return tool_hint(ui, hint);
         }
         self.brush_size_field(ui);
         ui.spacing_mut().item_spacing.x = 5.0;
         // In the smallest windows, there is only room for the number.
         if ui.available_width() > 310.0 {
-            ui.colored_label(theme::colors().muted, "Strength");
+            ui.colored_label(theme::colors().muted, t!("mixing.strength"));
         }
         let (strength, about, hint) = if jumbles {
             (
                 &mut self.strengths.jumble,
-                "Strength: how many of the pixels move at a time",
-                "Go over pixels to mix them up. Shift-click for a line",
+                t!("mixing.strength_how_many_of_the_pixels_move"),
+                t!("mixing.go_over_pixels_to_mix_them_up"),
             )
         } else {
             (
                 &mut self.strengths.blur,
-                "Strength: how much of the colors around each pixel to mix in",
-                "Each stroke makes it softer. Shift-click for a line",
+                t!("mixing.strength_how_much_of_the_colors_around"),
+                t!("mixing.each_stroke_makes_it_softer_shift_click"),
             )
         };
         let value = egui::DragValue::new(strength).range(1..=100).speed(0.5).suffix("%");
         let field = ui.add_sized(vec2(48.0, 28.0), value).on_hover_text(about);
-        field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SpinButton, true, "Strength"));
+        field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SpinButton, true, t!("mixing.strength")));
         ui.add_space(GAP);
         self.freehand_buttons(ui);
         self.stabilizer_button(ui);

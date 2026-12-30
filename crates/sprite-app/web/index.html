@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{web.page.name}</title>
+<meta name="description" content="{web.page.description}">
+<meta name="theme-color" content="#1b1b1f">
+<link rel="icon" href="./favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" href="./icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<link rel="manifest" href="./manifest.webmanifest">
+{modules}
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #1b1b1f; color: #e6e6ea; color-scheme: dark; font: 15px/1.5 system-ui, sans-serif }
+  canvas { display: block; position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none }
+  #note { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center }
+  #note[hidden] { display: none }
+  #note img { image-rendering: auto }
+  #note h1 { font-size: 20px; margin: 0 }
+  #note p { margin: 0; max-width: 44ch; color: #a5a5ae }
+  #note button { font: inherit; padding: 6px 16px; border: 0; border-radius: 8px; background: #3a3a42; color: inherit; cursor: pointer }
+  #note button[hidden] { display: none }
+  #privacy { position: fixed; right: 16px; bottom: 48px; width: min(320px, calc(100vw - 32px)); box-sizing: border-box; padding: 16px; border: 1px solid #3a3a42; border-radius: 12px; background: #24242a; box-shadow: 0 8px 32px #0008; font-size: 13px }
+  #privacy[hidden] { display: none }
+  #privacy h2 { font-size: 14px; margin: 0 0 4px }
+  #privacy p { margin: 0 0 12px; color: #b5b5be }
+  #privacy button { font: inherit; padding: 5px 14px; border: 0; border-radius: 8px; background: #0d6efd; color: #fff; cursor: pointer }
+</style>
+</head>
+<body>
+<canvas id="sprite"></canvas>
+<div id="note" role="status">
+  <img src="./icon-192.png" width="96" height="96" alt="">
+  <h1>{web.page.name}</h1>
+  <p data-failed="{web.page.not_loaded}">{web.page.loading}</p>
+  <button hidden></button>
+</div>
+<div id="privacy" role="dialog" aria-labelledby="privacy-title" hidden>
+  <h2 id="privacy-title"></h2>
+  <p></p>
+  <button></button>
+</div>
+<noscript>{web.page.needs_script}</noscript>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>

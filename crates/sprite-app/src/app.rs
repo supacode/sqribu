@@ -1,3 +1,4 @@
+mod asking;
 mod backups;
 pub(crate) mod batch;
 mod branches;
@@ -54,11 +55,14 @@ mod new_sprite;
 mod neighbors;
 pub(crate) mod numbered;
 mod onion;
+#[cfg_attr(target_arch = "wasm32", path = "app/open_with_web.rs")]
 mod open_with;
 mod outside;
 pub(crate) mod palettes;
 mod picks;
 mod pixel_shapes;
+#[cfg(target_arch = "wasm32")]
+mod places;
 mod playback;
 mod projects;
 mod recent;
@@ -107,7 +111,7 @@ mod wheel;
 mod work;
 mod writing;
 
-use std::path::{Path, PathBuf};
+use std::{cell::Cell, path::{Path, PathBuf}, rc::Rc};
 
 use eframe::egui::{
     self, Align, Align2, Id, Key, PointerButton, Popup, PopupCloseBehavior, Pos2, Rect, Sense, Vec2,
@@ -118,12 +122,14 @@ use sprite_core::{
     Bounds, Brush, Channels, Clip, Color, ColorMode, ColorNames, Combine, Dab, Document, Effect, FillOptions, Loaded, MAX_BRUSH, MAX_INDEXED, Paint, PickSource, Picking, Pixel, Reshape, Selection, Shape, TRANSPARENT, Tag, Tile, TileFlips, TilesetMode, brand::APP_NAME,
 };
 
+use crate::disk::{self, FileDialog, Wanted};
 use crate::{
+    platform::is_mac,
     color_picker::ColorPicker,
     shown::sprite_color,
     theme,
     widgets::{
-        checker, choices, icon_button, primary_button, primary_button_sized, slider, switch_row, toggle_button, tolerance_field, with_math,
+        checker, choices, icon_button, paint_icon, primary_button, primary_button_sized, slider, switch_row, toggle_button, tolerance_field, with_math,
     },
 };
 use backups::Backups;
@@ -144,6 +150,7 @@ use layers::Rename;
 use elements::ElementDrag;
 use moving::MoveTarget;
 use layout::{Layout, Layouts, Moving, Resizing, Section};
+use menu::Menu;
 use menus::Opening;
 use onion::Onion;
 use timeline_clipboard::TimelineClipboard;
@@ -196,6 +203,8 @@ use user_data::{Notes, UserDataDialog};
 const GAP: f32 = theme::GAP;
 /// How wide the field for the angle of the brush is.
 const ANGLE_WIDTH: f32 = 46.0;
+/// Room for what is next to the menus in the bar.
+const BAR_BUTTONS: f32 = 130.0;
 /// Room for the window buttons, which macOS draws on top of our bar.
 const WINDOW_BUTTONS: f32 = if cfg!(target_os = "macos") { 84.0 } else { 0.0 };
 /// How far from the edge the first one is.
@@ -257,6 +266,8 @@ const VALUE_DRAGS_KEY: &str = "value drags";
 const SCRIPT_ACCESS_KEY: &str = "trusted scripts";
 /// The open folder and its tabs.
 const FOLDER_KEY: &str = "folder";
+#[cfg(target_arch = "wasm32")]
+const SCRIPTS_FOLDER_KEY: &str = "scripts folder";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tool {
@@ -325,32 +336,32 @@ impl Tool {
 
     fn name(self) -> &'static str {
         match self {
-            Self::Pencil => "Pencil",
-            Self::Spray => "Spray",
-            Self::Eraser => "Eraser",
-            Self::Line => "Line",
-            Self::Curve => "Curve",
-            Self::Rectangle => "Rectangle",
-            Self::FilledRectangle => "Filled Rectangle",
-            Self::Ellipse => "Ellipse",
-            Self::FilledEllipse => "Filled Ellipse",
-            Self::Contour => "Contour",
-            Self::Polygon => "Polygon",
-            Self::Fill => "Fill",
-            Self::Gradient => "Gradient",
-            Self::Blur => "Blur",
-            Self::Jumble => "Jumble",
-            Self::Eyedropper => "Eyedropper",
-            Self::Marquee => "Marquee",
-            Self::EllipseMarquee => "Oval Marquee",
-            Self::Lasso => "Lasso",
-            Self::PolygonLasso => "Polygon Lasso",
-            Self::Wand => "Magic Wand",
-            Self::Move => "Move",
-            Self::Text => "Text",
-            Self::Slice => "Slice",
-            Self::Zoom => "Zoom",
-            Self::Hand => "Hand",
+            Self::Pencil => t!("app.pencil"),
+            Self::Spray => t!("app.spray"),
+            Self::Eraser => t!("app.eraser"),
+            Self::Line => t!("app.line"),
+            Self::Curve => t!("app.curve"),
+            Self::Rectangle => t!("app.rectangle"),
+            Self::FilledRectangle => t!("app.filled_rectangle"),
+            Self::Ellipse => t!("app.ellipse"),
+            Self::FilledEllipse => t!("app.filled_ellipse"),
+            Self::Contour => t!("app.contour"),
+            Self::Polygon => t!("app.polygon"),
+            Self::Fill => t!("app.fill"),
+            Self::Gradient => t!("app.gradient"),
+            Self::Blur => t!("app.blur"),
+            Self::Jumble => t!("app.jumble"),
+            Self::Eyedropper => t!("app.eyedropper"),
+            Self::Marquee => t!("app.marquee"),
+            Self::EllipseMarquee => t!("app.oval_marquee"),
+            Self::Lasso => t!("app.lasso"),
+            Self::PolygonLasso => t!("app.polygon_lasso"),
+            Self::Wand => t!("app.magic_wand"),
+            Self::Move => t!("app.move"),
+            Self::Text => t!("app.text"),
+            Self::Slice => t!("app.slice"),
+            Self::Zoom => t!("app.zoom"),
+            Self::Hand => t!("app.hand"),
         }
     }
 
@@ -759,6 +770,14 @@ pub struct App {
     scripts: scripts::Scripts,
     script_files: script_files::ScriptFiles,
     extensions: extensions::Extensions,
+    /// What the user has answered, to be done before the next picture.
+    answers: Vec<asking::Answer>,
+    /// What the last visit has left, until that can be opened again.
+    #[cfg(target_arch = "wasm32")]
+    left: Option<files::Session>,
+    /// The one that was chosen, instead of the app's own.
+    #[cfg(target_arch = "wasm32")]
+    scripts_folder: Option<PathBuf>,
     quitting: bool,
     title: String,
 }
@@ -887,6 +906,11 @@ impl App {
             scripts: Default::default(),
             script_files: Default::default(),
             extensions: Default::default(),
+            answers: Vec::new(),
+            #[cfg(target_arch = "wasm32")]
+            left: None,
+            #[cfg(target_arch = "wasm32")]
+            scripts_folder: None,
             quitting: false,
             title: String::new(),
         }
@@ -1022,8 +1046,15 @@ impl App {
         if let Some(button) = eframe::get_value(storage, RIGHT_BUTTON_KEY) {
             self.right_button = button;
         }
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(session) = eframe::get_value(storage, FOLDER_KEY) {
             self.restore_folder(session);
+        }
+        // The browser has to be asked for them first.
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.left = eframe::get_value(storage, FOLDER_KEY);
+            self.scripts_folder = eframe::get_value(storage, SCRIPTS_FOLDER_KEY).flatten();
         }
         // Last, as opening the tabs has changed the order.
         if let Some(recent) = eframe::get_value(storage, RECENT_KEY) {
@@ -1095,6 +1126,7 @@ impl App {
         self.project.doc.set_tileset_mode(self.tileset_mode);
         self.settle_step_name();
         self.limit_undo();
+        self.follow_answers();
         self.follow_scale(&ctx);
         self.follow_font();
         self.follow_tip_delay(&ctx);
@@ -1281,7 +1313,7 @@ impl App {
         for value in [Command::Undo, Command::Redo, Command::ToggleSection(Section::History)] {
             let hint = self.hint(ui.ctx(), value);
             let enabled = self.can_run(value);
-            let label = if matches!(value, Command::ToggleSection(_)) { "Undo history" } else { value.label() };
+            let label = if matches!(value, Command::ToggleSection(_)) { t!("app.undo_history") } else { value.label() };
             if icon_button(ui, value.icon(), label, &hint, enabled).clicked() {
                 *command = Some(value);
             }
@@ -1308,9 +1340,23 @@ impl App {
             ui.visuals_mut().widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
             ui.spacing_mut().button_padding.x = 8.0;
             ui.spacing_mut().item_spacing.x = 0.0;
-            for (title, menu) in self.bar_menus() {
+            let menus = self.bar_menus();
+            let font = egui::TextStyle::Button.resolve(ui.style());
+            let width = |title: &str| ui.painter().layout_no_wrap(title.to_owned(), font.clone(), egui::Color32::PLACEHOLDER).size().x + 16.0;
+            if menus.iter().map(|(title, _)| width(title)).sum::<f32>() + BAR_BUTTONS > ui.available_width() {
+                let mut all = Menu::default();
+                for (title, menu) in menus {
+                    all.submenu("", title, menu);
+                }
+                let button = ui.menu_button("       ", |ui| all.show_below(ui, theme::BAR_HEIGHT));
+                paint_icon(ui.painter(), button.response.rect, icon::LIST, 18.0, theme::colors().text);
+                button.response.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Button, true, t!("app.menu")));
+                *command = button.inner.flatten().or(*command);
+                return;
+            }
+            for (title, menu) in menus {
                 ui.menu_button(title, |ui| {
-                    if let Some(chosen) = menu.show(ui) {
+                    if let Some(chosen) = menu.show_below(ui, theme::BAR_HEIGHT) {
                         *command = Some(chosen);
                     }
                 });
@@ -1386,7 +1432,7 @@ impl App {
             return;
         }
         if self.brushes.taking {
-            tool_hint(ui, "Drag over what to make a brush of. The right button cuts it out. Esc cancels");
+            tool_hint(ui, t!("app.drag_over_what_to_make_a_brush"));
             return;
         }
         if !matches!(tool, Tool::Move | Tool::Slice) && !tool.views() && self.project.doc.active_tileset().is_some() {
@@ -1407,9 +1453,9 @@ impl App {
                 self.dynamics_button(ui);
                 ui.add_space(GAP);
                 if tool == Tool::Eraser && !self.project.doc.places_tiles() {
-                    "The right button replaces the left color with the right one. Shift-click for a line"
+                    t!("app.the_right_button_replaces_the_left_color")
                 } else {
-                    "Shift-click for a line from the last point"
+                    t!("app.shift_click_for_a_line_from_the")
                 }
             }
             (
@@ -1461,7 +1507,7 @@ impl App {
             ui.allocate_ui_with_layout(vec2(156.0, 30.0), layout, |ui| {
                 ui.set_width(156.0);
                 let selected = usize::from(self.fill_polygons);
-                if let Some(choice) = choices(ui, &["Outline", "Filled"], Some(selected), 6.0) {
+                if let Some(choice) = choices(ui, &[t!("app.outline"), t!("app.filled")], Some(selected), 6.0) {
                     self.fill_polygons = choice == 1;
                 }
             });
@@ -1483,9 +1529,9 @@ impl App {
             ui.add_space(GAP);
         }
         let hint = match self.tool {
-            Tool::Contour => "Draw around a shape. Letting go closes it",
-            Tool::Polygon if self.project.corners.is_some() => CORNERS_HINT,
-            Tool::Polygon => "Click the corners",
+            Tool::Contour => t!("app.draw_around_a_shape_letting_go_closes"),
+            Tool::Polygon if self.project.corners.is_some() => t!(CORNERS_HINT),
+            Tool::Polygon => t!("app.click_the_corners"),
             Tool::Curve => self.curve_hint(),
             tool => &shape_hint(tool),
         };
@@ -1504,9 +1550,9 @@ impl App {
         if !tiles {
             tolerance_field(ui, &mut self.fill.tolerance);
         }
-        crate::widgets::check_box(ui, &mut self.fill.connected, "Connected")
-            .on_hover_text("Only what touches, instead of everything that looks the same");
-        let settings = icon_button(ui, icon::SLIDERS_HORIZONTAL, "More fill settings", "", true);
+        crate::widgets::check_box(ui, &mut self.fill.connected, t!("app.connected"))
+            .on_hover_text(t!("app.only_what_touches_instead_of_everything_that"));
+        let settings = icon_button(ui, icon::SLIDERS_HORIZONTAL, t!("app.more_fill_settings"), "", true);
         Popup::from_toggle_button_response(&settings)
             .frame(theme::floating(12, 12))
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -1518,14 +1564,14 @@ impl App {
                     fill_switches(ui, &mut self.fill);
                 }
             });
-        tool_hint(ui, "Click to fill. Stays inside the selection");
+        tool_hint(ui, t!("app.click_to_fill_stays_inside_the_selection"));
     }
 
     fn brush_size_field(&mut self, ui: &mut egui::Ui) {
         for (brush, icon, label) in [
-            (Brush::Square, icon::SQUARE, "Square brush"),
-            (Brush::Round, icon::CIRCLE, "Round brush"),
-            (Brush::Line, icon::LINE_SEGMENT, "Line brush"),
+            (Brush::Square, icon::SQUARE, t!("app.square_brush")),
+            (Brush::Round, icon::CIRCLE, t!("app.round_brush")),
+            (Brush::Line, icon::LINE_SEGMENT, t!("app.line_brush")),
         ] {
             ui.spacing_mut().item_spacing.x = 2.0;
             if toggle_button(ui, icon, label, "", self.brush == brush && self.custom_brush().is_none(), true).clicked() {
@@ -1535,12 +1581,8 @@ impl App {
         self.brush_button(ui);
         ui.add_space(4.0);
         ui.spacing_mut().item_spacing.x = 8.0;
-        let label = ui.colored_label(theme::colors().muted, "Size").id;
-        let hint = format!(
-            "Brush size  {}  {}",
-            self.hint(ui.ctx(), Command::SmallerBrush),
-            self.hint(ui.ctx(), Command::LargerBrush),
-        );
+        let label = ui.colored_label(theme::colors().muted, t!("app.size")).id;
+        let hint = t!("app.brush_size_smaller_larger", smaller = self.hint(ui.ctx(), Command::SmallerBrush), larger = self.hint(ui.ctx(), Command::LargerBrush));
         let mut width = self.brush_width();
         let range = 1..=self.custom_brush().map_or(MAX_BRUSH, |custom| custom.max_width());
         // In small windows there may only be room for the number, and for what
@@ -1565,8 +1607,8 @@ impl App {
         }
         let unit = match (self.project.doc.places_tiles(), width) {
             (false, _) => " px",
-            (true, 1) => " tile",
-            (true, _) => " tiles",
+            (true, 1) => t!("app.tile"),
+            (true, _) => t!("app.tiles"),
         };
         let value = egui::DragValue::new(&mut width)
             .range(range)
@@ -1575,15 +1617,11 @@ impl App {
         if width != self.brush_width() {
             self.set_brush_width(width);
         }
-        let hint = format!(
-            "Brush angle  {}  {}",
-            self.hint(ui.ctx(), Command::TurnBrush { clockwise: false }),
-            self.hint(ui.ctx(), Command::TurnBrush { clockwise: true }),
-        );
+        let hint = t!("app.brush_angle_left_right", left = self.hint(ui.ctx(), Command::TurnBrush { clockwise: false }), right = self.hint(ui.ctx(), Command::TurnBrush { clockwise: true }));
         if let Some(angle) = self.brush_angle() {
             let value = egui::DragValue::new(angle).range(-90..=90).speed(0.5).suffix("°");
             let field = ui.add_sized(vec2(ANGLE_WIDTH, 28.0), value).on_hover_text(hint);
-            field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SpinButton, true, "Brush angle"));
+            field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SpinButton, true, t!("app.brush_angle")));
         }
     }
 
@@ -1594,13 +1632,13 @@ impl App {
         ui.spacing_mut().item_spacing.x = 20.0;
         let color = match sprite.color_mode() {
             ColorMode::Rgb => "RGB",
-            ColorMode::Gray => "Grayscale",
-            ColorMode::Indexed { .. } => "Indexed",
+            ColorMode::Gray => t!("app.grayscale"),
+            ColorMode::Indexed { .. } => t!("app.indexed"),
         };
         let mut facts = vec![
             Fact::new(2, format!("{} × {} px", sprite.width(), sprite.height())),
             Fact::new(1, color.to_owned()),
-            Fact::new(3, format!("Frame {}", self.frame_of_all(" of "))),
+            Fact::new(3, t!("app.frame_frame_of_last", frame = self.frame_number(doc.active_frame()), last = self.frame_number(sprite.frames().len() - 1))),
         ];
         self.more_facts(&mut facts);
         let work = if self.works.is_running() { work::WIDTH } else { 0.0 };
@@ -1615,7 +1653,7 @@ impl App {
             self.zoom_buttons(ui, command);
             let open = self.layout.is_open(Section::Timeline);
             let hint = self.hint(ui.ctx(), Command::ToggleTimeline);
-            if toggle_button(ui, icon::FILM_STRIP, "Timeline", &hint, open, true).clicked() {
+            if toggle_button(ui, icon::FILM_STRIP, t!("app.timeline"), &hint, open, true).clicked() {
                 *command = Some(Command::ToggleTimeline);
             }
             self.grid_button(ui);
@@ -1637,11 +1675,11 @@ impl App {
             ui.spacing_mut().item_spacing.x = 4.0;
             let width = (ui.available_width() - 30.0 - 2.0 * 4.0) / 2.0;
             for (secondary, label, color) in [
-                (false, "Left", self.primary.color),
-                (true, "Right", self.secondary.color),
+                (false, t!("app.left"), self.primary.color),
+                (true, t!("app.right"), self.secondary.color),
             ] {
                 let selected = self.editing_secondary == secondary;
-                let hint = format!("{label} mouse button");
+                let hint = t!("app.label_mouse_button", label = label);
                 let chip = color_chip(ui, label, color, width, selected).on_hover_text(hint);
                 if chip.clicked() {
                     self.editing_secondary = secondary;
@@ -1649,7 +1687,7 @@ impl App {
                 self.context_menu(&chip, |app, menu| app.color_menu(menu, color));
             }
             let hint = self.hint(ui.ctx(), Command::SwapColors);
-            if icon_button(ui, icon::ARROWS_LEFT_RIGHT, "Swap colors", &hint, true).clicked() {
+            if icon_button(ui, icon::ARROWS_LEFT_RIGHT, t!("app.swap_colors"), &hint, true).clicked() {
                 std::mem::swap(&mut self.primary, &mut self.secondary);
             }
         });
@@ -2271,7 +2309,7 @@ impl App {
         let group = doc.start_group();
         doc.clear();
         doc.select(None);
-        doc.end_group(group, "Clear");
+        doc.end_group(group, t!("app.clear"));
     }
 
     /// Takes the colour, or tile, at a position on the sprite.
@@ -2326,16 +2364,13 @@ impl App {
         match command {
             Command::New => self.ask_for_new_sprite(None),
             Command::Open => {
-                let picked = rfd::FileDialog::new()
-                    .add_filter("Sprites and images", &images::extensions())
-                    .add_filter("Extensions", &[extensions::ENDING])
-                    .pick_files();
-                self.open_given(picked.unwrap_or_default());
+                let dialog = FileDialog::new()
+                    .add_filter(t!("app.sprites_and_images"), &images::extensions())
+                    .add_filter(t!("app.extensions"), &[extensions::ENDING]);
+                self.ask_for_files(dialog, Wanted::Files, Self::open_given);
             }
             Command::OpenFolder => {
-                if let Some(path) = rfd::FileDialog::new().pick_folder() {
-                    self.open_folder(path);
-                }
+                self.ask_for_file(FileDialog::new(), Wanted::Folder, Self::open_folder);
             }
             Command::CloseFolder => self.close_folder(),
             Command::OpenRecent(place) => self.open_recent(place),
@@ -2518,7 +2553,7 @@ impl App {
             Command::SaveDefaultPalette => self.save_default_palette(),
             Command::LoadDefaultPalette => {
                 let colors = self.default_palette.clone();
-                self.offer_palette("Default palette".into(), colors, &ColorNames::default());
+                self.offer_palette(t!("app.default_palette").into(), colors, &ColorNames::default());
             },
             Command::LoadSelection => self.ask_for_selection(),
             Command::SaveSelection => self.ask_where_to_save_selection(),
@@ -2748,7 +2783,7 @@ impl App {
     fn open_later(&mut self, path: PathBuf, preview: bool) {
         // Only the last one is worth a look.
         self.works.stop_reading();
-        let is_large = std::fs::metadata(&path).is_ok_and(|about| about.len() > work::LARGE_FILE);
+        let is_large = disk::fs::metadata(&path).is_ok_and(|about| about.len() > work::LARGE_FILE);
         if !is_large || self.tab_of(&path).is_some() {
             return self.open_as(path, preview);
         }
@@ -2784,7 +2819,7 @@ impl App {
                 if missing {
                     self.recent.forget(&path);
                 }
-                return self.fail("open", &path, &error);
+                return self.fail(key!("could_not.open"), &path, &error);
             }
         };
         let (asks, problem) = self.colors.settle(&mut sprite, has_profile);
@@ -2811,12 +2846,7 @@ impl App {
     }
 
     fn explain_copy(&mut self, path: &Path, unsupported: &[&'static str]) {
-        self.message(format!(
-            "{} was opened as a copy, so your original file stays safe.\n\n\
-             It uses features {APP_NAME} can't keep yet: {}.",
-            path.file_name().unwrap_or_default().to_string_lossy(),
-            unsupported.join(", ")
-        ));
+        self.message(t!("app.file_name_was_opened_as_a_copy", file_name = path.file_name().unwrap_or_default().to_string_lossy(), app_name = APP_NAME, unsupported = unsupported.join(", ")));
     }
 
     /// Says why tiles are empty that are only in another file.
@@ -2826,44 +2856,68 @@ impl App {
             return;
         }
         let list: Vec<String> = files.iter().take(5).map(|file| tilesets::shown_link(file)).collect();
-        self.message(format!(
-            "{} has tilemaps whose tiles are in another file. {APP_NAME} does not open that by itself, \
-             so they look empty. Saving keeps the link.\n\n{}",
-            self.project.file_name(),
-            list.join("\n")
-        ));
+        self.message(t!("app.file_name_has_tilemaps_whose_tiles_are", file_name = self.project.file_name(), app_name = APP_NAME, list = list.join("\n")));
     }
 
     /// Saves to `path`, or asks where if `None`. Returns whether it was saved.
     pub fn save(&mut self, path: Option<PathBuf>) -> bool {
+        self.save_then(path, None)
+    }
+
+    /// Saves, and goes on with what is `pending` once that is done. In browsers it may
+    /// not be done yet if it had to ask where.
+    fn save_then(&mut self, path: Option<PathBuf>, pending: Option<Pending>) -> bool {
         // What is still being moved may not be on all frames yet.
         self.project.doc.commit();
         let sprite = self.project.doc.sprite();
         // A PNG that has gained layers or frames needs a new home, and so does
         // everything from a file that can only be read.
         let path = path.filter(|path| images::fits(sprite, path));
-        let path = path.or_else(|| {
-            let mut name = self.project.file_name();
-            if !images::fits(sprite, Path::new(&name)) {
-                name = format!("{}.aseprite", stem(Path::new(&name)));
-            }
-            let mut dialog = rfd::FileDialog::new()
-                .set_title("Save sprite")
-                .set_file_name(name)
-                .add_filter("Aseprite file", ASEPRITE);
-            for (name, extensions) in images::formats_for(sprite) {
-                dialog = dialog.add_filter(name, extensions);
-            }
-            if let (None, Some(folder)) = (&self.project.path, self.files.folder()) {
-                dialog = dialog.set_directory(folder);
-            }
-            dialog.save_file()
-        });
         let Some(path) = path else {
-            return false;
+            return self.ask_where_to_save(pending);
         };
+        let saved = self.write_sprite(path);
+        if let (true, Some(pending)) = (saved, pending) {
+            self.proceed(pending, &self.ctx.clone());
+        }
+        saved
+    }
+
+    fn ask_where_to_save(&mut self, pending: Option<Pending>) -> bool {
+        let sprite = self.project.doc.sprite();
+        let mut name = self.project.file_name();
+        if !images::fits(sprite, Path::new(&name)) {
+            name = format!("{}.aseprite", stem(Path::new(&name)));
+        }
+        let mut dialog = FileDialog::new().set_title(t!("app.save_sprite")).set_file_name(name).add_filter(t!("app.aseprite_file"), ASEPRITE);
+        for (name, extensions) in images::formats_for(sprite) {
+            dialog = dialog.add_filter(name, extensions);
+        }
+        if let (None, Some(folder)) = (&self.project.path, self.files.folder()) {
+            dialog = dialog.set_directory(folder);
+        }
+        let id = self.project.id();
+        let saved = Rc::new(Cell::new(false));
+        let done = Rc::clone(&saved);
+        self.ask_for_file(dialog, Wanted::Save, move |app, path| {
+            // Another tab may be showing by now.
+            let Some(tab) = (0..app.project_count()).find(|tab| app.project_at(*tab).id() == id) else {
+                return;
+            };
+            app.select_project(tab);
+            app.project.doc.commit();
+            done.set(app.write_sprite(path));
+            if let (true, Some(pending)) = (done.get(), pending) {
+                app.proceed(pending, &app.ctx.clone());
+            }
+        });
+        saved.get()
+    }
+
+    /// Writes the sprite to a file, which is its own from then on.
+    fn write_sprite(&mut self, path: PathBuf) -> bool {
         if self.tab_of(&path).is_some_and(|tab| tab != self.position) {
-            self.fail("save", &path, "It is open in another tab. Close that first.");
+            self.fail(key!("could_not.save"), &path, t!("app.it_is_open_in_another_tab_close"));
             return false;
         }
 
@@ -2887,14 +2941,15 @@ impl App {
                 true
             }
             Err(e) => {
-                self.fail("save", &path, &e);
+                self.fail(key!("could_not.save"), &path, &e);
                 false
             }
         }
     }
 
-    fn fail(&mut self, action: &str, path: &Path, error: &str) {
-        let message = format!("Could not {action} {}\n\n{error}", path.display());
+    /// `problem` is the key of a text.
+    fn fail(&mut self, problem: &'static str, path: &Path, error: &str) {
+        let message = format!("{}\n\n{error}", t!(problem, path = path.display()));
         self.message(message);
     }
 
@@ -2988,7 +3043,7 @@ impl App {
                     Dialog::Message(message) => {
                         ui.label(message.as_str());
                         ui.add_space(12.0);
-                        ui.button("OK").clicked()
+                        ui.button(t!("common.ok")).clicked()
                     }
                 })
             });
@@ -3022,22 +3077,20 @@ impl App {
 
     /// Dialog bodies return whether the dialog is finished.
     fn unsaved_dialog(&mut self, ui: &mut egui::Ui, pending: Pending) -> bool {
-        ui.heading("Save changes?");
+        ui.heading(t!("app.save_changes"));
         ui.add_space(8.0);
-        ui.label(format!("{} has unsaved changes.", self.project.file_name()));
+        ui.label(t!("app.file_name_has_unsaved_changes", file_name = self.project.file_name()));
         ui.add_space(12.0);
         ui.horizontal(|ui| {
-            if primary_button(ui, "Save changes").clicked() {
-                if self.save_own(Some(pending)) {
-                    self.proceed(pending, ui.ctx());
-                }
+            if primary_button(ui, t!("app.save_changes_2")).clicked() {
+                self.save_own(Some(pending));
                 return true;
             }
-            if ui.button("Don't Save").clicked() {
+            if ui.button(t!("app.dont_save")).clicked() {
                 self.proceed(pending, ui.ctx());
                 return true;
             }
-            ui.button("Cancel").clicked()
+            ui.button(t!("common.cancel")).clicked()
         })
         .inner
     }
@@ -3075,6 +3128,15 @@ impl App {
     }
 }
 
+impl App {
+    /// Once the window has closed.
+    fn end(&mut self) {
+        self.stop_extensions();
+        self.works.end();
+        self.end_backups();
+    }
+}
+
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let bar = egui::Rangef::new(0.0, theme::BAR_HEIGHT);
@@ -3084,9 +3146,16 @@ impl eframe::App for App {
 
     /// Clicking with Ctrl held is a right-click on macOS.
     fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
-        if cfg!(target_os = "macos") {
+        #[cfg(target_arch = "wasm32")]
+        crate::web::add_input(input);
+        if is_mac() {
             self.map_ctrl_click(&mut input.events);
         }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn output_hook(&mut self, ctx: &egui::Context, output: &mut egui::FullOutput) {
+        crate::web::follow_commands(ctx, output);
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
@@ -3134,12 +3203,18 @@ impl eframe::App for App {
         eframe::set_value(storage, SCRIPT_ACCESS_KEY, &self.scripts.access.trusted);
         eframe::set_value(storage, RIGHT_BUTTON_KEY, &self.right_button);
         eframe::set_value(storage, FOLDER_KEY, &self.session());
+        #[cfg(target_arch = "wasm32")]
+        eframe::set_value(storage, SCRIPTS_FOLDER_KEY, &self.scripts_folder);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn on_exit(&mut self) {
-        self.stop_extensions();
-        self.works.end();
-        self.end_backups();
+        self.end();
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.end();
     }
 
     /// Only what is saved above and the window are worth remembering.
@@ -3149,8 +3224,8 @@ impl eframe::App for App {
 }
 
 fn corners_switch(ui: &mut egui::Ui, fill: &mut FillOptions) {
-    switch_row(ui, &mut fill.corners, "Go through corners")
-        .on_hover_text("Pixels that only touch at a corner are connected too");
+    switch_row(ui, &mut fill.corners, t!("app.go_through_corners"))
+        .on_hover_text(t!("app.pixels_that_only_touch_at_a_corner"));
 }
 
 /// What was read from a file.
@@ -3165,7 +3240,7 @@ struct FileFailure {
 }
 
 fn read_file(path: &Path) -> Result<ReadFile, FileFailure> {
-    let bytes = std::fs::read(path)
+    let bytes = disk::fs::read(path)
         .map_err(|e| FileFailure { error: e.to_string(), missing: e.kind() == std::io::ErrorKind::NotFound })?;
     let loaded = images::read(path, &bytes).map_err(|error| FileFailure { error, missing: false })?;
     Ok(ReadFile { loaded, known: Known::new(&bytes) })
@@ -3174,10 +3249,10 @@ fn read_file(path: &Path) -> Result<ReadFile, FileFailure> {
 /// The settings for filling pixels that are needed less often.
 fn fill_switches(ui: &mut egui::Ui, fill: &mut FillOptions) {
     corners_switch(ui, fill);
-    switch_row(ui, &mut fill.all_layers, "Look at all layers")
-        .on_hover_text("Goes by what is visible, but fills the current layer");
-    switch_row(ui, &mut fill.stop_at_grid, "Stop at the grid")
-        .on_hover_text("Only fills one cell of the grid, as long as that is shown");
+    switch_row(ui, &mut fill.all_layers, t!("app.look_at_all_layers"))
+        .on_hover_text(t!("app.goes_by_what_is_visible_but_fills"));
+    switch_row(ui, &mut fill.stop_at_grid, t!("app.stop_at_the_grid"))
+        .on_hover_text(t!("app.only_fills_one_cell_of_the_grid"));
 }
 
 /// Explains a tool, as far as there is room.
@@ -3197,7 +3272,7 @@ fn has_extension(path: &Path, extensions: &[&str]) -> bool {
 
 /// For what cannot be saved to its own file.
 fn copy_name(path: &Path) -> String {
-    format!("{} copy.aseprite", stem(path))
+    t!("app.name_of_a_copy", name = stem(path))
 }
 
 fn stem(path: &Path) -> String {
@@ -3240,7 +3315,7 @@ fn dialog_buttons(ui: &mut egui::Ui, action: &str, enter: bool) -> (bool, bool) 
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = DIALOG_GAP;
         let size = vec2((ui.available_width() - DIALOG_GAP) / 2.0, 34.0);
-        let cancel = ui.add_sized(size, egui::Button::new("Cancel")).clicked();
+        let cancel = ui.add_sized(size, egui::Button::new(t!("common.cancel"))).clicked();
         let confirm = primary_button_sized(ui, action, size).clicked() || enter;
         (confirm && !cancel, cancel)
     })
@@ -3282,7 +3357,7 @@ fn size_preview(ui: &mut egui::Ui, width: u32, height: u32, pixel: Vec2) -> Rect
     painter.text(pos, Align2::CENTER_CENTER, &label, font, theme::colors().muted);
     response.widget_info(|| {
         let role = egui::accesskit::Role::Label;
-        egui::WidgetInfo::labeled(role, true, format!("Preview, {label}"))
+        egui::WidgetInfo::labeled(role, true, t!("app.preview_label", label = label))
     });
     canvas
 }
@@ -3309,7 +3384,7 @@ fn color_chip(
     painter.text(pos, Align2::LEFT_CENTER, label, font, text);
     response.widget_info(|| {
         let role = egui::accesskit::Role::Button;
-        egui::WidgetInfo::selected(role, true, selected, format!("{label} color"))
+        egui::WidgetInfo::selected(role, true, selected, t!("app.label_color", label = label))
     });
     response
 }

@@ -219,7 +219,7 @@ impl ImageFormat {
             return Err(ImageError::CannotWrite(self));
         }
         if order.is_empty() {
-            return Err(ImageError::Other("There are no frames to write.".into()));
+            return Err(ImageError::Other(t!("core.image_file.writing.there_are_no_frames_to_write").into()));
         }
         let AnimationOptions { loops, scale, shape, mut write } = *options;
         let sprite = &*self.with_profile_for(sprite, &mut write.background);

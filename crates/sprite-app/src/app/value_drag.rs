@@ -10,23 +10,28 @@ use super::{
     theme,
     wheel::{COMBINATIONS, WheelAction, combination},
 };
+use crate::platform::is_mac;
 
 /// How far to drag for twice the zoom.
 const DOUBLE: f32 = 100.0;
 
 /// The keys of each combination but the first, which is none.
-const KEYS: [&str; COMBINATIONS - 1] = if cfg!(target_os = "macos") {
-    ["Shift", "Cmd", "Shift Cmd", "Alt", "Shift Alt", "Alt Cmd", "Shift Alt Cmd"]
-} else {
-    ["Shift", "Ctrl", "Ctrl Shift", "Alt", "Shift Alt", "Ctrl Alt", "Ctrl Shift Alt"]
-};
+fn keys() -> [&'static str; COMBINATIONS - 1] {
+    if is_mac() {
+        [t!("value_drag.shift"), t!("value_drag.cmd"), t!("value_drag.shift_cmd"), t!("value_drag.alt"), t!("value_drag.shift_alt"), t!("value_drag.alt_cmd"), t!("value_drag.shift_alt_cmd")]
+    } else {
+        [t!("value_drag.shift"), t!("value_drag.ctrl"), t!("value_drag.ctrl_shift"), t!("value_drag.alt"), t!("value_drag.shift_alt"), t!("value_drag.ctrl_alt"), t!("value_drag.ctrl_shift_alt")]
+    }
+}
 
 /// The same for the list of shortcuts.
-const DRAGS: [&str; COMBINATIONS - 1] = if cfg!(target_os = "macos") {
-    ["Shift drag", "Cmd drag", "Shift Cmd drag", "Alt drag", "Shift Alt drag", "Alt Cmd drag", "Shift Alt Cmd drag"]
-} else {
-    ["Shift drag", "Ctrl drag", "Ctrl Shift drag", "Alt drag", "Shift Alt drag", "Ctrl Alt drag", "Ctrl Shift Alt drag"]
-};
+fn drags() -> [&'static str; COMBINATIONS - 1] {
+    if is_mac() {
+        [t!("value_drag.shift_drag"), t!("value_drag.cmd_drag"), t!("value_drag.shift_cmd_drag"), t!("value_drag.alt_drag"), t!("value_drag.shift_alt_drag"), t!("value_drag.alt_cmd_drag"), t!("value_drag.shift_alt_cmd_drag")]
+    } else {
+        [t!("value_drag.shift_drag"), t!("value_drag.ctrl_drag"), t!("value_drag.ctrl_shift_drag"), t!("value_drag.alt_drag"), t!("value_drag.shift_alt_drag"), t!("value_drag.ctrl_alt_drag"), t!("value_drag.ctrl_shift_alt_drag")]
+    }
+}
 
 /// What changes with each combination of keys, sideways and up or down. If it
 /// is nothing both ways, they do what they do for the tool.
@@ -45,7 +50,7 @@ impl Default for DragSettings {
 impl DragSettings {
     /// For the list of shortcuts.
     pub(super) fn rows(self) -> impl Iterator<Item = (&'static str, &'static str)> {
-        let rows = self.0.into_iter().zip(DRAGS);
+        let rows = self.0.into_iter().zip(drags());
         let rows = rows.flat_map(|(actions, keys)| actions.map(|action| (action, keys)));
         rows.filter(|(action, _)| *action != WheelAction::Nothing).map(|(action, keys)| (action.name(), keys))
     }
@@ -64,7 +69,7 @@ impl App {
     /// What dragging with these keys would change, if anything.
     fn dragged_values(&self, modifiers: Modifiers) -> Option<[WheelAction; 2]> {
         // On macOS this is a right-click.
-        let menu = cfg!(target_os = "macos") && modifiers.ctrl;
+        let menu = is_mac() && modifiers.ctrl;
         if menu || self.brushes.taking || self.project.typing.is_some() {
             return None;
         }
@@ -158,7 +163,7 @@ impl App {
         let doc = &self.project.doc;
         let layer = &doc.sprite().layers()[doc.active_layer()];
         let percent = |opacity: u8| format!("{}%", (u32::from(opacity) * 100 + 127) / 255);
-        let entry = |ink: super::Ink| ink.index.map_or_else(|| "not in the palette".to_owned(), |i| i.to_string());
+        let entry = |ink: super::Ink| ink.index.map_or_else(|| t!("value_drag.not_in_the_palette").to_owned(), |i| i.to_string());
         if let Some(part) = action.part() {
             return self.picker.part_text(self.primary.color, part);
         }
@@ -167,7 +172,7 @@ impl App {
             WheelAction::BrushSize => self.brush_width().to_string(),
             WheelAction::BrushAngle if self.can_turn_brush() => format!("{}°", self.brush_look().1),
             WheelAction::LeftColor | WheelAction::RightColor if doc.places_tiles() => {
-                format!("tile {}", self.current_tile().index)
+                t!("value_drag.tile_index", index = self.current_tile().index)
             }
             WheelAction::LeftColor => entry(self.primary),
             WheelAction::RightColor => entry(self.secondary),
@@ -178,21 +183,21 @@ impl App {
             WheelAction::SameTools | WheelAction::OtherTools => self.tool.name().to_owned(),
             WheelAction::Ink => self.ink_kind().name().to_owned(),
             WheelAction::InkOpacity => format!("{}%", self.ink.opacity),
-            _ => "none".to_owned(),
+            _ => t!("value_drag.none").to_owned(),
         }
     }
 
     pub(super) fn value_drag_rows(&mut self, ui: &mut Ui) {
-        ui.colored_label(theme::colors().muted, "Drag on the canvas with these keys to change a value.");
-        for (way, direction) in ["Sideways", "Up or down"].into_iter().enumerate() {
+        ui.colored_label(theme::colors().muted, t!("value_drag.drag_on_the_canvas_with_these_keys"));
+        for (way, direction) in [t!("value_drag.sideways"), t!("value_drag.up_or_down")].into_iter().enumerate() {
             ui.add_space(6.0);
             ui.colored_label(theme::colors().muted, direction);
-            for (index, keys) in KEYS.iter().enumerate() {
+            for (index, keys) in keys().iter().enumerate() {
                 let mut menu = Menu::default();
                 // There are other ways to pan by dragging.
                 let actions = || WheelAction::ALL.into_iter().filter(|action| !action.pans());
                 for (place, action) in actions().enumerate() {
-                    let name = if action == WheelAction::Nothing { "As the tool does" } else { action.name() };
+                    let name = if action == WheelAction::Nothing { t!("value_drag.as_the_tool_does") } else { action.name() };
                     menu.choice(name, action == self.value_drags.0[index][way], place);
                 }
                 let chosen = ui.horizontal(|ui| {

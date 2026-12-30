@@ -43,7 +43,7 @@ enum Failure {
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Usage(text) => write!(f, "{text}\nTry {APP_SLUG} --help for all options."),
+            Self::Usage(text) => write!(f, "{}", t!("cli.text_try_app_slug_help_for_all", text = text, app_slug = APP_SLUG)),
             Self::Other(text) => f.write_str(text),
             Self::Ended(_) => Ok(()),
         }
@@ -83,7 +83,7 @@ fn follow(arguments: impl IntoIterator<Item = OsString>, out: &mut dyn Write, er
         return Ok(Next::Exit(0));
     }
     if let Some(flag) = [Flag::Script, Flag::Shell].into_iter().find(|flag| has(Flag::Preview) && has(*flag)) {
-        let why = "does not work with --preview, as scripts can write files themselves";
+        let why = t!("cli.does_not_work_with_preview_as_scripts");
         return Err(Failure::Usage(format!("--{} {why}.", flag.name())));
     }
     if has(Flag::Batch) || has(Flag::Preview) {
@@ -92,7 +92,7 @@ fn follow(arguments: impl IntoIterator<Item = OsString>, out: &mut dyn Write, er
     }
     // The window is not for what others start, and nothing should be written by surprise.
     if let Some(flag) = arguments.iter().find_map(Argument::flag) {
-        return Err(Failure::Usage(format!("--{} works only together with --batch.", flag.name())));
+        return Err(Failure::Usage(t!("cli.name_works_only_together_with_batch", name = flag.name())));
     }
     let files = arguments.into_iter().filter_map(|argument| match argument {
         Argument::File(path) => Some(path),
@@ -102,14 +102,14 @@ fn follow(arguments: impl IntoIterator<Item = OsString>, out: &mut dyn Write, er
 }
 
 fn help() -> String {
-    let mut text = format!("{APP_NAME} {}\n\nUsage: {APP_SLUG} [OPTIONS] [FILES]\n", env!("CARGO_PKG_VERSION"));
+    let mut text = t!("cli.app_name_version_usage_app_slug_options", app_name = APP_NAME, version = env!("CARGO_PKG_VERSION"), app_slug = APP_SLUG);
     for option in OPTIONS {
         if !option.section.is_empty() {
-            text += &format!("\n{}\n", option.section);
+            text += &format!("\n{}\n", t!(option.section));
         }
         let short = option.short.map_or("    ".to_owned(), |short| format!("-{short}, "));
         let name = format!("{short}--{} {}", option.name, option.value);
-        let mut lines = option.help.lines();
+        let mut lines = t!(option.help).lines();
         text += &format!("  {:<36}{}\n", name.trim_end(), lines.next().unwrap_or_default());
         lines.for_each(|line| text += &format!("  {:<36}{line}\n", ""));
     }

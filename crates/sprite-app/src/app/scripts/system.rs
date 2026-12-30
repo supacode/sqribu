@@ -1,15 +1,17 @@
 //! `io` and `os` for scripts: the usual functions of Lua, but those that use files or
 //! run programs ask first. The original ones are only known in here.
 
-use std::{path::Path, time::Instant};
+use std::path::Path;
 
 use mlua::{Function, IntoLuaMulti, Lua, MultiValue, Table, UserData, UserDataFields, UserDataMethods, Value};
+use web_time::Instant;
 
 use super::{
     access::{Need, READ, WRITE, guard, name_in, real, real_name},
     ids::Version,
     parts::error,
 };
+use crate::disk;
 
 const NOTHING: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
 
@@ -98,8 +100,8 @@ fn result_of(lua: &Lua, path: &Path, result: std::io::Result<()>) -> mlua::Resul
 }
 
 fn remove(path: &Path) -> std::io::Result<()> {
-    let about = std::fs::symlink_metadata(path)?;
-    if about.is_dir() { std::fs::remove_dir(path) } else { std::fs::remove_file(path) }
+    let about = disk::fs::symlink_metadata(path)?;
+    if about.is_dir() { disk::fs::remove_dir(path) } else { disk::fs::remove_file(path) }
 }
 
 fn install_os(lua: &Lua, host: &Table) -> mlua::Result<()> {
@@ -112,7 +114,7 @@ fn install_os(lua: &Lua, host: &Table) -> mlua::Result<()> {
     })?)?;
     asking.set("remove", lua.create_function(|lua, name: Value| {
         let name = name_in(&name)?.ok_or_else(|| needs_text("remove"))?;
-        if let Err(problem) = std::fs::symlink_metadata(&name) {
+        if let Err(problem) = disk::fs::symlink_metadata(&name) {
             return result_of(lua, Path::new(&name), Err(problem));
         }
         let path = real_name(Path::new(&name))?;
@@ -121,11 +123,11 @@ fn install_os(lua: &Lua, host: &Table) -> mlua::Result<()> {
     asking.set("rename", lua.create_function(|lua, (from, to): (Value, Value)| {
         let from = name_in(&from)?.ok_or_else(|| needs_text("rename"))?;
         let to = name_in(&to)?.ok_or_else(|| error("bad argument #2 to 'rename' (string expected)"))?;
-        if let Err(problem) = std::fs::symlink_metadata(&from) {
+        if let Err(problem) = disk::fs::symlink_metadata(&from) {
             return result_of(lua, Path::new(&from), Err(problem));
         }
         let (from, to) = (real_name(Path::new(&from))?, real_name(Path::new(&to))?);
-        guard(lua, Need::renaming(&from, &to), || result_of(lua, &from, std::fs::rename(&from, &to)))
+        guard(lua, Need::renaming(&from, &to), || result_of(lua, &from, disk::fs::rename(&from, &to)))
     })?)?;
     host.set("asking_os", asking)?;
 
@@ -147,7 +149,7 @@ struct System;
 
 /// The version of the system, as far as that is easy to find out.
 fn system_version() -> String {
-    let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
+    let read = |path: &str| disk::fs::read_to_string(path).unwrap_or_default();
     if cfg!(target_os = "macos") {
         let about = read("/System/Library/CoreServices/SystemVersion.plist");
         let version = about.split("<key>ProductVersion</key>").nth(1).and_then(|rest| rest.split("<string>").nth(1)?.split('<').next());

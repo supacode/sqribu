@@ -149,39 +149,39 @@ impl SystemMenu {
 
         let first = submenu(&bar, APP_NAME, mtm);
         first.addItem(&system_item(
-            &format!("About {APP_NAME}"),
+            &t!("system_menu.about_app_name", app_name = APP_NAME),
             sel!(orderFrontStandardAboutPanel:),
             "",
             "info.circle",
             mtm,
         ));
         first.addItem(&NSMenuItem::separatorItem(mtm));
-        let settings = OwnItem::new("Settings…", "gear", SETTINGS, &target);
+        let settings = OwnItem::new(t!("system_menu.settings"), "gear", SETTINGS, &target);
         first.addItem(&settings.item);
         first.addItem(&NSMenuItem::separatorItem(mtm));
-        let hide = format!("Hide {APP_NAME}");
+        let hide = t!("system_menu.hide_app_name", app_name = APP_NAME);
         first.addItem(&system_item(&hide, sel!(hide:), "h", "eye.slash", mtm));
         let others = sel!(hideOtherApplications:);
-        let others = system_item("Hide Others", others, "h", "", mtm);
+        let others = system_item(t!("system_menu.hide_others"), others, "h", "", mtm);
         others.setKeyEquivalentModifierMask(
             NSEventModifierFlags::Command | NSEventModifierFlags::Option,
         );
         first.addItem(&others);
         let all = sel!(unhideAllApplications:);
-        first.addItem(&system_item("Show All", all, "", "", mtm));
+        first.addItem(&system_item(t!("system_menu.show_all"), all, "", "", mtm));
         first.addItem(&NSMenuItem::separatorItem(mtm));
         // Ours, as there may be something to save.
-        let quit = OwnItem::new(&format!("Quit {APP_NAME}"), "xmark.rectangle", QUIT, &target);
+        let quit = OwnItem::new(&t!("system_menu.quit_app_name", app_name = APP_NAME), "xmark.rectangle", QUIT, &target);
         first.addItem(&quit.item);
 
         let mut menus = Vec::new();
         for title in titles {
-            if *title == "Help" {
+            if *title == t!("menus.help") {
                 window_menu(&bar, &app, mtm);
             }
             let menu = submenu(&bar, title, mtm);
             menu.setAutoenablesItems(false);
-            if *title == "Help" {
+            if *title == t!("menus.help") {
                 app.setHelpMenu(Some(&menu));
             }
             menus.push((Menu::default(), menu));
@@ -286,15 +286,15 @@ fn appearance() -> Option<Retained<NSAppearance>> {
 
 /// The system adds the open windows to it, and ways to arrange them.
 fn window_menu(bar: &NSMenu, app: &NSApplication, mtm: MainThreadMarker) {
-    let menu = submenu(bar, "Window", mtm);
+    let menu = submenu(bar, t!("system_menu.window"), mtm);
     for (label, action, key, symbol) in [
-        ("Minimize", sel!(performMiniaturize:), "m", "minus.rectangle"),
-        ("Zoom", sel!(performZoom:), "", "arrow.up.left.and.down.right.square"),
+        (t!("system_menu.minimize"), sel!(performMiniaturize:), "m", "minus.rectangle"),
+        (t!("system_menu.zoom"), sel!(performZoom:), "", "arrow.up.left.and.down.right.square"),
     ] {
         menu.addItem(&system_item(label, action, key, symbol, mtm));
     }
     let full = "arrow.up.left.and.arrow.down.right.rectangle";
-    let full = system_item("Enter Full Screen", sel!(toggleFullScreen:), "f", full, mtm);
+    let full = system_item(t!("system_menu.enter_full_screen"), sel!(toggleFullScreen:), "f", full, mtm);
     full.setKeyEquivalentModifierMask(
         NSEventModifierFlags::Command | NSEventModifierFlags::Control,
     );

@@ -1,13 +1,18 @@
 //! What a menu consists of. Our own popups show it, and on macOS the system.
 
 use eframe::egui::{
-    self, Atom, Button, Color32, IdSalt, KeyboardShortcut, Rect, Ui, Vec2, WidgetInfo, accesskit::Role,
+    self, Atom, Button, Color32, IdSalt, KeyboardShortcut, Rect, ScrollArea, Ui, Vec2, WidgetInfo, accesskit::Role,
     containers::menu::SubMenuButton, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
 
 use super::{Command, commands::shortcut_text, menu_style, theme};
 use crate::widgets::{paint_folder, paint_icon};
+
+/// The frame of a popup.
+const AROUND: f32 = 16.0;
+/// Enough to see that there is more.
+const LEAST: f32 = 80.0;
 
 /// An entry of a menu.
 #[derive(Clone, Debug, PartialEq)]
@@ -120,6 +125,54 @@ impl<A: Clone> Menu<A> {
 
     /// Shows it as the contents of a popup. Returns what was chosen.
     pub(super) fn show(&self, ui: &mut Ui) -> Option<A> {
+        let window = ui.ctx().content_rect().height();
+        self.scrolled(ui, window, window)
+    }
+
+    /// The same for one that opens below a bar. It may only cover the bar if it is a
+    /// little too high, but not if it is scrolled anyway.
+    pub(super) fn show_below(&self, ui: &mut Ui, bar: f32) -> Option<A> {
+        let window = ui.ctx().content_rect().height();
+        self.scrolled(ui, window, window - bar)
+    }
+
+    /// The same as a list that is never higher than that.
+    pub(super) fn show_as_list(&self, ui: &mut Ui, highest: f32) -> Option<A> {
+        let highest = highest.min(ui.ctx().content_rect().height());
+        self.scrolled(ui, highest, highest)
+    }
+
+    /// If it is higher than `most`, it can be scrolled within `room`. Both are with
+    /// the frame around it.
+    fn scrolled(&self, ui: &mut Ui, most: f32, room: f32) -> Option<A> {
+        let (most, room) = ((most - AROUND).max(LEAST), (room - AROUND).max(LEAST));
+        let id = ui.scope_id().with("size of the menu");
+        let known: Option<Vec2> = ui.data(|data| data.get_temp(id));
+        let (chosen, size) = match known.filter(|size| size.y > most) {
+            Some(size) => {
+                let list = ScrollArea::vertical().id_salt(id).max_height(room).min_scrolled_height(room);
+                let shown = list.show(ui, |ui| {
+                    // Without the other rows it would be as narrow as those that show.
+                    ui.set_min_width(size.x);
+                    self.rows(ui)
+                });
+                (shown.inner, vec2(size.x, shown.content_size.y))
+            }
+            None => {
+                let shown = ui.scope(|ui| self.rows(ui));
+                (shown.inner, shown.response.rect.size())
+            }
+        };
+        if known != Some(size) {
+            ui.data_mut(|data| data.insert_temp(id, size));
+            if size.y > most {
+                ui.ctx().request_discard("the menu needs a scroll bar");
+            }
+        }
+        chosen
+    }
+
+    fn rows(&self, ui: &mut Ui) -> Option<A> {
         menu_style(ui);
         // If some have a check mark, the others leave room for one, so that
         // the labels line up.

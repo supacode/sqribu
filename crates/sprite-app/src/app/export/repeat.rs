@@ -9,7 +9,8 @@ use eframe::egui::Ui;
 use sprite_core::{Color, StillFrames};
 
 use super::{App, Dialog, GifSettings, SheetSettings, stills::StillSettings, theme, writing::Ending};
-use crate::{app::{outside::Known, work::Task}, widgets::primary_button};
+use crate::disk;
+use crate::{app::{outside::Known, work::{self, Task}}, widgets::primary_button};
 
 /// What to export, with all that was chosen for it.
 #[derive(Clone)]
@@ -118,12 +119,12 @@ impl App {
     pub(in crate::app) fn export_to(&mut self, mut export: Export, place: &Path, there: &HashSet<PathBuf>, again: bool) {
         let (work, size) = match self.prepare(&export, there, again) {
             Ok(prepared) => prepared,
-            Err(error) => return self.fail("export", place, &error),
+            Err(error) => return self.fail(key!("could_not.export"), place, &error),
         };
         let names = self.names_in(&mut export);
         let (id, target) = (self.project.id(), place.to_owned());
         self.work(Task {
-            doing: "Exporting",
+            doing: work::EXPORTING,
             place: place.to_owned(),
             size,
             run: Box::new(move |progress| {
@@ -142,12 +143,12 @@ impl App {
                     }
                     Ending::Failed((path, error)) => {
                         app.wrote(&path);
-                        app.fail("export", &path, &error);
+                        app.fail(key!("could_not.export"), &path, &error);
                     }
                     Ending::Stopped { written: 0, .. } => {}
                     Ending::Stopped { written, count } => {
                         app.wrote(&target.join("image"));
-                        app.message(format!("{written} of {count} images were exported before this was stopped."));
+                        app.message(t!("export.repeat.written_of_count_images_were_exported_before", written = written, count = count));
                     }
                 })
             }),
@@ -172,20 +173,18 @@ impl App {
         let tags: Vec<&str> = sprite.tags().iter().map(|tag| tag.name.as_str()).collect();
         let tilesets: Vec<&str> = sprite.tilesets().iter().map(|set| set.name.as_str()).collect();
         let slices: Vec<&str> = sprite.slices().iter().map(|slice| slice.name.as_str()).collect();
-        let update = |place: Option<&mut usize>, name: &Option<String>, all: &[&str], what: &str| {
+        let update = |place: Option<&mut usize>, name: &Option<String>, all: &[&str], lost: &'static str| {
             if let (Some(place), Some(name)) = (place, name) {
-                *place = found(all, *place, name).ok_or_else(|| {
-                    format!("The {what} “{name}” of the last export is no longer there. Export it from the menu again.")
-                })?;
+                *place = found(all, *place, name).ok_or_else(|| t!(lost, name = name))?;
             }
             Ok::<_, String>(())
         };
-        update(export.layer(), &last.names.layer, &layers, "layer")?;
-        update(export.tag(), &last.names.tag, &tags, "tag")?;
-        update(export.tileset(), &last.names.tileset, &tilesets, "tileset")?;
-        update(export.slice(), &last.names.slice, &slices, "slice")?;
+        update(export.layer(), &last.names.layer, &layers, key!("export.repeat.lost_layer"))?;
+        update(export.tag(), &last.names.tag, &tags, key!("export.repeat.lost_tag"))?;
+        update(export.tileset(), &last.names.tileset, &tilesets, key!("export.repeat.lost_tileset"))?;
+        update(export.slice(), &last.names.slice, &slices, key!("export.repeat.lost_slice"))?;
         if export.last_frame() >= sprite.frames().len() {
-            return Err("The frames of the last export are no longer all there. Export them from the menu again.".into());
+            return Err(t!("export.repeat.the_frames_of_the_last_export_are").into());
         }
         Ok(export)
     }
@@ -222,7 +221,7 @@ impl App {
                     let about = Replacing { export, place, there, asked, count: paths.len(), again: true };
                     self.replace_or_ask(about);
                 }
-                Err((path, error)) => self.fail("export", &path, &error),
+                Err((path, error)) => self.fail(key!("could_not.export"), &path, &error),
             },
             Err(error) => self.message(error),
         }
@@ -232,12 +231,12 @@ impl App {
     pub(super) fn already_there(&self, paths: &[PathBuf]) -> Result<HashSet<PathBuf>, Failure> {
         let mut there = HashSet::new();
         // A link counts even if it leads nowhere.
-        for path in paths.iter().filter(|path| path.symlink_metadata().is_ok()) {
-            if path.is_dir() {
-                return Err((path.clone(), "There is a folder with this name.".into()));
+        for path in paths.iter().filter(|path| disk::fs::symlink_metadata(path).is_ok()) {
+            if disk::is_dir(path) {
+                return Err((path.clone(), t!("export.repeat.there_is_a_folder_with_this_name").into()));
             }
             if self.tab_of(path).is_some() {
-                return Err((path.clone(), "This file is open. Close it first, or choose another name.".into()));
+                return Err((path.clone(), t!("export.repeat.this_file_is_open_close_it_first").into()));
             }
             there.insert(path.clone());
         }
@@ -254,25 +253,24 @@ impl App {
 
     pub(in crate::app) fn replace_dialog(&mut self, ui: &mut Ui, about: &Replacing) -> bool {
         let Replacing { asked, count, .. } = *about;
-        ui.heading(if asked == 1 { "Replace a file?" } else { "Replace files?" });
+        ui.heading(if asked == 1 { t!("export.repeat.replace_a_file") } else { t!("export.repeat.replace_files") });
         ui.add_space(8.0);
-        ui.label(if about.again {
-            let were = if asked == 1 { "was" } else { "were" };
-            let files = if count == 1 { "file" } else { "files" };
-            format!("{asked} of {count} {files} {were} changed or put there by something else since the last export:")
-        } else {
-            let are = if asked == 1 { "is" } else { "are" };
-            let images = if count == 1 { "image" } else { "images" };
-            format!("{asked} of {count} {images} {are} already in this folder:")
+        ui.label(match (about.again, asked, count) {
+            (true, 1, 1) => t!("export.repeat.changed_1_of_1").to_owned(),
+            (true, 1, _) => t!("export.repeat.changed_1", count = count),
+            (true, ..) => t!("export.repeat.changed", asked = asked, count = count),
+            (false, 1, 1) => t!("export.repeat.there_1_of_1").to_owned(),
+            (false, 1, _) => t!("export.repeat.there_1", count = count),
+            (false, ..) => t!("export.repeat.there", asked = asked, count = count),
         });
         ui.colored_label(theme::colors().muted, about.place.display().to_string());
         ui.add_space(12.0);
         ui.horizontal(|ui| {
-            if primary_button(ui, "Replace").clicked() {
+            if primary_button(ui, t!("export.repeat.replace")).clicked() {
                 self.export_to(about.export.clone(), &about.place, &about.there, about.again);
                 return true;
             }
-            ui.button("Cancel").clicked()
+            ui.button(t!("common.cancel")).clicked()
         })
         .inner
     }

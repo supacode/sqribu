@@ -3,7 +3,7 @@
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
-    sync::mpsc::{Receiver, Sender, channel},
+    sync::mpsc::{Receiver, channel},
 };
 
 use eframe::egui::{
@@ -12,7 +12,7 @@ use eframe::egui::{
 use sprite_core::{Color, Image, PixelShape};
 
 use super::listing::{Item, Kind, Stamp};
-use crate::{app::{images, palettes::read_palette}, shown};
+use crate::{background::Worker, app::{images, palettes::read_palette}, shown};
 
 /// Larger pictures are made smaller than this, in pixels.
 const SIZE: u32 = 64;
@@ -46,7 +46,7 @@ pub(super) struct Thumbs {
     /// With the version of the file that was asked for. An older picture stays
     /// until the new one is there.
     thumbs: HashMap<PathBuf, (Stamp, Option<Thumb>)>,
-    worker: Option<(Sender<Job>, Receiver<Done>)>,
+    worker: Option<(Worker<Job>, Receiver<Done>)>,
 }
 
 impl Thumbs {
@@ -59,8 +59,7 @@ impl Thumbs {
             if item.stamp.length <= MOST_BYTES {
                 let (jobs, _) = self.worker.get_or_insert_with(|| start(ctx.clone()));
                 let (path, kind, stamp) = (item.path.clone(), item.kind, item.stamp);
-                // Without the worker there are no pictures, which is all right.
-                let _ = jobs.send(Job { path, kind, stamp });
+                jobs.send(Job { path, kind, stamp });
             }
         }
         self.thumbs.get(&item.path)?.1.as_ref()
@@ -103,17 +102,13 @@ impl Thumbs {
     }
 }
 
-fn start(ctx: Context) -> (Sender<Job>, Receiver<Done>) {
-    let (jobs, todo) = channel::<Job>();
+fn start(ctx: Context) -> (Worker<Job>, Receiver<Done>) {
     let (results, done) = channel();
-    std::thread::spawn(move || {
-        for job in todo {
-            let made = make(&job.path, job.kind);
-            if results.send((job.path, job.stamp, made)).is_err() {
-                return;
-            }
-            ctx.request_repaint();
-        }
+    let jobs = Worker::new(move |job: Job| {
+        let made = make(&job.path, job.kind);
+        let is_wanted = results.send((job.path, job.stamp, made)).is_ok();
+        ctx.request_repaint();
+        is_wanted
     });
     (jobs, done)
 }

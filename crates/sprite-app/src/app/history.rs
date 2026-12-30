@@ -22,8 +22,8 @@ impl App {
     /// The same for what is being dragged on the canvas.
     pub(super) fn name_steps_after_drag(&mut self) {
         let name = match self.drag {
-            Some(Drag::Move(_) | Drag::Artwork(_)) => "Move",
-            Some(Drag::Handle(_)) => "Transform",
+            Some(Drag::Move(_) | Drag::Artwork(_)) => t!("history.move"),
+            Some(Drag::Handle(_)) => t!("history.transform"),
             _ => self.tool.name(),
         };
         self.project.doc.set_step_name(name);
@@ -41,7 +41,7 @@ impl App {
     pub(super) fn history_item(&self, menu: &mut Menu) {
         let command = Command::ToggleSection(Section::History);
         let checked = Some(self.layout.is_open(Section::History));
-        let label = "Undo History";
+        let label = t!("history.undo_history");
         menu.add(Entry { checked, ..Entry::new(command.icon(), label, true, command) });
     }
 
@@ -73,15 +73,15 @@ impl App {
         let lines = branches.as_ref().map(Lines::new);
         let indent = lines.as_ref().map_or(8.0, |lines| lines.width() + 10.0);
         let mut clicked = None;
-        let names = std::iter::once("Start").chain(doc.steps());
+        let names = std::iter::once(t!("history.start")).chain(doc.steps());
         for (step, name) in names.enumerate().skip(first).take(shown) {
             let rect = row_at(step);
             let response = ui.interact(rect.shrink2(vec2(0.0, 1.0)), ui.scope_id().with(("step", step)), Sense::click());
             let on = step == current;
             let aside = branches.as_ref().is_some_and(|branches| !branches.way[step]);
-            let mut label = if saved == Some(step) { format!("{name}, saved") } else { name.to_owned() };
+            let mut label = if saved == Some(step) { t!("history.name_saved", name = name) } else { name.to_owned() };
             if aside {
-                label += ", on another branch";
+                label += t!("history.on_another_branch");
             }
             response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &label));
             if on || response.hovered() || response.has_focus() {
@@ -103,7 +103,7 @@ impl App {
                 clicked = Some(step);
             }
             if saved == Some(step) {
-                response.on_hover_text("This is what the file has");
+                response.on_hover_text(t!("history.this_is_what_the_file_has"));
             }
         }
         if let Some(lines) = lines {

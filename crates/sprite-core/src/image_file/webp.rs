@@ -9,7 +9,7 @@ use crate::{Color, ColorProfile, Frame, Image, MAX_FRAMES, Sprite};
 const MAX_MEMORY: usize = 1 << 28;
 
 pub(super) fn decode(bytes: &[u8], most: usize) -> Result<Sprite> {
-    let failed = |error| ImageError::Other(format!("The WebP file can't be read: {error}"));
+    let failed = |error| ImageError::Other(t!("core.image_file.webp.the_webp_file_cant_be_read_error", error = error));
     // The size without the first 8 bytes. The decoder does not always notice
     // that something is missing.
     let length = bytes.get(4..8).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));

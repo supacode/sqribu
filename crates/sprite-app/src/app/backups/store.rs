@@ -3,15 +3,18 @@
 //! is how another run knows which backups were left behind.
 
 use std::{
-    fs::{self, File, TryLockError},
+    fs::TryLockError,
     io::{self, Write as _},
     path::{Path, PathBuf},
-    sync::mpsc::{Receiver, Sender, channel},
-    thread::JoinHandle,
-    time::SystemTime,
+    sync::mpsc::{Receiver, channel},
 };
 
 use sprite_core::{Sprite, encode_aseprite};
+use web_time::SystemTime;
+
+use crate::disk::fs::{self, File};
+use crate::disk;
+use crate::background::Worker;
 
 const LOCK: &str = "lock";
 const SPRITE: &str = "aseprite";
@@ -82,7 +85,11 @@ pub(super) struct Found {
 
 /// Opens the lock of a folder, if no running app has it.
 fn lock(folder: &Path) -> io::Result<Option<File>> {
-    let file = File::options().create(true).write(true).truncate(false).open(folder.join(LOCK))?;
+    let place = folder.join(LOCK);
+    #[cfg(not(target_arch = "wasm32"))]
+    let file = File::options().create(true).write(true).truncate(false).open(place)?;
+    #[cfg(target_arch = "wasm32")]
+    let file = File::for_lock(place)?;
     match file.try_lock() {
         Ok(()) => Ok(Some(file)),
         Err(TryLockError::WouldBlock) => Ok(None),
@@ -110,7 +117,7 @@ impl Found {
         for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
             let run = entry.path();
             let ours = entry.file_name().to_string_lossy().starts_with(RUN);
-            if !ours || !run.is_dir() {
+            if !ours || !disk::is_dir(&run) {
                 continue;
             }
             let Ok(Some(lock)) = lock(&run) else {
@@ -155,7 +162,7 @@ impl Run {
         let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
         let mut last = io::Error::from(io::ErrorKind::AlreadyExists);
         for attempt in 0..20 {
-            let name = format!("{RUN}{}-{}-{attempt}", since.as_millis(), std::process::id());
+            let name = format!("{RUN}{}-{}-{attempt}", since.as_millis(), disk::run_number());
             let folder = folder.join(name);
             if let Err(e) = fs::create_dir(&folder) {
                 last = e;
@@ -190,6 +197,10 @@ impl Run {
 
 /// Writes a file in a way that leaves the old one if anything goes wrong.
 fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if cfg!(target_arch = "wasm32") {
+        // Browsers do that by themselves.
+        return fs::write(path, bytes);
+    }
     let mut name = path.file_name().unwrap_or_default().to_owned();
     name.push(".");
     name.push(PART);
@@ -214,59 +225,55 @@ enum Job {
 
 /// Writes backups on a thread of its own.
 pub(super) struct Writer {
-    jobs: Option<Sender<Job>>,
+    worker: Option<Worker<Job>>,
     results: Receiver<(u64, Result<(), String>)>,
-    thread: Option<JoinHandle<()>>,
 }
 
 impl Writer {
     pub(super) fn new(folder: PathBuf, wake: impl Fn() + Send + 'static) -> Self {
-        let (jobs, todo) = channel();
         let (done, results) = channel();
-        let work = move || {
-            let mut run: Option<Run> = None;
-            for job in todo {
-                match job {
-                    Job::Write { id, sprite, about } => {
-                        // The folder may have been deleted, or was never made.
-                        if run.as_ref().is_some_and(|run| !run.folder.is_dir()) {
-                            run = None;
-                        }
-                        let started = match run.take() {
-                            Some(run) => Ok(run),
-                            None => Run::start(&folder),
-                        };
-                        let written = started.and_then(|new| {
-                            let run = run.insert(new);
-                            run.write(id, &sprite, &about)
-                        });
-                        let _ = done.send((id, written.map_err(|e| e.to_string())));
-                        wake();
+        let mut run: Option<Run> = None;
+        let work = move |job| {
+            match job {
+                Job::Write { id, sprite, about } => {
+                    // The folder may have been deleted, or was never made.
+                    if run.as_ref().is_some_and(|run| !disk::is_dir(&run.folder)) {
+                        run = None;
                     }
-                    Job::Remove(id) => {
-                        if let Some(run) = &run {
-                            run.remove(id);
-                        }
+                    let started = match run.take() {
+                        Some(run) => Ok(run),
+                        None => Run::start(&folder),
+                    };
+                    let written = started.and_then(|new| {
+                        let run = run.insert(new);
+                        run.write(id, &sprite, &about)
+                    });
+                    let _ = done.send((id, written.map_err(|e| e.to_string())));
+                    wake();
+                }
+                Job::Remove(id) => {
+                    if let Some(run) = &run {
+                        run.remove(id);
                     }
-                    Job::End => {
-                        if let Some(Run { folder, lock }) = run.take() {
-                            for path in sprites_in(&folder) {
-                                let _ = fs::remove_file(path);
-                            }
-                            drop(lock);
-                            clear(&folder);
+                }
+                Job::End => {
+                    if let Some(Run { folder, lock }) = run.take() {
+                        for path in sprites_in(&folder) {
+                            let _ = fs::remove_file(path);
                         }
+                        drop(lock);
+                        clear(&folder);
                     }
                 }
             }
+            true
         };
-        let thread = std::thread::spawn(work);
-        Self { jobs: Some(jobs), results, thread: Some(thread) }
+        Self { worker: Some(Worker::new(work)), results }
     }
 
     fn send(&self, job: Job) {
-        if let Some(jobs) = &self.jobs {
-            let _ = jobs.send(job);
+        if let Some(worker) = &self.worker {
+            worker.send(job);
         }
     }
 
@@ -296,9 +303,8 @@ impl Writer {
 impl Drop for Writer {
     /// Finishes what is left to do.
     fn drop(&mut self) {
-        self.jobs = None;
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+        if let Some(worker) = self.worker.take() {
+            worker.finish();
         }
     }
 }

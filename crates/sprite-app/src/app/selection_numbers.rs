@@ -27,12 +27,12 @@ const ROOM: f32 = 520.0;
 impl Number {
     fn name(self) -> &'static str {
         match self {
-            Self::X => "Selection X",
-            Self::Y => "Selection Y",
-            Self::Width => "Selection width",
-            Self::Height => "Selection height",
-            Self::Angle => "Selection angle",
-            Self::Skew => "Selection skew",
+            Self::X => t!("selection_numbers.selection_x"),
+            Self::Y => t!("selection_numbers.selection_y"),
+            Self::Width => t!("selection_numbers.selection_width"),
+            Self::Height => t!("selection_numbers.selection_height"),
+            Self::Angle => t!("selection_numbers.selection_angle"),
+            Self::Skew => t!("selection_numbers.selection_skew"),
         }
     }
 
@@ -192,15 +192,15 @@ impl App {
         let Some(placement) = self.box_to_change() else {
             return;
         };
-        let hint = "Show the point to turn around, to move it";
+        let hint = t!("selection_numbers.show_the_point_to_turn_around_to");
         let turned = is_turned(&placement);
         let shown = turned || self.turning.show_pivot;
-        if toggle_button(ui, icon::CROSSHAIR_SIMPLE, "Pivot", hint, shown, !turned).clicked() {
+        if toggle_button(ui, icon::CROSSHAIR_SIMPLE, t!("selection_numbers.pivot"), hint, shown, !turned).clicked() {
             self.turning.show_pivot ^= true;
         }
         let smooth = self.turning.how == Scaling::RotSprite;
-        let hint = "smoother edges when scaling and turning, without new colors";
-        if toggle_button(ui, icon::BEZIER_CURVE, "RotSprite", hint, smooth, true).clicked() {
+        let hint = t!("selection_numbers.smoother_edges_when_scaling_and_turning_without");
+        if toggle_button(ui, icon::BEZIER_CURVE, t!("selection_numbers.rotsprite"), hint, smooth, true).clicked() {
             self.turning.how = if smooth { Scaling::Nearest } else { Scaling::RotSprite };
             if self.project.doc.is_floating() {
                 self.project.doc.set_placement(placement, self.turning.how);

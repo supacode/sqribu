@@ -61,14 +61,14 @@ impl App {
 
     /// The active frame among all, such as "3 / 8". Those are the numbers of it and
     /// of the last one.
-    pub(super) fn frame_of_all(&self, between: &str) -> String {
+    pub(super) fn frame_of_all(&self) -> String {
         let doc = &self.project.doc;
         let last = doc.sprite().frames().len() - 1;
-        format!("{}{between}{}", self.frame_number(doc.active_frame()), self.frame_number(last))
+        format!("{} / {}", self.frame_number(doc.active_frame()), self.frame_number(last))
     }
 
     pub(super) fn timeline_settings_button(&mut self, ui: &mut Ui) {
-        let settings = icon_button(ui, icon::GEAR_SIX, "Timeline settings", "", true);
+        let settings = icon_button(ui, icon::GEAR_SIX, t!("timeline_settings.timeline_settings"), "", true);
         Popup::from_toggle_button_response(&settings)
             .frame(theme::floating(12, 12))
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -80,14 +80,14 @@ impl App {
         ui.spacing_mut().item_spacing.y = 6.0;
         let (rect, _) = ui.allocate_exact_size(vec2(WIDTH, 24.0), Sense::hover());
         let (font, color) = (theme::semibold(13.0), theme::colors().text);
-        ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, "Timeline", font, color);
+        ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, t!("timeline_settings.timeline"), font, color);
         self.timeline_rows(ui);
     }
 
     pub(super) fn timeline_rows(&mut self, ui: &mut Ui) {
         let settings = &mut self.timeline_settings;
         ui.horizontal(|ui| {
-            let label = ui.colored_label(theme::colors().muted, "Number of the first frame").id;
+            let label = ui.colored_label(theme::colors().muted, t!("timeline_settings.number_of_the_first_frame")).id;
             let layout = egui::Layout::right_to_left(egui::Align::Center);
             ui.with_layout(layout, |ui| {
                 let field = egui::DragValue::new(&mut settings.first).range(0..=MAX_FIRST).speed(0.05);
@@ -95,16 +95,16 @@ impl App {
             });
         });
 
-        switch_row(ui, &mut settings.pictures, "Show the artwork of cels");
+        switch_row(ui, &mut settings.pictures, t!("timeline_settings.show_the_artwork_of_cels"));
         if settings.pictures {
-            size_row(ui, "Picture size", &mut settings.picture_size, 16..=96);
+            size_row(ui, t!("timeline_settings.picture_size"), &mut settings.picture_size, 16..=96);
         }
-        switch_row(ui, &mut settings.enlarged, "Enlarge the one pointed at");
+        switch_row(ui, &mut settings.enlarged, t!("timeline_settings.enlarge_the_one_pointed_at"));
         if settings.enlarged {
-            size_row(ui, "Enlarged size", &mut settings.enlarged_size, 64..=320);
+            size_row(ui, t!("timeline_settings.enlarged_size"), &mut settings.enlarged_size, 64..=320);
         }
         if settings.pictures || settings.enlarged {
-            switch_row(ui, &mut settings.cropped, "Crop to the artwork");
+            switch_row(ui, &mut settings.cropped, t!("timeline_settings.crop_to_the_artwork"));
         }
     }
 }

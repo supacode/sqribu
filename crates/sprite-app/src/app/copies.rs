@@ -30,7 +30,7 @@ impl App {
         let Some(sprite) = self.project.doc.sprite_from_selection() else {
             return;
         };
-        let name = self.free_name(&format!("{} selection", stem(self.project.file_name().as_ref())));
+        let name = self.free_name(&t!("copies.stem_selection", stem = stem(self.project.file_name().as_ref())));
         self.add_unsaved(sprite, Some(name));
     }
 

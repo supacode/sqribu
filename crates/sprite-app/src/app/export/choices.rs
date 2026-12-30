@@ -57,15 +57,15 @@ impl App {
     }
 
     pub(super) fn part_field(&mut self, ui: &mut Ui, width: f32, part: &mut Part) {
-        let mut parts = vec![(Part::Canvas, "Canvas")];
+        let mut parts = vec![(Part::Canvas, t!("export.choices.canvas"))];
         if self.project.doc.selection().is_some() {
-            parts.push((Part::Selection, "Selection"));
+            parts.push((Part::Selection, t!("export.choices.selection")));
         }
         let names: Vec<String> = self.project.doc.sprite().slices().iter().map(|slice| slice.name.clone()).collect();
         parts.extend(names.iter().enumerate().map(|(slice, name)| (Part::Slice(slice), name.as_str())));
         let chosen = parts.iter().position(|(known, _)| known == part).unwrap_or(0);
         let names: Vec<&str> = parts.iter().map(|(_, name)| *name).collect();
-        if let Some(chosen) = self.list_field(ui, width, "Area", &names, chosen) {
+        if let Some(chosen) = self.list_field(ui, width, t!("export.choices.area"), &names, chosen) {
             *part = parts[chosen].0;
         }
     }
@@ -76,13 +76,13 @@ impl App {
         let area = match part {
             Part::Canvas => ExportArea::Canvas,
             Part::Selection => {
-                let selection = self.project.doc.selection().ok_or("Nothing is selected.")?;
+                let selection = self.project.doc.selection().ok_or(t!("export.choices.nothing_is_selected"))?;
                 let region = sprite.region_within(selection.bounds());
-                ExportArea::Region(region.ok_or("Nothing on the canvas is selected.")?)
+                ExportArea::Region(region.ok_or(t!("export.choices.nothing_on_the_canvas_is_selected"))?)
             }
             Part::Slice(slice) => ExportArea::Slice(slice),
         };
-        sprite.area_alone(area).ok_or_else(|| "Nothing of the slice is on the canvas.".into())
+        sprite.area_alone(area).ok_or_else(|| t!("export.choices.nothing_of_the_slice_is_on_the").into())
     }
 
     /// The fields for a format, if it has any.
@@ -90,26 +90,26 @@ impl App {
         let column = (ui.available_width() - DIALOG_GAP) / 2.0;
         if format == ImageFormat::WebP {
             ui.add_space(4.0);
-            check_box(ui, &mut options.lossless, "Lossless").on_hover_text("Keeps the exact colors. Without it, files with many colors get smaller");
+            check_box(ui, &mut options.lossless, t!("export.choices.lossless")).on_hover_text(t!("export.choices.keeps_the_exact_colors_without_it_files"));
         }
         if format == ImageFormat::Jpeg || format == ImageFormat::WebP && !options.lossless {
             ui.add_space(4.0);
-            number_field(ui, column, "Quality", DragValue::new(&mut options.quality).range(1..=100).speed(0.3).suffix(" %"));
+            number_field(ui, column, t!("export.choices.quality"), DragValue::new(&mut options.quality).range(1..=100).speed(0.3).suffix(" %"));
         }
         if matches!(format, ImageFormat::Svg | ImageFormat::Css) {
             ui.add_space(4.0);
             let size = DragValue::new(&mut options.pixel_size).range(1..=1000).speed(0.1).suffix(" px");
-            number_field(ui, column, "Pixel size", size);
+            number_field(ui, column, t!("export.choices.pixel_size"), size);
         }
         if format == ImageFormat::Css {
             ui.add_space(4.0);
-            check_box(ui, &mut options.variables, "Use variables").on_hover_text("For the size, and for the colors of an indexed sprite");
+            check_box(ui, &mut options.variables, t!("export.choices.use_variables")).on_hover_text(t!("export.choices.for_the_size_and_for_the_colors"));
         }
         if format.needs_background() {
             ui.add_space(4.0);
-            ui.colored_label(theme::colors().muted, "Behind what is transparent");
+            ui.colored_label(theme::colors().muted, t!("export.choices.behind_what_is_transparent"));
             let selected = Behind::ALL.iter().position(|known| known == behind);
-            if let Some(choice) = choices(ui, &["White", "Black", "As right color"], selected, 6.0) {
+            if let Some(choice) = choices(ui, &[t!("export.choices.white"), t!("export.choices.black"), t!("export.choices.as_right_color")], selected, 6.0) {
                 *behind = Behind::ALL[choice];
             }
         }

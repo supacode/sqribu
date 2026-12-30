@@ -33,13 +33,13 @@ const MAX_SAVED: usize = 10 * KEYS;
 const PREVIEW: i32 = 24;
 
 const PATTERNS: [(Pattern, &str, &str); 3] = [
-    (Pattern::Plain, "Plain", "Leaves the whole picture everywhere it goes."),
+    (Pattern::Plain, key!("brushes.plain"), key!("brushes.leaves_the_whole_picture_everywhere_it_goes")),
     (
         Pattern::FromSource,
-        "Source",
-        "Repeats the picture from where it was taken, so it lines up with the original.",
+        key!("brushes.source"),
+        key!("brushes.repeats_the_picture_from_where_it_was"),
     ),
-    (Pattern::FromStart, "Start", "Repeats the picture from where each stroke starts."),
+    (Pattern::FromStart, key!("brushes.start"), key!("brushes.repeats_the_picture_from_where_each_stroke")),
 ];
 
 /// A picture to draw with, at some size.
@@ -370,7 +370,7 @@ impl App {
         let image = match self.project.doc.take_brush(selection) {
             Ok(image) => Arc::new(image),
             Err(error) => {
-                self.dialog = Some(Dialog::Message(format!("Could not make a brush. {error}")));
+                self.dialog = Some(Dialog::Message(t!("brushes.could_not_make_a_brush_error", error = error)));
                 return false;
             }
         };
@@ -542,7 +542,7 @@ impl App {
         let custom = self.custom_brush().map(|custom| Arc::clone(&custom.sized));
         // The picture goes in its place.
         let icon = if custom.is_some() { "" } else { icon::PAINT_BRUSH };
-        let button = toggle_button(ui, icon, "Brushes", "", custom.is_some(), true);
+        let button = toggle_button(ui, icon, t!("brushes.brushes"), "", custom.is_some(), true);
         if let Some(image) = custom {
             paint_image(ui.painter(), button.rect.shrink(6.0), &image);
         }
@@ -559,30 +559,30 @@ impl App {
     fn brush_settings(&mut self, ui: &mut Ui) {
         let muted = theme::colors().muted;
         let hint = self.hint(ui.ctx(), Command::NewBrush);
-        let button = egui::Button::new("New brush from sprite");
+        let button = egui::Button::new(t!("brushes.new_brush_from_sprite"));
         if ui.add_sized(vec2(WIDTH, 30.0), button).on_hover_text(hint).clicked() {
             self.command = Some(Command::NewBrush);
             ui.close();
         }
         if self.project.doc.places_tiles() {
-            ui.colored_label(muted, "Pictures are for drawing pixels, not for placing tiles.");
+            ui.colored_label(muted, t!("brushes.pictures_are_for_drawing_pixels_not_for"));
         }
         if self.brushes.custom.is_none() {
-            ui.colored_label(muted, "Takes what is selected, or lets you drag over a part.");
+            ui.colored_label(muted, t!("brushes.takes_what_is_selected_or_lets_you"));
         } else {
-            check_box(ui, &mut self.brushes.on, "Draw with the picture");
+            check_box(ui, &mut self.brushes.on, t!("brushes.draw_with_the_picture"));
         }
         if self.brushes.on {
             self.picture_settings(ui);
         }
 
         ui.add_space(4.0);
-        ui.colored_label(muted, "Saved brushes");
+        ui.colored_label(muted, t!("brushes.saved_brushes"));
         self.saved_brushes(ui);
         match self.brushes.chosen {
             Some(place) => self.kept_settings(ui, place),
             None => {
-                ui.colored_label(muted, "Click a free place to keep the current brush there.");
+                ui.colored_label(muted, t!("brushes.click_a_free_place_to_keep_the"));
             }
         }
     }
@@ -599,17 +599,17 @@ impl App {
                 }
             }
         });
-        ui.colored_label(muted, "Colors");
+        ui.colored_label(muted, t!("brushes.colors"));
         let selected = usize::from(self.brushes.recolored);
-        if let Some(choice) = choices(ui, &["Its own", "Left and right"], Some(selected), 6.0) {
+        if let Some(choice) = choices(ui, &[t!("brushes.its_own"), t!("brushes.left_and_right")], Some(selected), 6.0) {
             self.brushes.recolored = choice == 1;
         }
-        ui.colored_label(muted, "Pattern");
+        ui.colored_label(muted, t!("brushes.pattern"));
         let selected = PATTERNS.iter().position(|(pattern, ..)| *pattern == self.brushes.pattern);
-        if let Some(choice) = choices(ui, &PATTERNS.map(|(_, name, _)| name), selected, 6.0) {
+        if let Some(choice) = choices(ui, &PATTERNS.map(|(_, name, _)| t!(name)), selected, 6.0) {
             self.brushes.pattern = PATTERNS[choice].0;
         }
-        ui.colored_label(muted, selected.map_or("", |i| PATTERNS[i].2));
+        ui.colored_label(muted, selected.map_or("", |i| t!(PATTERNS[i].2)));
     }
 
     fn saved_brushes(&mut self, ui: &mut Ui) {
@@ -679,14 +679,14 @@ impl App {
             None => {}
         }
         let label = match saved {
-            Some(_) => format!("Saved brush {}", place + 1),
-            None => format!("Free place {}", place + 1),
+            Some(_) => t!("brushes.saved_brush_place", place = place + 1),
+            None => t!("brushes.free_place_place", place = place + 1),
         };
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, chosen, &label));
         let hint = match saved {
             Some(_) if place < KEYS => self.hint(ui.ctx(), Command::UseBrush(place)),
             Some(_) => String::new(),
-            None => "Click to keep the current brush here".into(),
+            None => t!("brushes.click_to_keep_the_current_brush_here").into(),
         };
         let clicked = response.clicked();
         response.on_hover_text(format!("{label}  {hint}"));
@@ -697,22 +697,22 @@ impl App {
         let Some(Some(saved)) = self.brushes.saved.get_mut(place) else {
             return;
         };
-        ui.colored_label(theme::colors().muted, format!("Brush {} brings back", place + 1));
+        ui.colored_label(theme::colors().muted, t!("brushes.brush_place_brings_back", place = place + 1));
         let keeps = &mut saved.keeps;
         for row in [
             &mut [
-                (&mut keeps.brush, "Brush"),
-                (&mut keeps.size, "Its size"),
-                (&mut keeps.angle, "Its angle"),
+                (&mut keeps.brush, t!("brushes.brush")),
+                (&mut keeps.size, t!("brushes.its_size")),
+                (&mut keeps.angle, t!("brushes.its_angle")),
             ][..],
             &mut [
-                (&mut keeps.left, "Left color"),
-                (&mut keeps.right, "Right color"),
+                (&mut keeps.left, t!("brushes.left_color")),
+                (&mut keeps.right, t!("brushes.right_color")),
             ],
             &mut [
-                (&mut keeps.ink, "Ink"),
-                (&mut keeps.shades, "Shades"),
-                (&mut keeps.pixel_perfect, "Kind of line"),
+                (&mut keeps.ink, t!("brushes.ink")),
+                (&mut keeps.shades, t!("brushes.shades")),
+                (&mut keeps.pixel_perfect, t!("brushes.kind_of_line")),
             ],
         ] {
             ui.horizontal(|ui| {
@@ -724,11 +724,11 @@ impl App {
         }
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            let update = egui::Button::new("Replace with current brush");
+            let update = egui::Button::new(t!("brushes.replace_with_current_brush"));
             if ui.add_sized(vec2(WIDTH - 36.0, 30.0), update).clicked() {
                 self.save_brush(place);
             }
-            if icon_button(ui, icon::TRASH, "Delete saved brush", "", true).clicked() {
+            if icon_button(ui, icon::TRASH, t!("brushes.delete_saved_brush"), "", true).clicked() {
                 self.delete_saved_brush(place);
             }
         });

@@ -14,7 +14,7 @@ impl Document {
         if colors.is_empty() || (sprite.palette_of(frame) == colors && *sprite.color_names_of(frame) == names) {
             return;
         }
-        self.or_named("Change Palette").edit(None, |state| {
+        self.or_named(t!("core.exact_palette.change_palette")).edit(None, |state| {
             let sprite = &mut state.sprite;
             sprite.use_palette_of(frame);
             let former = sprite.all_former_colors();

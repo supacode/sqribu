@@ -52,7 +52,7 @@ impl App {
             let top = area.top() + row as f32 * ROW;
             let rect = Rect::from_min_max(pos2(left, top), pos2(right, top + ROW - 3.0));
             let response = ui.interact(rect, ui.scope_id().with(("tag", index)), Sense::click());
-            let label = format!("Tag {}", tag.name);
+            let label = t!("tags.tag_name", name = tag.name);
             response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
 
             let color = color32(tag.color);
@@ -66,13 +66,7 @@ impl App {
                 FontId::proportional(11.0),
                 theme::INK,
             );
-            let mut hint = format!(
-                "{}, frames {}–{}, {}",
-                tag.name,
-                self.frame_number(tag.from),
-                self.frame_number(tag.to),
-                tag.direction.name().to_lowercase()
-            );
+            let mut hint = t!("tags.name_frames_first_last_direction", name = tag.name, first = self.frame_number(tag.from), last = self.frame_number(tag.to), direction = tag.direction.name().to_lowercase());
             if !tag.text.is_empty() {
                 hint += &format!("\n{}", tag.text);
             }
@@ -113,9 +107,9 @@ impl App {
         let enter = enter_pressed(ui.ctx());
         let mut removed = false;
         ui.horizontal(|ui| {
-            ui.heading(if index.is_some() { "Edit tag" } else { "New tag" });
+            ui.heading(if index.is_some() { t!("tags.edit_tag") } else { t!("tags.new_tag") });
             if let Some(index) = index
-                && trash_button(ui, "Delete tag", true)
+                && trash_button(ui, t!("tags.delete_tag"), true)
             {
                 self.project.doc.remove_tag(index);
                 removed = true;
@@ -124,7 +118,7 @@ impl App {
         ui.add_space(8.0);
         let muted = |ui: &mut Ui, text: &str| ui.colored_label(theme::colors().muted, text).id;
 
-        let label = muted(ui, "Name");
+        let label = muted(ui, t!("tags.name"));
         let name = egui::TextEdit::singleline(&mut tag.name)
             .char_limit(200)
             .desired_width(f32::INFINITY);
@@ -139,7 +133,7 @@ impl App {
             // With the numbers that the frames have.
             let numbers = self.timeline_settings;
             let (mut from, mut to) = (numbers.number(tag.from), numbers.number(tag.to));
-            for (label, value) in [("From frame", &mut from), ("To frame", &mut to)] {
+            for (label, value) in [(t!("tags.from_frame"), &mut from), (t!("tags.to_frame"), &mut to)] {
                 ui.vertical(|ui| {
                     ui.set_width(column);
                     let label = muted(ui, label);
@@ -160,7 +154,7 @@ impl App {
             ui.spacing_mut().item_spacing.x = gap;
             ui.vertical(|ui| {
                 ui.set_width(column);
-                let label = muted(ui, "Direction");
+                let label = muted(ui, t!("tags.direction"));
                 let mut menu = Menu::default();
                 for (index, direction) in Direction::ALL.into_iter().enumerate() {
                     menu.choice(direction.name(), direction == tag.direction, index);
@@ -171,16 +165,16 @@ impl App {
             });
             ui.vertical(|ui| {
                 ui.set_width(column);
-                let label = muted(ui, "Repeat");
+                let label = muted(ui, t!("tags.repeat"));
                 let field = egui::DragValue::new(&mut tag.repeat)
                     .speed(0.1)
                     .custom_formatter(|n, _| match n {
-                        0.0 => "Forever".into(),
+                        0.0 => t!("tags.forever").into(),
                         n => format!("{n} ×"),
                     });
                 ui.add_sized(vec2(column, 28.0), field)
                     .labelled_by(label)
-                    .on_hover_text("How often it plays as part of all frames. Forever plays once there, and loops on its own.");
+                    .on_hover_text(t!("tags.how_often_it_plays_as_part_of"));
             });
         });
         ui.add_space(8.0);
@@ -188,7 +182,7 @@ impl App {
         let list_height = (ui.ctx().content_rect().height() - DIALOG_HEIGHT).clamp(60.0, 212.0);
         let enter = self.notes_fields(ui, notes, Subject::Tag, list_height) && enter;
 
-        let action = if index.is_some() { "Apply" } else { "Create" };
+        let action = if index.is_some() { t!("common.apply") } else { t!("common.create") };
         let (confirm, cancel) = dialog_buttons(ui, action, enter && !removed);
         let data = notes.data();
         let confirm = confirm && data.is_some() && !removed;

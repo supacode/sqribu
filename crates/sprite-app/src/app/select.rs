@@ -266,9 +266,9 @@ impl App {
     pub(super) fn reshape_dialog(&mut self, ui: &mut Ui, reshape: Reshape) -> bool {
         let enter = enter_pressed(ui.ctx());
         let (title, amount, action) = match reshape {
-            Reshape::Expand => ("Expand selection", "Expand by", "Expand"),
-            Reshape::Contract => ("Contract selection", "Contract by", "Contract"),
-            Reshape::Border => ("Border of selection", "Width", "Select"),
+            Reshape::Expand => (t!("select.expand_selection"), t!("select.expand_by"), t!("select.expand")),
+            Reshape::Contract => (t!("select.contract_selection"), t!("select.contract_by"), t!("select.contract")),
+            Reshape::Border => (t!("select.border_of_selection"), t!("select.width"), t!("select.select")),
         };
         ui.heading(title);
         ui.add_space(8.0);
@@ -276,15 +276,15 @@ impl App {
         let tiles = self.project.doc.places_tiles();
         let unit = match (tiles, self.edge.by) {
             (false, _) => " px",
-            (true, 1) => " tile",
-            (true, _) => " tiles",
+            (true, 1) => t!("select.tile"),
+            (true, _) => t!("select.tiles"),
         };
         let field = egui::DragValue::new(&mut self.edge.by).range(1..=MAX_RESHAPE).speed(0.1);
         ui.add_sized(vec2(ui.available_width(), 32.0), field.suffix(unit)).labelled_by(label);
         ui.add_space(8.0);
-        ui.colored_label(theme::colors().muted, "Corners");
+        ui.colored_label(theme::colors().muted, t!("select.corners"));
         let selected = usize::from(!self.edge.round);
-        if let Some(choice) = choices(ui, &["Round", "Square"], Some(selected), 6.0) {
+        if let Some(choice) = choices(ui, &[t!("select.round"), t!("select.square")], Some(selected), 6.0) {
             self.edge.round = choice == 0;
         }
         ui.add_space(12.0);
@@ -356,14 +356,14 @@ impl App {
     pub(super) fn selection_options(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.x = 2.0;
         for (how, icon, label, hint) in [
-            (Combine::Replace, icon::SELECTION, "New selection", ""),
-            (Combine::Add, icon::UNITE, "Add to selection", "hold Shift"),
-            (Combine::Subtract, icon::SUBTRACT, "Subtract from selection", "hold Alt"),
+            (Combine::Replace, icon::SELECTION, t!("select.new_selection"), ""),
+            (Combine::Add, icon::UNITE, t!("select.add_to_selection"), t!("select.hold_shift")),
+            (Combine::Subtract, icon::SUBTRACT, t!("select.subtract_from_selection"), t!("select.hold_alt")),
             (
                 Combine::Intersect,
                 icon::INTERSECT,
-                "Intersect with selection",
-                "hold Shift and Alt",
+                t!("select.intersect_with_selection"),
+                t!("select.hold_shift_and_alt"),
             ),
         ] {
             if toggle_button(ui, icon, label, hint, self.combine == how, true).clicked() {
@@ -383,12 +383,12 @@ impl App {
         }
         if self.tool != Tool::Wand {
             let hint = match self.tool {
-                Tool::Lasso if only_edges => "Drag around what to select, or inside the selection to move its edges",
-                Tool::Lasso => "Drag around what to select, or inside the selection to move it",
-                Tool::PolygonLasso if self.project.corners.is_some() => CORNERS_HINT,
-                Tool::PolygonLasso => "Click the corners of what to select",
-                _ if only_edges => "Drag to select, or inside the selection to move its edges",
-                _ => "Drag to select, or inside the selection to move it. Double-click for a cell of the grid",
+                Tool::Lasso if only_edges => t!("select.drag_around_what_to_select_or_inside"),
+                Tool::Lasso => t!("select.drag_around_what_to_select_or_inside_2"),
+                Tool::PolygonLasso if self.project.corners.is_some() => t!(CORNERS_HINT),
+                Tool::PolygonLasso => t!("select.click_the_corners_of_what_to_select"),
+                _ if only_edges => t!("select.drag_to_select_or_inside_the_selection"),
+                _ => t!("select.drag_to_select_or_inside_the_selection_2"),
             };
             super::tool_hint(ui, hint);
             return;
@@ -397,8 +397,8 @@ impl App {
         if !self.project.doc.places_tiles() {
             tolerance_field(ui, &mut self.tolerance);
         }
-        crate::widgets::check_box(ui, &mut self.connected, "Connected")
-            .on_hover_text("Only what touches, instead of everything that looks the same");
+        crate::widgets::check_box(ui, &mut self.connected, t!("select.connected"))
+            .on_hover_text(t!("select.only_what_touches_instead_of_everything_that"));
     }
 
     /// Dashes that move along the edges of what is selected.
@@ -481,7 +481,7 @@ impl App {
     pub(super) fn copy_merged(&mut self) {
         match self.project.doc.copy_merged() {
             Some(clip) => self.keep_clip(clip),
-            None => self.message("There is nothing visible in the selection.".into()),
+            None => self.message(t!("select.there_is_nothing_visible_in_the_selection").into()),
         }
     }
 
@@ -538,10 +538,7 @@ impl App {
                 return;
             }
             if width.max(height) > MAX_SIZE as usize {
-                return self.message(format!(
-                    "The copied image is {width} × {height} px. The limit is \
-                     {MAX_SIZE} × {MAX_SIZE} px."
-                ));
+                return self.message(t!("select.the_copied_image_is_width_height_px", width = width, height = height, max_size = MAX_SIZE));
             }
             let pixels = image.pixels().iter().map(|pixel| pixel.to_srgba_unmultiplied());
             let image = Image::from_pixels(width as u32, height as u32, pixels.collect());

@@ -2,10 +2,11 @@
 
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{Button, Label, Ui, vec2};
+use eframe::egui::{Button, Context, Id, Label, Ui, vec2};
 use sprite_core::{ColorProfile, IccProfile};
 
-use super::{App, menu::{Entry, Menu}, theme};
+use super::{App, asking::{answer_for, ask_for_field}, menu::{Entry, Menu}, theme};
+use crate::disk::{self, FileDialog, Wanted};
 
 /// The extensions of files with a color profile.
 const PROFILES: &[&str] = &["icc", "icm"];
@@ -24,11 +25,11 @@ pub(super) struct ProfileChoice {
 
 /// Reads a profile that can be used for colors.
 pub(super) fn read_profile(path: &Path, or_gray: bool) -> Result<ColorProfile, String> {
-    let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+    let size = disk::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if size > LARGEST_FILE {
-        return Err("The file is too large for a color profile.".into());
+        return Err(t!("color_profiles.the_file_is_too_large_for_a").into());
     }
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let bytes = disk::fs::read(path).map_err(|e| e.to_string())?;
     let profile = ColorProfile::Icc(IccProfile::new(bytes));
     // Those for grays are only for grayscale sprites.
     let for_grays = |error| if or_gray { profile.check(true).map_err(|_| error) } else { Err(error) };
@@ -69,24 +70,31 @@ impl ProfileChoice {
     pub(super) fn menu(&self) -> Menu<usize> {
         let mut menu = Menu::default();
         for (index, profile) in self.all.iter().enumerate() {
-            menu.choice(&profile.name(), index == self.chosen, index);
+            let name = if *profile == ColorProfile::None { t!("color_profiles.none").to_owned() } else { profile.name() };
+            menu.choice(&name, index == self.chosen, index);
         }
         menu.separator();
-        menu.add(Entry::new("", "From File…", true, self.all.len()));
+        menu.add(Entry::new("", t!("color_profiles.from_file"), true, self.all.len()));
         menu
     }
 
-    /// Takes what was picked from the menu, which can be a file. Whether that may
-    /// have a profile that is only for grays is up to `or_gray`.
-    pub(super) fn pick(&mut self, picked: usize, or_gray: bool) {
-        if picked < self.all.len() {
-            (self.chosen, self.problem) = (picked, None);
-        } else {
-            let dialog = rfd::FileDialog::new().set_title("Choose a color profile").add_filter("Color profiles", PROFILES);
-            if let Some(path) = dialog.pick_file() {
-                self.load(&path, or_gray);
+    /// Takes what was `picked` from the menu of a `field`, which can be a file. Whether
+    /// that may have a profile that is only for grays is up to `or_gray`. Has to be
+    /// called each time, as files may come later. Returns whether there is anything new.
+    pub(super) fn follow(&mut self, ctx: &Context, field: Id, picked: Option<usize>, or_gray: bool) -> bool {
+        if let Some(picked) = picked {
+            if picked < self.all.len() {
+                (self.chosen, self.problem) = (picked, None);
+                return true;
             }
+            let dialog = FileDialog::new().set_title(t!("color_profiles.choose_a_color_profile")).add_filter(t!("color_profiles.color_profiles"), PROFILES);
+            ask_for_field(ctx, field, dialog, Wanted::File);
         }
+        let Some(path) = answer_for(ctx, field) else {
+            return false;
+        };
+        self.load(&path, or_gray);
+        true
     }
 
     pub(super) fn show_problem(&self, ui: &mut Ui) {
@@ -100,25 +108,24 @@ impl App {
     /// The profile of the sprite, and buttons for giving it another one. These work
     /// right away, each as a step of its own.
     pub(super) fn color_profile_row(&mut self, ui: &mut Ui, choice: &mut ProfileChoice) {
-        let label = ui.colored_label(theme::colors().muted, "Color profile")
-            .on_hover_text("What the numbers of the colors stand for");
+        let label = ui.colored_label(theme::colors().muted, t!("color_profiles.color_profile"))
+            .on_hover_text(t!("color_profiles.what_the_numbers_of_the_colors_stand"));
         ui.horizontal(|ui| {
-            if let Some(picked) = self.drop_down(ui, "Color profile", 200.0, label.id, choice.menu()) {
-                choice.pick(picked, true);
-            }
+            let picked = self.drop_down(ui, t!("color_profiles.color_profile"), 200.0, label.id, choice.menu());
+            choice.follow(ui.ctx(), Id::unique("profile of the sprite"), picked, true);
             let sprite = self.project.doc.sprite();
             let (current, is_gray) = (sprite.color_profile(), sprite.is_gray());
             let other = choice.chosen() != current;
             let known = *choice.chosen() != ColorProfile::None && *current != ColorProfile::None;
             let button = |text| Button::new(text).min_size(vec2(72.0, 28.0));
-            let assign = ui.add_enabled(other, button("Assign"));
-            if assign.on_hover_text("Keeps the numbers of all colors, so they may look different").clicked() {
+            let assign = ui.add_enabled(other, button(t!("color_profiles.assign")));
+            if assign.on_hover_text(t!("color_profiles.keeps_the_numbers_of_all_colors_so")).clicked() {
                 self.project.doc.assign_color_profile(choice.chosen());
                 // Without a sprite that could use it, it is only kept.
                 choice.problem = choice.chosen().check(is_gray).err().map(|e| e.to_string());
             }
-            let convert = ui.add_enabled(other && known, button("Convert"));
-            if convert.on_hover_text("Changes the numbers of all colors, so they look the same").clicked() {
+            let convert = ui.add_enabled(other && known, button(t!("color_profiles.convert")));
+            if convert.on_hover_text(t!("color_profiles.changes_the_numbers_of_all_colors_so")).clicked() {
                 choice.problem = self.project.doc.convert_color_profile(choice.chosen()).err().map(|e| e.to_string());
             }
         });

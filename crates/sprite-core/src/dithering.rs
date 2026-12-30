@@ -254,7 +254,7 @@ impl Document {
     pub fn convert_to_indexed_with(&mut self, how: &Conversion) {
         self.end_preview();
         if !self.sprite().is_indexed() {
-            self.named("Convert to Indexed").edit(None, |state| state.sprite.make_indexed(how));
+            self.named(t!("core.dithering.convert_to_indexed")).edit(None, |state| state.sprite.make_indexed(how));
         }
     }
 

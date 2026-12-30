@@ -458,7 +458,7 @@ impl Document {
             self.push(Edit::Selection {
                 selection: self.state.selection.clone(),
                 floating: self.state.floating.clone(),
-            }, "Select");
+            }, t!("core.document.select"));
             self.merge = Some(Merge::Select);
         }
         self.state.selection = selection.map(Arc::new);
@@ -880,7 +880,7 @@ impl Document {
     /// Adds an empty layer above the active one, or inside it if that is a
     /// group, and selects it.
     pub fn add_layer(&mut self) {
-        self.add(LayerKind::Image, "Layer");
+        self.add(LayerKind::Image, t!("core.document.layer"));
     }
 
     /// Adds a tilemap layer. It uses an existing tileset, or a new one with the
@@ -902,19 +902,19 @@ impl Document {
         };
         if existing.is_none() {
             let new = self.state.sprite.new_tileset(new);
-            self.named("New Tilemap").edit(None, |state| state.sprite.tilesets.push(new));
+            self.named(t!("core.document.new_tilemap")).edit(None, |state| state.sprite.tilesets.push(new));
             // Adding the layer belongs to the same undo step.
-            Self::insert(&mut self.state, kind, "Tilemap");
+            Self::insert(&mut self.state, kind, t!("core.document.tilemap"));
             self.state.sprite.settle_keys();
             self.state.sprite.settle_layer_ids();
         } else {
-            self.add(kind, "Tilemap");
+            self.add(kind, t!("core.document.tilemap"));
         }
     }
 
     fn add(&mut self, kind: LayerKind, name: &str) {
         if self.state.sprite.layers.len() < MAX_LAYERS {
-            let step = if kind == LayerKind::Image { "New Layer" } else { "New Tilemap" };
+            let step = if kind == LayerKind::Image { t!("core.document.new_layer") } else { t!("core.document.new_tilemap") };
             self.named(step).edit(None, |state| Self::insert(state, kind, name));
         }
     }
@@ -946,7 +946,7 @@ impl Document {
             self.clear_selected(false);
         } else if self.can_clear() {
             self.tile_base = self.current_tile_base();
-            self.named("Clear").edit(Some(Merge::Float), |state| {
+            self.named(t!("core.document.clear")).edit(Some(Merge::Float), |state| {
                 cels::clear(&mut state.sprite.layers[state.layer].cels, state.frame);
             });
             self.commit();
@@ -963,7 +963,7 @@ impl Document {
         if !self.can_ungroup() {
             return;
         }
-        self.named("Ungroup").edit(None, |state| {
+        self.named(t!("core.document.ungroup")).edit(None, |state| {
             let sprite = &mut state.sprite;
             for i in sprite.contents(state.layer) {
                 sprite.layers[i].level -= 1;
@@ -975,7 +975,7 @@ impl Document {
 
     pub fn rename_layer(&mut self, layer: usize, name: &str) {
         if self.state.sprite.layers[layer].name != name {
-            self.named("Rename Layer").edit(None, |state| {
+            self.named(t!("core.document.rename_layer")).edit(None, |state| {
                 state.sprite.layers[layer].name = name.into();
             });
         }
@@ -997,14 +997,14 @@ impl Document {
 
     pub fn convert_to_rgb(&mut self) {
         if self.state.sprite.color_mode != crate::ColorMode::Rgb {
-            self.named("Convert to RGB").edit(None, |state| state.sprite.make_rgb());
+            self.named(t!("core.document.convert_to_rgb")).edit(None, |state| state.sprite.make_rgb());
         }
     }
 
     pub fn set_palette_color(&mut self, index: usize, color: Color) {
         let current = self.state.sprite.palette.get(index);
         if current.is_some_and(|current| *current != color) {
-            self.named("Change Color").edit(Some(Merge::PaletteColor(index)), |state| {
+            self.named(t!("core.document.change_color")).edit(Some(Merge::PaletteColor(index)), |state| {
                 let former = state.sprite.all_former_colors();
                 Arc::make_mut(&mut state.sprite.palette)[index] = color;
                 state.sprite.keep_former(former);
@@ -1021,7 +1021,7 @@ impl Document {
         if !self.can_add_palette_color() {
             return None;
         }
-        self.named("Add Color").edit(None, |state| {
+        self.named(t!("core.document.add_color")).edit(None, |state| {
             let old = &state.sprite.palette;
             state.sprite.palette = old.iter().copied().chain([color]).collect();
         });
@@ -1043,7 +1043,7 @@ impl Document {
     pub fn suggest_tag(&self) -> Tag {
         let tags = &self.state.sprite.tags;
         Tag {
-            name: unused_name("Tag", tags.len() + 1, |name| {
+            name: unused_name(t!("core.document.tag"), tags.len() + 1, |name| {
                 tags.iter().any(|t| t.name == name)
             }),
             from: self.state.frame,
@@ -1060,13 +1060,13 @@ impl Document {
 
     pub fn add_tag(&mut self, tag: Tag) {
         let tag = self.checked_tag(tag);
-        self.named("New Tag").edit(None, |state| state.sprite.tags.push(tag));
+        self.named(t!("core.document.new_tag")).edit(None, |state| state.sprite.tags.push(tag));
     }
 
     pub fn set_tag(&mut self, index: usize, tag: Tag) {
         let tag = self.checked_tag(tag);
         if self.state.sprite.tags[index] != tag {
-            self.named("Tag Properties").edit(None, |state| state.sprite.tags[index] = tag);
+            self.named(t!("core.document.tag_properties")).edit(None, |state| state.sprite.tags[index] = tag);
         }
     }
 
@@ -1077,7 +1077,7 @@ impl Document {
     }
 
     pub fn remove_tag(&mut self, index: usize) {
-        self.named("Delete Tag").edit(None, |state| {
+        self.named(t!("core.document.delete_tag")).edit(None, |state| {
             state.sprite.tags.remove(index);
         });
     }
@@ -1095,7 +1095,7 @@ impl Document {
         let slices = &self.state.sprite.slices;
         let index = slices.len();
         let slice = Slice {
-            name: unused_name("Slice", index + 1, |name| {
+            name: unused_name(t!("core.document.slice"), index + 1, |name| {
                 slices.iter().any(|s| s.name == name)
             }),
             color: color.unwrap_or(LABEL_COLORS[index % LABEL_COLORS.len()]),
@@ -1111,7 +1111,7 @@ impl Document {
             key: Default::default(),
         };
         self.commit();
-        self.named("New Slice").edit(Some(Merge::Slice(index)), |state| {
+        self.named(t!("core.document.new_slice")).edit(Some(Merge::Slice(index)), |state| {
             state.sprite.slices.push(slice);
         });
         index
@@ -1125,7 +1125,7 @@ impl Document {
 
     pub fn rename_slice(&mut self, index: usize, name: &str) {
         if self.state.sprite.slices[index].name != name {
-            self.named("Rename Slice").edit(None, |state| {
+            self.named(t!("core.document.rename_slice")).edit(None, |state| {
                 state.sprite.slices[index].name = name.into();
             });
         }
@@ -1153,7 +1153,7 @@ impl Document {
         if self.state.sprite.frames.len() >= MAX_FRAMES {
             return;
         }
-        self.named("New Frame").edit(None, |state| {
+        self.named(t!("core.document.new_frame")).edit(None, |state| {
             let sprite = &mut state.sprite;
             let from = state.frame;
             state.frame += 1;
@@ -1180,7 +1180,7 @@ impl Document {
     /// Removes the active frame, unless it is the only one.
     pub fn remove_frame(&mut self) {
         if self.state.sprite.frames.len() > 1 {
-            self.named("Delete Frame").edit(None, |state| {
+            self.named(t!("core.document.delete_frame")).edit(None, |state| {
                 let (sprite, frame) = (&mut state.sprite, state.frame);
                 sprite.frames.remove(frame);
                 for layer in &mut sprite.layers {
@@ -1200,7 +1200,7 @@ impl Document {
     pub fn move_frame(&mut self, to: usize) {
         let to = to.min(self.state.sprite.frames.len() - 1);
         if to != self.state.frame {
-            self.named("Move Frame").edit(Some(Merge::FrameOrder), |state| {
+            self.named(t!("core.document.move_frame")).edit(Some(Merge::FrameOrder), |state| {
                 let frame = state.sprite.frames.remove(state.frame);
                 state.sprite.frames.insert(to, frame);
                 for layer in &mut state.sprite.layers {
@@ -1214,7 +1214,7 @@ impl Document {
     pub fn set_frame_duration(&mut self, frame: usize, duration_ms: u16) {
         let duration_ms = duration_ms.max(1);
         if self.state.sprite.frames[frame].duration_ms != duration_ms {
-            self.named("Frame Duration").edit(Some(Merge::Duration(frame)), |state| {
+            self.named(t!("core.document.frame_duration")).edit(Some(Merge::Duration(frame)), |state| {
                 state.sprite.frames[frame].duration_ms = duration_ms;
             });
         }
@@ -1225,7 +1225,7 @@ impl Document {
         let frames = &self.state.sprite.frames;
         let duration_ms = frames[self.state.frame].duration_ms;
         if frames.iter().any(|other| other.duration_ms != duration_ms) {
-            self.named("Frame Duration").edit(None, |state| {
+            self.named(t!("core.document.frame_duration")).edit(None, |state| {
                 state.sprite.frames.iter_mut().for_each(|frame| frame.duration_ms = duration_ms);
             });
         }
@@ -1283,7 +1283,7 @@ impl Document {
                 frame: self.state.frame,
                 changes: std::mem::take(&mut self.current),
             };
-            self.push(edit, "Draw");
+            self.push(edit, t!("core.document.draw"));
             self.revision += 1;
         }
         self.name = None;
@@ -1446,7 +1446,7 @@ impl Document {
         state.sprite.use_palette_of(state.frame);
         state.sprite.settle_solid_index(&[]);
         let old = std::mem::replace(&mut self.state, state);
-        self.push(Edit::Structure(Box::new(old)), "Load Again");
+        self.push(Edit::Structure(Box::new(old)), t!("core.document.load_again"));
         self.revision += 1;
         self.solo = None;
         self.last_selection = None;
@@ -1552,7 +1552,7 @@ pub fn copy_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
         Some((base, n)) if n.trim_start().parse::<u32>().is_ok() => base,
         _ => name,
     };
-    let first = format!("{base} copy");
+    let first = t!("core.document.base_copy", base = base);
     if taken(&first) {
         unused_name(&first, 2, taken)
     } else {

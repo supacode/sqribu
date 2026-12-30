@@ -181,7 +181,7 @@ impl Document {
 
     pub(crate) fn start_writing(&mut self) {
         if self.merge != Some(Merge::Written) {
-            self.named("Draw").edit(Some(Merge::Written), |_| {});
+            self.named(t!("core.cel_boxes.draw")).edit(Some(Merge::Written), |_| {});
         }
     }
 
@@ -227,7 +227,7 @@ impl Document {
         } else {
             (sprite.placed_on(layer, frame, content, at)?, Area::default())
         };
-        let name = if fresh { "New Cel" } else { "Draw" };
+        let name = if fresh { t!("core.cel_boxes.new_cel") } else { t!("core.cel_boxes.draw") };
         self.or_named(name).edit(None, |state| {
             let cels = &mut state.sprite.layers[layer].cels;
             if fresh {
@@ -255,7 +255,7 @@ impl Document {
     pub fn remove_cel(&mut self, layer: usize, frame: usize) {
         self.commit();
         if self.sprite().has_cel(layer, frame) {
-            self.or_named("Clear Cels").edit(None, |state| cels::clear(&mut state.sprite.layers[layer].cels, frame));
+            self.or_named(t!("core.cel_boxes.clear_cels")).edit(None, |state| cels::clear(&mut state.sprite.layers[layer].cels, frame));
         }
     }
 
@@ -273,7 +273,7 @@ impl Document {
         let (x, y) = (within(x), within(y));
         if sprite.layers[layer].is_reference() {
             let area = sprite.layers[layer].area(frame).moved((x - bounds.x, y - bounds.y));
-            self.or_named("Move Cels").edit(None, |state| state.sprite.layers[layer].cels.set_area(frame, area));
+            self.or_named(t!("core.cel_boxes.move_cels")).edit(None, |state| state.sprite.layers[layer].cels.set_area(frame, area));
             return;
         }
         let unit = sprite.unit_of(sprite.layers[layer].tileset());
@@ -286,7 +286,7 @@ impl Document {
             let at = (place.x + to.0 - old.x, place.y + to.1 - old.y);
             Arc::new(Image::placed((image.width(), image.height()), at, &content))
         });
-        self.or_named("Move Cels").edit(None, |state| {
+        self.or_named(t!("core.cel_boxes.move_cels")).edit(None, |state| {
             let cels = &mut state.sprite.layers[layer].cels;
             if let Some(moved) = moved {
                 cels[frame] = moved;
@@ -299,7 +299,7 @@ impl Document {
     pub fn move_cel(&mut self, layer: usize, from: usize, to: usize) {
         self.commit();
         if from != to && self.sprite().has_cel(layer, from) {
-            self.or_named("Move Cels").edit(None, |state| {
+            self.or_named(t!("core.cel_boxes.move_cels")).edit(None, |state| {
                 let cels = &mut state.sprite.layers[layer].cels;
                 cels.link(to, from);
                 cels::clear(cels, from);
@@ -311,7 +311,7 @@ impl Document {
         self.commit();
         let cels = &self.sprite().layers[layer].cels;
         if cels.opacity(frame) != opacity && !self.sprite().is_background(layer) {
-            self.or_named("Cel Opacity").edit(None, |state| state.sprite.layers[layer].cels.set_opacity(frame, opacity));
+            self.or_named(t!("core.cel_boxes.cel_opacity")).edit(None, |state| state.sprite.layers[layer].cels.set_opacity(frame, opacity));
         }
     }
 
@@ -319,7 +319,7 @@ impl Document {
         self.commit();
         let cels = &self.sprite().layers[layer].cels;
         if cels.z_index(frame) != z_index && !self.sprite().is_background(layer) {
-            self.or_named("Cel Order").edit(None, |state| state.sprite.layers[layer].cels.set_z_index(frame, z_index));
+            self.or_named(t!("core.cel_boxes.cel_order")).edit(None, |state| state.sprite.layers[layer].cels.set_z_index(frame, z_index));
         }
     }
 }

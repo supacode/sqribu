@@ -35,7 +35,7 @@ pub(super) fn encode(image: &Image, options: &WriteOptions, profile: Option<&Icc
     } else {
         encoder.encode(image.pixels().as_flattened(), width, height, ColorType::Rgba8)
     };
-    written.map_err(|e| ImageError::Other(format!("The WebP file can't be written: {e}")))?;
+    written.map_err(|e| ImageError::Other(t!("core.image_file.webp_writer.the_webp_file_cant_be_written_error", error = e)))?;
     Ok(out)
 }
 

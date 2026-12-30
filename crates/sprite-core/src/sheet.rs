@@ -34,11 +34,11 @@ impl SheetLayout {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Horizontal => "Horizontal strip",
-            Self::Vertical => "Vertical strip",
-            Self::Rows => "Rows",
-            Self::Columns => "Columns",
-            Self::Packed => "Packed",
+            Self::Horizontal => t!("core.sheet.horizontal_strip"),
+            Self::Vertical => t!("core.sheet.vertical_strip"),
+            Self::Rows => t!("core.sheet.rows"),
+            Self::Columns => t!("core.sheet.columns"),
+            Self::Packed => t!("core.sheet.packed"),
         }
     }
 }
@@ -99,9 +99,9 @@ pub enum SheetError {
 impl fmt::Display for SheetError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::TooLarge => "This gets too large for a single sheet.",
-            Self::DoesNotFit => "The frames do not fit in a sheet of that size.",
-            Self::Empty => "There is nothing to export.",
+            Self::TooLarge => t!("core.sheet.this_gets_too_large_for_a_single"),
+            Self::DoesNotFit => t!("core.sheet.the_frames_do_not_fit_in_a"),
+            Self::Empty => t!("core.sheet.there_is_nothing_to_export"),
         })
     }
 }
@@ -1006,12 +1006,12 @@ fn layers(part: &SheetPart<'_>) -> Vec<String> {
 
 fn blend_name(blend: crate::BlendMode) -> String {
     use crate::BlendMode;
-    let name = blend.name().to_lowercase().replace(' ', "_");
+    let name = blend.id();
     match blend {
         BlendMode::Hue | BlendMode::Saturation | BlendMode::Color | BlendMode::Luminosity => {
             format!("hsl_{name}")
         }
-        _ => name,
+        _ => name.to_owned(),
     }
 }
 

@@ -30,8 +30,8 @@ impl Target {
             Some(ImageFormat::Gif) => Ok(Self::Gif),
             Some(format) if format.can_export_animation() => Ok(Self::Animation(format)),
             Some(format) if format.can_export() => Ok(Self::Image(format)),
-            _ if extension.is_empty() => Err("The name needs an extension, such as .png, for the format.".into()),
-            _ => Err(format!(".{extension} files can't be written.")),
+            _ if extension.is_empty() => Err(t!("cli.writing.the_name_needs_an_extension_such_as").into()),
+            _ => Err(t!("cli.writing.extension_files_cant_be_written", extension = extension)),
         }
     }
 

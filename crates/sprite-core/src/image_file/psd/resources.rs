@@ -40,7 +40,7 @@ impl Resources {
                 6 => self.slices = read_slices(data)?,
                 // Every file has one around everything.
                 _ if bytes.windows(7).filter(|part| part == b"sliceID").count() > 1 => {
-                    notes.insert("slices of ImageReady");
+                    notes.insert(t!("core.image_file.psd.resources.slices_of_imageready"));
                 }
                 _ => {}
             },
@@ -49,7 +49,7 @@ impl Resources {
                 data.take(4)?;
                 let ratio = data.array().map(f64::from_be_bytes)?;
                 if (ratio - 1.0).abs() > 0.001 {
-                    notes.insert("pixels that are not square");
+                    notes.insert(t!("core.image_file.psd.resources.pixels_that_are_not_square"));
                 }
             }
             2000..=2997 => {
@@ -61,7 +61,7 @@ impl Resources {
                 if let Some(start) = bytes.windows(LIST.len()).position(|part| part == LIST)
                     && be32(&mut Reader::at(bytes, start + LIST.len())?)? > 1
                 {
-                    notes.insert("animation frames");
+                    notes.insert(t!("core.image_file.psd.resources.animation_frames"));
                 }
             }
             _ => {}
@@ -112,7 +112,7 @@ fn read_slices(mut data: Reader) -> Result<Vec<Slice>> {
         }
         let bounds = Bounds { x: left, y: top, width: right - left, height: bottom - top };
         slices.push(Slice {
-            name: if name.is_empty() { format!("Slice {number}") } else { name },
+            name: if name.is_empty() { t!("core.image_file.psd.resources.slice_number", number = number) } else { name },
             color: SLICE_COLOR,
             text: String::new(),
             properties: Properties::default(),

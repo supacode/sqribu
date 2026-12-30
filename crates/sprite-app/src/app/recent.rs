@@ -5,11 +5,12 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::{App, Command, files, menu::Entry, menu::Menu};
+use crate::disk;
 
 /// How many files, and how many folders, that can be kept.
 pub(super) const MOST: usize = 50;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Recent {
     /// The last one comes first.
     files: Vec<PathBuf>,
@@ -73,6 +74,14 @@ impl Recent {
         }
     }
 
+    /// Leaves out what the browser does not know any more.
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn keep_reachable(&mut self) {
+        for list in [&mut self.files, &mut self.folders] {
+            list.retain(|path| disk::exists(path) || disk::is_sleeping(path));
+        }
+    }
+
     /// Follows something that has moved, along with everything inside.
     pub(super) fn follow(&mut self, from: &Path, to: &Path) {
         for path in self.files.iter_mut().chain(&mut self.folders) {
@@ -84,7 +93,7 @@ impl Recent {
 }
 
 fn put_first(list: &mut Vec<PathBuf>, path: &Path, most: usize) {
-    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+    let path = disk::absolute(path);
     // The settings are text, and one name that is not would lose all of them.
     if path.to_str().is_none() {
         return;
@@ -129,13 +138,13 @@ impl App {
 
     pub(super) fn open_recent(&mut self, place: usize) {
         if let Some(path) = self.recent.files.get(place).cloned() {
-            self.open_later(path, false);
+            self.with_places(&[path.clone()], |app| app.open_later(path, false));
         }
     }
 
     pub(super) fn open_recent_folder(&mut self, place: usize) {
         if let Some(path) = self.recent.folders.get(place).cloned() {
-            self.open_folder(path);
+            self.with_places(&[path.clone()], |app| app.open_folder(path));
         }
     }
 }
