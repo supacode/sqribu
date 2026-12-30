@@ -14,7 +14,7 @@ use crate::widgets::icon_button;
 const ROW_LENGTH: usize = 400;
 /// How many lines that were typed can be brought back.
 const MOST_TYPED: usize = 100;
-const TITLE: &str = key!("console.console");
+const TITLE: &str = key!("console.title");
 
 /// What is shown in one row.
 struct Row {
@@ -105,14 +105,14 @@ impl App {
         ui.horizontal(|ui| {
             ui.heading(t!(TITLE));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if icon_button(ui, icon::X, t!("console.close_console"), "", true).clicked() {
+                if icon_button(ui, icon::X, t!("console.close"), "", true).clicked() {
                     self.scripts.console.open = false;
                 }
                 let any = !self.scripts.lines.is_empty();
-                if icon_button(ui, icon::BROOM, t!("console.clear_console"), "", any).clicked() {
+                if icon_button(ui, icon::BROOM, t!("console.clear"), "", any).clicked() {
                     self.scripts.clear();
                 }
-                if icon_button(ui, icon::COPY, t!("console.copy_console"), "", any).clicked() {
+                if icon_button(ui, icon::COPY, t!("console.copy"), "", any).clicked() {
                     let lines: Vec<&str> = self.scripts.lines.iter().map(|line| line.text.as_str()).collect();
                     ui.ctx().copy_text(lines.join("\n"));
                 }
@@ -148,9 +148,9 @@ impl App {
                 console.recall(up);
             }
         }
-        let field = egui::TextEdit::singleline(&mut console.typed).id(id).hint_text(t!("console.run_a_line_of_lua_such_as")).code_editor();
+        let field = egui::TextEdit::singleline(&mut console.typed).id(id).hint_text(t!("console.input.example")).code_editor();
         let field = ui.add_sized(size, field.desired_width(size.x).align(egui::Align2::LEFT_CENTER));
-        field.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, t!("console.run_a_line_of_lua")));
+        field.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, t!("console.input")));
         if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
             field.request_focus();
             let line = std::mem::take(&mut console.typed);

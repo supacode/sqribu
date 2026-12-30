@@ -63,7 +63,7 @@ impl App {
         for (index, size) in SIZES.iter().enumerate() {
             menu.choice(&format!("{size}%"), self.scale == Scale(*size), index);
         }
-        if let Some(chosen) = self.choice_row(ui, t!("scale.interface_size"), menu) {
+        if let Some(chosen) = self.choice_row(ui, t!("interface_size.title"), menu) {
             self.scale = Scale(SIZES[chosen]);
         }
     }

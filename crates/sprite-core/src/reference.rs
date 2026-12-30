@@ -225,7 +225,7 @@ impl Document {
         let pixels = picture.pixels().iter();
         let pixels = pixels.map(|color| *known.entry(*color).or_insert_with(|| sprite.pixel_for(*color, None)));
         let image = Image::from_pixels(picture.width(), picture.height(), pixels.collect());
-        let mut layer = new_layer(sprite, LayerKind::Reference, t!("core.reference.reference"), 0);
+        let mut layer = new_layer(sprite, LayerKind::Reference, t!("names.reference"), 0);
         if !name.is_empty() {
             layer.name = name.into();
         }
@@ -235,7 +235,7 @@ impl Document {
         (1..sprite.frames.len()).for_each(|frame| layer.cels.link(frame, 0));
         layer.cels.set_area(0, area);
         let place = usize::from(sprite.has_background());
-        self.named(t!("core.reference.new_reference")).edit(None, |state| {
+        self.named(t!("undo.new_reference")).edit(None, |state| {
             state.sprite.layers.insert(place, layer);
             state.layer = place;
         });
@@ -253,7 +253,7 @@ impl Document {
     /// are one undo step until the next commit.
     pub fn set_reference_area(&mut self, area: Area) {
         if self.reference_area().is_some_and(|before| before != area) {
-            self.named(t!("core.reference.move_reference")).edit(Some(Merge::Reference), |state| {
+            self.named(t!("undo.move_reference")).edit(Some(Merge::Reference), |state| {
                 state.sprite.layers[state.layer].cels.set_area(state.frame, area);
             });
         }

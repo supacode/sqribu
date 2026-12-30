@@ -215,7 +215,7 @@ impl App {
     fn frame_buttons(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.x = 2.0;
         let whole = self.has_several_frames();
-        let which = if whole { t!("timeline.copies_those_selected") } else { t!("timeline.copies_this_one") };
+        let which = if whole { t!("timeline.duplicate_selected.hint") } else { t!("timeline.duplicate_current.hint") };
         let hint = format!("{which}, {}", self.hint(ui.ctx(), Command::NewFrame));
         let label = if whole { t!("timeline.duplicate_frames") } else { t!("timeline.new_frame") };
         let copy = icon_button(ui, icon::COPY, label, &hint, self.can_run(Command::NewFrame));
@@ -231,7 +231,7 @@ impl App {
         if icon_button(ui, icon::TRASH, label, &hint, self.can_run(Command::DeleteFrame)).clicked() {
             self.delete_frames();
         }
-        if icon_button(ui, icon::TAG, t!("timeline.new_tag"), t!("timeline.names_a_run_of_frames"), true).clicked() {
+        if icon_button(ui, icon::TAG, t!("timeline.new_tag"), t!("timeline.new_tag.hint"), true).clicked() {
             self.new_tag();
         }
         self.onion_buttons(ui);
@@ -245,7 +245,7 @@ impl App {
         let response = ui.add_sized(vec2(68.0, 28.0), value);
         ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(t!("timeline.frame_duration")));
         let frames = self.selected_frames();
-        let hint = if frames.len() > 1 { t!("timeline.how_long_the_selected_frames_show") } else { t!("timeline.how_long_this_frame_shows") };
+        let hint = if frames.len() > 1 { t!("timeline.duration_of_selected.hint") } else { t!("timeline.duration.hint") };
         if response.on_hover_text(hint).changed() {
             self.project.doc.set_frame_durations(&frames, duration);
         }
@@ -256,7 +256,7 @@ impl App {
             ui.allocate_exact_size(vec2(TILE, TILE + 16.0), Sense::click_and_drag());
         let active = frame == self.project.doc.active_frame();
         let selected = self.is_frame_selected(frame);
-        let label = t!("timeline.frame_frame_number", frame_number = self.frame_number(frame));
+        let label = t!("timeline.frame", frame_number = self.frame_number(frame));
         response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, selected, &label));
         let number = rect.with_min_y(rect.top() + TILE);
         self.click_frame(ui, &response, frame, number);

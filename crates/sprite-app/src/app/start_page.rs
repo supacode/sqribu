@@ -81,8 +81,8 @@ impl App {
         ui.scope_builder(UiBuilder::new().max_rect(footer).layout(Layout::top_down(Align::Center)), |ui| {
             ui.add_space((FOOTER - 28.0) / 2.0);
             let page = &mut self.start_page;
-            let shown = check_box(ui, &mut page.on, t!("start_page.show_this_page_when_nothing_is_open"))
-                .on_hover_text(t!("start_page.if_not_there_is_an_empty_sprite"));
+            let shown = check_box(ui, &mut page.on, t!("start_page.show_when_empty"))
+                .on_hover_text(t!("start_page.show_when_empty.hint"));
             if shown.changed() {
                 page.stays = !page.on;
             }
@@ -111,13 +111,13 @@ impl App {
             }
             #[cfg(target_arch = "wasm32")]
             if let Some(name) = self.left_folder().map(files::name)
-                && ui.add(Button::new(t!("start_page.continue_in_name", name = name)).min_size(size)).on_hover_text(t!("start_page.opens_the_folder_and_the_tabs_of")).clicked()
+                && ui.add(Button::new(t!("start_page.continue", name = name)).min_size(size)).on_hover_text(t!("start_page.continue.hint")).clicked()
             {
                 self.open_left();
             }
             if self.can_recover() {
                 let button = ui.add(Button::new(Command::RecoverWork.label()).min_size(size));
-                if button.on_hover_text(t!("start_page.sprites_with_changes_that_were_not_saved")).clicked() {
+                if button.on_hover_text(t!("start_page.recover.hint")).clicked() {
                     chosen = Some(Command::RecoverWork);
                 }
             }
@@ -128,7 +128,7 @@ impl App {
     fn recent_lists(&mut self, ui: &mut Ui, files: &[PathBuf]) {
         let folders = self.recent.folders().to_vec();
         if files.is_empty() && folders.is_empty() {
-            ui.colored_label(theme::colors().muted, t!("start_page.the_files_and_folders_you_open_are"));
+            ui.colored_label(theme::colors().muted, t!("start_page.recent.empty"));
             return;
         }
         let both = !files.is_empty() && !folders.is_empty();

@@ -18,7 +18,7 @@ use super::{
 };
 
 /// What the menu is called, and what is in it.
-pub(super) const TITLE: &str = key!("open_with.open_with");
+pub(super) const TITLE: &str = key!("open_with.menu");
 pub(super) const DEFAULT: &str = key!("open_with.default_app");
 
 /// How many programs a menu has at most.
@@ -143,9 +143,9 @@ fn command_with(app: &Path, file: &Path) -> process::Command {
 /// Has the user choose a program. `None` if that was cancelled.
 #[cfg(not(target_os = "windows"))]
 fn chosen_command(file: &Path) -> Option<process::Command> {
-    let dialog = rfd::FileDialog::new().set_title(t!("open_with.open_with_2"));
+    let dialog = rfd::FileDialog::new().set_title(t!("open_with.title"));
     let dialog = if cfg!(target_os = "macos") {
-        dialog.set_directory("/Applications").add_filter(t!("open_with.applications"), &["app"])
+        dialog.set_directory("/Applications").add_filter(t!("open_with.file_type"), &["app"])
     } else {
         dialog.set_directory("/usr/bin")
     };

@@ -138,7 +138,7 @@ impl App {
         if place == Place::Elsewhere || nodes.len() > most {
             let mut own = Menu::default();
             self.add_nodes(&mut own, nodes);
-            menu.submenu(icon::PUZZLE_PIECE, t!("extensions.places.extensions"), own);
+            menu.submenu(icon::PUZZLE_PIECE, t!("extensions.places.folder_name"), own);
         } else {
             self.add_nodes(menu, nodes);
         }

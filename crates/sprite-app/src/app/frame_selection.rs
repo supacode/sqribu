@@ -193,7 +193,7 @@ impl App {
         let bottom = strip.shown.bottom();
         let rect = Rect::from_min_max(pos2(left(from), bottom - 6.0), pos2(left(to + 1) - strip.gap, bottom));
         let response = ui.interact(rect, ui.scope_id().with("loop"), Sense::click());
-        let label = t!("frame_selection.loop_of_frames_first_last", first = self.frame_number(from), last = self.frame_number(to));
+        let label = t!("frame_selection.loop_range", first = self.frame_number(from), last = self.frame_number(to));
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
         let color = if response.hovered() { theme::colors().text } else { theme::colors().muted };
         let line = Rect::from_center_size(rect.center(), vec2(rect.width(), 3.0));
@@ -203,7 +203,7 @@ impl App {
             let end = Rect::from_min_max(pos2(x, line.top() - 3.0), pos2(x + 3.0, line.bottom()));
             ui.painter().rect_filled(end, 1.0, color);
         }
-        if response.on_hover_text(t!("frame_selection.these_frames_loop_for_now_click_to")).clicked() {
+        if response.on_hover_text(t!("frame_selection.loop.hint")).clicked() {
             self.project.doc.set_loop_section(None);
             self.replan_playback();
         }

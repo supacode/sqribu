@@ -95,7 +95,7 @@ impl App {
         for (place, choice) in BrushPreview::ALL.iter().enumerate() {
             menu.choice(choice.name(), *choice == self.display.brush_preview, place);
         }
-        if let Some(place) = self.choice_row(ui, t!("brush_preview.brush_preview"), menu) {
+        if let Some(place) = self.choice_row(ui, t!("brush_preview.title"), menu) {
             self.display.brush_preview = BrushPreview::ALL[place];
         }
     }

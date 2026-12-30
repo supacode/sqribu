@@ -44,42 +44,42 @@ impl App {
         Some(match self.drag.as_ref()? {
             Drag::Shape(drag) if self.tool == Tool::Line => {
                 let (from, to) = drag.ends();
-                t!("status.line_length", length = way(from, to))
+                t!("status.line", length = way(from, to))
             }
             Drag::Shape(drag) => drag.facts(),
-            Drag::Artwork(drag) => t!("status.moved_x_y", x = drag.by.0, y = drag.by.1),
+            Drag::Artwork(drag) => t!("status.moved", x = drag.by.0, y = drag.by.1),
             Drag::Move(drag) => {
                 let bounds = doc.selection()?.bounds();
                 let by = drag.moved_by((bounds.x, bounds.y));
-                t!("status.moved_x_y", x = by.0, y = by.1)
+                t!("status.moved", x = by.0, y = by.1)
             }
             Drag::Gradient(drag) => {
                 let (from, to) = drag.ends();
-                t!("status.gradient_length", length = way(from, to))
+                t!("status.gradient", length = way(from, to))
             }
             Drag::Handle(_) => {
                 let placement = doc.placement()?;
                 let angle = -placement.angle.to_degrees().round() + 0.0;
-                t!("status.size_width_height_angle", width = format_args!("{:.0}", placement.width.abs()), height = format_args!("{:.0}", placement.height.abs()), angle = format_args!("{angle:.0}"))
+                t!("status.size_and_angle", width = format_args!("{:.0}", placement.width.abs()), height = format_args!("{:.0}", placement.height.abs()), angle = format_args!("{angle:.0}"))
             }
             Drag::Reference(_) => {
                 let area = doc.reference_area()?;
-                t!("status.picture_width_height", width = format_args!("{:.0}", area.width), height = format_args!("{:.0}", area.height))
+                t!("status.picture", width = format_args!("{:.0}", area.width), height = format_args!("{:.0}", area.height))
             }
             Drag::Select(_) => {
                 let bounds = doc.selection()?.bounds();
-                t!("status.from_x_y", x = bounds.x, y = bounds.y)
+                t!("status.from", x = bounds.x, y = bounds.y)
             }
             Drag::Slice(drag) if drag.is_changing() => {
                 let bounds = self.slice_key()?.bounds;
-                t!("status.slice_at_x_y_size", x = bounds.x, y = bounds.y, size = size(bounds.width, bounds.height))
+                t!("status.slice", x = bounds.x, y = bounds.y, size = size(bounds.width, bounds.height))
             }
             Drag::TakeBrush { from, to, .. } => {
                 t!("status.brush_size", size = size((to.0 - from.0).abs() + 1, (to.1 - from.1).abs() + 1))
             }
             Drag::Axis(_) => {
                 let (x, y) = doc.symmetry_center();
-                t!("status.center_x_y", x = f64::from(x) / 2.0, y = f64::from(y) / 2.0)
+                t!("status.center", x = f64::from(x) / 2.0, y = f64::from(y) / 2.0)
             }
             _ => return None,
         })
@@ -96,8 +96,8 @@ impl App {
                 let flips: String = flips.iter().filter(|(on, _)| *on).map(|(_, name)| *name).collect();
                 facts.push(Fact::new(6, match tile {
                     Tile::EMPTY => t!("status.no_tile").to_owned(),
-                    tile if flips.is_empty() => t!("status.on_tile_number", number = set.number(tile.index.into())),
-                    tile => t!("status.on_tile_number_flips", number = set.number(tile.index.into()), flips = flips),
+                    tile if flips.is_empty() => t!("status.on_tile", number = set.number(tile.index.into())),
+                    tile => t!("status.on_flipped_tile", number = set.number(tile.index.into()), flips = flips),
                 }));
             }
         } else if let Some(color) = sprite.color_at(frame, x, y) {
@@ -106,7 +106,7 @@ impl App {
                 text += &format!("  {:.0}%", f32::from(color[3]) / 2.55);
             }
             if let Some(index) = sprite.index_at(layer, frame, x, y) {
-                text += &t!("status.index_index", index = index);
+                text += &t!("status.color_index", index = index);
             }
             facts.push(Fact { color: Some(color), ..Fact::new(6, text) });
         }
@@ -117,7 +117,7 @@ impl App {
             let names: Vec<_> = there.map(|slice| slice.name.as_str()).collect();
             if !names.is_empty() {
                 let more = if names.len() > MOST_NAMES { ", …" } else { "" };
-                facts.push(Fact::new(4, t!("status.in_names_more", names = names[..names.len().min(MOST_NAMES)].join(", "), more = more)));
+                facts.push(Fact::new(4, t!("status.in_slices", names = names[..names.len().min(MOST_NAMES)].join(", "), more = more)));
             }
         }
     }
@@ -131,14 +131,14 @@ impl App {
         }
         if let Some(selection) = doc.selection() {
             let bounds = selection.bounds();
-            facts.push(Fact::new(5, t!("status.selected_width_height", width = bounds.width, height = bounds.height)));
+            facts.push(Fact::new(5, t!("status.selected", width = bounds.width, height = bounds.height)));
         }
         facts.extend(self.measures().map(|text| Fact::new(9, text)));
         if let Some(at) = self.hover {
             facts.push(Fact::new(8, format!("X {}  Y {}", at.0, at.1)));
             if self.grid_view.grid.on {
                 let (column, row) = doc.layer_grid().cell(at);
-                facts.push(Fact::new(4, t!("status.cell_column_row", column = column, row = row)));
+                facts.push(Fact::new(4, t!("status.cell", column = column, row = row)));
             }
             self.facts_about(at, facts);
         }

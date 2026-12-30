@@ -71,7 +71,7 @@ fn with_layers(sprite: &Sprite, settings: &Settings) -> Result<Sprite, String> {
         (0..count).map(|layer| wanted.iter().any(|filter| filter.takes(&path(sprite, layer)))).collect()
     };
     if !shown.contains(&true) && !wanted.is_empty() {
-        return Err(t!("cli.choosing.there_is_no_layer_layers", layers = layers.join("” or “")));
+        return Err(t!("cli.choosing.no_layer", layers = layers.join("” or “")));
     }
 
     let chosen = shown.clone();
@@ -115,11 +115,11 @@ impl Settings {
             None => None,
             Some(name) => {
                 let tag = sprite.tags().iter().position(|tag| tag.name == *name);
-                Some(tag.ok_or_else(|| t!("cli.choosing.there_is_no_tag_name", name = name))?)
+                Some(tag.ok_or_else(|| t!("cli.choosing.no_tag", name = name))?)
             }
         };
         if self.range.is_some_and(|(from, _)| tag.is_none() && from >= sprite.frames().len()) {
-            return Err(t!("cli.choosing.it_has_none_of_the_frames_in").into());
+            return Err(t!("cli.choosing.no_frames_in_range").into());
         }
         Ok(Chosen { sprite, one_layer, tag })
     }
@@ -139,7 +139,7 @@ impl Settings {
         let (first, last) = ends.unwrap_or((0, sprite.frames().len() - 1));
         let order = if self.play_subtags {
             let direction = tag.map_or(Direction::Forward, |tag| sprite.tags()[tag].direction);
-            sprite.playing_order(tag, direction, true, false).ok_or(t!("cli.choosing.with_play_subtags_it_gets_too_long"))?
+            sprite.playing_order(tag, direction, true, false).ok_or(t!("cli.choosing.subtags_too_long"))?
         } else {
             (first..=last).collect()
         };

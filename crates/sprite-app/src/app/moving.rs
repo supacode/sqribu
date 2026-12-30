@@ -26,9 +26,9 @@ impl MoveTarget {
 
     fn name(self) -> &'static str {
         match self {
-            Self::ActiveLayer => t!("moving.active_layer"),
-            Self::ClickedLayer => t!("moving.clicked_layer"),
-            Self::Element => t!("moving.element"),
+            Self::ActiveLayer => t!("moving.picks.active_layer"),
+            Self::ClickedLayer => t!("moving.picks.clicked_layer"),
+            Self::Element => t!("moving.picks.element"),
         }
     }
 }
@@ -166,16 +166,16 @@ impl App {
         ui.add_space(GAP);
         let key = if is_mac() { t!("moving.cmd") } else { t!("moving.ctrl") };
         if self.project.doc.reference_area().is_some() {
-            tool_hint(ui, t!("moving.drag_the_picture_to_move_it_and"));
+            tool_hint(ui, t!("moving.reference.hint"));
             return;
         }
         if self.picks_elements() {
             if self.has_selection_numbers() {
                 return self.selection_numbers_in_bar(ui);
             }
-            tool_hint(ui, t!("moving.click_a_stroke_or_shape_or_drag"));
+            tool_hint(ui, t!("moving.element.hint"));
             return;
         }
-        tool_hint(ui, &t!("moving.drag_artwork_with_shift_in_a_straight", key = key));
+        tool_hint(ui, &t!("moving.hint", key = key));
     }
 }

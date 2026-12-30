@@ -26,7 +26,7 @@ pub(super) struct ReferenceDrag {
 
 impl App {
     pub(super) fn ask_for_reference(&mut self) {
-        let dialog = FileDialog::new().set_title(t!("references.add_reference_image")).add_filter(t!("references.images_and_sprites"), &images::extensions());
+        let dialog = FileDialog::new().set_title(t!("references.add")).add_filter(t!("references.file_type"), &images::extensions());
         self.ask_for_file(dialog, Wanted::File, |app, path| app.add_reference(&path));
     }
 

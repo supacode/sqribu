@@ -51,7 +51,7 @@ fn each(split: bool, all: Range<usize>) -> Vec<Option<usize>> {
 pub(super) fn cropped_to(value: &str) -> Done<Bounds> {
     let [x, y, width, height] = numbers::<i32, 4>(Flag::Crop, value)?;
     if width < 1 || height < 1 {
-        return Err(Failure::Usage(t!("cli.saving.crop_needs_a_width_and_height_above").into()));
+        return Err(Failure::Usage(t!("cli.saving.bad_crop_size").into()));
     }
     Ok(Bounds { x, y, width, height })
 }
@@ -65,7 +65,7 @@ fn cut(sprite: &Sprite, bounds: Bounds) -> Result<Sprite, CanvasError> {
 impl Job<'_> {
     pub(super) fn save_as(&mut self, name: &str) -> Done {
         let Some(last) = self.opened.len().checked_sub(1) else {
-            return Err(failure(t!("cli.saving.save_as_has_to_come_after_a")));
+            return Err(failure(t!("cli.saving.file_missing")));
         };
         let mut outputs = Vec::new();
         if naming::is_pattern(name) {
@@ -84,8 +84,8 @@ impl Job<'_> {
         for Output { path, .. } in &outputs {
             // Many systems take these for the same.
             if !taken.insert(path.to_string_lossy().to_lowercase()) {
-                let marks = t!("cli.saving.put_marks_such_as_frame1_in_the");
-                return Err(failure(t!("cli.saving.several_images_would_be_called_path_marks", path = path.display(), marks = marks)));
+                let marks = t!("cli.saving.name_needs_frame");
+                return Err(failure(t!("cli.saving.same_name", path = path.display(), marks = marks)));
             }
             self.check_place(path, path == Path::new(name))?;
         }
@@ -96,8 +96,8 @@ impl Job<'_> {
     /// or with an option.
     pub(super) fn check_place(&self, path: &Path, named: bool) -> Done {
         if !named && !self.settings.overwrite && real(path).is_some_and(|path| self.sources.contains(&path)) {
-            let hint = t!("cli.saving.choose_another_name_or_allow_it_with");
-            return Err(failure(t!("cli.saving.path_is_one_of_the_opened_files", path = path.display(), hint = hint)));
+            let hint = t!("cli.saving.choose_other_name");
+            return Err(failure(t!("cli.saving.would_replace_source", path = path.display(), hint = hint)));
         }
         Ok(())
     }
@@ -131,7 +131,7 @@ impl Job<'_> {
         let slices = match &settings.slice {
             Some(name) => {
                 let slice = sprite.slices().iter().position(|slice| slice.name == *name);
-                vec![Some(slice.ok_or_else(|| open.failed(&t!("cli.saving.there_is_no_slice_name", name = name)))?)]
+                vec![Some(slice.ok_or_else(|| open.failed(&t!("cli.saving.no_slice", name = name)))?)]
             }
             None => each(settings.split_slices || asks("{slice}"), 0..sprite.slices().len()),
         };
@@ -194,7 +194,7 @@ impl Job<'_> {
         };
         // Without a frame, there may be no name left before the extension.
         let first = name(&parts.pattern.replace(FRAME, ""), Some((frames[0], 0)));
-        let target = Target::of(&first).map_err(|e| failure(t!("cli.saving.could_not_save_first_error", first = first.display(), error = e)))?;
+        let target = Target::of(&first).map_err(|e| failure(t!("cli.saving.first_not_saved", first = first.display(), error = e)))?;
         let is_empty = |sprite: &Sprite, frame: usize| {
             self.settings.ignore_empty && sprite.flatten(frame).painted_region().is_none()
         };
@@ -238,24 +238,24 @@ impl Job<'_> {
 
     fn write(&mut self, output: &Output) -> Done {
         let Output { path, target, sprite, frames } = output;
-        let failed = |error: String| failure(t!("cli.saving.could_not_save_path_error", path = path.display(), error = error));
+        let failed = |error: String| failure(t!("cli.saving.not_saved", path = path.display(), error = error));
         let bytes = target.encode(&sprite.with_frames(frames)).map_err(failed)?;
-        let frames = if frames.len() > 1 { t!("cli.saving.frames_frames", frames = frames.len()) } else { String::new() };
+        let frames = if frames.len() > 1 { t!("cli.saving.frame_count", frames = frames.len()) } else { String::new() };
         self.put(path, &bytes, &format!("{} × {}{frames}", sprite.width(), sprite.height()))
     }
 
     /// Writes a file, and the folders it is in, unless it is a preview.
     pub(super) fn put(&mut self, path: &Path, bytes: &[u8], what: &str) -> Done {
         self.written.push(path.to_owned());
-        let replaced = if path.exists() { t!("cli.saving.instead_of_what_is_there") } else { "" };
+        let replaced = if path.exists() { t!("cli.saving.replaced") } else { "" };
         if self.preview {
-            self.say(&t!("cli.saving.would_save_path_what_replaced", path = path.display(), what = what, replaced = replaced));
+            self.say(&t!("cli.saving.would_save", path = path.display(), what = what, replaced = replaced));
             return Ok(());
         }
         let folder = path.parent().filter(|folder| !folder.as_os_str().is_empty());
         let written = folder.map_or(Ok(()), crate::disk::fs::create_dir_all).and_then(|()| crate::disk::fs::write(path, bytes));
-        written.map_err(|e| failure(t!("cli.saving.could_not_save_path_error", path = path.display(), error = e)))?;
-        self.say(&t!("cli.saving.saved_path_what_replaced", path = path.display(), what = what, replaced = replaced));
+        written.map_err(|e| failure(t!("cli.saving.not_saved", path = path.display(), error = e)))?;
+        self.say(&t!("cli.saving.saved", path = path.display(), what = what, replaced = replaced));
         Ok(())
     }
 }

@@ -446,6 +446,6 @@ fn keys_field(ui: &mut Ui, canvas: Rect, id: Id, text: &mut String) -> (usize, u
         .desired_width(f32::INFINITY)
         .return_key(egui::KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
         .show(&mut ui);
-    field.response.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MultilineTextInput, true, t!("text.text")));
+    field.response.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MultilineTextInput, true, t!("text.title")));
     field.cursor_range.or(field.state.cursor.char_range()).map_or((0, 0), |range| (range.primary.index.0, range.secondary.index.0))
 }

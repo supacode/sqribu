@@ -96,7 +96,7 @@ impl Layout {
         match names.as_slice() {
             [] => String::new(),
             [name] => (*name).to_owned(),
-            [first @ .., last] => t!("layout.picker.first_and_last", first = first.join(", "), last = last),
+            [first @ .., last] => t!("layout.picker.list_ending", first = first.join(", "), last = last),
         }
     }
 
@@ -137,9 +137,9 @@ impl Layout {
             })
         };
         for (side, label) in [
-            (Side::Bottom, t!("layout.picker.new_row_along_the_bottom")),
-            (Side::Left, t!("layout.picker.new_column_on_the_left")),
-            (Side::Right, t!("layout.picker.new_column_on_the_right")),
+            (Side::Bottom, t!("layout.picker.new_row_below")),
+            (Side::Left, t!("layout.picker.new_column_left")),
+            (Side::Right, t!("layout.picker.new_column_right")),
         ] {
             if there(side) {
                 continue;
@@ -180,9 +180,9 @@ impl Layout {
                 rect.max.y = empty.top() - GAP;
                 let place = Place::Beside { tile: stack, side: Side::Bottom };
                 let label = if is_canvas {
-                    t!("layout.picker.move_below_the_canvas").to_owned()
+                    t!("layout.picker.move_below_canvas").to_owned()
                 } else {
-                    t!("layout.picker.move_below_names", names = names)
+                    t!("layout.picker.move_below", names = names)
                 };
                 slots.push(Slot { rect: empty, kind: SlotKind::Empty { place, label } });
             }
@@ -195,7 +195,7 @@ impl Layout {
                     tabs: shown.len(),
                     own: shown.iter().position(|tab| Some(*tab) == pane),
                     place: Place::Stack { tabs: stack, index: tabs.children.len() },
-                    label: t!("layout.picker.stack_with_names", names = names),
+                    label: t!("layout.picker.stack_with", names = names),
                 }
             };
             slots.push(Slot { rect, kind });
@@ -213,7 +213,7 @@ impl Layout {
         ui.painter().text(
             header.center(),
             Align2::CENTER_CENTER,
-            t!("layout.picker.move_title", title = section.title()),
+            t!("layout.picker.move", title = section.title()),
             theme::semibold(13.0),
             theme::colors().text,
         );
@@ -238,7 +238,7 @@ impl Layout {
             }
         }
 
-        if hide_button(ui, &t!("layout.picker.hide_title", title = section.title())) {
+        if hide_button(ui, &t!("layout.picker.hide", title = section.title())) {
             chosen = Some(SectionAction::Hide);
             ui.close();
         }

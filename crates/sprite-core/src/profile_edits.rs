@@ -8,7 +8,7 @@ impl Document {
     pub fn assign_color_profile(&mut self, profile: &ColorProfile) {
         self.commit();
         if profile != self.sprite().color_profile() {
-            self.named(t!("core.profile_edits.assign_color_profile")).edit(None, |state| state.sprite.set_color_profile(profile.clone()));
+            self.named(t!("undo.assign_color_profile")).edit(None, |state| state.sprite.set_color_profile(profile.clone()));
         }
     }
 
@@ -21,7 +21,7 @@ impl Document {
         }
         let mut sprite = self.sprite().clone();
         sprite.convert_color_profile(profile)?;
-        self.named(t!("core.profile_edits.convert_color_profile")).edit(None, |state| state.sprite = sprite);
+        self.named(t!("undo.convert_color_profile")).edit(None, |state| state.sprite = sprite);
         Ok(())
     }
 

@@ -1,5 +1,6 @@
 //! Every text that the app shows, by a key such as `menus.file`. They are in
-//! `locales/en.json`, in groups that are named after the source files.
+//! `locales/en.json`, sorted by their keys. A key says what its text is for, and not
+//! what it says: `tools.fill` is a name, and `tools.fill.hint` explains it.
 //!
 //! `t!("menus.file")` is the text of a key, and `t!("status.frame", frame = 3)`
 //! fills in what the text has in braces. Constants can't look texts up, so they have
@@ -18,24 +19,16 @@ type Texts = HashMap<&'static str, &'static str>;
 
 /// They stay for as long as the app runs, so that they can go wherever a literal can.
 static TEXTS: LazyLock<Texts> = LazyLock::new(|| {
-    let mut texts = Texts::new();
-    collect(&Json::parse(ENGLISH).expect("the texts are valid JSON"), "", &mut texts);
-    texts
+    entries().into_iter().map(|(key, text)| (&*String::leak(key), &*String::leak(text))).collect()
 });
 
-fn collect(json: &Json, path: &str, texts: &mut Texts) {
-    match json {
-        Json::Object(entries) => {
-            for (name, value) in entries {
-                let path = if path.is_empty() { name.clone() } else { format!("{path}.{name}") };
-                collect(value, &path, texts);
-            }
-        }
-        Json::Text(text) => {
-            texts.insert(String::leak(path.to_owned()), String::leak(text.clone()));
-        }
-        _ => {}
-    }
+fn entries() -> Vec<(String, String)> {
+    let Ok(Json::Object(entries)) = Json::parse(ENGLISH) else { panic!("the texts are not valid JSON") };
+    let text = |(key, value)| match value {
+        Json::Text(text) => (key, text),
+        _ => panic!("{key} is not a text"),
+    };
+    entries.into_iter().map(text).collect()
 }
 
 /// The text of a key. See [`t!`](crate::t).
@@ -182,6 +175,14 @@ mod tests {
             }
         }
         assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    /// Of two texts with the same key, one would get lost.
+    #[test]
+    fn keys_are_sorted_and_different() {
+        let keys: Vec<_> = entries().into_iter().map(|(key, _)| key).collect();
+        let wrong: Vec<_> = keys.windows(2).filter(|pair| pair[0] >= pair[1]).collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]

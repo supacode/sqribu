@@ -161,7 +161,7 @@ impl Sprite {
             width: image.width(),
             height: image.height(),
             layers: vec![Layer {
-                name: t!("core.sprite.layer_1").into(),
+                name: t!("names.first_layer").into(),
                 kind: LayerKind::Image,
                 level: 0,
                 visible: true,

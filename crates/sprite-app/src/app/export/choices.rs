@@ -76,13 +76,13 @@ impl App {
         let area = match part {
             Part::Canvas => ExportArea::Canvas,
             Part::Selection => {
-                let selection = self.project.doc.selection().ok_or(t!("export.choices.nothing_is_selected"))?;
+                let selection = self.project.doc.selection().ok_or(t!("export.choices.nothing_selected"))?;
                 let region = sprite.region_within(selection.bounds());
-                ExportArea::Region(region.ok_or(t!("export.choices.nothing_on_the_canvas_is_selected"))?)
+                ExportArea::Region(region.ok_or(t!("export.choices.selection_empty"))?)
             }
             Part::Slice(slice) => ExportArea::Slice(slice),
         };
-        sprite.area_alone(area).ok_or_else(|| t!("export.choices.nothing_of_the_slice_is_on_the").into())
+        sprite.area_alone(area).ok_or_else(|| t!("export.choices.slice_empty").into())
     }
 
     /// The fields for a format, if it has any.
@@ -90,7 +90,7 @@ impl App {
         let column = (ui.available_width() - DIALOG_GAP) / 2.0;
         if format == ImageFormat::WebP {
             ui.add_space(4.0);
-            check_box(ui, &mut options.lossless, t!("export.choices.lossless")).on_hover_text(t!("export.choices.keeps_the_exact_colors_without_it_files"));
+            check_box(ui, &mut options.lossless, t!("export.choices.lossless")).on_hover_text(t!("export.choices.lossless.hint"));
         }
         if format == ImageFormat::Jpeg || format == ImageFormat::WebP && !options.lossless {
             ui.add_space(4.0);
@@ -103,13 +103,13 @@ impl App {
         }
         if format == ImageFormat::Css {
             ui.add_space(4.0);
-            check_box(ui, &mut options.variables, t!("export.choices.use_variables")).on_hover_text(t!("export.choices.for_the_size_and_for_the_colors"));
+            check_box(ui, &mut options.variables, t!("export.choices.use_variables")).on_hover_text(t!("export.choices.use_variables.hint"));
         }
         if format.needs_background() {
             ui.add_space(4.0);
-            ui.colored_label(theme::colors().muted, t!("export.choices.behind_what_is_transparent"));
+            ui.colored_label(theme::colors().muted, t!("export.choices.background"));
             let selected = Behind::ALL.iter().position(|known| known == behind);
-            if let Some(choice) = choices(ui, &[t!("export.choices.white"), t!("export.choices.black"), t!("export.choices.as_right_color")], selected, 6.0) {
+            if let Some(choice) = choices(ui, &[t!("export.choices.background.white"), t!("export.choices.background.black"), t!("export.choices.background.right_color")], selected, 6.0) {
                 *behind = Behind::ALL[choice];
             }
         }

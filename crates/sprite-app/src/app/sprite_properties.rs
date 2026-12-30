@@ -37,7 +37,7 @@ impl App {
 
     pub(super) fn sprite_properties_dialog(&mut self, ui: &mut Ui, dialog: &mut SpriteDialog) -> bool {
         let enter = enter_pressed(ui.ctx());
-        ui.heading(t!("sprite_properties.sprite_properties"));
+        ui.heading(t!("sprite_properties.title"));
         ui.add_space(8.0);
         self.sprite_facts(ui);
         ui.add_space(8.0);
@@ -69,7 +69,7 @@ impl App {
     /// The palette, to choose the entry that means transparent.
     fn transparent_color(&self, ui: &mut Ui, chosen: &mut u8) {
         ui.colored_label(theme::colors().muted, t!("sprite_properties.transparent_color"))
-            .on_hover_text(t!("sprite_properties.what_is_drawn_with_it_moves_to"));
+            .on_hover_text(t!("sprite_properties.transparent_color.hint"));
         let sprite = self.project.doc.sprite();
         let entries: Vec<_> = (0..=u8::MAX).zip(sprite.palette().iter().take(MAX_INDEXED)).collect();
         let list = ScrollArea::vertical().id_salt("transparent").auto_shrink([false, true]);
@@ -84,7 +84,7 @@ impl App {
                         let hidden = sprite.is_transparent_index(usize::from(*index));
                         let color = if hidden { TRANSPARENT } else { **color };
                         let response = swatch(ui, color, size, index == chosen, Sense::click());
-                        named(ui, &response, t!("sprite_properties.transparent_color_index", index = index));
+                        named(ui, &response, t!("sprite_properties.transparent_color.numbered", index = index));
                         if response.clicked() {
                             *chosen = *index;
                         }
@@ -97,13 +97,13 @@ impl App {
     fn sprite_facts(&self, ui: &mut Ui) {
         let sprite = self.project.doc.sprite();
         let count = |count: usize, one, many| if count == 1 { t!(one).to_owned() } else { t!(many, count = count) };
-        let colors = count(sprite.palette().len(), key!("sprite_properties.1_color"), key!("sprite_properties.colors"));
-        let layers = count(sprite.layers().len(), key!("sprite_properties.1_layer"), key!("sprite_properties.layers"));
-        let frames = count(sprite.frames().len(), key!("sprite_properties.1_frame"), key!("sprite_properties.frames"));
+        let colors = count(sprite.palette().len(), key!("sprite_properties.colors.one"), key!("sprite_properties.colors.many"));
+        let layers = count(sprite.layers().len(), key!("sprite_properties.layers.one"), key!("sprite_properties.layers.many"));
+        let frames = count(sprite.frames().len(), key!("sprite_properties.frames.one"), key!("sprite_properties.frames.many"));
         let mode = match sprite.color_mode() {
             ColorMode::Rgb => "RGB".into(),
             ColorMode::Gray => t!("sprite_properties.grayscale").into(),
-            ColorMode::Indexed { .. } => t!("sprite_properties.indexed_colors", colors = colors),
+            ColorMode::Indexed { .. } => t!("sprite_properties.indexed", colors = colors),
         };
         let facts = [
             (t!("sprite_properties.size"), format!("{} × {} px", sprite.width(), sprite.height())),

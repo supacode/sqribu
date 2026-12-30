@@ -291,11 +291,11 @@ fn ending(path: &Path) -> String {
 /// What is wrong with a name for a file or folder.
 fn check_name(name: &str) -> Result<(), &'static str> {
     if name.starts_with('.') {
-        return Err(t!("files.names_that_start_with_a_dot_are"));
+        return Err(t!("files.hidden_names"));
     }
     // Not allowed on Windows, where the project may go one day.
     if name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) || name.contains(char::is_control) {
-        return Err(t!("files.names_cant_have_any_of_these_in"));
+        return Err(t!("files.name_not_allowed"));
     }
     Ok(())
 }
@@ -561,10 +561,10 @@ impl App {
             self.files.filter.clear();
         }
         ui.add_space(6.0);
-        if icon_button(ui, icon::FILE_PLUS, t!("files.new_sprite_in_folder"), "", true).clicked() {
+        if icon_button(ui, icon::FILE_PLUS, t!("files.new_sprite.in_folder"), "", true).clicked() {
             self.run_on_file(FileAction::NewSprite(folder.clone()));
         }
-        if icon_button(ui, icon::FOLDER_PLUS, t!("files.new_folder_2"), "", true).clicked() {
+        if icon_button(ui, icon::FOLDER_PLUS, t!("files.new_folder.title"), "", true).clicked() {
             self.run_on_file(FileAction::NewFolder(folder));
         }
         let can = self.files.can_collapse();
@@ -586,18 +586,18 @@ impl App {
         match &listing {
             None => {
                 ui.add_space(6.0);
-                ui.colored_label(muted, t!("files.reading_the_folder"));
+                ui.colored_label(muted, t!("files.reading_folder"));
             }
             Some(Err(e)) => {
                 ui.add_space(6.0);
-                ui.colored_label(muted, t!("files.the_folder_could_not_be_read_error", error = e));
+                ui.colored_label(muted, t!("files.folder_not_read", error = e));
             }
             Some(Ok(listing)) => {
                 let revealed = self.reveal_file(listing);
                 self.file_rows(ui, header, listing, revealed.as_deref());
                 if listing.partial {
                     ui.add_space(6.0);
-                    ui.colored_label(muted, t!("files.there_is_too_much_in_this_folder"));
+                    ui.colored_label(muted, t!("files.too_many_files"));
                 }
             }
         }
@@ -636,7 +636,7 @@ impl App {
     }
 
     fn no_folder(&mut self, ui: &mut Ui) {
-        ui.colored_label(theme::colors().muted, t!("files.open_a_folder_to_see_the_sprites"));
+        ui.colored_label(theme::colors().muted, t!("files.no_folder"));
         if primary_button(ui, Command::OpenFolder.label()).clicked() {
             self.command = Some(Command::OpenFolder);
         }
@@ -659,7 +659,7 @@ impl App {
     fn folder_row(&mut self, ui: &mut Ui, folder: &Path) -> Rect {
         let (rect, row) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
         let name = name(folder);
-        let label = t!("files.folder_name", name = name);
+        let label = t!("files.folder_label", name = name);
         row.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
         paint_row(ui, rect, &row, false);
         let color = theme::colors().text;
@@ -679,7 +679,7 @@ impl App {
         let filtered = !self.files.filter.trim().is_empty();
         menu.add(expand_entry(folder, !filtered));
         let can = self.files.can_collapse();
-        menu.add(Entry::new(icon::ARROWS_IN_LINE_VERTICAL, t!("files.collapse_all_folders_2"), can, FileAction::CollapseAll));
+        menu.add(Entry::new(icon::ARROWS_IN_LINE_VERTICAL, t!("files.collapse_all_folders.menu"), can, FileAction::CollapseAll));
         menu.add(Entry::new(icon::ARROWS_CLOCKWISE, t!("files.refresh"), true, FileAction::Refresh));
         menu.separator();
         menu.add(paste_entry(folder, !self.files.copied.is_empty()));
@@ -715,9 +715,9 @@ impl App {
         if shown.is_empty() {
             ui.add_space(6.0);
             let text = if listing.items.is_empty() {
-                t!("files.there_are_no_sprites_images_or_palettes")
+                t!("files.folder_empty")
             } else {
-                t!("files.nothing_has_that_in_its_name")
+                t!("files.nothing_found")
             };
             ui.colored_label(theme::colors().muted, text);
             self.files.rename = None;
@@ -937,7 +937,7 @@ impl App {
         row.on_hover_ui(|ui| {
             ui.label(&item.name);
             if item.kind == Kind::Palette {
-                ui.colored_label(colors.muted, t!("files.click_to_use_these_colors_in_the"));
+                ui.colored_label(colors.muted, t!("files.use_palette.hint"));
             }
         });
         click

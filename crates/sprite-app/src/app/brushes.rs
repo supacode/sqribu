@@ -33,13 +33,13 @@ const MAX_SAVED: usize = 10 * KEYS;
 const PREVIEW: i32 = 24;
 
 const PATTERNS: [(Pattern, &str, &str); 3] = [
-    (Pattern::Plain, key!("brushes.plain"), key!("brushes.leaves_the_whole_picture_everywhere_it_goes")),
+    (Pattern::Plain, key!("brushes.pattern.none"), key!("brushes.pattern.none.hint")),
     (
         Pattern::FromSource,
-        key!("brushes.source"),
-        key!("brushes.repeats_the_picture_from_where_it_was"),
+        key!("brushes.pattern.source"),
+        key!("brushes.pattern.source.hint"),
     ),
-    (Pattern::FromStart, key!("brushes.start"), key!("brushes.repeats_the_picture_from_where_each_stroke")),
+    (Pattern::FromStart, key!("brushes.pattern.start"), key!("brushes.pattern.start.hint")),
 ];
 
 /// A picture to draw with, at some size.
@@ -370,7 +370,7 @@ impl App {
         let image = match self.project.doc.take_brush(selection) {
             Ok(image) => Arc::new(image),
             Err(error) => {
-                self.dialog = Some(Dialog::Message(t!("brushes.could_not_make_a_brush_error", error = error)));
+                self.dialog = Some(Dialog::Message(t!("brushes.not_created", error = error)));
                 return false;
             }
         };
@@ -559,30 +559,30 @@ impl App {
     fn brush_settings(&mut self, ui: &mut Ui) {
         let muted = theme::colors().muted;
         let hint = self.hint(ui.ctx(), Command::NewBrush);
-        let button = egui::Button::new(t!("brushes.new_brush_from_sprite"));
+        let button = egui::Button::new(t!("brushes.new_from_sprite"));
         if ui.add_sized(vec2(WIDTH, 30.0), button).on_hover_text(hint).clicked() {
             self.command = Some(Command::NewBrush);
             ui.close();
         }
         if self.project.doc.places_tiles() {
-            ui.colored_label(muted, t!("brushes.pictures_are_for_drawing_pixels_not_for"));
+            ui.colored_label(muted, t!("brushes.pixels_only"));
         }
         if self.brushes.custom.is_none() {
-            ui.colored_label(muted, t!("brushes.takes_what_is_selected_or_lets_you"));
+            ui.colored_label(muted, t!("brushes.new_from_sprite.hint"));
         } else {
-            check_box(ui, &mut self.brushes.on, t!("brushes.draw_with_the_picture"));
+            check_box(ui, &mut self.brushes.on, t!("brushes.draw_with_picture"));
         }
         if self.brushes.on {
             self.picture_settings(ui);
         }
 
         ui.add_space(4.0);
-        ui.colored_label(muted, t!("brushes.saved_brushes"));
+        ui.colored_label(muted, t!("brushes.saved"));
         self.saved_brushes(ui);
         match self.brushes.chosen {
             Some(place) => self.kept_settings(ui, place),
             None => {
-                ui.colored_label(muted, t!("brushes.click_a_free_place_to_keep_the"));
+                ui.colored_label(muted, t!("brushes.free_place.hint"));
             }
         }
     }
@@ -601,7 +601,7 @@ impl App {
         });
         ui.colored_label(muted, t!("brushes.colors"));
         let selected = usize::from(self.brushes.recolored);
-        if let Some(choice) = choices(ui, &[t!("brushes.its_own"), t!("brushes.left_and_right")], Some(selected), 6.0) {
+        if let Some(choice) = choices(ui, &[t!("brushes.own"), t!("brushes.left_and_right")], Some(selected), 6.0) {
             self.brushes.recolored = choice == 1;
         }
         ui.colored_label(muted, t!("brushes.pattern"));
@@ -679,14 +679,14 @@ impl App {
             None => {}
         }
         let label = match saved {
-            Some(_) => t!("brushes.saved_brush_place", place = place + 1),
-            None => t!("brushes.free_place_place", place = place + 1),
+            Some(_) => t!("brushes.saved.name", place = place + 1),
+            None => t!("brushes.free_place", place = place + 1),
         };
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, chosen, &label));
         let hint = match saved {
             Some(_) if place < KEYS => self.hint(ui.ctx(), Command::UseBrush(place)),
             Some(_) => String::new(),
-            None => t!("brushes.click_to_keep_the_current_brush_here").into(),
+            None => t!("brushes.free_place.keep").into(),
         };
         let clicked = response.clicked();
         response.on_hover_text(format!("{label}  {hint}"));
@@ -697,13 +697,13 @@ impl App {
         let Some(Some(saved)) = self.brushes.saved.get_mut(place) else {
             return;
         };
-        ui.colored_label(theme::colors().muted, t!("brushes.brush_place_brings_back", place = place + 1));
+        ui.colored_label(theme::colors().muted, t!("brushes.recalls", place = place + 1));
         let keeps = &mut saved.keeps;
         for row in [
             &mut [
                 (&mut keeps.brush, t!("brushes.brush")),
-                (&mut keeps.size, t!("brushes.its_size")),
-                (&mut keeps.angle, t!("brushes.its_angle")),
+                (&mut keeps.size, t!("brushes.own_size")),
+                (&mut keeps.angle, t!("brushes.own_angle")),
             ][..],
             &mut [
                 (&mut keeps.left, t!("brushes.left_color")),
@@ -724,11 +724,11 @@ impl App {
         }
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            let update = egui::Button::new(t!("brushes.replace_with_current_brush"));
+            let update = egui::Button::new(t!("brushes.replace_with_current"));
             if ui.add_sized(vec2(WIDTH - 36.0, 30.0), update).clicked() {
                 self.save_brush(place);
             }
-            if icon_button(ui, icon::TRASH, t!("brushes.delete_saved_brush"), "", true).clicked() {
+            if icon_button(ui, icon::TRASH, t!("brushes.delete"), "", true).clicked() {
                 self.delete_saved_brush(place);
             }
         });

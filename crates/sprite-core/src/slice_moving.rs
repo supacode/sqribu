@@ -139,7 +139,7 @@ impl Document {
             TilesetMode::Automatic => TilesetMode::Automatic,
             _ => TilesetMode::Add,
         };
-        self.named(t!("core.slice_moving.move_slices")).edit(Some(Merge::SliceArt), |state| {
+        self.named(t!("undo.move_slices")).edit(Some(Merge::SliceArt), |state| {
             state.sprite = grab.sprite.clone();
             for (index, key) in &grab.slices {
                 let key = SliceKey { bounds: moved(key.bounds, by), ..*key };

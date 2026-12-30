@@ -98,7 +98,7 @@ impl App {
 
     pub(in crate::app) fn save_layout_dialog(&mut self, ui: &mut Ui, name: &mut String) -> bool {
         let enter = enter_pressed(ui.ctx());
-        ui.heading(t!("layout.named.save_layout"));
+        ui.heading(t!("layout.named.save.title"));
         ui.add_space(8.0);
         let label = ui.colored_label(theme::colors().muted, t!("layout.named.name")).id;
         let field = egui::TextEdit::singleline(name).char_limit(60).desired_width(f32::INFINITY);
@@ -107,7 +107,7 @@ impl App {
         let existing = self.layouts.saved.iter().position(|named| named.name == trimmed);
         if existing.is_some() {
             ui.add_space(4.0);
-            ui.colored_label(theme::colors().muted, t!("layout.named.replaces_your_layout_with_that_name"));
+            ui.colored_label(theme::colors().muted, t!("layout.named.replaces_layout"));
         }
         ui.add_space(12.0);
         let (save, cancel) = dialog_buttons(ui, t!("layout.named.save"), enter);
@@ -128,9 +128,9 @@ impl App {
             return true;
         };
         let enter = enter_pressed(ui.ctx());
-        ui.heading(t!("layout.named.delete_layout"));
+        ui.heading(t!("layout.named.delete.title"));
         ui.add_space(8.0);
-        ui.label(t!("layout.named.name_will_be_gone_the_sections_stay", name = self.layouts.saved[place].name));
+        ui.label(t!("layout.named.delete.text", name = self.layouts.saved[place].name));
         ui.add_space(12.0);
         let (delete, cancel) = dialog_buttons(ui, t!("layout.named.delete"), enter);
         if delete {

@@ -133,14 +133,14 @@ impl Harmony {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::None => t!("core.hue.none"),
-            Self::Complementary => t!("core.hue.complementary"),
-            Self::Monochromatic => t!("core.hue.monochromatic"),
-            Self::Analogous => t!("core.hue.analogous"),
-            Self::Split => t!("core.hue.split_complementary"),
-            Self::Triadic => t!("core.hue.triadic"),
-            Self::Tetradic => t!("core.hue.tetradic"),
-            Self::Square => t!("core.hue.square"),
+            Self::None => t!("color_picker.harmonies.none"),
+            Self::Complementary => t!("color_picker.harmonies.complementary"),
+            Self::Monochromatic => t!("color_picker.harmonies.monochromatic"),
+            Self::Analogous => t!("color_picker.harmonies.analogous"),
+            Self::Split => t!("color_picker.harmonies.split_complementary"),
+            Self::Triadic => t!("color_picker.harmonies.triadic"),
+            Self::Tetradic => t!("color_picker.harmonies.tetradic"),
+            Self::Square => t!("color_picker.harmonies.square"),
         }
     }
 

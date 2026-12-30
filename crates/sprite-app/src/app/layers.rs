@@ -237,9 +237,9 @@ impl App {
 
         let button = |x: f32| Rect::from_center_size(pos2(x, rect.center().y), Vec2::splat(26.0));
         let (icon, label) = if visible {
-            (icon::EYE, t!("layers.hide_name", name = name))
+            (icon::EYE, t!("layers.hide", name = name))
         } else {
-            (icon::EYE_CLOSED, t!("layers.show_name", name = name))
+            (icon::EYE_CLOSED, t!("layers.show", name = name))
         };
         let id = row.id.with("eye");
         let eye = small_icon(ui, button(rect.left() + 16.0), id, icon, &label, !visible);
@@ -253,9 +253,9 @@ impl App {
         // The open lock only appears when it is useful.
         if locked || row.contains_pointer() {
             let (icon, label) = if locked {
-                (icon::LOCK_SIMPLE, t!("layers.unlock_name", name = name))
+                (icon::LOCK_SIMPLE, t!("layers.unlock", name = name))
             } else {
-                (icon::LOCK_SIMPLE_OPEN, t!("layers.lock_name", name = name))
+                (icon::LOCK_SIMPLE_OPEN, t!("layers.lock", name = name))
             };
             let id = row.id.with("lock");
             let lock = small_icon(ui, button(rect.right() - 16.0), id, icon, &label, locked);
@@ -283,9 +283,9 @@ impl App {
             LayerKind::Image => {}
             LayerKind::Group => {
                 let (icon, label) = if collapsed {
-                    (icon::CARET_RIGHT, t!("layers.expand_name", name = name))
+                    (icon::CARET_RIGHT, t!("layers.expand", name = name))
                 } else {
-                    (icon::CARET_DOWN, t!("layers.collapse_name", name = name))
+                    (icon::CARET_DOWN, t!("layers.collapse", name = name))
                 };
                 let id = row.id.with("caret");
                 let caret = button(text.left() + 5.0).shrink2(vec2(4.0, 0.0));
@@ -343,7 +343,7 @@ impl App {
         let edit = egui::TextEdit::singleline(&mut rename.text)
             .id(Id::unique("rename layer"))
             .char_limit(200)
-            .hint_text(t!("layers.layer_name"))
+            .hint_text(t!("layers.name"))
             .desired_width(rect.width());
         let response = ui.add(edit);
         if !rename.focused {
@@ -425,7 +425,7 @@ fn opacity_row(ui: &mut Ui, label: &str, opacity: u8, enabled: bool) -> Option<u
         });
     });
     if label == t!("layers.cel") {
-        row.response.on_hover_text(t!("layers.opacity_on_this_frame_and_on_those"));
+        row.response.on_hover_text(t!("layers.cel_opacity.hint"));
     }
     (percent != before).then(|| (percent * 2.55).round() as u8)
 }

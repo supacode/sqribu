@@ -5,10 +5,10 @@ use crate::{Document, document::Merge, steps::StateId};
 /// What an undo step is called if nothing says more about it.
 pub(crate) fn plain_name(merge: Option<Merge>) -> &'static str {
     match merge {
-        Some(Merge::Tiles) => t!("core.history.draw"),
-        Some(Merge::Float) => t!("core.history.move"),
-        Some(Merge::Select) => t!("core.history.select"),
-        _ => t!("core.history.change"),
+        Some(Merge::Tiles) => t!("undo.draw"),
+        Some(Merge::Float) => t!("undo.move"),
+        Some(Merge::Select) => t!("undo.select"),
+        _ => t!("undo.change"),
     }
 }
 

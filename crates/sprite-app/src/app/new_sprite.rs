@@ -96,7 +96,7 @@ impl App {
     pub(super) fn new_dialog(&mut self, ui: &mut Ui, width: &mut u32, height: &mut u32, folder: Option<&Path>) -> bool {
         let enter = enter_pressed(ui.ctx());
         ui.set_width(STAGE + BETWEEN + FIELDS);
-        ui.heading(t!("new_sprite.new_sprite"));
+        ui.heading(t!("new_sprite.title"));
         ui.add_space(6.0);
         let corner = ui.cursor().min;
         let fields = Rect::from_min_size(corner + vec2(STAGE + BETWEEN, 0.0), vec2(FIELDS, 0.0));
@@ -142,7 +142,7 @@ impl App {
         });
         let place = Rect::from_min_size(row.response.rect.right_bottom() + vec2(SWAP - 30.0, -31.0), Vec2::splat(30.0));
         ui.scope_builder(UiBuilder::new().max_rect(place), |ui| {
-            if icon_button(ui, icon::SWAP, t!("new_sprite.swap_width_and_height"), "", width != height).clicked() {
+            if icon_button(ui, icon::SWAP, t!("new_sprite.swap_size"), "", width != height).clicked() {
                 std::mem::swap(width, height);
             }
         });
@@ -214,7 +214,7 @@ impl App {
         let colors = theme::colors();
         let response = ui.interact(rect, egui::Id::unique("new sprite"), Sense::hover());
         let label = format!("{width} × {height} px");
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, t!("new_sprite.preview_label", label = label)));
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, t!("new_sprite.preview", label = label)));
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 10.0, colors.canvas);
 
@@ -271,7 +271,7 @@ impl App {
         }
         painter.text(pos2(rect.center().x, bottom - 8.0), Align2::CENTER_CENTER, &label, FontId::proportional(13.0), colors.muted);
         if shows {
-            response.on_hover_text(t!("new_sprite.the_slime_is_16_pixels_wide"));
+            response.on_hover_text(t!("new_sprite.slime.hint"));
         }
     }
 }

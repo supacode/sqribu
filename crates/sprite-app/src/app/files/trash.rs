@@ -45,7 +45,7 @@ pub(super) fn discard(path: &Path) -> io::Result<Option<PathBuf>> {
 pub(super) fn discard(path: &Path) -> io::Result<Option<PathBuf>> {
     use crate::disk;
 
-    let own = disk::storage_folder().ok_or_else(|| io::Error::other(t!("files.trash.the_browser_keeps_no_files_for_this")))?;
+    let own = disk::storage_folder().ok_or_else(|| io::Error::other(t!("files.trash.no_trash_on_web")))?;
     let folder = own.join("trash").join(disk::run_number().to_string());
     disk::fs::create_dir_all(&folder)?;
     let place = folder.join(path.file_name().unwrap_or_default());

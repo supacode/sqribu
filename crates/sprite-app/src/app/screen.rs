@@ -70,7 +70,7 @@ impl App {
         self.check_item(&mut screen, self.shows_only_canvas(), Command::ToggleOnlyCanvas);
         self.item(&mut screen, Command::ToggleOnlyPreview);
         self.added_items(&mut screen, Place::Screen);
-        menu.submenu(icon::FRAME_CORNERS, t!("screen.full_screen"), screen);
+        menu.submenu(icon::FRAME_CORNERS, t!("full_screen.full_screen"), screen);
     }
 
     /// Says how to get everything back, for a moment.
@@ -83,7 +83,7 @@ impl App {
             return;
         }
         ui.ctx().request_repaint_after(Duration::from_secs_f64(left));
-        let text = t!("screen.hint_or_esc_shows_everything_again", hint = self.hint(ui.ctx(), Command::ToggleOnlyCanvas));
+        let text = t!("full_screen.show_again.hint", hint = self.hint(ui.ctx(), Command::ToggleOnlyCanvas));
         egui::Area::new(egui::Id::unique("only canvas hint"))
             .order(egui::Order::Foreground)
             .interactable(false)

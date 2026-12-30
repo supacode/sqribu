@@ -24,7 +24,7 @@ impl ImageFormat {
             palette.iter_mut().for_each(|color| color[3] = 255);
         }
         if palette.is_empty() {
-            return Err(ImageError::Other(t!("core.image_file.palette.there_are_no_colors_to_save").to_owned()));
+            return Err(ImageError::Other(t!("formats.palette.no_colors_to_save").to_owned()));
         }
         let count = palette.len();
         let (width, height) = (count.min(COLUMNS), count.div_ceil(COLUMNS));

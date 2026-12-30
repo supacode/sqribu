@@ -53,7 +53,7 @@ pub(super) fn read_theme(text: &str) -> Result<Colors, String> {
         .collect();
     let get = |names: &[&str]| names.iter().find_map(|name| colors.iter().rfind(|(id, _)| id == name).map(|(_, color)| *color));
     let (Some(text), Some(panel)) = (get(&["text"]), get(&["window_face", "face"])) else {
-        return Err(t!("extensions.themes.it_has_no_colors_for_texts_and").to_owned());
+        return Err(t!("extensions.themes.no_colors").to_owned());
     };
     let text = if contrast(text, panel) >= 3.0 {
         text

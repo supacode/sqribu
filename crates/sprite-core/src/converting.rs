@@ -8,7 +8,7 @@ impl Sprite {
     /// An empty tileset with a name that is not taken yet.
     pub(crate) fn new_tileset(&self, new: NewTileset) -> Tileset {
         let sets = &self.tilesets;
-        let name = unused_name(t!("core.converting.tileset"), sets.len() + 1, |name| sets.iter().any(|set| set.name == name));
+        let name = unused_name(t!("names.tileset"), sets.len() + 1, |name| sets.iter().any(|set| set.name == name));
         let size = |side: u32| side.clamp(1, MAX_TILE_SIZE);
         Tileset { flips: new.flips, ..Tileset::new(name, size(new.tile_width), size(new.tile_height)) }
     }
@@ -55,10 +55,10 @@ impl Document {
         sprite.convert_layer(layer, Some(tileset))?;
         if std::mem::take(&mut sprite.layers[layer].background) && sprite.layers[layer].name == background::usual_name() {
             let layers = &sprite.layers;
-            let name = unused_name(t!("core.converting.tilemap"), 1, |name| layers.iter().any(|layer| layer.name == name));
+            let name = unused_name(t!("names.tilemap"), 1, |name| layers.iter().any(|layer| layer.name == name));
             sprite.layers[layer].name = name;
         }
-        self.named(t!("core.converting.convert_to_tilemap")).edit(None, |state| state.sprite = sprite);
+        self.named(t!("undo.convert_to_tilemap")).edit(None, |state| state.sprite = sprite);
         Ok(())
     }
 
@@ -80,7 +80,7 @@ impl Document {
         let mut sprite = self.sprite().clone();
         sprite.convert_layer(layer, None)?;
         sprite.drop_tilesets(vec![tileset]);
-        self.named(t!("core.converting.convert_to_layer")).edit(None, |state| state.sprite = sprite);
+        self.named(t!("undo.convert_to_layer")).edit(None, |state| state.sprite = sprite);
         Ok(())
     }
 }

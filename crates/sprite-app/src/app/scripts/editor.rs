@@ -185,9 +185,9 @@ impl App {
     /// What the bar says meanwhile.
     pub(in crate::app) fn point_hint(&self) -> Option<String> {
         let asked = self.scripts.point.as_ref().filter(|asked| asked.editor.0.0 == self.project.id())?;
-        let title = if asked.title.is_empty() { t!("scripts.editor.click_a_point") } else { &asked.title };
+        let title = if asked.title.is_empty() { t!("scripts.editor.choose_point") } else { &asked.title };
         let end = if title.ends_with(['.', '?', '!', ':']) { "" } else { "." };
-        Some(t!("scripts.editor.title_end_esc_cancels", title = title, end = end))
+        Some(t!("scripts.editor.point.hint", title = title, end = end))
     }
 
     fn tell_point(&mut self, function: Option<Function>, at: Option<(i32, i32)>) {

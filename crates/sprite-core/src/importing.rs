@@ -24,10 +24,10 @@ impl CellOrder {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Rows => t!("core.importing.rows"),
-            Self::Columns => t!("core.importing.columns"),
-            Self::Horizontal => t!("core.importing.horizontal_strip"),
-            Self::Vertical => t!("core.importing.vertical_strip"),
+            Self::Rows => t!("sheets.import.rows"),
+            Self::Columns => t!("sheets.import.columns"),
+            Self::Horizontal => t!("sheets.import.horizontal_strip"),
+            Self::Vertical => t!("sheets.import.vertical_strip"),
         }
     }
 }
@@ -61,9 +61,9 @@ pub enum ImportError {
 impl fmt::Display for ImportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NoCells => f.write_str(t!("core.importing.there_is_no_room_for_a_cell")),
-            Self::TooManyFrames => write!(f, "{}", t!("core.importing.these_are_too_many_frames_the_limit", max_frames = MAX_FRAMES)),
-            Self::TooLarge => f.write_str(t!("core.importing.the_frames_are_too_large_for_one")),
+            Self::NoCells => f.write_str(t!("sheets.import.no_room_for_cell")),
+            Self::TooManyFrames => write!(f, "{}", t!("sheets.import.too_many_frames", max_frames = MAX_FRAMES)),
+            Self::TooLarge => f.write_str(t!("sheets.import.frames_too_large")),
         }
     }
 }
@@ -192,7 +192,7 @@ impl Sprite {
             slices: Vec::new(),
             ..only
         };
-        let mut layer = new_layer(&sprite, LayerKind::Image, t!("core.importing.layer"), 0);
+        let mut layer = new_layer(&sprite, LayerKind::Image, t!("names.layer"), 0);
         layer.cels = Cels::of(images);
         sprite.layers.push(layer);
         Ok(sprite)
@@ -205,7 +205,7 @@ impl Document {
     pub fn import_sheet(&mut self, cells: &SheetCells) -> Result<(), ImportError> {
         self.commit();
         let sprite = self.sprite().frames_from_sheet(self.active_frame(), cells)?;
-        self.named(t!("core.importing.import_sprite_sheet")).edit(None, |state| {
+        self.named(t!("undo.import_sprite_sheet")).edit(None, |state| {
             state.sprite = sprite;
             (state.layer, state.frame, state.selection) = (0, 0, None);
         });

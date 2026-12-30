@@ -175,13 +175,13 @@ impl ShapeDrag {
     /// What there is to know about it, for the line at the bottom.
     pub(super) fn facts(&self) -> String {
         let bounds = self.figure.bounds();
-        let mut facts = t!("shapes.shape_width_height", width = bounds.width, height = bounds.height);
+        let mut facts = t!("shapes.size", width = bounds.width, height = bounds.height);
         if self.figure.angle != 0.0 {
             facts += &format!("  {:.0}°", self.figure.angle);
         }
         let radius = self.figure.radius.min(self.figure.max_radius());
         if self.has_corners() && radius > 0 {
-            facts += &t!("shapes.corners_radius", radius = radius);
+            facts += &t!("shapes.size.corner_radius", radius = radius);
         }
         facts
     }
@@ -240,11 +240,11 @@ impl App {
             return;
         }
         ui.spacing_mut().item_spacing.x = 8.0;
-        let label = ui.colored_label(theme::colors().muted, t!("shapes.corners")).id;
+        let label = ui.colored_label(theme::colors().muted, t!("shapes.corner_radius")).id;
         let value = egui::DragValue::new(&mut self.corner_radius).range(0..=MAX_RADIUS).speed(0.1);
         ui.add_sized(vec2(RADIUS_WIDTH, 28.0), value)
             .labelled_by(label)
-            .on_hover_text(t!("shapes.how_round_the_corners_are_or_hold"));
+            .on_hover_text(t!("shapes.corner_radius.hint"));
     }
 }
 
@@ -252,8 +252,8 @@ impl App {
 pub(super) fn shape_hint(tool: Tool) -> String {
     let command = if is_mac() { t!("shapes.cmd") } else { t!("shapes.ctrl") };
     match tool {
-        Tool::Line => t!("shapes.line_hint", command = command),
-        Tool::Rectangle | Tool::FilledRectangle => t!("shapes.rectangle_hint", command = command),
-        _ => t!("shapes.ellipse_hint", command = command),
+        Tool::Line => t!("shapes.line.hint", command = command),
+        Tool::Rectangle | Tool::FilledRectangle => t!("shapes.rectangle.hint", command = command),
+        _ => t!("shapes.ellipse.hint", command = command),
     }
 }

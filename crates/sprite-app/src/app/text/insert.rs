@@ -93,7 +93,7 @@ impl App {
         // The list of fonts has a use for Enter itself.
         let enter = enter_pressed(ui.ctx()) && !Popup::is_any_open(ui.ctx());
         ui.set_width(WIDTH);
-        ui.heading(t!("text.insert.insert_text"));
+        ui.heading(t!("text.insert.title"));
         ui.add_space(8.0);
         text_field(ui, &mut dialog.text, std::mem::take(&mut dialog.new));
         ui.add_space(4.0);
@@ -119,7 +119,7 @@ impl App {
         ui.add_space(4.0);
         preview(ui, dialog);
         ui.add_space(12.0);
-        let (insert, cancel) = dialog_buttons(ui, t!("text.insert.insert"), enter);
+        let (insert, cancel) = dialog_buttons(ui, t!("text.insert.button"), enter);
         if let (true, Ok(image)) = (insert, &dialog.made) {
             self.text.settings = dialog.settings.clone();
             self.text.inserted = std::mem::take(&mut dialog.text);
@@ -147,13 +147,13 @@ fn text_field(ui: &mut Ui, text: &mut String, new: bool) {
     ScrollArea::vertical().id_salt("text to insert").max_height(76.0).show(ui, |ui| {
         let field = egui::TextEdit::multiline(text)
             .id(Id::unique("text to insert"))
-            .hint_text(t!("text.insert.type_something_shift_enter_starts_a_line"))
+            .hint_text(t!("text.insert.input.hint"))
             .char_limit(MOST)
             .desired_rows(2)
             .desired_width(f32::INFINITY)
             .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter));
         let mut field = field.show(ui);
-        field.response.response.widget_info(|| WidgetInfo::labeled(Role::MultilineTextInput, true, t!("text.insert.text_to_insert")));
+        field.response.response.widget_info(|| WidgetInfo::labeled(Role::MultilineTextInput, true, t!("text.insert.input")));
         if new {
             field.response.response.request_focus();
             let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(text.chars().count()));
@@ -199,13 +199,13 @@ fn preview(ui: &mut Ui, dialog: &TextDialog) {
             checker(&painter, place, 6.0);
             let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             painter.image(picture.id(), place, whole, Color32::WHITE);
-            t!("text.insert.preview_width_height_px", width = image.width(), height = image.height())
+            t!("text.insert.preview", width = image.width(), height = image.height())
         }
         (missing, _) => {
             let text = match missing {
-                Err(Missing::Room) => t!("text.insert.this_is_too_large_use_a_smaller"),
+                Err(Missing::Room) => t!("text.insert.too_large"),
                 _ if dialog.text.trim().is_empty() => "",
-                _ => t!("text.insert.this_font_has_no_pictures_of_these"),
+                _ => t!("text.insert.missing_letters"),
             };
             let font = egui::TextStyle::Body.resolve(ui.style());
             painter.text(rect.center(), egui::Align2::CENTER_CENTER, text, font, theme::colors().muted);

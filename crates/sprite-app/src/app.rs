@@ -336,32 +336,32 @@ impl Tool {
 
     fn name(self) -> &'static str {
         match self {
-            Self::Pencil => t!("app.pencil"),
-            Self::Spray => t!("app.spray"),
-            Self::Eraser => t!("app.eraser"),
-            Self::Line => t!("app.line"),
-            Self::Curve => t!("app.curve"),
-            Self::Rectangle => t!("app.rectangle"),
-            Self::FilledRectangle => t!("app.filled_rectangle"),
-            Self::Ellipse => t!("app.ellipse"),
-            Self::FilledEllipse => t!("app.filled_ellipse"),
-            Self::Contour => t!("app.contour"),
-            Self::Polygon => t!("app.polygon"),
-            Self::Fill => t!("app.fill"),
-            Self::Gradient => t!("app.gradient"),
-            Self::Blur => t!("app.blur"),
-            Self::Jumble => t!("app.jumble"),
-            Self::Eyedropper => t!("app.eyedropper"),
-            Self::Marquee => t!("app.marquee"),
-            Self::EllipseMarquee => t!("app.oval_marquee"),
-            Self::Lasso => t!("app.lasso"),
-            Self::PolygonLasso => t!("app.polygon_lasso"),
-            Self::Wand => t!("app.magic_wand"),
-            Self::Move => t!("app.move"),
-            Self::Text => t!("app.text"),
-            Self::Slice => t!("app.slice"),
-            Self::Zoom => t!("app.zoom"),
-            Self::Hand => t!("app.hand"),
+            Self::Pencil => t!("tools.pencil"),
+            Self::Spray => t!("tools.spray"),
+            Self::Eraser => t!("tools.eraser"),
+            Self::Line => t!("tools.line"),
+            Self::Curve => t!("tools.curve"),
+            Self::Rectangle => t!("tools.rectangle"),
+            Self::FilledRectangle => t!("tools.filled_rectangle"),
+            Self::Ellipse => t!("tools.ellipse"),
+            Self::FilledEllipse => t!("tools.filled_ellipse"),
+            Self::Contour => t!("tools.contour"),
+            Self::Polygon => t!("tools.polygon"),
+            Self::Fill => t!("tools.fill"),
+            Self::Gradient => t!("tools.gradient"),
+            Self::Blur => t!("tools.blur"),
+            Self::Jumble => t!("tools.jumble"),
+            Self::Eyedropper => t!("tools.eyedropper"),
+            Self::Marquee => t!("tools.marquee"),
+            Self::EllipseMarquee => t!("tools.oval_marquee"),
+            Self::Lasso => t!("tools.lasso"),
+            Self::PolygonLasso => t!("tools.polygon_lasso"),
+            Self::Wand => t!("tools.magic_wand"),
+            Self::Move => t!("tools.move"),
+            Self::Text => t!("tools.text"),
+            Self::Slice => t!("tools.slice"),
+            Self::Zoom => t!("tools.zoom"),
+            Self::Hand => t!("tools.hand"),
         }
     }
 
@@ -1432,7 +1432,7 @@ impl App {
             return;
         }
         if self.brushes.taking {
-            tool_hint(ui, t!("app.drag_over_what_to_make_a_brush"));
+            tool_hint(ui, t!("brushes.pick.hint"));
             return;
         }
         if !matches!(tool, Tool::Move | Tool::Slice) && !tool.views() && self.project.doc.active_tileset().is_some() {
@@ -1453,9 +1453,9 @@ impl App {
                 self.dynamics_button(ui);
                 ui.add_space(GAP);
                 if tool == Tool::Eraser && !self.project.doc.places_tiles() {
-                    t!("app.the_right_button_replaces_the_left_color")
+                    t!("tools.eraser.hint")
                 } else {
-                    t!("app.shift_click_for_a_line_from_the")
+                    t!("tools.pencil.hint")
                 }
             }
             (
@@ -1507,7 +1507,7 @@ impl App {
             ui.allocate_ui_with_layout(vec2(156.0, 30.0), layout, |ui| {
                 ui.set_width(156.0);
                 let selected = usize::from(self.fill_polygons);
-                if let Some(choice) = choices(ui, &[t!("app.outline"), t!("app.filled")], Some(selected), 6.0) {
+                if let Some(choice) = choices(ui, &[t!("tools.outline"), t!("tools.filled")], Some(selected), 6.0) {
                     self.fill_polygons = choice == 1;
                 }
             });
@@ -1529,9 +1529,9 @@ impl App {
             ui.add_space(GAP);
         }
         let hint = match self.tool {
-            Tool::Contour => t!("app.draw_around_a_shape_letting_go_closes"),
+            Tool::Contour => t!("tools.contour.hint"),
             Tool::Polygon if self.project.corners.is_some() => t!(CORNERS_HINT),
-            Tool::Polygon => t!("app.click_the_corners"),
+            Tool::Polygon => t!("tools.polygon.hint"),
             Tool::Curve => self.curve_hint(),
             tool => &shape_hint(tool),
         };
@@ -1550,9 +1550,9 @@ impl App {
         if !tiles {
             tolerance_field(ui, &mut self.fill.tolerance);
         }
-        crate::widgets::check_box(ui, &mut self.fill.connected, t!("app.connected"))
-            .on_hover_text(t!("app.only_what_touches_instead_of_everything_that"));
-        let settings = icon_button(ui, icon::SLIDERS_HORIZONTAL, t!("app.more_fill_settings"), "", true);
+        crate::widgets::check_box(ui, &mut self.fill.connected, t!("tools.connected"))
+            .on_hover_text(t!("tools.connected.hint"));
+        let settings = icon_button(ui, icon::SLIDERS_HORIZONTAL, t!("tools.fill.more"), "", true);
         Popup::from_toggle_button_response(&settings)
             .frame(theme::floating(12, 12))
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -1564,14 +1564,14 @@ impl App {
                     fill_switches(ui, &mut self.fill);
                 }
             });
-        tool_hint(ui, t!("app.click_to_fill_stays_inside_the_selection"));
+        tool_hint(ui, t!("tools.fill.hint"));
     }
 
     fn brush_size_field(&mut self, ui: &mut egui::Ui) {
         for (brush, icon, label) in [
-            (Brush::Square, icon::SQUARE, t!("app.square_brush")),
-            (Brush::Round, icon::CIRCLE, t!("app.round_brush")),
-            (Brush::Line, icon::LINE_SEGMENT, t!("app.line_brush")),
+            (Brush::Square, icon::SQUARE, t!("tools.square_brush")),
+            (Brush::Round, icon::CIRCLE, t!("tools.round_brush")),
+            (Brush::Line, icon::LINE_SEGMENT, t!("tools.line_brush")),
         ] {
             ui.spacing_mut().item_spacing.x = 2.0;
             if toggle_button(ui, icon, label, "", self.brush == brush && self.custom_brush().is_none(), true).clicked() {
@@ -1581,8 +1581,8 @@ impl App {
         self.brush_button(ui);
         ui.add_space(4.0);
         ui.spacing_mut().item_spacing.x = 8.0;
-        let label = ui.colored_label(theme::colors().muted, t!("app.size")).id;
-        let hint = t!("app.brush_size_smaller_larger", smaller = self.hint(ui.ctx(), Command::SmallerBrush), larger = self.hint(ui.ctx(), Command::LargerBrush));
+        let label = ui.colored_label(theme::colors().muted, t!("tools.size")).id;
+        let hint = t!("tools.size.hint", smaller = self.hint(ui.ctx(), Command::SmallerBrush), larger = self.hint(ui.ctx(), Command::LargerBrush));
         let mut width = self.brush_width();
         let range = 1..=self.custom_brush().map_or(MAX_BRUSH, |custom| custom.max_width());
         // In small windows there may only be room for the number, and for what
@@ -1607,8 +1607,8 @@ impl App {
         }
         let unit = match (self.project.doc.places_tiles(), width) {
             (false, _) => " px",
-            (true, 1) => t!("app.tile"),
-            (true, _) => t!("app.tiles"),
+            (true, 1) => t!("tools.size.tile"),
+            (true, _) => t!("tools.size.tiles"),
         };
         let value = egui::DragValue::new(&mut width)
             .range(range)
@@ -1617,11 +1617,11 @@ impl App {
         if width != self.brush_width() {
             self.set_brush_width(width);
         }
-        let hint = t!("app.brush_angle_left_right", left = self.hint(ui.ctx(), Command::TurnBrush { clockwise: false }), right = self.hint(ui.ctx(), Command::TurnBrush { clockwise: true }));
+        let hint = t!("tools.brush_angle.hint", left = self.hint(ui.ctx(), Command::TurnBrush { clockwise: false }), right = self.hint(ui.ctx(), Command::TurnBrush { clockwise: true }));
         if let Some(angle) = self.brush_angle() {
             let value = egui::DragValue::new(angle).range(-90..=90).speed(0.5).suffix("°");
             let field = ui.add_sized(vec2(ANGLE_WIDTH, 28.0), value).on_hover_text(hint);
-            field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SpinButton, true, t!("app.brush_angle")));
+            field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SpinButton, true, t!("tools.brush_angle")));
         }
     }
 
@@ -1638,7 +1638,7 @@ impl App {
         let mut facts = vec![
             Fact::new(2, format!("{} × {} px", sprite.width(), sprite.height())),
             Fact::new(1, color.to_owned()),
-            Fact::new(3, t!("app.frame_frame_of_last", frame = self.frame_number(doc.active_frame()), last = self.frame_number(sprite.frames().len() - 1))),
+            Fact::new(3, t!("playback.position", frame = self.frame_number(doc.active_frame()), last = self.frame_number(sprite.frames().len() - 1))),
         ];
         self.more_facts(&mut facts);
         let work = if self.works.is_running() { work::WIDTH } else { 0.0 };
@@ -1675,11 +1675,11 @@ impl App {
             ui.spacing_mut().item_spacing.x = 4.0;
             let width = (ui.available_width() - 30.0 - 2.0 * 4.0) / 2.0;
             for (secondary, label, color) in [
-                (false, t!("app.left"), self.primary.color),
-                (true, t!("app.right"), self.secondary.color),
+                (false, t!("app.mouse_button.left"), self.primary.color),
+                (true, t!("app.mouse_button.right"), self.secondary.color),
             ] {
                 let selected = self.editing_secondary == secondary;
-                let hint = t!("app.label_mouse_button", label = label);
+                let hint = t!("app.mouse_button", label = label);
                 let chip = color_chip(ui, label, color, width, selected).on_hover_text(hint);
                 if chip.clicked() {
                     self.editing_secondary = secondary;
@@ -2846,7 +2846,7 @@ impl App {
     }
 
     fn explain_copy(&mut self, path: &Path, unsupported: &[&'static str]) {
-        self.message(t!("app.file_name_was_opened_as_a_copy", file_name = path.file_name().unwrap_or_default().to_string_lossy(), app_name = APP_NAME, unsupported = unsupported.join(", ")));
+        self.message(t!("app.opened_as_copy", file_name = path.file_name().unwrap_or_default().to_string_lossy(), app_name = APP_NAME, unsupported = unsupported.join(", ")));
     }
 
     /// Says why tiles are empty that are only in another file.
@@ -2856,7 +2856,7 @@ impl App {
             return;
         }
         let list: Vec<String> = files.iter().take(5).map(|file| tilesets::shown_link(file)).collect();
-        self.message(t!("app.file_name_has_tilemaps_whose_tiles_are", file_name = self.project.file_name(), app_name = APP_NAME, list = list.join("\n")));
+        self.message(t!("app.external_tiles", file_name = self.project.file_name(), app_name = APP_NAME, list = list.join("\n")));
     }
 
     /// Saves to `path`, or asks where if `None`. Returns whether it was saved.
@@ -2917,7 +2917,7 @@ impl App {
     /// Writes the sprite to a file, which is its own from then on.
     fn write_sprite(&mut self, path: PathBuf) -> bool {
         if self.tab_of(&path).is_some_and(|tab| tab != self.position) {
-            self.fail(key!("could_not.save"), &path, t!("app.it_is_open_in_another_tab_close"));
+            self.fail(key!("could_not.save"), &path, t!("files.already_open"));
             return false;
         }
 
@@ -3077,12 +3077,12 @@ impl App {
 
     /// Dialog bodies return whether the dialog is finished.
     fn unsaved_dialog(&mut self, ui: &mut egui::Ui, pending: Pending) -> bool {
-        ui.heading(t!("app.save_changes"));
+        ui.heading(t!("app.save_changes.title"));
         ui.add_space(8.0);
-        ui.label(t!("app.file_name_has_unsaved_changes", file_name = self.project.file_name()));
+        ui.label(t!("app.unsaved_changes", file_name = self.project.file_name()));
         ui.add_space(12.0);
         ui.horizontal(|ui| {
-            if primary_button(ui, t!("app.save_changes_2")).clicked() {
+            if primary_button(ui, t!("app.save_changes.confirm")).clicked() {
                 self.save_own(Some(pending));
                 return true;
             }
@@ -3224,8 +3224,8 @@ impl eframe::App for App {
 }
 
 fn corners_switch(ui: &mut egui::Ui, fill: &mut FillOptions) {
-    switch_row(ui, &mut fill.corners, t!("app.go_through_corners"))
-        .on_hover_text(t!("app.pixels_that_only_touch_at_a_corner"));
+    switch_row(ui, &mut fill.corners, t!("tools.diagonal"))
+        .on_hover_text(t!("tools.diagonal.hint"));
 }
 
 /// What was read from a file.
@@ -3249,10 +3249,10 @@ fn read_file(path: &Path) -> Result<ReadFile, FileFailure> {
 /// The settings for filling pixels that are needed less often.
 fn fill_switches(ui: &mut egui::Ui, fill: &mut FillOptions) {
     corners_switch(ui, fill);
-    switch_row(ui, &mut fill.all_layers, t!("app.look_at_all_layers"))
-        .on_hover_text(t!("app.goes_by_what_is_visible_but_fills"));
-    switch_row(ui, &mut fill.stop_at_grid, t!("app.stop_at_the_grid"))
-        .on_hover_text(t!("app.only_fills_one_cell_of_the_grid"));
+    switch_row(ui, &mut fill.all_layers, t!("tools.all_layers"))
+        .on_hover_text(t!("tools.all_layers.hint"));
+    switch_row(ui, &mut fill.stop_at_grid, t!("tools.stop_at_grid"))
+        .on_hover_text(t!("tools.stop_at_grid.hint"));
 }
 
 /// Explains a tool, as far as there is room.
@@ -3272,7 +3272,7 @@ fn has_extension(path: &Path, extensions: &[&str]) -> bool {
 
 /// For what cannot be saved to its own file.
 fn copy_name(path: &Path) -> String {
-    t!("app.name_of_a_copy", name = stem(path))
+    t!("app.copy_name", name = stem(path))
 }
 
 fn stem(path: &Path) -> String {
@@ -3357,7 +3357,7 @@ fn size_preview(ui: &mut egui::Ui, width: u32, height: u32, pixel: Vec2) -> Rect
     painter.text(pos, Align2::CENTER_CENTER, &label, font, theme::colors().muted);
     response.widget_info(|| {
         let role = egui::accesskit::Role::Label;
-        egui::WidgetInfo::labeled(role, true, t!("app.preview_label", label = label))
+        egui::WidgetInfo::labeled(role, true, t!("app.preview", label = label))
     });
     canvas
 }
@@ -3384,7 +3384,7 @@ fn color_chip(
     painter.text(pos, Align2::LEFT_CENTER, label, font, text);
     response.widget_info(|| {
         let role = egui::accesskit::Role::Button;
-        egui::WidgetInfo::selected(role, true, selected, t!("app.label_color", label = label))
+        egui::WidgetInfo::selected(role, true, selected, t!("app.mouse_button.color", label = label))
     });
     response
 }

@@ -19,10 +19,10 @@ impl Json {
     /// An error says in which line it is.
     pub fn parse(text: &str) -> Result<Self, String> {
         let mut reader = Reader { text: text.strip_prefix('\u{feff}').unwrap_or(text), at: 0 };
-        let value = reader.value(0).and_then(|value| if reader.next().is_none() { Ok(value) } else { Err(key!("core.json.something_after_the_end")) });
+        let value = reader.value(0).and_then(|value| if reader.next().is_none() { Ok(value) } else { Err(key!("formats.json.text_after_end")) });
         value.map_err(|problem| {
             let before = reader.text.get(..reader.at).unwrap_or(reader.text);
-            t!("core.json.line_n_problem", n = before.matches('\n').count() + 1, problem = t!(problem))
+            t!("formats.json.at_line", n = before.matches('\n').count() + 1, problem = t!(problem))
         })
     }
 
@@ -88,16 +88,16 @@ impl Reader<'_> {
 
     fn value(&mut self, depth: usize) -> Result_<Json> {
         if depth > DEEPEST {
-            return Err(key!("core.json.too_many_lists_inside_of_each_other"));
+            return Err(key!("formats.json.too_deep"));
         }
-        match self.next().ok_or(key!("core.json.it_ends_too_early"))? {
+        match self.next().ok_or(key!("formats.json.unexpected_end"))? {
             b'"' => self.string().map(Json::Text),
             b'[' => {
                 self.at += 1;
                 let mut list = Vec::new();
                 while !self.takes(b']') {
                     if !list.is_empty() && !self.takes(b',') {
-                        return Err(key!("core.json.a_or_is_missing"));
+                        return Err(key!("formats.json.missing_comma_or_bracket"));
                     }
                     list.push(self.value(depth + 1)?);
                 }
@@ -108,14 +108,14 @@ impl Reader<'_> {
                 let mut entries = Vec::new();
                 while !self.takes(b'}') {
                     if !entries.is_empty() && !self.takes(b',') {
-                        return Err(key!("core.json.a_or_is_missing_2"));
+                        return Err(key!("formats.json.missing_comma_or_brace"));
                     }
                     if self.next() != Some(b'"') {
-                        return Err(key!("core.json.a_name_in_quotes_is_missing"));
+                        return Err(key!("formats.json.missing_name"));
                     }
                     let name = self.string()?;
                     if !self.takes(b':') {
-                        return Err(key!("core.json.a_is_missing"));
+                        return Err(key!("formats.json.missing_colon"));
                     }
                     entries.push((name, self.value(depth + 1)?));
                 }
@@ -136,9 +136,9 @@ impl Reader<'_> {
             "false" => Json::Bool(false),
             // Rust also knows numbers like "inf" and "+1".
             _ if word.starts_with(|c: char| c == '-' || c.is_ascii_digit()) && !word.contains(['i', 'n', 'N']) => {
-                Json::Number(word.parse().map_err(|_| key!("core.json.a_number_is_wrong"))?)
+                Json::Number(word.parse().map_err(|_| key!("formats.json.bad_number"))?)
             }
-            _ => return Err(key!("core.json.something_that_makes_no_sense")),
+            _ => return Err(key!("formats.json.nonsense")),
         };
         self.at += end;
         Ok(value)
@@ -150,20 +150,20 @@ impl Reader<'_> {
         let mut text = String::new();
         loop {
             let rest = &self.text[self.at..];
-            let end = rest.find(|c: char| c == '"' || c == '\\' || c < ' ').ok_or(key!("core.json.a_text_has_no_end"))?;
+            let end = rest.find(|c: char| c == '"' || c == '\\' || c < ' ').ok_or(key!("formats.json.unclosed_text"))?;
             text += &rest[..end];
             self.at += end + 1;
             match rest.as_bytes()[end] {
                 b'"' => return Ok(text),
                 b'\\' => text.push(self.escaped()?),
-                _ => return Err(key!("core.json.a_text_goes_on_in_the_next")),
+                _ => return Err(key!("formats.json.line_break_in_text")),
             }
         }
     }
 
     /// What stands for a letter after a backslash.
     fn escaped(&mut self) -> Result_<char> {
-        const WRONG: &str = key!("core.json.something_after_a_makes_no_sense");
+        const WRONG: &str = key!("formats.json.bad_escape");
         let letter = *self.text.as_bytes().get(self.at).ok_or(WRONG)?;
         self.at += 1;
         Ok(match letter {

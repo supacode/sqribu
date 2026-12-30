@@ -267,7 +267,7 @@ impl App {
         if icon_button(ui, icon, label, &hint, several).clicked() {
             self.toggle_preview_playback(ui.ctx());
         }
-        let settings = icon_button(ui, icon::CARET_DOWN, t!("viewer.settings_for_playing_the_preview"), "", true);
+        let settings = icon_button(ui, icon::CARET_DOWN, t!("viewer.playback_settings"), "", true);
         self.button_menu(&settings, Self::preview_playback_menu);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let fitted = self.project.viewer.view.is_none();
@@ -290,7 +290,7 @@ impl App {
     pub(super) fn preview_section(&mut self, ui: &mut Ui) {
         self.advance_preview(ui.ctx());
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::CLICK | Sense::DRAG);
-        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, t!("viewer.preview_of_the_sprite")));
+        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, t!("viewer.label")));
         self.context_menu(&response, Self::preview_menu);
         self.move_preview(ui, &response);
         self.paint_preview(ui, rect, rect.shrink(4.0), Tiled::default());
@@ -374,7 +374,7 @@ impl App {
         self.advance_preview(&ctx);
         let rect = ui.max_rect();
         let response = ui.allocate_rect(rect, Sense::CLICK | Sense::DRAG);
-        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, t!("viewer.only_the_preview_escape_goes_back")));
+        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, t!("viewer.full_screen.hint")));
         self.move_preview(ui, &response);
         self.paint_preview(ui, rect, rect, self.project.doc.tiled());
         ui.set_cursor_icon(CursorIcon::None);

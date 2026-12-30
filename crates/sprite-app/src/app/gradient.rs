@@ -91,7 +91,7 @@ impl App {
 
     pub(super) fn gradient_options(&mut self, ui: &mut Ui) {
         if self.project.doc.places_tiles() {
-            return super::tool_hint(ui, t!("gradient.gradients_are_made_of_pixels_not_tiles"));
+            return super::tool_hint(ui, t!("gradient.pixels_only"));
         }
         self.ink_button(ui);
         let options = &mut self.gradient;
@@ -118,7 +118,7 @@ impl App {
         });
         let button = icon_button(ui, icon::SLIDERS_HORIZONTAL, t!("gradient.what_to_fill"), "", true);
         fill_popup(&button, &mut options.fill);
-        super::tool_hint(ui, t!("gradient.drag_from_the_left_color_to_the"));
+        super::tool_hint(ui, t!("gradient.hint"));
     }
 }
 
@@ -130,7 +130,7 @@ fn fill_popup(button: &egui::Response, fill: &mut FillOptions) {
             ui.set_width(236.0);
             ui.horizontal(|ui| tolerance_field(ui, &mut fill.tolerance));
             switch_row(ui, &mut fill.connected, t!("gradient.connected"))
-                .on_hover_text(t!("gradient.only_what_touches_instead_of_everything_that"));
+                .on_hover_text(t!("gradient.connected.hint"));
             super::fill_switches(ui, fill);
         });
 }

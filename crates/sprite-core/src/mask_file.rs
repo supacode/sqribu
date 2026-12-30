@@ -24,8 +24,8 @@ pub enum MaskError {
 impl fmt::Display for MaskError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Unreadable => t!("core.mask_file.this_is_not_a_file_with_a"),
-            Self::Empty => t!("core.mask_file.there_is_nothing_selected_in_it"),
+            Self::Unreadable => t!("formats.selection.not_a_selection"),
+            Self::Empty => t!("formats.selection.empty"),
         })
     }
 }

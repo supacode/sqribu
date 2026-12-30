@@ -52,7 +52,7 @@ impl App {
             let top = area.top() + row as f32 * ROW;
             let rect = Rect::from_min_max(pos2(left, top), pos2(right, top + ROW - 3.0));
             let response = ui.interact(rect, ui.scope_id().with(("tag", index)), Sense::click());
-            let label = t!("tags.tag_name", name = tag.name);
+            let label = t!("tags.label", name = tag.name);
             response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
 
             let color = color32(tag.color);
@@ -66,7 +66,7 @@ impl App {
                 FontId::proportional(11.0),
                 theme::INK,
             );
-            let mut hint = t!("tags.name_frames_first_last_direction", name = tag.name, first = self.frame_number(tag.from), last = self.frame_number(tag.to), direction = tag.direction.name().to_lowercase());
+            let mut hint = t!("tags.summary", name = tag.name, first = self.frame_number(tag.from), last = self.frame_number(tag.to), direction = tag.direction.name().to_lowercase());
             if !tag.text.is_empty() {
                 hint += &format!("\n{}", tag.text);
             }
@@ -107,9 +107,9 @@ impl App {
         let enter = enter_pressed(ui.ctx());
         let mut removed = false;
         ui.horizontal(|ui| {
-            ui.heading(if index.is_some() { t!("tags.edit_tag") } else { t!("tags.new_tag") });
+            ui.heading(if index.is_some() { t!("tags.edit.title") } else { t!("tags.new.title") });
             if let Some(index) = index
-                && trash_button(ui, t!("tags.delete_tag"), true)
+                && trash_button(ui, t!("tags.delete"), true)
             {
                 self.project.doc.remove_tag(index);
                 removed = true;
@@ -174,7 +174,7 @@ impl App {
                     });
                 ui.add_sized(vec2(column, 28.0), field)
                     .labelled_by(label)
-                    .on_hover_text(t!("tags.how_often_it_plays_as_part_of"));
+                    .on_hover_text(t!("tags.repeat.hint"));
             });
         });
         ui.add_space(8.0);

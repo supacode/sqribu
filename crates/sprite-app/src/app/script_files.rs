@@ -176,7 +176,7 @@ impl App {
                 }
             }
             Command::RunScriptFile => {
-                let mut dialog = FileDialog::new().set_title(t!("script_files.run_script")).add_filter(t!("script_files.lua_scripts"), &["lua"]);
+                let mut dialog = FileDialog::new().set_title(t!("script_files.run")).add_filter(t!("script_files.file_type"), &["lua"]);
                 if let Some(folder) = self.script_files.last.as_ref().and_then(|last| last.parent()) {
                     dialog = dialog.set_directory(folder);
                 }
@@ -189,7 +189,7 @@ impl App {
             }
             #[cfg(target_arch = "wasm32")]
             Command::OpenScriptsFolder => {
-                let dialog = FileDialog::new().set_title(t!("script_files.folder_for_scripts"));
+                let dialog = FileDialog::new().set_title(t!("script_files.choose_folder"));
                 self.ask_for_file(dialog, Wanted::Folder, |app, folder| {
                     app.scripts_folder = Some(folder.clone());
                     app.use_scripts(folder);

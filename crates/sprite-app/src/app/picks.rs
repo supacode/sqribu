@@ -219,7 +219,7 @@ impl Picks {
 
         // It is still the same one while it is somewhere else.
         let handle = ui.interact(grid.rect(count), Id::unique("palette handle"), Sense::drag());
-        let label = t!("picks.drag_to_add_or_remove_colors");
+        let label = t!("picks.drag.hint");
         handle.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Button, true, label));
         let hot = resizes || handle.hovered();
         let color = if hot { colors.text } else { colors.muted };
@@ -235,7 +235,7 @@ impl Picks {
             return None;
         };
         scroll_at_ends(ui, grid, pos);
-        label_at_pointer(ui, pos, if count == 1 { t!("picks.1_color").to_owned() } else { t!("picks.count_colors", count = count) });
+        label_at_pointer(ui, pos, if count == 1 { t!("picks.colors.one").to_owned() } else { t!("picks.colors.many", count = count) });
         if ui.input(|i| i.pointer.any_released()) {
             self.drag = None;
             return Some(count).filter(|count| *count != grid.count);

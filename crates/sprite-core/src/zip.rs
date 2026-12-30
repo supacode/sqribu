@@ -29,7 +29,7 @@ pub struct Zip<'a> {
     entries: Vec<ZipEntry>,
 }
 
-const BROKEN: &str = key!("core.zip.the_zip_file_is_damaged");
+const BROKEN: &str = key!("formats.zip.damaged");
 
 fn number16(bytes: &[u8], at: usize) -> Result<usize, String> {
     let bytes = bytes.get(at..).and_then(|rest| rest.first_chunk()).ok_or(t!(BROKEN))?;
@@ -73,13 +73,13 @@ impl<'a> Zip<'a> {
         const END: usize = 22;
         let from = bytes.len().saturating_sub(END + usize::from(u16::MAX));
         let mut places = (from..(bytes.len() + 1).saturating_sub(END)).rev();
-        let end = places.find(|at| bytes[*at..].starts_with(b"PK\x05\x06")).ok_or(t!("core.zip.this_is_not_a_zip_file"))?;
+        let end = places.find(|at| bytes[*at..].starts_with(b"PK\x05\x06")).ok_or(t!("formats.zip.not_a_zip"))?;
         let count = number16(bytes, end + 10)?;
         if count != number16(bytes, end + 8)? {
-            return Err(t!("core.zip.zip_files_in_several_parts_cant_be").to_owned());
+            return Err(t!("formats.zip.several_parts").to_owned());
         }
         if count > MOST {
-            return Err(t!("core.zip.there_are_more_than_most_files_in", most = MOST));
+            return Err(t!("formats.zip.too_many_files", most = MOST));
         }
         let mut at = place(bytes, end + 16)?;
         let (mut entries, mut total) = (Vec::with_capacity(count), 0);
@@ -90,7 +90,7 @@ impl<'a> Zip<'a> {
             at = next;
         }
         if total > MOST_BYTES {
-            return Err(t!("core.zip.it_would_take_up_more_than_value", value = MOST_BYTES >> 20));
+            return Err(t!("formats.zip.too_large", value = MOST_BYTES >> 20));
         }
         Ok(Self { bytes, entries })
     }
@@ -105,19 +105,19 @@ impl<'a> Zip<'a> {
         let next = name_end + number16(bytes, at + 30)? + number16(bytes, at + 32)?;
         let name = bytes.get(at + HEADER..name_end).ok_or(t!(BROKEN))?;
         let name = str::from_utf8(name).map_or_else(|_| name.iter().map(|byte| char::from(*byte)).collect(), str::to_owned);
-        let path = plain_path(&name).ok_or_else(|| t!("core.zip.it_has_a_file_with_a_path", name = name))?;
+        let path = plain_path(&name).ok_or_else(|| t!("formats.zip.path_not_allowed", name = name))?;
         if number16(bytes, at + 8)? & 1 != 0 {
-            return Err(t!("core.zip.zip_files_with_a_password_cant_be").to_owned());
+            return Err(t!("formats.zip.password").to_owned());
         }
         // What systems other than Windows know about the file.
         let kind = number32(bytes, at + 38)? >> 28;
         if !matches!(kind, 0 | 4 | 8) {
-            return Err(t!("core.zip.it_has_a_link_or_something_else", path = path));
+            return Err(t!("formats.zip.not_a_file", path = path));
         }
         let deflated = match number16(bytes, at + 10)? {
             0 => false,
             8 => true,
-            _ => return Err(t!("core.zip.path_is_packed_in_a_way_that", path = path)),
+            _ => return Err(t!("formats.zip.unknown_compression", path = path)),
         };
         let entry = ZipEntry {
             is_folder: kind == 4 || name.ends_with(['/', '\\']),
@@ -138,7 +138,7 @@ impl<'a> Zip<'a> {
     /// What is in a file.
     pub fn read(&self, entry: &ZipEntry) -> Result<Vec<u8>, String> {
         const HEADER: usize = 30;
-        let damaged = || t!("core.zip.path_is_damaged", path = entry.path);
+        let damaged = || t!("formats.zip.file_damaged", path = entry.path);
         let rest = self.bytes.get(entry.start..).filter(|rest| rest.starts_with(b"PK\x03\x04")).ok_or_else(damaged)?;
         let start = HEADER + number16(rest, 26)? + number16(rest, 28)?;
         let packed = start.checked_add(entry.packed).and_then(|end| rest.get(start..end)).ok_or_else(damaged)?;

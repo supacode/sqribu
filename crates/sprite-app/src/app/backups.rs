@@ -73,9 +73,9 @@ fn ago(time: Option<SystemTime>) -> String {
     let minutes = time.and_then(|time| time.elapsed().ok()).unwrap_or_default().as_secs() / 60;
     let (count, one, many) = match minutes {
         0 => return t!("backups.just_now").into(),
-        1..60 => (minutes, key!("backups.minute_ago"), key!("backups.minutes_ago")),
-        60..1440 => (minutes / 60, key!("backups.hour_ago"), key!("backups.hours_ago")),
-        _ => (minutes / 1440, key!("backups.day_ago"), key!("backups.days_ago")),
+        1..60 => (minutes, key!("backups.minutes_ago.one"), key!("backups.minutes_ago.many")),
+        60..1440 => (minutes / 60, key!("backups.hours_ago.one"), key!("backups.hours_ago.many")),
+        _ => (minutes / 1440, key!("backups.days_ago.one"), key!("backups.days_ago.many")),
     };
     if count == 1 { t!(one).into() } else { t!(many, count = count) }
 }
@@ -93,7 +93,7 @@ fn short(name: &str) -> String {
 impl Backup {
     fn name(&self) -> String {
         let name = &self.about.name;
-        if name.is_empty() { t!("backups.untitled_aseprite").into() } else { name.clone() }
+        if name.is_empty() { t!("backups.untitled_file").into() } else { name.clone() }
     }
 }
 
@@ -143,7 +143,7 @@ impl App {
                         kept.given = None;
                     }
                     if !std::mem::replace(&mut self.backups.failed, true) {
-                        self.backups.notice = Some(t!("backups.there_is_no_backup_of_your_unsaved", error = e));
+                        self.backups.notice = Some(t!("backups.not_written", error = e));
                     }
                 }
             }
@@ -224,16 +224,16 @@ impl App {
     pub(super) fn recovery_dialog(&mut self, ui: &mut Ui, recovery: &mut Recovery) -> bool {
         let count = recovery.chosen.iter().filter(|on| **on).count();
         if recovery.discards {
-            ui.heading(t!("backups.discard_unsaved_work"));
+            ui.heading(t!("backups.discard.title"));
             ui.add_space(8.0);
-            let what = if count == 1 { t!("backups.this_backup") } else { t!("backups.these_backups") };
-            ui.label(t!("backups.what_will_be_deleted_for_good", what = what));
+            let what = if count == 1 { t!("backups.discard.one") } else { t!("backups.discard.many") };
+            ui.label(t!("backups.delete_warning", what = what));
             ui.add_space(4.0);
             for (backup, _) in self.backups.found.backups.iter().zip(&recovery.chosen).filter(|(_, on)| **on).take(8) {
                 ui.add(eframe::egui::Label::new(backup.name()).truncate());
             }
             if count > 8 {
-                ui.label(t!("backups.and_count_more", count = count - 8));
+                ui.label(t!("backups.and_more", count = count - 8));
             }
             ui.add_space(12.0);
             let (discard, cancel) = dialog_buttons(ui, t!("backups.discard"), false);
@@ -247,9 +247,9 @@ impl App {
             return discard;
         }
         let enter = enter_pressed(ui.ctx());
-        ui.heading(t!("backups.recover_unsaved_work"));
+        ui.heading(t!("backups.recover.title"));
         ui.add_space(8.0);
-        ui.label(t!("backups.the_app_has_ended_before_these_sprites"));
+        ui.label(t!("backups.recover.hint"));
         ui.add_space(8.0);
         let height = (ui.ctx().content_rect().height() - 320.0).clamp(80.0, 320.0);
         ScrollArea::vertical().max_height(height).show(ui, |ui| {
@@ -263,14 +263,14 @@ impl App {
         });
         ui.add_space(8.0);
         let muted = theme::colors().muted;
-        ui.colored_label(muted, t!("backups.your_files_stay_as_they_are_until"));
+        ui.colored_label(muted, t!("backups.recover.files_unchanged"));
         ui.add_space(12.0);
         let mut done = false;
         ui.horizontal(|ui| {
             let gap = 8.0;
             ui.spacing_mut().item_spacing.x = gap;
             let size = vec2((ui.available_width() - 2.0 * gap) / 3.0, 34.0);
-            let discard = eframe::egui::Button::new(t!("backups.discard_2"));
+            let discard = eframe::egui::Button::new(t!("backups.discard.menu"));
             if ui.add_enabled_ui(count > 0, |ui| ui.add_sized(size, discard)).inner.clicked() {
                 recovery.discards = true;
             }
@@ -304,7 +304,7 @@ impl App {
             let read = disk::fs::read(&backup.path).map_err(|e| e.to_string());
             match read.and_then(|bytes| images::decode(&backup.path, &bytes)) {
                 Ok((sprite, _)) => self.open_backup(backup, sprite),
-                Err(e) => self.message(t!("backups.the_backup_of_name_is_damaged_it", name = backup.name(), path = backup.path.display(), error = e)),
+                Err(e) => self.message(t!("backups.damaged", name = backup.name(), path = backup.path.display(), error = e)),
             }
         }
     }

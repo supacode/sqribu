@@ -97,7 +97,7 @@ impl App {
         let angle = settings.angle && self.brush != Brush::Round;
         let can = self.has_dynamics();
         let on = can && (settings.size || angle || color);
-        let button = toggle_button(ui, icon::GAUGE, t!("dynamics.speed"), t!("dynamics.changes_the_brush"), on, can);
+        let button = toggle_button(ui, icon::GAUGE, t!("dynamics.speed"), t!("dynamics.changes_brush"), on, can);
         Popup::from_toggle_button_response(&button)
             .frame(theme::floating(12, 12))
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -110,7 +110,7 @@ impl App {
 
     fn dynamics_settings(&mut self, ui: &mut Ui) {
         let muted = theme::colors().muted;
-        ui.colored_label(muted, t!("dynamics.the_speed_of_the_pointer_changes"));
+        ui.colored_label(muted, t!("dynamics.speed.hint"));
         let settings = &mut self.dynamics;
         switch_row(ui, &mut settings.size, t!("dynamics.size"));
         if settings.size {
@@ -137,7 +137,7 @@ impl App {
         }
         if self.tool == Tool::Pencil {
             switch_row(ui, &mut settings.color, t!("dynamics.color"))
-                .on_hover_text(t!("dynamics.from_the_color_of_the_other_button"));
+                .on_hover_text(t!("dynamics.color.hint"));
             if settings.color {
                 let kinds: Vec<_> = std::iter::once(None).chain(DITHER_SIZES.map(Some)).collect();
                 let selected = kinds.iter().position(|kind| *kind == settings.dither);
@@ -152,7 +152,7 @@ impl App {
         }
 
         ui.add_space(4.0);
-        ui.colored_label(muted, t!("dynamics.what_is_slow_and_fast_in_percent"));
+        ui.colored_label(muted, t!("dynamics.speed_range.hint"));
         let (up_to, from) = (0..=settings.fast - 1, settings.slow + 1..=100);
         numbers(ui, &mut [(t!("dynamics.slow"), &mut settings.slow, up_to), (t!("dynamics.fast"), &mut settings.fast, from)]);
         // For trying it out.
@@ -164,7 +164,7 @@ impl App {
             ui.ctx().request_repaint();
         }
         settings.meter(ui);
-        ui.colored_label(muted, t!("dynamics.move_the_pointer_to_see_how_fast"));
+        ui.colored_label(muted, t!("dynamics.speed_range.try"));
     }
 }
 

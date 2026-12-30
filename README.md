@@ -942,13 +942,15 @@ downloads the [WASI SDK](https://github.com/WebAssembly/wasi-sdk) to compile Lua
 
 ## Texts and languages
 
-Every text that the app shows is in [locales/en.json](locales/en.json), in groups named after the
-source files. The code only has the keys:
+Every text that the app shows is in [locales/en.json](locales/en.json), one key in each line and
+sorted. Keys say what a text is for: `tools.fill` is the name of a tool and `tools.fill.hint`
+explains it, `.one` and `.many` are for counts, and `.title`, `.button` and `.menu` for the parts of
+a dialog and what opens it. The code only has the keys:
 
 ```rust
 t!("menus.file")                                   // a text
-t!("cels.moved_in_front", count = count)           // with {count} filled in
-const TITLE: &str = key!("console.console");       // for constants, shown with t!(TITLE)
+t!("cels.moved_in_front.many", count = count)      // with {count} filled in
+const TITLE: &str = key!("console.title");         // for constants, shown with t!(TITLE)
 ```
 
 `cargo test -p sprite-core text::` finds keys without a text, texts that nothing uses, and values

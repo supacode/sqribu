@@ -21,8 +21,8 @@ impl App {
         ui.spacing_mut().item_spacing.x = 2.0;
         for (freehand, icon, label, hint) in [
             (Freehand::Connected, icon::SCRIBBLE, t!("freehand.connected_line"), ""),
-            (Freehand::PixelPerfect, icon::STEPS, t!("freehand.pixel_perfect"), t!("freehand.leaves_out_the_corners_of_steps")),
-            (Freehand::Dots, icon::DOTS_THREE_OUTLINE, t!("freehand.dots"), t!("freehand.leaves_gaps_where_the_pointer_is_fast")),
+            (Freehand::PixelPerfect, icon::STEPS, t!("freehand.pixel_perfect"), t!("freehand.pixel_perfect.hint")),
+            (Freehand::Dots, icon::DOTS_THREE_OUTLINE, t!("freehand.dots"), t!("freehand.dots.hint")),
         ] {
             if toggle_button(ui, icon, label, hint, self.freehand == freehand, true).clicked() {
                 self.freehand = freehand;

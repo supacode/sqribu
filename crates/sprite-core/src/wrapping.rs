@@ -50,7 +50,7 @@ impl Document {
             // What is past the edges has nowhere to come in.
             let new = shifted(cel, |_, _| true, by).with_outside(cel, |bounds, outside| (bounds, outside.clone()));
             if new != *cel {
-                self.named(t!("core.wrapping.shift")).edit(None, |state| {
+                self.named(t!("undo.shift")).edit(None, |state| {
                     state.sprite.layers[state.layer].cels[state.frame] = Arc::new(new);
                 });
                 self.commit();

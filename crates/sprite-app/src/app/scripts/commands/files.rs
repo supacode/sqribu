@@ -182,7 +182,7 @@ fn save_to(app: &mut App, path: &Path, params: &Params, moves: bool) -> bool {
         return app.save(Some(path));
     }
     if moves && app.tab_of(&path).is_some_and(|tab| tab != app.position) {
-        app.fail(key!("could_not.save"), &path, t!("scripts.commands.files.it_is_open_in_another_tab_close"));
+        app.fail(key!("could_not.save"), &path, t!("files.already_open"));
         return false;
     }
     if let Err(error) = write(app, &path, params, false) {

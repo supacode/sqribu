@@ -83,7 +83,7 @@ impl Document {
         if place >= sprite.palette().len() || sprite.color_names.get(place).unwrap_or_default() == name {
             return;
         }
-        self.named(t!("core.color_names.name_color")).edit(None, |state| state.sprite.color_names.set(place, &name));
+        self.named(t!("undo.name_color")).edit(None, |state| state.sprite.color_names.set(place, &name));
     }
 
     /// Like [`Self::set_palette`], with colors that may have names.

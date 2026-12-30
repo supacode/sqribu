@@ -98,7 +98,7 @@ impl Document {
             return;
         }
         self.commit();
-        self.or_named(t!("core.exact.change_palette")).edit(None, |state| {
+        self.or_named(t!("undo.change_palette")).edit(None, |state| {
             state.sprite.palette = colors.into();
             state.sprite.color_names = Default::default();
             state.sprite.former_colors = None;
@@ -111,8 +111,8 @@ impl Document {
             return Err(CanvasError::TooManyLayers);
         }
         let (kind, name, step) = match group {
-            true => (LayerKind::Group, t!("core.exact.group"), t!("core.exact.new_group")),
-            false => (LayerKind::Image, t!("core.exact.layer"), t!("core.exact.new_layer")),
+            true => (LayerKind::Group, t!("names.group"), t!("undo.new_group")),
+            false => (LayerKind::Image, t!("names.layer"), t!("undo.new_layer")),
         };
         self.commit();
         self.or_named(step).edit(None, |state| {
@@ -128,11 +128,11 @@ impl Document {
     pub fn delete_layer(&mut self, layer: usize) {
         self.commit();
         let gone = self.sprite().with_contents(&[layer]);
-        self.or_named(t!("core.exact.delete_layer")).edit(None, |state| {
+        self.or_named(t!("undo.delete_layer")).edit(None, |state| {
             if !gone.contains(&false) {
-                state.sprite.layers.push(new_layer(&state.sprite, LayerKind::Image, t!("core.exact.layer"), 0));
+                state.sprite.layers.push(new_layer(&state.sprite, LayerKind::Image, t!("names.layer"), 0));
                 if let Some(new) = state.sprite.layers.last_mut() {
-                    new.name = t!("core.exact.layer_1").into();
+                    new.name = t!("names.first_layer").into();
                 }
             }
             let below = gone[..state.layer].iter().filter(|gone| **gone).count();
@@ -170,7 +170,7 @@ impl Document {
         }
         self.commit();
         if self.is_grouping() {
-            self.or_named(t!("core.exact.layer_properties")).edit(None, |state| *flag.of(&mut state.sprite.layers[layer]) = on);
+            self.or_named(t!("undo.layer_properties")).edit(None, |state| *flag.of(&mut state.sprite.layers[layer]) = on);
             return;
         }
         *flag.of(&mut self.state.sprite.layers[layer]) = on;
@@ -182,7 +182,7 @@ impl Document {
     /// Unlike with others, it is active afterwards.
     pub fn insert_copy_of_frame(&mut self, frame: usize, before: usize) -> Result<(), CanvasError> {
         self.commit();
-        match self.named(t!("core.exact.new_frame")).copy_frames(&[frame], before).is_empty() {
+        match self.named(t!("undo.new_frame")).copy_frames(&[frame], before).is_empty() {
             true => Err(CanvasError::TooManyFrames),
             false => Ok(()),
         }
@@ -194,7 +194,7 @@ impl Document {
             return Err(CanvasError::TooManyFrames);
         }
         self.commit();
-        self.or_named(t!("core.exact.new_frame")).edit(None, |state| {
+        self.or_named(t!("undo.new_frame")).edit(None, |state| {
             let sprite = &mut state.sprite;
             let source = before.saturating_sub(1);
             sprite.frames.insert(before, sprite.frames[source].clone());
@@ -217,7 +217,7 @@ impl Document {
     pub fn delete_frame(&mut self, frame: usize) {
         self.commit();
         let active = self.active_frame();
-        self.or_named(t!("core.exact.delete_frame")).remove_frames(&[frame]);
+        self.or_named(t!("undo.delete_frame")).remove_frames(&[frame]);
         self.select_frame(if active > frame { active - 1 } else { active });
     }
 }

@@ -28,7 +28,7 @@ impl Document {
         if !self.can_remove_frames(frames) {
             return;
         }
-        self.or_named(t!("core.frames.delete_frames")).edit(None, |state| {
+        self.or_named(t!("undo.delete_frames")).edit(None, |state| {
             let sprite = &mut state.sprite;
             for frame in frames.iter().rev().copied() {
                 sprite.frames.remove(frame);
@@ -62,7 +62,7 @@ impl Document {
             return Vec::new();
         }
         let copies: Vec<_> = (before..before + frames.len()).collect();
-        self.or_named(t!("core.frames.copy_frames")).edit(None, |state| {
+        self.or_named(t!("undo.copy_frames")).edit(None, |state| {
             let sprite = &mut state.sprite;
             let durations: Vec<_> = frames.iter().map(|frame| sprite.frames[*frame].clone()).collect();
             sprite.frames.splice(before..before, durations);
@@ -90,7 +90,7 @@ impl Document {
         order.extend(frames);
         order.extend(after);
         if !order.is_sorted() {
-            self.named(t!("core.frames.move_frames")).edit(None, |state| {
+            self.named(t!("undo.move_frames")).edit(None, |state| {
                 let sprite = &mut state.sprite;
                 sprite.frames = order.iter().map(|frame| sprite.frames[*frame].clone()).collect();
                 sprite.layers.iter_mut().for_each(|layer| layer.cels.arrange(&order));
@@ -106,7 +106,7 @@ impl Document {
     pub fn set_frame_durations(&mut self, frames: &[usize], duration_ms: u16) {
         let duration_ms = duration_ms.max(1);
         if frames.iter().any(|other| self.sprite().frames[*other].duration_ms != duration_ms) {
-            self.named(t!("core.frames.frame_duration")).edit(Some(Merge::Durations), |state| {
+            self.named(t!("undo.frame_duration")).edit(Some(Merge::Durations), |state| {
                 frames.iter().for_each(|other| state.sprite.frames[*other].duration_ms = duration_ms);
             });
         }
@@ -122,7 +122,7 @@ impl Document {
         for (place, frame) in std::iter::zip(frames, frames.iter().rev()) {
             order[*place] = *frame;
         }
-        self.or_named(t!("core.frames.reverse_frames")).edit(None, |state| {
+        self.or_named(t!("undo.reverse_frames")).edit(None, |state| {
             let sprite = &mut state.sprite;
             sprite.frames = order.iter().map(|frame| sprite.frames[*frame].clone()).collect();
             sprite.layers.iter_mut().for_each(|layer| layer.cels.arrange(&order));

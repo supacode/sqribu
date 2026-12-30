@@ -160,12 +160,12 @@ impl Fonts {
             self.find_installed();
         }
         let usual = self.face(BUILT_IN, false, false).and_then(|face| face.measures());
-        let usual = usual.ok_or(t!("text.fonts.this_font_cant_be_measured"))?;
+        let usual = usual.ok_or(t!("text.fonts.not_measurable"))?;
         let mut found = |bold| self.find(Some(family), None, (bold, false), |_| true);
-        let regular = found(false).ok_or(t!("text.fonts.this_font_cant_be_found"))?;
+        let regular = found(false).ok_or(t!("text.fonts.not_found"))?;
         let bold = found(true).unwrap_or_else(|| regular.clone());
         let suits = |face: &Face| face.scale_like(&usual).map(|scale| face.data_for_interface(scale));
-        let regular = suits(&regular).ok_or(t!("text.fonts.this_font_does_not_suit_the_interface"))?;
+        let regular = suits(&regular).ok_or(t!("text.fonts.not_suitable"))?;
         let bold = suits(&bold).unwrap_or_else(|| regular.clone());
         Ok([regular, bold])
     }

@@ -68,7 +68,7 @@ impl App {
 
     pub(super) fn symmetry_button(&mut self, ui: &mut Ui) {
         let on = self.project.doc.symmetry().is_on();
-        let button = toggle_button(ui, icon::BUTTERFLY, t!("symmetry.symmetry"), "", on, true);
+        let button = toggle_button(ui, icon::BUTTERFLY, t!("symmetry.title"), "", on, true);
         Popup::from_toggle_button_response(&button)
             .frame(theme::floating(12, 12))
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -83,7 +83,7 @@ impl App {
         let (rect, _) = ui.allocate_exact_size(vec2(236.0, 24.0), Sense::hover());
         let (font, color) = (theme::semibold(13.0), theme::colors().text);
         let left = rect.left_center();
-        ui.painter().text(left, Align2::LEFT_CENTER, t!("symmetry.symmetry"), font, color);
+        ui.painter().text(left, Align2::LEFT_CENTER, t!("symmetry.title"), font, color);
 
         for (axis, label) in [
             (Axis::LeftRight, t!("symmetry.left_and_right")),
@@ -123,7 +123,7 @@ impl App {
             symmetry.center = Some(center);
         }
         ui.add_enabled_ui(symmetry.center.is_some(), |ui| {
-            if ui.add_sized([236.0, 30.0], egui::Button::new(t!("symmetry.back_to_the_middle"))).clicked() {
+            if ui.add_sized([236.0, 30.0], egui::Button::new(t!("symmetry.center"))).clicked() {
                 symmetry.center = None;
             }
         });

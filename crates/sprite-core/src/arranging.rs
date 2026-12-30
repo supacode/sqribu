@@ -90,7 +90,7 @@ impl Document {
         if entries.len() < MAX_TILES {
             let empty = Arc::clone(&entries[0].0);
             entries.insert(before.clamp(1, entries.len()), (empty, None));
-            self.rearrange_tiles(t!("core.arranging.new_tile"), tileset, entries, Vec::new());
+            self.rearrange_tiles(t!("undo.new_tile"), tileset, entries, Vec::new());
         }
     }
 
@@ -100,7 +100,7 @@ impl Document {
         let mut gone = vec![false; entries.len()];
         which.iter().filter(|index| **index < entries.len()).for_each(|index| gone[*index] = true);
         entries.retain(|(_, index)| index.is_none_or(|index| index == 0 || !gone[index]));
-        self.rearrange_tiles(t!("core.arranging.delete_tiles"), tileset, entries, Vec::new())
+        self.rearrange_tiles(t!("undo.delete_tiles"), tileset, entries, Vec::new())
     }
 
     /// The tiles that are anywhere on the layers with a tileset, on any frame, by
@@ -121,7 +121,7 @@ impl Document {
         let (moved, mut entries): (Vec<_>, Vec<_>) = start.into_iter().partition(is_moved);
         let (more, end): (Vec<_>, Vec<_>) = end.into_iter().partition(is_moved);
         entries.extend(moved.into_iter().chain(more).chain(end));
-        self.rearrange_tiles(t!("core.arranging.move_tiles"), tileset, entries, Vec::new())
+        self.rearrange_tiles(t!("undo.move_tiles"), tileset, entries, Vec::new())
     }
 
     /// Tiles as something to paste, into a tileset or anywhere else.
@@ -168,7 +168,7 @@ impl Document {
         let (tiles, notes): (Vec<_>, Vec<_>) = tiles.into_iter().take(room).unzip();
         entries.extend(tiles.into_iter().map(|tile| (tile, None)));
         entries.extend(end);
-        (self.rearrange_tiles(t!("core.arranging.paste_tiles"), tileset, entries, notes), wanted)
+        (self.rearrange_tiles(t!("undo.paste_tiles"), tileset, entries, notes), wanted)
     }
 }
 

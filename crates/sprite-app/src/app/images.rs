@@ -53,7 +53,7 @@ pub(super) fn read(path: &Path, bytes: &[u8]) -> Result<Loaded, String> {
     loaded.sprite = loaded.sprite.with_whole_cels();
     // The name would allow to save over it in another format.
     if !found.can_write() && format(path).is_none_or(ImageFormat::can_write) {
-        loaded.unsupported.push(t!("images.a_format_that_is_not_the_one"));
+        loaded.unsupported.push(t!("images.wrong_extension"));
     }
     Ok(loaded)
 }
@@ -86,7 +86,7 @@ pub(super) fn fits(sprite: &Sprite, path: &Path) -> bool {
 /// The images that a sprite can be saved as, with a name for each.
 pub(super) fn formats_for(sprite: &Sprite) -> impl Iterator<Item = (String, &'static [&'static str])> {
     let formats = ImageFormat::ALL.into_iter().filter(|format| format.can_hold(sprite));
-    formats.map(|format| (t!("images.name_image", name = format.name()), format.extensions()))
+    formats.map(|format| (t!("images.file_type", name = format.name()), format.extensions()))
 }
 
 pub(super) fn encode(sprite: &Sprite, path: &Path) -> Result<Vec<u8>, String> {

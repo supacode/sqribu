@@ -77,7 +77,7 @@ impl App {
 
     pub(super) fn color_range_dialog(&mut self, ui: &mut Ui, dialog: &mut ColorRange) -> bool {
         let enter = enter_pressed(ui.ctx());
-        ui.heading(t!("color_range.select_color_range"));
+        ui.heading(t!("color_range.title"));
         ui.add_space(8.0);
         // Small windows have no room for all of it, but the buttons always show.
         let most = ui.ctx().content_rect().height() - 150.0;
@@ -103,7 +103,7 @@ impl App {
         amount(ui, t!("color_range.tolerance"), &mut value, 0..=255, "");
         settings.tolerance = value as u8;
         ui.add_space(4.0);
-        ui.colored_label(theme::colors().muted, t!("color_range.click_the_canvas_to_pick_a_color"));
+        ui.colored_label(theme::colors().muted, t!("color_range.pick.hint"));
         ui.add_space(8.0);
         ui.add_enabled_ui(self.project.doc.selection().is_some(), |ui| {
             let all = [Combine::Replace, Combine::Add, Combine::Subtract, Combine::Intersect];
@@ -113,12 +113,12 @@ impl App {
             }
         });
         ui.add_space(8.0);
-        check_box(ui, &mut settings.all_layers, t!("color_range.look_at_all_visible_layers"))
-            .on_hover_text(t!("color_range.goes_by_the_colors_that_you_see"));
+        check_box(ui, &mut settings.all_layers, t!("color_range.all_layers"))
+            .on_hover_text(t!("color_range.all_layers.hint"));
         check_box(ui, &mut settings.preview, t!("color_range.show_on_canvas"));
         if dialog.found.is_none() {
             ui.add_space(4.0);
-            ui.colored_label(theme::colors().muted, t!("color_range.nothing_would_be_selected"));
+            ui.colored_label(theme::colors().muted, t!("color_range.nothing_found"));
         }
     }
 

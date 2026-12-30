@@ -108,7 +108,7 @@ impl App {
         let before = self.project.doc.selection().filter(|_| adds).cloned();
         let selection = Selection::combine(before.as_deref(), found.map(|(_, element)| element), how);
         self.project.doc.commit();
-        self.project.doc.set_step_name(t!("elements.select"));
+        self.project.doc.set_step_name(t!("undo.select"));
         self.project.doc.select(selection);
         self.project.doc.commit();
         self.name_steps_after_drag();

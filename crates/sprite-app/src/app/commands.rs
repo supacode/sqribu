@@ -599,49 +599,49 @@ pub(super) const BRUSHES: &[Binding] = &[
     (Command::UseBrush(8), &[alt(Key::Num9)]),
 ];
 pub(super) fn saved_brushes() -> [(&'static str, &'static str); 1] {
-    [(t!("commands.use_a_saved_brush"), t!("commands.alt_1_to_9"))]
+    [(t!("gestures.use_saved_brush"), t!("gestures.alt_digits"))]
 }
 
 pub(super) fn selected_frames() -> [(&'static str, &'static str); 2] {
-    [(t!("commands.loop_them"), "F2"), (t!("commands.delete_them"), t!("commands.delete"))]
+    [(t!("gestures.loop_frames"), "F2"), (t!("gestures.delete_selected"), t!("gestures.delete_key"))]
 }
 
 pub(super) fn selection_tools() -> [(&'static str, &'static str); 2] {
-    [(t!("commands.move_selection_by_1"), t!("commands.arrow_keys")), (t!("commands.move_by_8"), t!("commands.shift_arrow_keys"))]
+    [(t!("gestures.move_selection_by_1"), t!("gestures.arrow_keys")), (t!("gestures.move_by_8"), t!("gestures.shift_arrow_keys"))]
 }
 
 /// What the mouse does, for the list of shortcuts.
 pub(super) fn mouse() -> [(&'static str, &'static str); 28] {
     let cmd = |mac, other| if is_mac() { mac } else { other };
     [
-        (t!("commands.paint_with_the_left_color"), t!("commands.left_drag")),
-        (t!("commands.open_a_menu"), t!("commands.right_click")),
-        (t!("commands.pick_a_color_while_drawing"), t!("commands.alt_click")),
-        (t!("commands.draw_a_line_from_the_last_point"), t!("commands.shift_click")),
-        (t!("commands.the_same_with_even_steps"), cmd(t!("commands.shift_cmd_click"), t!("commands.shift_ctrl_click"))),
-        (t!("commands.draw_a_square_circle_or_even_line"), t!("commands.shift_drag")),
-        (t!("commands.draw_a_shape_from_the_middle"), cmd(t!("commands.cmd_while_dragging"), t!("commands.ctrl_while_dragging"))),
-        (t!("commands.turn_a_shape"), t!("commands.alt_while_dragging")),
-        (t!("commands.move_a_shape"), t!("commands.space_while_dragging")),
-        (t!("commands.round_the_corners_of_a_rectangle"), t!("commands.c_while_dragging")),
-        (t!("commands.replace_the_left_color_with_the_right"), t!("commands.right_drag_with_the_eraser")),
-        (t!("commands.add_to_subtract_from_selection"), t!("commands.shift_alt_drag")),
-        (t!("commands.pick_up_a_stroke_or_shape"), t!("commands.click_with_the_move_tool_on_element")),
-        (t!("commands.add_a_stroke_or_shape_take_it"), t!("commands.shift_click")),
-        (t!("commands.pick_up_only_one_color_of_it"), t!("commands.double_click")),
-        (t!("commands.select_a_cell_of_the_grid"), t!("commands.double_click_with_a_marquee_or_lasso")),
-        (t!("commands.pan"), t!("commands.space_drag_middle_drag")),
-        (t!("commands.zoom"), t!("commands.pinch")),
-        (t!("commands.zoom_in_out_with_the_zoom_tool"), t!("commands.click_alt_click")),
-        (t!("commands.close_a_tab"), t!("commands.middle_click")),
-        (t!("commands.rename_a_layer"), t!("commands.double_click")),
-        (t!("commands.keep_a_file_from_the_list_open"), t!("commands.double_click_it_or_its_tab")),
-        (t!("commands.select_several_layers_frames_files_or_colors"), cmd(t!("commands.shift_click_cmd_click"), t!("commands.shift_click_ctrl_click"))),
-        (t!("commands.select_frames_in_a_row"), t!("commands.drag_over_their_numbers")),
-        (t!("commands.copy_selected_frames_cels_or_colors"), t!("commands.alt_while_dragging")),
-        (t!("commands.show_only_one_layer"), t!("commands.alt_click_its_eye")),
-        (t!("commands.select_the_artwork_of_a_layer"), cmd(t!("commands.alt_cmd_click"), t!("commands.ctrl_alt_click"))),
-        (t!("commands.select_a_layer_by_its_artwork"), cmd(t!("commands.cmd_click"), t!("commands.ctrl_click"))),
+        (t!("gestures.paint_with_left_color"), t!("gestures.left_drag")),
+        (t!("gestures.open_menu"), t!("gestures.right_click")),
+        (t!("gestures.pick_color"), t!("gestures.alt_click")),
+        (t!("gestures.line_from_last_point"), t!("gestures.shift_click")),
+        (t!("gestures.even_line_from_last_point"), cmd(t!("gestures.shift_cmd_click"), t!("gestures.shift_ctrl_click"))),
+        (t!("gestures.even_shape"), t!("gestures.shift_drag")),
+        (t!("gestures.shape_from_middle"), cmd(t!("gestures.cmd_while_dragging"), t!("gestures.ctrl_while_dragging"))),
+        (t!("gestures.turn_shape"), t!("gestures.alt_while_dragging")),
+        (t!("gestures.move_shape"), t!("gestures.space_while_dragging")),
+        (t!("gestures.round_corners"), t!("gestures.c_while_dragging")),
+        (t!("gestures.replace_left_color"), t!("gestures.right_drag_with_eraser")),
+        (t!("gestures.add_or_subtract_selection"), t!("gestures.shift_alt_drag")),
+        (t!("gestures.pick_up_element"), t!("gestures.click_with_element")),
+        (t!("gestures.add_or_remove_element"), t!("gestures.shift_click")),
+        (t!("gestures.pick_up_one_color"), t!("gestures.double_click")),
+        (t!("gestures.select_grid_cell"), t!("gestures.double_click_with_marquee")),
+        (t!("gestures.pan"), t!("gestures.space_or_middle_drag")),
+        (t!("gestures.zoom"), t!("gestures.pinch")),
+        (t!("gestures.zoom_with_tool"), t!("gestures.click_or_alt_click")),
+        (t!("gestures.close_tab"), t!("gestures.middle_click")),
+        (t!("gestures.rename_layer"), t!("gestures.double_click")),
+        (t!("gestures.keep_file_open"), t!("gestures.double_click_file")),
+        (t!("gestures.select_several"), cmd(t!("gestures.shift_or_cmd_click"), t!("gestures.shift_or_ctrl_click"))),
+        (t!("gestures.select_frame_range"), t!("gestures.drag_over_numbers")),
+        (t!("gestures.copy_selected"), t!("gestures.alt_while_dragging")),
+        (t!("gestures.show_only_one_layer"), t!("gestures.alt_click_eye")),
+        (t!("gestures.select_layer_artwork"), cmd(t!("gestures.alt_cmd_click"), t!("gestures.ctrl_alt_click"))),
+        (t!("gestures.select_layer_by_artwork"), cmd(t!("gestures.cmd_click"), t!("gestures.ctrl_click"))),
     ]
 }
 
@@ -691,13 +691,13 @@ impl Command {
             Self::SaveAs => t!("commands.save_as"),
             Self::ExportFrame => t!("commands.export_frame"),
             Self::ExportFrames => t!("commands.export_frames_as_images"),
-            Self::ExportGif => t!("commands.export_animated_gif_or_webp"),
+            Self::ExportGif => t!("commands.export_animation"),
             Self::ExportSheet => t!("commands.export_sprite_sheet"),
             Self::RepeatExport => t!("commands.repeat_last_export"),
             Self::ExportTileset => t!("commands.export_tileset"),
             // Menus have the names instead.
             Self::RunScript(_) => t!("commands.run_script"),
-            Self::RunExtension(_) => t!("commands.command_of_an_extension"),
+            Self::RunExtension(_) => t!("commands.extension_command"),
             Self::RunScriptFile => t!("commands.run_script_file"),
             Self::RunLastScript => t!("commands.run_last_script"),
             Self::OpenScriptsFolder if IS_WEB => t!("commands.choose_scripts_folder"),
@@ -796,7 +796,7 @@ impl Command {
             Self::CopyColors => t!("commands.copy_colors"),
             Self::PasteColors { .. } => t!("commands.paste_colors"),
             Self::ToggleKeepArtwork => t!("commands.keep_artwork_when_moving_colors"),
-            Self::RemapArtwork => t!("commands.remap_artwork_to_its_former_colors"),
+            Self::RemapArtwork => t!("commands.remap_artwork"),
             Self::ColorGradient { by_hue: false } => t!("commands.make_gradient"),
             Self::ColorGradient { by_hue: true } => t!("commands.make_hue_gradient"),
             Self::SwatchSize(SwatchSize::Small) => t!("commands.small_swatches"),
@@ -810,10 +810,10 @@ impl Command {
             Self::ConvertToGray => t!("commands.convert_to_grayscale"),
             Self::MatchColorsBy(Matching::Weighted) => t!("commands.compare_colors_by_weighted_rgb"),
             Self::MatchColorsBy(Matching::Rgb) => t!("commands.compare_colors_by_rgb"),
-            Self::MatchColorsBy(Matching::Linear) => t!("commands.compare_colors_by_light"),
+            Self::MatchColorsBy(Matching::Linear) => t!("commands.compare_colors_by_linear_rgb"),
             Self::MatchColorsBy(Matching::Xyz) => t!("commands.compare_colors_by_ciexyz"),
             Self::MatchColorsBy(Matching::Lab) => t!("commands.compare_colors_by_cielab"),
-            Self::ToggleRoughMatching => t!("commands.treat_similar_colors_alike"),
+            Self::ToggleRoughMatching => t!("commands.similar_colors_alike"),
             Self::PalettePresets => t!("commands.palette_presets"),
             Self::SavePreset => t!("commands.save_as_preset"),
             Self::SaveDefaultPalette => t!("commands.save_as_default_palette"),
@@ -824,8 +824,8 @@ impl Command {
             Self::SavePalette => t!("commands.save_palette"),
             Self::PaletteFromSprite => t!("commands.palette_from_sprite"),
             Self::PaletteSize => t!("commands.number_of_colors"),
-            Self::SeparatePalette => t!("commands.own_palette_for_this_frame"),
-            Self::JoinPalette => t!("commands.same_palette_as_the_frame_before"),
+            Self::SeparatePalette => t!("commands.own_frame_palette"),
+            Self::JoinPalette => t!("commands.join_frame_palette"),
             Self::SortPalette(order) => match order {
                 PaletteOrder::Hue => t!("commands.sort_by_hue"),
                 PaletteOrder::Saturation => t!("commands.sort_by_saturation"),
@@ -882,7 +882,7 @@ impl Command {
             Self::SelectLayer(_) => t!("commands.go_to_layer"),
             Self::NewFrame => t!("commands.new_frame"),
             Self::NewEmptyFrame => t!("commands.new_empty_frame"),
-            Self::UseDurationForAll => t!("commands.use_duration_for_all_frames"),
+            Self::UseDurationForAll => t!("commands.use_duration_for_all"),
             Self::DeleteFrame => t!("commands.delete_frame"),
             Self::DuplicateCels { linked: false } => t!("commands.duplicate_cel_to_next_frame"),
             Self::DuplicateCels { linked: true } => t!("commands.duplicate_as_linked_cel"),
@@ -900,27 +900,27 @@ impl Command {
             Self::FirstFrame => t!("commands.first_frame"),
             Self::LastFrame => t!("commands.last_frame"),
             Self::GoToFrame(_) => t!("commands.go_to_frame"),
-            Self::AskForFrame => t!("commands.go_to_frame_2"),
+            Self::AskForFrame => t!("commands.go_to_frame.menu"),
             Self::Play => t!("commands.play_pause"),
             Self::PlayOnce => t!("commands.play_once"),
             Self::LoopFrames => t!("commands.loop_selected_frames"),
             Self::PlaybackSpeed(percent) => speed_label(percent),
-            Self::TogglePlayAllFrames => t!("commands.ignore_tags_and_loop_all_frames"),
-            Self::TogglePlayInnerTags => t!("commands.follow_tags_inside_and_repeats"),
-            Self::ToggleReturnOnStop => t!("commands.return_to_starting_frame_on_stop"),
-            Self::PlayPreview => t!("commands.play_pause_the_preview"),
+            Self::TogglePlayAllFrames => t!("commands.ignore_tags"),
+            Self::TogglePlayInnerTags => t!("commands.follow_tags"),
+            Self::ToggleReturnOnStop => t!("commands.return_to_start"),
+            Self::PlayPreview => t!("commands.play_pause_preview"),
             Self::SetUpPreview(setting) => match setting {
                 ViewerSetting::Speed(percent) => speed_label(percent),
                 ViewerSetting::AllFrames => Self::TogglePlayAllFrames.label(),
                 ViewerSetting::InnerTags => Self::TogglePlayInnerTags.label(),
-                ViewerSetting::Once => t!("commands.stop_at_the_end"),
+                ViewerSetting::Once => t!("commands.stop_at_end"),
             },
             Self::ZoomPreview { closer: true } => t!("commands.zoom_in"),
             Self::ZoomPreview { closer: false } => t!("commands.zoom_out"),
             Self::FitPreview => t!("commands.fit_to_preview"),
             Self::ToggleFullScreen => t!("commands.full_screen"),
-            Self::ToggleOnlyCanvas => t!("commands.only_the_canvas"),
-            Self::ToggleOnlyPreview => t!("commands.only_the_preview"),
+            Self::ToggleOnlyCanvas => t!("commands.only_canvas"),
+            Self::ToggleOnlyPreview => t!("commands.only_preview"),
             Self::Screenshot(Screenshot::Save) => t!("commands.save_screenshot"),
             Self::Screenshot(Screenshot::Copy) => t!("commands.copy_screenshot"),
             Self::Screenshot(Screenshot::Open) => t!("commands.open_screenshot_as_sprite"),
@@ -933,7 +933,7 @@ impl Command {
             Self::DuplicateSlice => t!("commands.duplicate_slice"),
             Self::ToggleNineSlice => t!("commands.add_remove_9_slice"),
             Self::TogglePivot => t!("commands.add_remove_pivot"),
-            Self::ChangeSliceFromHere => t!("commands.change_from_this_frame_on"),
+            Self::ChangeSliceFromHere => t!("commands.change_slice_from_here"),
             Self::ExportSlice => t!("commands.export_slice_as_png"),
             Self::SliceProperties => t!("commands.slice_properties"),
             Self::DeleteSlice => t!("commands.delete_slice"),
@@ -949,7 +949,7 @@ impl Command {
             Self::SelectTiles { used: false } => t!("commands.select_unused_tiles"),
             Self::TilesetMode(mode) => tilesets::mode_name(mode),
             Self::TilesetProperties => t!("commands.tileset_properties"),
-            Self::DuplicateTileset => t!("commands.duplicate_tileset_for_this_layer"),
+            Self::DuplicateTileset => t!("commands.duplicate_tileset_for_layer"),
             Self::DeleteTileset => t!("commands.delete_tileset"),
             Self::Tilesets => t!("commands.tilesets"),
             Self::ZoomIn => t!("commands.zoom_in"),
@@ -967,12 +967,12 @@ impl Command {
             Self::ToggleSmooth => t!("commands.smooth_when_zoomed_out"),
             Self::ToggleFlash => t!("commands.flash_selected_layer"),
             Self::Checkerboard => t!("commands.checkerboard"),
-            Self::ToggleArtworkEdges => t!("commands.edges_of_the_artwork"),
+            Self::ToggleArtworkEdges => t!("commands.artwork_edges"),
             Self::ToggleSecondView(ViewSide::Beside) => t!("commands.second_view_beside"),
             Self::ToggleSecondView(ViewSide::Below) => t!("commands.second_view_below"),
             Self::DuplicateView => t!("commands.duplicate_view"),
             Self::ToggleGuides => t!("commands.guides_while_moving"),
-            Self::ToggleSelectionEdges => t!("commands.edges_of_the_selection"),
+            Self::ToggleSelectionEdges => t!("commands.selection_edges"),
             Self::ToggleSlices => t!("commands.slices_with_every_tool"),
             Self::ToggleTileNumbers => t!("commands.tile_numbers"),
             Self::SelectionAsGrid => t!("commands.use_selection_as_grid"),
@@ -1681,7 +1681,7 @@ pub(super) fn shortcut_text(ctx: &egui::Context, shortcut: &KeyboardShortcut) ->
         text = text.replace(from, to);
     }
     if is_mac() {
-        text = text.replace("Backspace", t!("commands.delete"));
+        text = text.replace("Backspace", t!("gestures.delete_key"));
     }
     text
 }

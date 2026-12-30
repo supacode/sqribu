@@ -135,16 +135,16 @@ impl App {
         let name = self.project.file_name();
         let (heading, text) = match about {
             Outside::Noticed { unsaved: false } => (
-                t!("outside.reload_sprite"),
-                t!("outside.name_was_changed_outside_this_tab", name = name),
+                t!("outside_changes.reload.title"),
+                t!("outside_changes.changed", name = name),
             ),
             Outside::Noticed { unsaved: true } => (
-                t!("outside.reload_sprite"),
-                t!("outside.name_was_changed_outside_this_tab_and", name = name),
+                t!("outside_changes.reload.title"),
+                t!("outside_changes.changed_and_unsaved", name = name),
             ),
             Outside::Saving(_) => (
-                t!("outside.replace_the_file"),
-                t!("outside.name_was_changed_outside_this_tab_saving", name = name),
+                t!("outside_changes.replace.title"),
+                t!("outside_changes.replace.text", name = name),
             ),
         };
         ui.heading(heading);
@@ -153,18 +153,18 @@ impl App {
         ui.add_space(12.0);
         ui.horizontal(|ui| match about {
             Outside::Noticed { .. } => {
-                let reload = primary_button(ui, t!("outside.reload")).clicked();
+                let reload = primary_button(ui, t!("outside_changes.reload")).clicked();
                 if reload {
                     self.reload();
                 }
-                reload || ui.button(t!("outside.keep_this_version")).clicked()
+                reload || ui.button(t!("outside_changes.keep")).clicked()
             }
             Outside::Saving(pending) => {
-                if primary_button(ui, t!("outside.replace")).clicked() {
+                if primary_button(ui, t!("outside_changes.replace")).clicked() {
                     self.save_then(self.project.path.clone(), pending);
                     return true;
                 }
-                if ui.button(t!("outside.reload")).clicked() {
+                if ui.button(t!("outside_changes.reload")).clicked() {
                     self.reload();
                     return true;
                 }

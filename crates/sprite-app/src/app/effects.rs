@@ -46,27 +46,27 @@ impl EffectKind {
     /// Its entry in the menu.
     pub fn label(self) -> &'static str {
         match self {
-            Self::ReplaceColor => t!("effects.replace_color"),
-            Self::Invert => t!("effects.invert_colors"),
-            Self::BrightnessContrast => t!("effects.brightness_and_contrast"),
-            Self::HueSaturation => t!("effects.hue_and_saturation"),
-            Self::Curve => t!("effects.color_curve"),
-            Self::Outline => t!("effects.outline"),
-            Self::Matrix => t!("effects.blur_sharpen_and_more"),
-            Self::Despeckle => t!("effects.despeckle"),
+            Self::ReplaceColor => t!("effects.replace_color.menu"),
+            Self::Invert => t!("effects.invert_colors.menu"),
+            Self::BrightnessContrast => t!("effects.brightness_and_contrast.menu"),
+            Self::HueSaturation => t!("effects.hue_and_saturation.menu"),
+            Self::Curve => t!("effects.color_curve.menu"),
+            Self::Outline => t!("effects.outline.menu"),
+            Self::Matrix => t!("effects.convolution.menu"),
+            Self::Despeckle => t!("effects.despeckle.menu"),
         }
     }
 
     fn title(self) -> &'static str {
         match self {
-            Self::ReplaceColor => t!("effects.replace_color_2"),
-            Self::Invert => t!("effects.invert_colors_2"),
-            Self::BrightnessContrast => t!("effects.brightness_and_contrast_2"),
-            Self::HueSaturation => t!("effects.hue_and_saturation_2"),
-            Self::Curve => t!("effects.color_curve_2"),
-            Self::Outline => t!("effects.outline_2"),
-            Self::Matrix => t!("effects.blur_sharpen_and_more_2"),
-            Self::Despeckle => t!("effects.despeckle_2"),
+            Self::ReplaceColor => t!("effects.replace_color.title"),
+            Self::Invert => t!("effects.invert_colors.title"),
+            Self::BrightnessContrast => t!("effects.brightness_and_contrast.title"),
+            Self::HueSaturation => t!("effects.hue_and_saturation.title"),
+            Self::Curve => t!("effects.color_curve.title"),
+            Self::Outline => t!("effects.outline.title"),
+            Self::Matrix => t!("effects.convolution.title"),
+            Self::Despeckle => t!("effects.despeckle.title"),
         }
     }
 
@@ -200,7 +200,7 @@ impl App {
                 ui.horizontal(|ui| {
                     let ends = [(t!("effects.from"), t!("effects.old_color"), *from), (t!("effects.to"), t!("effects.new_color"), *to)];
                     two_colors(ui, ends, &mut dialog.picks_new);
-                    if icon_button(ui, icon::ARROWS_LEFT_RIGHT, t!("effects.swap_old_and_new"), "", true).clicked() {
+                    if icon_button(ui, icon::ARROWS_LEFT_RIGHT, t!("effects.swap"), "", true).clicked() {
                         std::mem::swap(from, to);
                     }
                 });
@@ -211,7 +211,7 @@ impl App {
                 amount(ui, t!("effects.tolerance"), &mut value, 0..=255, "");
                 *tolerance = value as u8;
                 ui.add_space(4.0);
-                ui.colored_label(theme::colors().muted, t!("effects.click_the_canvas_to_pick_a_color"));
+                ui.colored_label(theme::colors().muted, t!("effects.pick.hint"));
             }
             Effect::Outline { color, background, inside, directions } => {
                 outline_settings(ui, inside, directions);
@@ -227,9 +227,9 @@ impl App {
                 dialog.picker.square_ui(ui, if dialog.picks_new { background } else { color });
                 ui.add_space(4.0);
                 let text = if dialog.picks_new {
-                    t!("effects.counts_as_empty_like_what_is_transparent")
+                    t!("effects.background.hint")
                 } else {
-                    t!("effects.click_the_canvas_to_pick_a_color")
+                    t!("effects.pick.hint")
                 };
                 ui.colored_label(theme::colors().muted, text);
             }
@@ -240,7 +240,7 @@ impl App {
                     amount(ui, label, &mut value, 1..=MAX_DESPECKLE.into(), " px");
                     *size = value as u8;
                 }
-                let text = t!("effects.gives_each_pixel_the_middle_color_of");
+                let text = t!("effects.despeckle.hint");
                 ui.colored_label(theme::colors().muted, text);
             }
             Effect::BrightnessContrast { brightness, contrast } => {
@@ -261,8 +261,8 @@ impl App {
                 amount(ui, light, lightness, -100..=100, " %");
                 amount(ui, t!("effects.alpha"), alpha, -100..=100, " %");
                 ui.add_space(4.0);
-                check_box(ui, adds, t!("effects.add_instead_of_multiplying"))
-                    .on_hover_text(t!("effects.changes_all_colors_by_as_much_and"));
+                check_box(ui, adds, t!("effects.add"))
+                    .on_hover_text(t!("effects.add.hint"));
             }
             Effect::Curve(curve) => curve_editor(ui, curve, &mut dialog.point),
         }
@@ -292,13 +292,13 @@ impl App {
         }
 
         if dialog.kind.looks_around() {
-            let hint = t!("effects.for_patterns_what_is_at_the_opposite");
-            check_box(ui, &mut dialog.tiled.x, t!("effects.repeat_left_and_right")).on_hover_text(hint);
-            check_box(ui, &mut dialog.tiled.y, t!("effects.repeat_up_and_down")).on_hover_text(hint);
+            let hint = t!("effects.tiled.hint");
+            check_box(ui, &mut dialog.tiled.x, t!("effects.tiled.horizontally")).on_hover_text(hint);
+            check_box(ui, &mut dialog.tiled.y, t!("effects.tiled.vertically")).on_hover_text(hint);
             ui.add_space(8.0);
         } else if self.project.doc.sprite().is_indexed() {
-            check_box(ui, &mut dialog.palette, t!("effects.change_the_palette"))
-                .on_hover_text(t!("effects.changes_all_artwork_at_once_otherwise_pixels"));
+            check_box(ui, &mut dialog.palette, t!("effects.change_palette"))
+                .on_hover_text(t!("effects.change_palette.hint"));
             ui.add_space(8.0);
         }
         ui.add_enabled_ui(!dialog.palette, |ui| {
@@ -321,20 +321,20 @@ impl App {
         let sprite = doc.sprite();
         if dialog.palette {
             let selected = doc.selection().is_some();
-            return selected.then_some(t!("effects.the_palette_is_for_all_artwork_not"));
+            return selected.then_some(t!("effects.change_palette.all_artwork"));
         }
         let cels = (!dialog.all).then_some(&dialog.cels);
         if !doc.has_cels_to_adjust(cels) {
-            return Some(t!("effects.there_is_no_artwork_that_can_be"));
+            return Some(t!("effects.nothing_to_change"));
         }
         let mut layers = sprite.layers().iter().enumerate();
         let tiles = layers.any(|(index, layer)| {
             layer.tileset().is_some() && (dialog.all || dialog.cels.layers().contains(&index))
         });
         tiles.then_some(if dialog.kind.looks_around() {
-            t!("effects.tiles_change_everywhere_that_they_are_used")
+            t!("effects.tiles_change_alone")
         } else {
-            t!("effects.tiles_change_everywhere_that_they_are_used_2")
+            t!("effects.tiles_change_everywhere")
         })
     }
 
@@ -419,7 +419,7 @@ pub(super) fn amount(
         ui.add_space((start + 82.0 - ui.cursor().left()).max(0.0));
         ui.spacing_mut().slider_width = ui.available_width() - NUMBER - ui.spacing().item_spacing.x;
         let response = slider(ui, Slider::new(value, range.clone()).show_value(false));
-        let response = response.labelled_by(name).on_hover_text(t!("effects.double_click_to_reset"));
+        let response = response.labelled_by(name).on_hover_text(t!("effects.reset.hint"));
         if response.double_clicked() {
             *value = 0.clamp(*range.start(), *range.end());
         }
@@ -511,6 +511,6 @@ fn curve_editor(ui: &mut Ui, curve: &mut Curve, point: &mut usize) {
     ui.horizontal(|ui| {
         check_box(ui, &mut curve.smooth, t!("effects.smooth"));
         ui.add_space(8.0);
-        ui.colored_label(colors.muted, t!("effects.right_click_a_point_to_remove_it"));
+        ui.colored_label(colors.muted, t!("effects.curve.remove_point"));
     });
 }

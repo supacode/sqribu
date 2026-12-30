@@ -90,12 +90,12 @@ pub(super) struct FrameField {
 
 pub(super) fn speed_label(percent: u16) -> &'static str {
     match percent {
-        25 => t!("playback.0_25_speed"),
-        50 => t!("playback.0_5_speed"),
-        150 => t!("playback.1_5_speed"),
-        200 => t!("playback.2_speed"),
-        300 => t!("playback.3_speed"),
-        _ => t!("playback.normal_speed"),
+        25 => t!("playback.speed.quarter"),
+        50 => t!("playback.speed.half"),
+        150 => t!("playback.speed.one_and_a_half"),
+        200 => t!("playback.speed.double"),
+        300 => t!("playback.speed.triple"),
+        _ => t!("playback.speed.normal"),
     }
 }
 
@@ -193,7 +193,7 @@ impl App {
     pub(super) fn playback_menu(&self, menu: &mut Menu) {
         self.play_item(menu);
         self.item(menu, Command::PlayOnce);
-        let label = if self.would_stop_loop() { t!("playback.stop_looping_frames") } else { Command::LoopFrames.label() };
+        let label = if self.would_stop_loop() { t!("playback.stop_looping") } else { Command::LoopFrames.label() };
         self.item_as(menu, label, Command::LoopFrames);
         menu.separator();
         for percent in SPEEDS {
@@ -215,10 +215,10 @@ impl App {
     pub(super) fn go_to_frame_dialog(&mut self, ui: &mut Ui, about: &mut FrameField) -> bool {
         let enter = enter_pressed(ui.ctx());
         let sprite = self.project.doc.sprite();
-        ui.heading(t!("playback.go_to_frame"));
+        ui.heading(t!("playback.go_to_frame.title"));
         ui.add_space(8.0);
         let tagged = !sprite.tags().is_empty();
-        let label = if tagged { t!("playback.number_or_name_of_a_tag") } else { t!("playback.number") };
+        let label = if tagged { t!("playback.go_to_frame.hint") } else { t!("playback.go_to_frame.number") };
         let label = ui.colored_label(theme::colors().muted, label).id;
         let id = ui.scope_id().with("frame to go to");
         let field = egui::TextEdit::singleline(&mut about.text).id(id).char_limit(200).desired_width(f32::INFINITY);
@@ -234,13 +234,13 @@ impl App {
         ui.add_space(4.0);
         let count = sprite.frames().len();
         let note = match found {
-            Some(frame) => t!("playback.frame_frame_of_last", frame = self.frame_number(frame), last = self.frame_number(count - 1)),
-            None if tagged => t!("playback.there_are_count_frames_and_no_tag", count = count),
-            None => t!("playback.there_are_count_frames", count = count),
+            Some(frame) => t!("playback.position", frame = self.frame_number(frame), last = self.frame_number(count - 1)),
+            None if tagged => t!("playback.frames_and_no_such_tag", count = count),
+            None => t!("playback.frame_count", count = count),
         };
         ui.colored_label(theme::colors().muted, note);
         ui.add_space(12.0);
-        let (go, cancel) = dialog_buttons(ui, t!("playback.go"), enter);
+        let (go, cancel) = dialog_buttons(ui, t!("playback.go_to_frame.button"), enter);
         match found {
             Some(frame) if go => self.go_to_frame(frame),
             _ => about.focus = go,

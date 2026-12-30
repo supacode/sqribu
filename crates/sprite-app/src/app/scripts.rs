@@ -758,7 +758,7 @@ impl App {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(t!("scripts.the_script_is_running"));
+                ui.label(t!("scripts.running"));
             });
             ui.add_space(12.0);
             let mut stops = false;

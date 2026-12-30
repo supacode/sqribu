@@ -27,32 +27,32 @@ impl RightButton {
 
     fn name(self) -> &'static str {
         match self {
-            Self::SecondColor => t!("right_button.paint"),
-            Self::PickColor => t!("right_button.pick_a_color"),
-            Self::Erase => t!("right_button.erase"),
-            Self::Pan => t!("right_button.pan"),
-            Self::Select => t!("right_button.select"),
-            Self::Lasso => t!("right_button.select_with_a_lasso"),
-            Self::Move => t!("right_button.move_a_layer"),
+            Self::SecondColor => t!("right_click.paint"),
+            Self::PickColor => t!("right_click.pick_color"),
+            Self::Erase => t!("right_click.erase"),
+            Self::Pan => t!("right_click.pan"),
+            Self::Select => t!("right_click.select"),
+            Self::Lasso => t!("right_click.select_with_lasso"),
+            Self::Move => t!("right_click.move_layer"),
         }
     }
 
     /// For the menu that is there as long as clicking opens it.
     pub(super) fn instead_of_menu(self) -> &'static str {
         match self {
-            Self::SecondColor => t!("right_button.paint_with_right_click_instead"),
-            Self::PickColor => t!("right_button.pick_colors_with_right_click_instead"),
-            Self::Erase => t!("right_button.erase_with_right_click_instead"),
-            Self::Pan => t!("right_button.pan_with_right_click_instead"),
-            Self::Select | Self::Lasso => t!("right_button.select_with_right_click_instead"),
-            Self::Move => t!("right_button.move_layers_with_right_click_instead"),
+            Self::SecondColor => t!("right_click.paint.menu"),
+            Self::PickColor => t!("right_click.pick_color.menu"),
+            Self::Erase => t!("right_click.erase.menu"),
+            Self::Pan => t!("right_click.pan.menu"),
+            Self::Select | Self::Lasso => t!("right_click.select.menu"),
+            Self::Move => t!("right_click.move_layer.menu"),
         }
     }
 
     /// For the list of shortcuts.
     pub(super) fn row(self) -> (&'static str, &'static str) {
-        let label = if self == Self::SecondColor { t!("right_button.paint_with_the_right_color") } else { self.name() };
-        (label, t!("right_button.right_drag"))
+        let label = if self == Self::SecondColor { t!("right_click.paint.hint") } else { self.name() };
+        (label, t!("right_click.right_drag"))
     }
 
     fn tool(self) -> Option<Tool> {
@@ -117,13 +117,13 @@ impl App {
     }
 
     pub(super) fn right_button_rows(&mut self, ui: &mut Ui) {
-        switch_row(ui, &mut self.right_click_menus, t!("right_button.right_click_opens_menus"))
-            .on_hover_text(t!("right_button.if_not_the_right_button_is_for"));
+        switch_row(ui, &mut self.right_click_menus, t!("right_click.opens_menus"))
+            .on_hover_text(t!("right_click.opens_menus.hint"));
         let mut menu = Menu::default();
         for (place, choice) in RightButton::ALL.iter().enumerate() {
             menu.choice(choice.name(), *choice == self.right_button, place);
         }
-        if let Some(place) = self.choice_row(ui, t!("right_button.right_drag"), menu) {
+        if let Some(place) = self.choice_row(ui, t!("right_click.right_drag"), menu) {
             self.right_button = RightButton::ALL[place];
         }
     }

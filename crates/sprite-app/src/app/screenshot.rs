@@ -42,7 +42,7 @@ impl App {
         for purpose in [Screenshot::Save, Screenshot::Copy, Screenshot::Open] {
             self.item(&mut inside, Command::Screenshot(purpose));
         }
-        menu.submenu(icon::CAMERA, t!("screenshot.screenshot"), inside);
+        menu.submenu(icon::CAMERA, t!("screenshot.title"), inside);
     }
 
     pub(super) fn ask_for_screenshot(&mut self, purpose: Screenshot) {
@@ -81,17 +81,17 @@ impl App {
             Screenshot::Save => self.ask_where_to_save_screenshot(ColorImage::clone(&*taken)),
             Screenshot::Copy => ctx.copy_image(ColorImage::clone(&*taken)),
             Screenshot::Open if taken.width().max(taken.height()) > MAX_SIZE as usize => {
-                self.message(t!("screenshot.the_screenshot_is_larger_than_the_max", max_size = MAX_SIZE));
+                self.message(t!("screenshot.too_large", max_size = MAX_SIZE));
             }
-            Screenshot::Open => self.add_unsaved(Sprite::from_image(opaque(&taken)), Some(self.free_name(t!("screenshot.screenshot")))),
+            Screenshot::Open => self.add_unsaved(Sprite::from_image(opaque(&taken)), Some(self.free_name(t!("screenshot.title")))),
         }
     }
 
     fn ask_where_to_save_screenshot(&mut self, taken: ColorImage) {
         let mut dialog = FileDialog::new()
-            .set_title(t!("screenshot.save_screenshot"))
-            .set_file_name(t!("screenshot.screenshot_png"))
-            .add_filter(t!("screenshot.png_image"), &["png"]);
+            .set_title(t!("screenshot.save"))
+            .set_file_name(t!("screenshot.file_name"))
+            .add_filter(t!("screenshot.file_type"), &["png"]);
         if let Some(folder) = self.files.folder() {
             dialog = dialog.set_directory(folder);
         }

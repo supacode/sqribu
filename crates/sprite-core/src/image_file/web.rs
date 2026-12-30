@@ -14,7 +14,7 @@ pub(super) const MAX_PIXEL_SIZE: u32 = 1000;
 /// Fails if the CSS would get far too long.
 pub(super) fn check_css(width: u32, height: u32) -> Result<()> {
     if u64::from(width) * u64::from(height) > MAX_SHADOWS {
-        return Err(ImageError::Other(t!("core.image_file.web.css_cant_have_more_than_262_144").into()));
+        return Err(ImageError::Other(t!("formats.web.css_too_large").into()));
     }
     Ok(())
 }
@@ -49,7 +49,7 @@ pub(super) fn svg(image: &Image, options: &WriteOptions) -> Result<Vec<u8>> {
         }
         count += 1;
         if count > MAX_RECTANGLES {
-            return Err(ImageError::Other(t!("core.image_file.web.the_picture_has_too_many_different_pixels").into()));
+            return Err(ImageError::Other(t!("formats.web.svg_too_large").into()));
         }
         let (x, y) = (start % width, start / width);
         let across = left[start..(y + 1) * width].iter().take_while(|other| **other == color).count();

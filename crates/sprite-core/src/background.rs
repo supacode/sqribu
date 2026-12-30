@@ -12,7 +12,7 @@ use crate::{
 };
 
 pub(crate) fn usual_name() -> &'static str {
-    t!("core.background.background")
+    t!("names.background")
 }
 
 /// The color without its transparency. Nothing at all is black.
@@ -161,7 +161,7 @@ impl Document {
         }
         let color = self.background;
         let entry = entry.filter(|_| self.sprite().is_indexed());
-        self.named(t!("core.background.make_background")).edit(None, |state| {
+        self.named(t!("undo.make_background")).edit(None, |state| {
             let sprite = &mut state.sprite;
             let mut background = sprite.layers.remove(layer);
             let tileset = background.tileset();
@@ -195,9 +195,9 @@ impl Document {
         if !self.sprite().has_background() || self.sprite().is_locked(0) {
             return;
         }
-        self.named(t!("core.background.layer_from_background")).edit(None, |state| {
+        self.named(t!("undo.layer_from_background")).edit(None, |state| {
             let layers = &state.sprite.layers;
-            let name = unused_name(t!("core.background.layer"), 1, |name| layers.iter().any(|layer| layer.name == name));
+            let name = unused_name(t!("names.layer"), 1, |name| layers.iter().any(|layer| layer.name == name));
             let layer = &mut state.sprite.layers[0];
             layer.background = false;
             // Unless it has got a name of its own.

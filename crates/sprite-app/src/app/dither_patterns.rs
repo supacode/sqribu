@@ -46,9 +46,9 @@ pub(crate) fn read_pattern(path: &Path) -> Result<DitherMatrix, String> {
     let bytes = disk::fs::read(path).map_err(|e| e.to_string())?;
     let (sprite, _) = images::decode(path, &bytes)?;
     if sprite.width().max(sprite.height()) > MAX_DITHER {
-        return Err(t!("dither_patterns.a_pattern_can_be_up_to_max", max_dither = MAX_DITHER));
+        return Err(t!("dither_patterns.too_large", max_dither = MAX_DITHER));
     }
-    DitherMatrix::from_sprite(&sprite).ok_or_else(|| t!("dither_patterns.all_pixels_of_the_image_are_the").into())
+    DitherMatrix::from_sprite(&sprite).ok_or_else(|| t!("dither_patterns.one_color").into())
 }
 
 impl OwnPattern {
@@ -81,7 +81,7 @@ impl ConversionSettings {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             if ui.add(egui::Button::new(t!("dither_patterns.choose_image"))).clicked() {
-                let window = FileDialog::new().set_title(t!("dither_patterns.choose_a_pattern")).add_filter(t!("dither_patterns.sprites_and_images"), &images::extensions());
+                let window = FileDialog::new().set_title(t!("dither_patterns.choose_pattern")).add_filter(t!("dither_patterns.file_type"), &images::extensions());
                 ask_for_field(ui.ctx(), field, window, Wanted::File);
             }
             if let Some(path) = answer_for(ui.ctx(), field) {
@@ -92,7 +92,7 @@ impl ConversionSettings {
                 ui.add(egui::Label::new(format!("{name}, {size}")).truncate());
             }
         });
-        let note = t!("dither_patterns.its_pixels_change_to_the_second_color");
+        let note = t!("dither_patterns.choose_image.hint");
         ui.colored_label(muted, dialog.problem.as_deref().unwrap_or(note));
     }
 }

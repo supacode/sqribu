@@ -68,7 +68,7 @@ impl App {
     }
 
     pub(super) fn timeline_settings_button(&mut self, ui: &mut Ui) {
-        let settings = icon_button(ui, icon::GEAR_SIX, t!("timeline_settings.timeline_settings"), "", true);
+        let settings = icon_button(ui, icon::GEAR_SIX, t!("timeline_settings.title"), "", true);
         Popup::from_toggle_button_response(&settings)
             .frame(theme::floating(12, 12))
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -87,7 +87,7 @@ impl App {
     pub(super) fn timeline_rows(&mut self, ui: &mut Ui) {
         let settings = &mut self.timeline_settings;
         ui.horizontal(|ui| {
-            let label = ui.colored_label(theme::colors().muted, t!("timeline_settings.number_of_the_first_frame")).id;
+            let label = ui.colored_label(theme::colors().muted, t!("timeline_settings.first_frame_number")).id;
             let layout = egui::Layout::right_to_left(egui::Align::Center);
             ui.with_layout(layout, |ui| {
                 let field = egui::DragValue::new(&mut settings.first).range(0..=MAX_FIRST).speed(0.05);
@@ -95,16 +95,16 @@ impl App {
             });
         });
 
-        switch_row(ui, &mut settings.pictures, t!("timeline_settings.show_the_artwork_of_cels"));
+        switch_row(ui, &mut settings.pictures, t!("timeline_settings.show_artwork"));
         if settings.pictures {
             size_row(ui, t!("timeline_settings.picture_size"), &mut settings.picture_size, 16..=96);
         }
-        switch_row(ui, &mut settings.enlarged, t!("timeline_settings.enlarge_the_one_pointed_at"));
+        switch_row(ui, &mut settings.enlarged, t!("timeline_settings.enlarge_on_hover"));
         if settings.enlarged {
             size_row(ui, t!("timeline_settings.enlarged_size"), &mut settings.enlarged_size, 64..=320);
         }
         if settings.pictures || settings.enlarged {
-            switch_row(ui, &mut settings.cropped, t!("timeline_settings.crop_to_the_artwork"));
+            switch_row(ui, &mut settings.cropped, t!("timeline_settings.crop_to_artwork"));
         }
     }
 }
