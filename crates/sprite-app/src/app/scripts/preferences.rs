@@ -10,7 +10,7 @@ use mlua::{FromLua, IntoLua, Lua, MetaMethod, UserData, UserDataFields, UserData
 use sprite_core::{Bounds, Combine, FillOptions, Grid, PickSource, Picking, Symmetry, Tiled, TilesetMode};
 
 use super::{
-    super::{App, Ink, Tool, freehand::Freehand, inks::Kind, new_sprite, onion::MAX_FRAMES, projects::Project, settings::Series},
+    super::{App, Ink, Tool, freehand::Freehand, inks::Kind, moving::MoveTarget, new_sprite, onion::MAX_FRAMES, projects::Project, settings::Series},
     brushes, commands,
     color::Color,
     geometry::Rectangle,
@@ -260,7 +260,16 @@ impl App {
                 let settings = &self.undo_settings;
                 Ok(Some(Held::Number(if settings.limited { settings.megabytes as f64 } else { 0.0 })))
             }
-            "editor.auto_select_layer" => slot.flag(&mut self.auto_select),
+            "editor.auto_select_layer" => {
+                let mut on = self.move_target == MoveTarget::ClickedLayer;
+                let found = slot.flag(&mut on)?;
+                if on {
+                    self.move_target = MoveTarget::ClickedLayer;
+                } else if self.move_target == MoveTarget::ClickedLayer {
+                    self.move_target = MoveTarget::ActiveLayer;
+                }
+                Ok(found)
+            }
             "editor.auto_scroll" => slot.flag(&mut self.display.edge_scroll),
             "editor.play_all" => slot.flag(&mut self.playback.all_frames),
             "editor.play_subtags" => slot.flag(&mut self.playback.inner_tags),

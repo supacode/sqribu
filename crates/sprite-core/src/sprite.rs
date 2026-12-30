@@ -400,8 +400,13 @@ impl Sprite {
         let visible = self.visibility();
         self.drawing_order(frame).into_iter().rev().find(|layer| {
             let drawn = visible[*layer] && self.layers[*layer].is_artwork();
-            drawn && self.pixel_at(*layer, frame, x, y).is_some_and(|pixel| pixel[3] != 0)
+            drawn && self.has_artwork_at(*layer, frame, x, y)
         })
+    }
+
+    /// Whether a layer has something at a pixel, even if it can't be seen.
+    pub fn has_artwork_at(&self, layer: usize, frame: usize, x: i32, y: i32) -> bool {
+        self.pixel_at(layer, frame, x, y).is_some_and(|pixel| pixel[3] != 0)
     }
 
     /// A tile's picture in plain colours.

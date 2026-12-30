@@ -7,7 +7,7 @@ use std::{borrow::Cow, collections::HashMap, sync::Arc};
 
 use crate::{
     Bounds, Color, ColorMode, ColorNames, ColorProfile, Document, Image, Pixel, ProfileConversion, Selection, Sprite, TRANSPARENT, Tile, Transform,
-    document::Merge,
+    document::{Merge, Tiled},
 };
 
 /// Colours as pixels for a sprite. If they had entries in a palette, those are
@@ -188,6 +188,61 @@ pub(crate) fn close(a: Color, b: Color, tolerance: u8) -> bool {
     (a[3] == 0 && b[3] == 0) || a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= tolerance)
 }
 
+/// The cells of a grid that can be reached from one through others that match,
+/// a stretch of a row at a time.
+fn connected(
+    grid: Bounds,
+    tiled: Tiled,
+    from: (i32, i32),
+    corners: bool,
+    matches: impl Fn(i32, i32) -> bool,
+) -> Option<Selection> {
+    let (width, height) = (grid.width, grid.height);
+    let from = tiled.wrap(from, (width, height));
+    if !grid.contains(from.0, from.1) || !matches(from.0, from.1) {
+        return None;
+    }
+    let index = |x: i32, y: i32| y as usize * width as usize + x as usize;
+    let mut found = vec![false; index(0, height)];
+    let mut area = Bounds::around(from, from);
+    let mut stack = vec![from];
+    let reach = i32::from(corners);
+    while let Some((x, y)) = stack.pop() {
+        if found[index(x, y)] {
+            continue;
+        }
+        let (mut left, mut right) = (x, x);
+        while left > 0 && matches(left - 1, y) {
+            left -= 1;
+        }
+        while right + 1 < width && matches(right + 1, y) {
+            right += 1;
+        }
+        found[index(left, y)..=index(right, y)].fill(true);
+        let (start, end) = ((area.x, area.y), (area.x + area.width - 1, area.y + area.height - 1));
+        area = Bounds::around((start.0.min(left), start.1.min(y)), (end.0.max(right), end.1.max(y)));
+        // The same row goes on at the other side.
+        if tiled.x && left == 0 && matches(width - 1, y) {
+            stack.push((width - 1, y));
+        }
+        if tiled.x && right == width - 1 && matches(0, y) {
+            stack.push((0, y));
+        }
+        for next in [y - 1, y + 1] {
+            let mut open = false;
+            for x in left - reach..=right + reach {
+                let (x, y) = tiled.wrap((x, next), (width, height));
+                let new = grid.contains(x, y) && !found[index(x, y)] && matches(x, y);
+                if new && !open {
+                    stack.push((x, y));
+                }
+                open = new;
+            }
+        }
+    }
+    Selection::from_grid(area, &found, width)
+}
+
 /// What the paint bucket replaces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FillOptions {
@@ -358,20 +413,55 @@ impl Document {
         if !options.connected {
             return Selection::from_fn(grid, matches);
         }
-        let index = |x: i32, y: i32| (y * grid.width + x) as usize;
-        let mut found = vec![false; index(0, grid.height)];
-        let mut stack = vec![at];
-        while let Some(at) = stack.pop() {
-            let (x, y) = self.wrap(at);
-            if grid.contains(x, y) && !found[index(x, y)] && matches(x, y) {
-                found[index(x, y)] = true;
-                stack.extend([(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
-                if options.corners {
-                    stack.extend([(x + 1, y + 1), (x - 1, y + 1), (x + 1, y - 1), (x - 1, y - 1)]);
-                }
-            }
+        connected(grid, self.tiled(), at, options.corners, matches)
+    }
+
+    /// The artwork at a pixel of a layer, with everything that touches it, also at
+    /// corners. With `one_color` that is only what looks the same. While placing
+    /// tiles it is about whole ones on tilemaps. What is selected and which layer is
+    /// active do not matter.
+    pub fn element(&self, layer: usize, at: (i32, i32), one_color: bool) -> Option<Selection> {
+        let (sprite, frame) = (self.sprite(), self.active_frame());
+        // A background is one large piece that everything else touches.
+        if !sprite.layers()[layer].is_artwork() || sprite.is_background(layer) && !one_color {
+            return None;
         }
-        Selection::from_fn(grid, |x, y| found[index(x, y)])
+        let at = self.wrap_pixel(at);
+        let bounds = |width: u32, height: u32| Bounds { x: 0, y: 0, width: width as i32, height: height as i32 };
+        let tileset = sprite.layers()[layer].tileset();
+        let cel = sprite.layers()[layer].cel(frame);
+        if let Some(tileset) = tileset.filter(|_| self.tile_mode) {
+            let tileset = &sprite.tilesets()[tileset];
+            let unit = (tileset.tile_width() as i32, tileset.tile_height() as i32);
+            let at = (at.0.div_euclid(unit.0), at.1.div_euclid(unit.1));
+            let grid = bounds(cel.width(), cel.height());
+            return Some(self.touching(grid, at, one_color, |x, y| cel.get(x, y))?.scaled(unit));
+        }
+        let grid = bounds(sprite.width(), sprite.height());
+        // Not through tiles is a lot faster.
+        match tileset {
+            Some(_) => {
+                let look = |x, y| sprite.pixel_at(layer, frame, x, y).map(|pixel| sprite.resolve(pixel));
+                self.touching(grid, at, one_color, look)
+            }
+            None if !one_color => self.touching(grid, at, false, |x, y| cel.get(x, y)),
+            None => self.touching(grid, at, true, |x, y| cel.get(x, y).map(|pixel| sprite.resolve(pixel))),
+        }
+    }
+
+    /// The cells connected with one that is not empty.
+    fn touching(
+        &self,
+        grid: Bounds,
+        at: (i32, i32),
+        one_color: bool,
+        look: impl Fn(i32, i32) -> Option<Pixel>,
+    ) -> Option<Selection> {
+        let target = look(at.0, at.1).filter(|pixel| pixel[3] != 0)?;
+        if one_color {
+            return connected(grid, self.tiled(), at, true, |x, y| look(x, y) == Some(target));
+        }
+        connected(grid, self.tiled(), at, true, |x, y| look(x, y).is_some_and(|pixel| pixel[3] != 0))
     }
 
     /// Whether there is anything to copy or clear.
@@ -664,6 +754,121 @@ mod tests {
 
     fn at(doc: &Document, x: i32, y: i32) -> Color {
         doc.sprite().color_at(doc.active_frame(), x, y).unwrap()
+    }
+
+    /// The pixels of an element, in rows.
+    fn element(doc: &Document, layer: usize, at: (i32, i32), one_color: bool) -> Vec<(i32, i32)> {
+        doc.element(layer, at, one_color).map_or_else(Vec::new, |found| found.pixels().collect())
+    }
+
+    #[test]
+    fn elements_are_what_touches() {
+        let mut doc = Document::new(12, 8);
+        // A diagonal line in two colors, one of them faint.
+        for (i, color) in [RED, RED, [0, 0, 255, 1]].into_iter().enumerate() {
+            doc.stamp(1 + i as i32, 1 + i as i32, 1, color);
+        }
+        // A ring one pixel away, with a hole.
+        doc.stamp(7, 4, 3, RED);
+        doc.commit();
+        doc.select(doc.rectangle((7, 4), (7, 4)));
+        doc.clear();
+        doc.select(None);
+        doc.stamp(5, 1, 1, BLUE);
+        doc.commit();
+        assert_eq!(element(&doc, 0, (2, 2), false), [(1, 1), (2, 2), (3, 3)]);
+        assert_eq!(element(&doc, 0, (2, 2), true), [(1, 1), (2, 2)]);
+        assert_eq!(element(&doc, 0, (3, 3), true), [(3, 3)]);
+        let ring = element(&doc, 0, (6, 3), false);
+        assert_eq!((ring.len(), ring.contains(&(7, 4))), (8, false));
+        assert_eq!(element(&doc, 0, (5, 1), false), [(5, 1)]);
+        for nothing in [(7, 4), (0, 0), (-1, 1), (12, 1)] {
+            assert_eq!((element(&doc, 0, nothing, false), element(&doc, 0, nothing, true)), (vec![], vec![]));
+        }
+        // On a layer that is not the active one.
+        doc.add_layer();
+        assert_eq!((element(&doc, 0, (5, 1), false), element(&doc, 1, (5, 1), false)), (vec![(5, 1)], vec![]));
+    }
+
+    #[test]
+    fn elements_go_around_tiled_sprites() {
+        let mut doc = Document::new(8, 8);
+        for at in [(0, 0), (7, 7), (7, 0), (4, 4)] {
+            doc.stamp(at.0, at.1, 1, RED);
+        }
+        doc.commit();
+        assert_eq!(element(&doc, 0, (0, 0), false), [(0, 0)]);
+        doc.set_tiled(Tiled { x: true, y: false });
+        assert_eq!(element(&doc, 0, (0, 0), false), [(0, 0), (7, 0)]);
+        doc.set_tiled(Tiled { x: true, y: true });
+        assert_eq!(element(&doc, 0, (8, 8), false), [(0, 0), (7, 0), (7, 7)]);
+    }
+
+    #[test]
+    fn a_background_only_has_elements_by_color() {
+        let mut doc = Document::new(4, 4);
+        doc.stamp(1, 1, 1, RED);
+        doc.commit();
+        doc.set_background_color(BLUE);
+        doc.make_background(0);
+        assert!(doc.sprite().is_background(0));
+        assert_eq!(element(&doc, 0, (1, 1), true), [(1, 1)]);
+        assert_eq!(element(&doc, 0, (0, 0), true).len(), 15);
+        assert_eq!(element(&doc, 0, (1, 1), false), []);
+    }
+
+    #[test]
+    fn elements_are_whole_tiles_while_placing_them() {
+        let mut doc = Document::new(16, 16);
+        doc.add_tilemap(None, 4, 4);
+        doc.set_tile_mode(true);
+        doc.set_tile_mode(false);
+        doc.stamp(1, 1, 1, RED);
+        doc.stamp(6, 5, 1, BLUE);
+        doc.stamp(13, 1, 1, RED);
+        doc.commit();
+        let layer = doc.active_layer();
+        assert_eq!(element(&doc, layer, (1, 1), false), [(1, 1)]);
+        assert_eq!(element(&doc, layer, (0, 0), false), []);
+        doc.set_tile_mode(true);
+        // Even if another layer is active.
+        doc.select_layer(0);
+        let found = doc.element(layer, (0, 0), false).unwrap();
+        assert_eq!((found.bounds(), found.pixels().count()), (Bounds { x: 0, y: 0, width: 8, height: 8 }, 32));
+        assert_eq!(element(&doc, layer, (0, 0), true).len(), 16);
+        assert_eq!(element(&doc, layer, (9, 9), false), []);
+    }
+
+    /// Compared with going from one cell to the next.
+    #[test]
+    fn connected_cells_in_a_maze() {
+        let grid = Bounds { x: 0, y: 0, width: 23, height: 17 };
+        let mut state = 7u32;
+        let mut noise = || {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            state >> 16
+        };
+        for round in 0..200 {
+            let open: Vec<bool> = (0..23 * 17).map(|_| noise() % 5 < 2 + round % 2).collect();
+            let matches = |x: i32, y: i32| open[(y * 23 + x) as usize];
+            let from = ((noise() % 23) as i32, (noise() % 17) as i32);
+            let (corners, tiled) = (round % 4 < 2, Tiled { x: round % 8 < 4, y: round % 16 < 8 });
+            let mut slow = std::collections::BTreeSet::new();
+            let mut stack = vec![from];
+            while let Some(at) = stack.pop() {
+                let (x, y) = tiled.wrap(at, (23, 17));
+                if grid.contains(x, y) && matches(x, y) && slow.insert((y, x)) {
+                    for (dx, dy) in (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (dx, dy))) {
+                        if corners || dx == 0 || dy == 0 {
+                            stack.push((x + dx, y + dy));
+                        }
+                    }
+                }
+            }
+            let fast = connected(grid, tiled, from, corners, matches);
+            let fast: Vec<_> = fast.iter().flat_map(Selection::pixels).map(|(x, y)| (y, x)).collect();
+            assert_eq!(fast, slow.into_iter().collect::<Vec<_>>(), "{round}");
+        }
     }
 
     #[test]

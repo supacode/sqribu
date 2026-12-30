@@ -139,7 +139,8 @@ impl App {
         self.dynamics = Default::default();
         self.stabilizer = Default::default();
         self.used_effects.clear();
-        (self.auto_select, self.move_slice_art, self.fill_polygons) = (false, false, true);
+        (self.move_slice_art, self.fill_polygons) = (false, true);
+        self.move_target = Default::default();
         // The shades were made by the user.
         self.ink = InkSettings { saved: std::mem::take(&mut self.ink.saved), ..Default::default() };
         self.spray = Default::default();

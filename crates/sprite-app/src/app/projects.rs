@@ -84,6 +84,7 @@ pub(super) struct Project {
     pub(super) atlas: Atlas,
     pub(super) outline: Outline,
     pub(super) edges: Option<ArtworkEdges>,
+    pub(super) pointed: Option<super::elements::Pointed>,
     /// The point to turn what is selected around, within its box, and the
     /// selection that it was last shown for.
     pub(super) pivot: (f64, f64),
@@ -140,6 +141,7 @@ impl Project {
             atlas: Atlas::default(),
             outline: Outline::default(),
             edges: None,
+            pointed: None,
             pivot: (0.0, 0.0),
             pivot_for: None,
             corners: None,

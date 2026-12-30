@@ -73,8 +73,8 @@ impl App {
     /// The box to show handles around, if the current tool has any.
     pub(super) fn handled_box(&self) -> Option<Placement> {
         let selecting = matches!(self.drag, Some(Drag::Select(_))) || self.project.corners.is_some();
-        let selecting = selecting || self.selection_settings.only_edges;
-        self.project.doc.placement().filter(|_| self.tool.selects() && !selecting)
+        let selecting = selecting || self.moves_only_edges();
+        self.project.doc.placement().filter(|_| self.uses_selection() && !selecting)
     }
 
     fn on_screen(&self, at: (f64, f64)) -> Pos2 {
@@ -122,7 +122,7 @@ impl App {
         }
         let within = placement.within(self.project.canvas.position_at(pos, self.canvas_rect));
         let outside = within.0.abs() > 0.5 || within.1.abs() > 0.5;
-        if !outside {
+        if !outside || self.is_on_neighbor(pos) {
             return None;
         }
         let near = |(handle, at): &((i8, i8), Pos2)| {

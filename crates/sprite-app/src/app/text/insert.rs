@@ -135,7 +135,7 @@ impl App {
         let view = self.pixels_in_view();
         self.project.doc.paste(&Clip::from_image(image), view);
         // Ready for moving it into place.
-        if !self.tool.selects() {
+        if !self.uses_selection() {
             self.tool = Tool::Marquee;
         }
         self.ctx.request_repaint();

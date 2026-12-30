@@ -5503,8 +5503,7 @@ fn moving_layers_and_copying_by_dragging() {
     assert_eq!(painted(&harness, 1), [(20, 20)]);
 
     // The one that is clicked.
-    harness.get_by_role_and_label(Role::CheckBox, "Auto-select layer").click();
-    harness.run();
+    click(&mut harness, "Clicked layer");
     drag(&mut harness, Modifiers::NONE, (5, 4), (5, 8));
     assert_eq!((app(&harness).document().active_layer(), painted(&harness, 0)[0]), (0, (4, 8)));
     // Escape puts it back, even if the button stays down.
@@ -5567,16 +5566,219 @@ fn clicking_artwork_selects_its_layer() {
     // The option does it without the key, and is still on the next time.
     press(&mut harness, Modifiers::NONE, Key::V);
     assert_eq!(click_at(&mut harness, 5, 4, Modifiers::NONE), [1]);
-    harness.get_by_role_and_label(Role::CheckBox, "Auto-select layer").click();
-    harness.run();
+    click(&mut harness, "Clicked layer");
     assert_eq!(click_at(&mut harness, 5, 4, Modifiers::NONE), [0]);
-    let mut storage = Memory::default();
-    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
-    let mut second = self::harness();
-    second.state_mut().as_mut().unwrap().restore(&storage);
-    press(&mut second, Modifiers::NONE, Key::V);
-    let option = second.get_by_role_and_label(Role::CheckBox, "Auto-select layer");
-    assert_eq!(option.accesskit_node().toggled(), Some(Toggled::True));
+    let chosen = |harness: &mut Harness<'_, Option<App>>| {
+        press(harness, Modifiers::NONE, Key::V);
+        let is_on = |label: &&str| harness.get_by_label(label).accesskit_node().toggled() == Some(Toggled::True);
+        ["Active layer", "Clicked layer", "Element"].into_iter().find(is_on)
+    };
+    let mut second = next_run(&mut harness);
+    assert_eq!(chosen(&mut second), Some("Clicked layer"));
+    // Older versions only knew whether it was on.
+    for (old, now) in [(true, "Clicked layer"), (false, "Active layer")] {
+        let mut storage = Memory::default();
+        eframe::set_value(&mut storage, "auto-select layer", &old);
+        let mut third = self::harness();
+        third.state_mut().as_mut().unwrap().restore(&storage);
+        assert_eq!(chosen(&mut third), Some(now));
+    }
+}
+
+/// A diagonal line on the first layer, with one pixel of it in another color, a
+/// line below, and a line on a second layer that crosses the first one's end.
+/// The move tool goes for elements.
+fn elements() -> Harness<'static, Option<App>> {
+    let mut harness = harness();
+    for i in 0..4 {
+        stroke(&mut harness, (6 + i, 6 + i), (6 + i, 6 + i));
+    }
+    stroke(&mut harness, (6, 20), (9, 20));
+    press(&mut harness, Modifiers::NONE, Key::X);
+    stroke(&mut harness, (7, 7), (7, 7));
+    press(&mut harness, Modifiers::NONE, Key::X);
+    press(&mut harness, Modifiers::SHIFT, Key::N);
+    stroke(&mut harness, (20, 12), (24, 12));
+    press(&mut harness, Modifiers::NONE, Key::V);
+    click(&mut harness, "Element");
+    harness
+}
+
+/// The pixels a layer has on the first frame.
+fn painted(harness: &Harness<'_, Option<App>>, layer: usize) -> Vec<(i32, i32)> {
+    let cel = app(harness).document().sprite().layers()[layer].cel(0);
+    let all = (0..32).flat_map(|y| (0..32).map(move |x| (x, y)));
+    all.filter(|(x, y)| cel.get(*x, *y).unwrap()[3] != 0).collect()
+}
+
+/// A click long after the last one, so that it is not a double-click.
+fn single_click(harness: &mut Harness<'_, Option<App>>, x: i32, y: i32, modifiers: Modifiers) {
+    harness.run_steps(24);
+    let pos = at(harness, x, y);
+    with_modifiers(harness, modifiers, |harness| {
+        button(harness, pos, true);
+        button(harness, pos, false);
+    });
+}
+
+#[test]
+fn clicking_picks_up_connected_artwork() {
+    let mut harness = elements();
+    assert_eq!(app(&harness).document().active_layer(), 1);
+    let before = app(&harness).document().sprite().clone();
+    // The line under the pointer.
+    point(&mut harness, 7, 7);
+    shot(&mut harness, "element-hover.png");
+    single_click(&mut harness, 7, 7, Modifiers::NONE);
+    shot(&mut harness, "element-selected.png");
+    assert_eq!((app(&harness).document().active_layer(), selected(&harness)), (0, Some(((6, 6), (9, 9), 4))));
+    // Another click inside keeps it, and one next to it selects nothing.
+    single_click(&mut harness, 8, 8, Modifiers::NONE);
+    assert_eq!(selected(&harness), Some(((6, 6), (9, 9), 4)));
+    single_click(&mut harness, 15, 27, Modifiers::NONE);
+    assert_eq!(selected(&harness), None);
+    // Only one color, also after the first click has picked up everything.
+    harness.run_steps(24);
+    let pos = at(&harness, 7, 7);
+    double_click(&mut harness, pos);
+    assert_eq!(selected(&harness), Some(((7, 7), (7, 7), 1)));
+    // The rest of it, from within the same line.
+    single_click(&mut harness, 9, 9, Modifiers::NONE);
+    assert_eq!(selected(&harness), Some(((6, 6), (9, 9), 4)));
+    // On the other layer.
+    single_click(&mut harness, 22, 12, Modifiers::NONE);
+    assert_eq!((app(&harness).document().active_layer(), selected(&harness)), (1, Some(((20, 12), (24, 12), 5))));
+    assert_eq!(app(&harness).document().sprite(), &before);
+}
+
+#[test]
+fn dragging_connected_artwork() {
+    let mut harness = elements();
+    // Right away, over other artwork and on.
+    stroke(&mut harness, (8, 8), (8, 19));
+    assert_eq!(painted(&harness, 0), [(6, 17), (7, 18), (8, 19), (6, 20), (7, 20), (8, 20), (9, 20)]);
+    stroke(&mut harness, (8, 19), (18, 19));
+    let moved = [(16, 17), (17, 18), (18, 19), (6, 20), (7, 20), (8, 20), (9, 20), (19, 20)];
+    assert_eq!(painted(&harness, 0), moved);
+    assert_eq!(painted(&harness, 1).len(), 5);
+    // Selecting is a step of its own.
+    for _ in 0..2 {
+        press(&mut harness, Modifiers::COMMAND, Key::Z);
+    }
+    assert_eq!((painted(&harness, 0)[0], selected(&harness)), ((6, 6), Some(((6, 6), (9, 9), 4))));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(selected(&harness), None);
+
+    // Keys move it as well, and Escape puts back what is being dragged.
+    stroke(&mut harness, (6, 20), (6, 22));
+    press(&mut harness, Modifiers::NONE, Key::ArrowRight);
+    assert_eq!(painted(&harness, 0)[4..], [(7, 22), (8, 22), (9, 22), (10, 22)]);
+    let (from, to) = (at(&harness, 8, 22), at(&harness, 12, 26));
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(to));
+    harness.run();
+    assert_eq!(painted(&harness, 0)[4], (11, 26));
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    button(&mut harness, to, false);
+    assert_eq!(painted(&harness, 0)[4], (7, 22));
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert_eq!(painted(&harness, 0).len(), 4);
+}
+
+#[test]
+fn shift_adds_elements_or_keeps_them_straight() {
+    let mut harness = elements();
+    single_click(&mut harness, 6, 6, Modifiers::NONE);
+    single_click(&mut harness, 7, 20, Modifiers::SHIFT);
+    assert_eq!(selected(&harness).unwrap().2, 8);
+    // Not from another layer, and nothing is lost by missing it.
+    single_click(&mut harness, 22, 12, Modifiers::SHIFT);
+    single_click(&mut harness, 28, 28, Modifiers::SHIFT);
+    assert_eq!((app(&harness).document().active_layer(), selected(&harness).unwrap().2), (0, 8));
+    single_click(&mut harness, 7, 7, Modifiers::SHIFT);
+    assert_eq!(selected(&harness), Some(((6, 20), (9, 20), 4)));
+    // Moving it with Shift is not a click.
+    with_modifiers(&mut harness, Modifiers::SHIFT, |harness| stroke(harness, (7, 7), (17, 9)));
+    assert_eq!(selected(&harness), Some(((16, 6), (19, 9), 4)));
+    assert_eq!(painted(&harness, 0)[..4], [(16, 6), (17, 7), (18, 8), (19, 9)]);
+}
+
+#[test]
+fn elements_have_handles_and_numbers() {
+    let mut harness = elements();
+    assert!(harness.query_by_label("Selection width").is_none());
+    single_click(&mut harness, 6, 20, Modifiers::NONE);
+    let width = harness.get_by_role_and_label(Role::SpinButton, "Selection width");
+    assert_eq!(width.accesskit_node().numeric_value(), Some(4.0));
+    type_into(&mut harness, Role::SpinButton, "Selection width", "8");
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(painted(&harness, 0)[4..].len(), 8);
+    // By the corner at the bottom right, which is a bit outside.
+    let half = (at(&harness, 1, 1) - at(&harness, 0, 0)) / 2.0;
+    let corner = at(&harness, 13, 20) + half + Vec2::splat(5.0);
+    drag_to(&mut harness, corner, corner + Vec2::new(0.0, half.y * 4.0));
+    assert_eq!(painted(&harness, 0)[4..].len(), 24);
+}
+
+#[test]
+fn a_neighbor_comes_before_turning() {
+    let mut harness = harness();
+    stroke(&mut harness, (10, 10), (10, 10));
+    stroke(&mut harness, (12, 12), (12, 12));
+    press(&mut harness, Modifiers::NONE, Key::V);
+    click(&mut harness, "Element");
+    single_click(&mut harness, 10, 10, Modifiers::NONE);
+    single_click(&mut harness, 12, 12, Modifiers::NONE);
+    assert_eq!(selected(&harness), Some(((12, 12), (12, 12), 1)));
+}
+
+#[test]
+fn locked_layers_keep_their_elements() {
+    let mut harness = elements();
+    // The first layer is locked while the second one is active.
+    single_click(&mut harness, 6, 20, Modifiers::NONE);
+    press(&mut harness, Modifiers::SHIFT, Key::L);
+    single_click(&mut harness, 22, 12, Modifiers::NONE);
+    let state = |harness: &Harness<'_, Option<App>>| (app(harness).document().sprite().clone(), selected(harness));
+    let before = state(&harness);
+    assert_eq!((before.0.is_locked(0), before.1), (true, Some(((20, 12), (24, 12), 5))));
+    stroke(&mut harness, (7, 7), (10, 10));
+    single_click(&mut harness, 7, 20, Modifiers::NONE);
+    assert_eq!(state(&harness), before);
+    assert_eq!(app(&harness).document().active_layer(), 1);
+}
+
+#[test]
+fn elements_move_in_all_selected_cels() {
+    let mut harness = harness();
+    stroke(&mut harness, (6, 6), (8, 6));
+    press(&mut harness, Modifiers::SHIFT, Key::N);
+    stroke(&mut harness, (6, 6), (7, 6));
+    stroke(&mut harness, (20, 20), (20, 20));
+    let row = harness.get_by_role_and_label(Role::ListItem, "Layer 1").rect().center();
+    with_modifiers(&mut harness, Modifiers::SHIFT, |harness| drag_to(harness, row, row));
+    assert_eq!(app(&harness).selected_layers(), [0, 1]);
+    press(&mut harness, Modifiers::NONE, Key::V);
+    click(&mut harness, "Element");
+    stroke(&mut harness, (6, 6), (6, 10));
+    // The part of the lower one that is not below the element stays.
+    let (lower, upper) = (painted(&harness, 0), painted(&harness, 1));
+    assert_eq!((lower, upper), (vec![(8, 6), (6, 10), (7, 10)], vec![(6, 10), (7, 10), (20, 20)]));
+}
+
+#[test]
+fn other_tools_still_move_whole_layers() {
+    let mut harness = elements();
+    // Also this one while Cmd is held, unless it copies what is selected.
+    with_modifiers(&mut harness, Modifiers::COMMAND, |harness| stroke(harness, (6, 6), (7, 6)));
+    assert_eq!((painted(&harness, 0)[0], painted(&harness, 0)[4], selected(&harness)), ((7, 6), (7, 20), None));
+    press(&mut harness, Modifiers::NONE, Key::B);
+    with_modifiers(&mut harness, Modifiers::COMMAND, |harness| stroke(harness, (7, 6), (6, 6)));
+    assert_eq!((painted(&harness, 0)[0], painted(&harness, 0)[4]), ((6, 6), (6, 20)));
+    press(&mut harness, Modifiers::NONE, Key::V);
+    single_click(&mut harness, 6, 20, Modifiers::NONE);
+    with_modifiers(&mut harness, Modifiers::COMMAND, |harness| stroke(harness, (6, 20), (6, 25)));
+    assert_eq!(painted(&harness, 0).len(), 12);
 }
 
 #[test]

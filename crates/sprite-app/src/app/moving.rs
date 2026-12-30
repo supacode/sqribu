@@ -1,11 +1,36 @@
 //! Moving the artwork of whole layers, with the move tool or by holding a key
 //! with any other.
 
-use eframe::egui::{CursorIcon, Modifiers, Pos2, Ui};
+use eframe::egui::{Align, CursorIcon, Layout, Modifiers, Pos2, Ui, vec2};
 use sprite_core::{Bounds, Grid, Shift};
 
+use serde::{Deserialize, Serialize};
+
 use super::{App, Drag, GAP, Tool, tool_hint};
-use crate::widgets::check_box;
+use crate::widgets::choices;
+
+/// What the move tool goes for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) enum MoveTarget {
+    #[default]
+    ActiveLayer,
+    /// The one whose artwork is clicked.
+    ClickedLayer,
+    /// Connected artwork, whatever layer it is on.
+    Element,
+}
+
+impl MoveTarget {
+    const ALL: [Self; 3] = [Self::ActiveLayer, Self::ClickedLayer, Self::Element];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::ActiveLayer => "Active layer",
+            Self::ClickedLayer => "Clicked layer",
+            Self::Element => "Element",
+        }
+    }
+}
 
 /// Artwork being moved.
 pub(super) struct ShiftDrag {
@@ -38,16 +63,17 @@ impl App {
         if modifiers.alt || self.brushes.taking || self.project.corners.is_some() || self.project.typing.is_some() {
             return false;
         }
-        if self.tool == Tool::Move {
+        if self.tool == Tool::Move && !self.picks_elements() {
             return true;
         }
-        let selected = self.tool.selects() && (self.would_move(pos, modifiers) || self.handle_cursor(pos).is_some());
+        let selected = self.uses_selection() && (self.would_move(pos, modifiers) || self.handle_cursor(pos).is_some());
         modifiers.command && !modifiers.shift && !selected
     }
 
     /// The layer whose artwork is at a position, if clicking there selects it.
     fn layer_to_select(&self, pos: Pos2, modifiers: Modifiers) -> Option<usize> {
-        if self.tool == Tool::Move && !self.auto_select && !modifiers.command && self.borrowed.is_none() {
+        let active = self.move_target != MoveTarget::ClickedLayer;
+        if self.tool == Tool::Move && active && !modifiers.command && self.borrowed.is_none() {
             return None;
         }
         let doc = &self.project.doc;
@@ -129,12 +155,24 @@ impl App {
     }
 
     pub(super) fn move_options(&mut self, ui: &mut Ui) {
-        check_box(ui, &mut self.auto_select, "Auto-select layer")
-            .on_hover_text("Selects and moves the layer whose artwork you click on, instead of the active one");
+        ui.allocate_ui_with_layout(vec2(306.0, 30.0), Layout::left_to_right(Align::Center), |ui| {
+            ui.set_width(306.0);
+            let selected = MoveTarget::ALL.iter().position(|target| *target == self.move_target);
+            if let Some(chosen) = choices(ui, &MoveTarget::ALL.map(MoveTarget::name), selected, 6.0) {
+                self.move_target = MoveTarget::ALL[chosen];
+            }
+        });
         ui.add_space(GAP);
         let key = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
         if self.project.doc.reference_area().is_some() {
             tool_hint(ui, "Drag the picture to move it, and its corners to scale it. Shift stretches, Alt keeps the middle");
+            return;
+        }
+        if self.picks_elements() {
+            if self.has_selection_numbers() {
+                return self.selection_numbers_in_bar(ui);
+            }
+            tool_hint(ui, "Click a stroke or shape, or drag it right away. Shift-click for several, double-click for one color");
             return;
         }
         tool_hint(ui, &format!("Drag artwork, with Shift in a straight line. {key} click selects its layer with any tool"));

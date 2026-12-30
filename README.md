@@ -474,13 +474,20 @@ often they are made, and turns them off.
   pixel. What leaves on one side comes back on the other, which helps with seamless patterns.
 - **Moving layers**: the move tool (V) drags everything on the active layer, or in all
   selected cels and groups, along with the selection. Shift keeps it straight, Escape
-  puts it back, and the arrow keys work too. "Auto-select layer" goes to the one you
-  click on. With any other tool, hold Cmd and drag to do that right away, or just
+  puts it back, and the arrow keys work too. "Clicked layer" in the bar goes to the one you
+  click on instead. With any other tool, hold Cmd and drag to do that right away, or just
   click some artwork to select its layer. With several layers selected, a click leaves
   only that one. What goes
   over an edge is still there: it comes back when you move the layer again, and is
   saved in `.aseprite` files. Tilemaps move by whole tiles.
-- **Copying by dragging**: with a selection tool, hold Cmd and drag what is selected.
+- **Picking up a stroke or shape**: with "Element" in the bar of the move tool, click
+  artwork to select everything that is connected with it, or drag it right away, without
+  a layer of its own. A line shows what a click would pick up. Then it can be scaled, turned,
+  nudged, copied and deleted like any other selection. Shift-click adds more or takes them
+  away, and a double-click picks up only the connected pixels of one color. The artwork stays
+  plain pixels, so what touches counts as one, and what it covers only comes back until you
+  select something else.
+- **Copying by dragging**: with a selection tool or "Element", hold Cmd and drag what is selected.
 - **Scaling, turning and skewing a selection**: drag the handles around it. Shift keeps the
   proportions, Alt scales around the middle, and going past the other side flips it.
   A little outside of a corner it turns, with Shift by angles that suit pixels. A little

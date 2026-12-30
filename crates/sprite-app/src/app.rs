@@ -23,6 +23,7 @@ mod dock;
 mod dropping;
 mod dynamics;
 mod effects;
+mod elements;
 mod extensions;
 mod export;
 mod eyedropper;
@@ -140,6 +141,8 @@ use handles::{HandleDrag, Turning};
 use references::ReferenceDrag;
 use keymap::Keymap;
 use layers::Rename;
+use elements::ElementDrag;
+use moving::MoveTarget;
 use layout::{Layout, Layouts, Moving, Resizing, Section};
 use menus::Opening;
 use onion::Onion;
@@ -211,6 +214,8 @@ const LIGHT_KEY: &str = "light mode";
 const RIGHT_CLICK_KEY: &str = "right-click menus";
 const ONION_KEY: &str = "onion skin";
 const TIMELINE_KEY: &str = "timeline";
+const MOVE_TARGET_KEY: &str = "what the move tool goes for";
+/// Older versions only had this for it.
 const AUTO_SELECT_KEY: &str = "auto-select layer";
 const PLAYBACK_KEY: &str = "playback";
 const VIEWER_KEY: &str = "preview";
@@ -537,6 +542,8 @@ enum Drag {
         last: (i32, i32),
     },
     Move(MoveDrag),
+    /// Picking up connected artwork.
+    Element(ElementDrag),
     /// Scaling or turning what is selected.
     Handle(HandleDrag),
     /// Scaling a reference picture.
@@ -655,8 +662,7 @@ pub struct App {
     stabilizer: Stabilizer,
     /// Settings to start with the next time.
     used_effects: Vec<(EffectKind, Effect, Channels)>,
-    /// Whether the move tool goes to the layer that is clicked.
-    auto_select: bool,
+    move_target: MoveTarget,
     /// Whether dragging slices moves the artwork as well.
     move_slice_art: bool,
     onion: Onion,
@@ -811,7 +817,7 @@ impl App {
             dynamics: Dynamics::default(),
             stabilizer: Stabilizer::default(),
             used_effects: Vec::new(),
-            auto_select: false,
+            move_target: MoveTarget::default(),
             move_slice_art: false,
             onion: Onion::default(),
             timeline_settings: TimelineSettings::default(),
@@ -907,8 +913,10 @@ impl App {
         if let Some(settings) = eframe::get_value(storage, TIMELINE_KEY) {
             self.timeline_settings = settings;
         }
-        if let Some(selects) = eframe::get_value(storage, AUTO_SELECT_KEY) {
-            self.auto_select = selects;
+        if let Some(target) = eframe::get_value(storage, MOVE_TARGET_KEY) {
+            self.move_target = target;
+        } else if eframe::get_value(storage, AUTO_SELECT_KEY) == Some(true) {
+            self.move_target = MoveTarget::ClickedLayer;
         }
         if let Some(playback) = eframe::get_value(storage, PLAYBACK_KEY) {
             self.playback = playback;
@@ -1786,6 +1794,9 @@ impl App {
                     ui.set_cursor_icon(cursor);
                 } else if self.tool.selects() {
                     ui.set_cursor_icon(self.select_cursor(pos, modifiers));
+                } else if self.picks_elements() && (!modifiers.alt || self.drag.is_some() || self.handle_cursor(pos).is_some()) {
+                    ui.set_cursor_icon(self.element_cursor(pos, modifiers));
+                    self.paint_element(&painter, pos, modifiers);
                 } else if self.tool == Tool::Slice && !picking {
                     let cursor = match &self.drag {
                         Some(_) => egui::CursorIcon::Crosshair,
@@ -1964,6 +1975,7 @@ impl App {
             }
         }
 
+        self.drag_element(pos);
         // Taken out so that the arms can use the rest of the app.
         let mut drag = self.drag.take();
         match &mut drag {
@@ -2023,7 +2035,8 @@ impl App {
             }
             Some(Drag::Move(moving)) => {
                 let shift = ui.input(|i| i.modifiers.shift);
-                self.drag_selected(moving, cell, shift);
+                // It may have gone to a layer with tiles.
+                self.drag_selected(moving, self.cell_at(pos), shift);
             }
             Some(Drag::Handle(handle)) => {
                 let modifiers = ui.input(|i| i.modifiers);
@@ -2037,12 +2050,14 @@ impl App {
             Some(Drag::TakeBrush { to, .. }) => *to = position,
             Some(Drag::Axis(axis)) => self.drag_axis(*axis, pos),
             Some(Drag::Value(value)) => self.drag_value(value, pos),
-            None | Some(Drag::Undecided(_)) => {}
+            None | Some(Drag::Undecided(_) | Drag::Element(_)) => {}
         }
         self.drag = drag;
         if !any_down {
             self.finish_zooming();
-            self.finish_selecting(ui, pos);
+            if !self.finish_element(ui) {
+                self.finish_selecting(ui, pos);
+            }
             self.finish_taking();
             self.finish_moving();
             self.end_drag();
@@ -2180,6 +2195,8 @@ impl App {
         } else if self.tool.selects() {
             self.project.playback = None;
             self.drag = self.start_selecting(pos, modifiers);
+        } else if self.picks_elements() && (!modifiers.alt || self.handle_cursor(pos).is_some()) {
+            self.drag = Some(self.start_element(pos, modifiers));
         } else if modifiers.alt || self.tool == Tool::Eyedropper {
             self.drag = Some(Drag::Pick { secondary });
         } else if self.tool == Tool::Slice {
@@ -2384,9 +2401,9 @@ impl App {
             Command::SelectArtwork => self.select_artwork(&layers, false),
             Command::Nudge { x, y } => {
                 self.project.playback = None;
-                if self.tool == Tool::Move {
+                if self.tool == Tool::Move && !self.picks_elements() {
                     self.nudge_artwork((x, y));
-                } else if self.selection_settings.only_edges {
+                } else if self.moves_only_edges() {
                     self.project.doc.nudge_edges((x, y));
                 } else {
                     self.project.doc.nudge((x, y));
@@ -3082,7 +3099,7 @@ impl eframe::App for App {
         eframe::set_value(storage, RIGHT_CLICK_KEY, &self.right_click_menus);
         eframe::set_value(storage, ONION_KEY, &self.onion);
         eframe::set_value(storage, TIMELINE_KEY, &self.timeline_settings);
-        eframe::set_value(storage, AUTO_SELECT_KEY, &self.auto_select);
+        eframe::set_value(storage, MOVE_TARGET_KEY, &self.move_target);
         eframe::set_value(storage, PLAYBACK_KEY, &self.playback);
         eframe::set_value(storage, VIEWER_KEY, &self.viewer);
         eframe::set_value(storage, DIMMING_KEY, &self.dimming);

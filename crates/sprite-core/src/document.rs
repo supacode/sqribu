@@ -297,6 +297,11 @@ impl Document {
         self.tile_mode && self.active_tileset().is_some()
     }
 
+    /// Whether they would be, on a tilemap.
+    pub fn tile_mode(&self) -> bool {
+        self.tile_mode
+    }
+
     pub fn set_tile_mode(&mut self, tile_mode: bool) {
         self.commit();
         self.tile_mode = tile_mode;
@@ -1471,7 +1476,7 @@ pub struct Tiled {
 }
 
 impl Tiled {
-    fn wrap(self, (x, y): (i32, i32), (width, height): (i32, i32)) -> (i32, i32) {
+    pub(crate) fn wrap(self, (x, y): (i32, i32), (width, height): (i32, i32)) -> (i32, i32) {
         let wrap = |at: i32, size, on| if on { at.rem_euclid(size) } else { at };
         (wrap(x, width, self.x), wrap(y, height, self.y))
     }
