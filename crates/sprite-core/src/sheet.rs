@@ -34,11 +34,11 @@ impl SheetLayout {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Horizontal => t!("core.sheet.horizontal_strip"),
-            Self::Vertical => t!("core.sheet.vertical_strip"),
-            Self::Rows => t!("core.sheet.rows"),
-            Self::Columns => t!("core.sheet.columns"),
-            Self::Packed => t!("core.sheet.packed"),
+            Self::Horizontal => t!("sheets.horizontal_strip"),
+            Self::Vertical => t!("sheets.vertical_strip"),
+            Self::Rows => t!("sheets.rows"),
+            Self::Columns => t!("sheets.columns"),
+            Self::Packed => t!("sheets.packed"),
         }
     }
 }
@@ -99,9 +99,9 @@ pub enum SheetError {
 impl fmt::Display for SheetError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::TooLarge => t!("core.sheet.this_gets_too_large_for_a_single"),
-            Self::DoesNotFit => t!("core.sheet.the_frames_do_not_fit_in_a"),
-            Self::Empty => t!("core.sheet.there_is_nothing_to_export"),
+            Self::TooLarge => t!("sheets.too_large"),
+            Self::DoesNotFit => t!("sheets.frames_dont_fit"),
+            Self::Empty => t!("sheets.nothing_to_export"),
         })
     }
 }

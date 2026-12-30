@@ -754,7 +754,7 @@ impl App {
         let center = pos2(rect.right() - 6.0 - CLOSE_SIZE / 2.0, middle);
         let square = Rect::from_center_size(center, Vec2::splat(CLOSE_SIZE));
         let close = ui.interact(square, id.with("close"), Sense::click());
-        close.widget_info(|| WidgetInfo::labeled(Role::Button, true, t!("projects.close_name", name = name)));
+        close.widget_info(|| WidgetInfo::labeled(Role::Button, true, t!("projects.close", name = name)));
         if close.hovered() {
             ui.painter().rect_filled(square, 4.0, theme::colors().hover);
         }
@@ -795,7 +795,7 @@ impl App {
         }
         let mut hint = path.map_or(String::new(), |path| path.display().to_string());
         if preview {
-            hint += t!("projects.the_next_file_from_the_list_opens");
+            hint += t!("projects.keep_open.hint");
         }
         if !hint.is_empty() {
             response.on_hover_text(hint.trim_start());
@@ -829,7 +829,7 @@ impl App {
         menu.add(self.entry(Command::CloseTab).map(|_| TabAction::Close(index, view)));
         let others = TabAction::CloseOthers(index, view);
         menu.add(Entry::new(icon::X_CIRCLE, t!("projects.close_others"), count > 1 || views > 1, others));
-        let (label, after) = (t!("projects.close_tabs_to_the_right"), TabAction::CloseAfter(index, view));
+        let (label, after) = (t!("projects.close_tabs_to_right"), TabAction::CloseAfter(index, view));
         menu.add(Entry::new(icon::ARROW_LINE_RIGHT, label, index + 1 < count || view + 1 < views, after));
         menu.add(run(Command::CloseAllTabs));
         menu

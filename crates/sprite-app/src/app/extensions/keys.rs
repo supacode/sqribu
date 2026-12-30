@@ -166,7 +166,7 @@ pub(super) struct OwnKey {
 pub(super) fn read_keys(text: &str) -> Result<(Vec<ExtraKey>, Vec<OwnKey>), String> {
     let document = Document::parse(text).map_err(|e| e.to_string())?;
     let is = |node: &Node, name| node.tag_name().name() == name;
-    let keyboard = document.descendants().find(|node| is(node, "keyboard")).ok_or(t!("extensions.keys.there_are_no_shortcuts_in_it"))?;
+    let keyboard = document.descendants().find(|node| is(node, "keyboard")).ok_or(t!("extensions.keys.empty"))?;
     let system = if cfg!(target_os = "macos") { "mac" } else if cfg!(windows) { "win" } else { "linux" };
     let (mut found, mut own) = (Vec::new(), Vec::new());
     for list in keyboard.children() {

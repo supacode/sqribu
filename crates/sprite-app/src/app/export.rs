@@ -36,9 +36,9 @@ const JSON: &str = "json";
 /// What tags are called unless told otherwise.
 const TAG_NAME: &str = "{tag}";
 /// What names of frames can have in them.
-const MARKS: &str = key!("export.can_have_title_layer_group_tag_frame");
-const EXTRUDE: &str = key!("export.repeats_the_outermost_pixels_around_each_frame");
-const POWER_OF_TWO: &str = key!("export.rounds_the_width_and_height_up_to");
+const MARKS: &str = key!("export.frame_names.hint");
+const EXTRUDE: &str = key!("export.extrude.hint");
+const POWER_OF_TWO: &str = key!("export.power_of_two.hint");
 /// Most times that a GIF can be enlarged.
 const MAX_SCALE: u32 = 20;
 /// Longest side of the picture of a sheet in the dialog, in pixels.
@@ -220,7 +220,7 @@ impl App {
     pub(super) fn gif_dialog(&mut self, ui: &mut Ui, preview: &mut GifPreview) -> bool {
         let enter = enter_pressed(ui.ctx());
         let mut gif = self.project.gif.clone();
-        ui.heading(t!("export.export_animation"));
+        ui.heading(t!("export.animation.title"));
         ui.add_space(4.0);
         self.gif_preview(ui, &gif, preview);
         ui.add_space(4.0);
@@ -267,17 +267,17 @@ impl App {
             check_box(ui, &mut gif.options.loops, t!("export.loop_forever"));
         }
         if !self.project.doc.sprite().tags().is_empty() {
-            check_box(ui, &mut gif.inner_tags, t!("export.play_tags_inside_their_own_way"))
-                .on_hover_text(t!("export.in_their_own_direction_and_as_often"));
+            check_box(ui, &mut gif.inner_tags, t!("export.play_subtags"))
+                .on_hover_text(t!("export.play_subtags.hint"));
         }
         shape_box(ui, self.project.doc.sprite(), &mut gif.shape);
         if gif.format == ImageFormat::Gif {
             check_box(ui, &mut gif.options.interlaced, t!("export.interlaced"))
-                .on_hover_text(t!("export.shows_a_coarse_picture_first_while_the"));
+                .on_hover_text(t!("export.interlaced.hint"));
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                check_box(ui, &mut gif.fill, t!("export.right_color_as_background"))
-                    .on_hover_text(t!("export.gifs_cannot_have_partly_transparent_colors_without"));
+                check_box(ui, &mut gif.fill, t!("export.gif_background"))
+                    .on_hover_text(t!("export.gif_background.hint"));
                 let (rect, _) = ui.allocate_exact_size(vec2(18.0, 28.0), Sense::hover());
                 let square = Rect::from_center_size(rect.center(), Vec2::splat(18.0));
                 checker(ui.painter(), square.shrink(1.0), 4.0);
@@ -292,7 +292,7 @@ impl App {
         if export {
             let suffix = self.tag_suffix(self.project.gif.tag);
             let format = self.project.gif.format;
-            self.ask_where(&suffix, &t!("export.name_animation", name = format.name()), format.extensions(), Self::write_gif);
+            self.ask_where(&suffix, &t!("export.animation_file_type", name = format.name()), format.extensions(), Self::write_gif);
         }
         cancel
     }
@@ -327,7 +327,7 @@ impl App {
         let size = format!("{} × {} px", shown.width() * scale * pixel.0, shown.height() * scale * pixel.1);
         let Some(order) = &preview.order else {
             let room = picture_box(ui, 156.0, &size);
-            explain(ui, room, t!("export.the_tags_repeat_too_often_for_an"));
+            explain(ui, room, t!("export.too_many_repeats"));
             return;
         };
 
@@ -349,8 +349,8 @@ impl App {
             ui.ctx().request_repaint_after(Duration::from_secs_f64(wait));
         }
         let count = match order.len() {
-            1 => t!("export.1_frame").to_owned(),
-            count => t!("export.count_frames", count = count),
+            1 => t!("export.frames.one").to_owned(),
+            count => t!("export.frames.many", count = count),
         };
         let room = picture_box(ui, 156.0, &format!("{size}, {count}, {total:.1} s"));
         if preview.texture.as_ref().is_none_or(|(showing, _)| *showing != frame) {
@@ -397,7 +397,7 @@ impl App {
         let enter = enter_pressed(ui.ctx());
         let mut settings = self.sheet_settings(preview.tiles).clone();
         let (sprite, tiles) = (Rc::clone(&preview.sprite), preview.tiles);
-        ui.heading(if tiles { t!("export.export_tileset") } else { t!("export.export_sprite_sheet") });
+        ui.heading(if tiles { t!("export.tileset.title") } else { t!("export.sheet.title") });
         ui.add_space(4.0);
         let gap = 20.0;
         let half = (ui.available_width() - gap) / 2.0;
@@ -453,7 +453,7 @@ impl App {
             } else {
                 format!("{}-sheet", self.tag_suffix(self.project.sheet.options.tag))
             };
-            self.ask_where(&suffix, t!("export.png_image"), PNG, if tiles { Self::write_tileset } else { Self::write_sheet });
+            self.ask_where(&suffix, t!("export.png_file_type"), PNG, if tiles { Self::write_tileset } else { Self::write_sheet });
         }
         cancel
     }
@@ -475,19 +475,19 @@ impl App {
             if options.tag.is_none() && !self.project.doc.sprite().tags().is_empty() {
                 cell(ui, column + DIALOG_GAP, |ui| {
                     check_box(ui, &mut options.split_tags, t!("export.split_tags"))
-                        .on_hover_text(t!("export.goes_tag_by_tag_without_frames_that"));
+                        .on_hover_text(t!("export.split_tags.hint"));
                 });
             }
             check_box(ui, &mut options.split_layers, t!("export.split_layers"))
-                .on_hover_text(t!("export.every_layer_gets_its_own_frames"));
+                .on_hover_text(t!("export.split_layers.hint"));
         });
         for row in [
             [
-                (&mut options.merge_duplicates, t!("export.merge_duplicates"), t!("export.equal_frames_share_a_place")),
+                (&mut options.merge_duplicates, t!("export.merge_duplicates"), t!("export.merge_duplicates.hint")),
                 (&mut options.ignore_empty, t!("export.skip_empty_frames"), ""),
             ],
             [
-                (&mut options.extrude, t!("export.extrude_edges"), t!(EXTRUDE)),
+                (&mut options.extrude, t!("export.extrude"), t!(EXTRUDE)),
                 (&mut options.power_of_two, t!("export.power_of_two"), t!(POWER_OF_TWO)),
             ],
         ] {
@@ -509,7 +509,7 @@ impl App {
     fn tileset_source(&mut self, ui: &mut Ui, settings: &mut SheetSettings) {
         let sets = self.project.doc.sprite().tilesets();
         let names: Vec<String> = sets.iter().enumerate().map(|(index, set)| {
-            if set.name.is_empty() { t!("export.tileset_index", index = index + 1) } else { set.name.clone() }
+            if set.name.is_empty() { t!("export.tileset.numbered", index = index + 1) } else { set.name.clone() }
         }).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let chosen = settings.tileset.unwrap_or(0);
@@ -518,10 +518,10 @@ impl App {
         }
         ui.add_space(4.0);
         let options = &mut settings.options;
-        check_box(ui, &mut options.merge_duplicates, t!("export.merge_duplicates")).on_hover_text(t!("export.equal_tiles_share_a_place"));
+        check_box(ui, &mut options.merge_duplicates, t!("export.merge_duplicates")).on_hover_text(t!("export.merge_tiles.hint"));
         check_box(ui, &mut options.ignore_empty, t!("export.skip_empty_tiles"))
-            .on_hover_text(t!("export.the_first_tile_is_always_empty_without"));
-        check_box(ui, &mut options.extrude, t!("export.extrude_edges")).on_hover_text(t!(EXTRUDE));
+            .on_hover_text(t!("export.skip_empty_tiles.hint"));
+        check_box(ui, &mut options.extrude, t!("export.extrude")).on_hover_text(t!(EXTRUDE));
         check_box(ui, &mut options.power_of_two, t!("export.power_of_two")).on_hover_text(t!(POWER_OF_TWO));
     }
 
@@ -547,7 +547,7 @@ impl App {
             for (label, hint, value) in [
                 (t!("export.border"), t!("export.around_all_frames"), &mut options.border),
                 (t!("export.spacing"), t!("export.between_frames"), &mut options.spacing),
-                (t!("export.padding"), t!("export.inside_each_frame_around_its_picture"), &mut options.padding),
+                (t!("export.padding"), t!("export.padding.hint"), &mut options.padding),
             ] {
                 let field = egui::DragValue::new(value).range(0..=MAX_SPACE).speed(0.1).suffix(" px");
                 number_field(ui, third, label, field).on_hover_text(hint);
@@ -558,15 +558,15 @@ impl App {
         }
         ui.add_space(4.0);
         let trims = [SheetTrim::None, SheetTrim::Sprite, SheetTrim::Frames];
-        let names = [t!("export.nothing"), t!("export.what_is_empty_in_every_frame"), t!("export.each_frame_on_its_own")];
+        let names = [t!("export.nothing"), t!("export.skip_empty_frames.hint"), t!("export.split_grid.hint")];
         let chosen = trims.iter().position(|trim| *trim == options.trim).unwrap_or(0);
         if let Some(chosen) = self.list_field(ui, whole, t!("export.trim"), &names, chosen) {
             options.trim = trims[chosen];
         }
         if options.trim != SheetTrim::None {
             ui.add_space(4.0);
-            check_box(ui, &mut options.trim_to_grid, t!("export.only_whole_cells_of_the_grid"))
-                .on_hover_text(t!("export.trims_by_the_grid_of_the_sprite"));
+            check_box(ui, &mut options.trim_to_grid, t!("export.trim_by_grid"))
+                .on_hover_text(t!("export.trim_by_grid.hint"));
         }
     }
 
@@ -648,7 +648,7 @@ impl App {
     pub(super) fn ask_where(&mut self, suffix: &str, kind: &str, extensions: &[&str], then: impl FnOnce(&mut Self, &Path) + 'static) {
         let name = stem(Path::new(&self.project.file_name()));
         let dialog = FileDialog::new()
-            .set_title(t!("export.export_2"))
+            .set_title(t!("export.export.button"))
             .set_file_name(format!("{name}{suffix}.{}", extensions[0]))
             .add_filter(kind, extensions);
         let id = self.project.id();
@@ -675,7 +675,7 @@ impl App {
     fn layers_field(&mut self, ui: &mut Ui, width: f32, layer: &mut Option<usize>) {
         let layers = self.project.doc.sprite().layers();
         // From top to bottom, as in the list of layers.
-        let mut names = vec![t!("export.visible_ones").to_owned()];
+        let mut names = vec![t!("export.visible_layers").to_owned()];
         names.extend(layers.iter().rev().map(|layer| layer.name.clone()));
         let count = layers.len();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -742,10 +742,10 @@ fn squarish_count(sprite: &Sprite, tag: Option<usize>) -> u32 {
 }
 
 fn sheet_data(ui: &mut Ui, sprite: &Sprite, tiles: bool, settings: &mut SheetSettings) {
-    ui.colored_label(theme::colors().muted, if tiles { t!("export.json_data") } else { t!("export.json_data_with_tags_layers_and_slices") });
+    ui.colored_label(theme::colors().muted, if tiles { t!("export.data") } else { t!("export.data.hint") });
     let kinds = [None, Some(SheetData::Hash), Some(SheetData::Array)];
     let selected = kinds.iter().position(|kind| *kind == settings.data);
-    if let Some(chosen) = choices(ui, &[t!("export.no_data"), t!("export.hash"), t!("export.array")], selected, 6.0) {
+    if let Some(chosen) = choices(ui, &[t!("export.data.none"), t!("export.hash"), t!("export.array")], selected, 6.0) {
         settings.data = kinds[chosen];
     }
     if settings.data.is_some() {
@@ -756,10 +756,10 @@ fn sheet_data(ui: &mut Ui, sprite: &Sprite, tiles: bool, settings: &mut SheetSet
         let column = if tagged { (whole - DIALOG_GAP) / 2.0 } else { whole };
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = DIALOG_GAP;
-            pattern_field(ui, column, if tiles { t!("export.names_of_tiles") } else { t!("export.names_of_frames") }, &mut settings.pattern, &usual).on_hover_text(t!(MARKS));
+            pattern_field(ui, column, if tiles { t!("export.tile_names") } else { t!("export.frame_names") }, &mut settings.pattern, &usual).on_hover_text(t!(MARKS));
             if tagged {
-                pattern_field(ui, column, t!("export.names_of_tags"), &mut settings.tag_pattern, TAG_NAME)
-                    .on_hover_text(t!("export.can_have_tag_title_and_extension"));
+                pattern_field(ui, column, t!("export.tag_names"), &mut settings.tag_pattern, TAG_NAME)
+                    .on_hover_text(t!("export.tag_names.hint"));
             }
         });
     }
@@ -783,7 +783,7 @@ fn gif_bytes(sprite: &Sprite, gif: &GifSettings, background: Option<Color>) -> R
             let options = AnimationOptions { loops, scale, shape, write: gif.write };
             gif.format.export_animation(sprite, &order, &options).map_err(|e| e.to_string())
         }
-        None => Err(t!("export.the_tags_repeat_too_often_for_an").into()),
+        None => Err(t!("export.too_many_repeats").into()),
     }
 }
 
@@ -800,7 +800,7 @@ fn sheet_files(sprite: &Sprite, file: &str, path: &Path, settings: &SheetSetting
     let data_path = path.with_extension(JSON);
     // The system has only asked about replacing the image.
     if !asked && disk::exists(&data_path) && !is_sheet_data(&data_path) {
-        let error = t!("export.this_file_is_there_already_and_is");
+        let error = t!("export.data_not_a_sheet");
         return Err(failed(&data_path, &error));
     }
     let usual = Sheet::name_pattern(sprite, options);
@@ -823,11 +823,11 @@ fn shape_of(sprite: &Sprite, keep: bool) -> PixelShape {
 fn shape_box(ui: &mut Ui, sprite: &Sprite, keep: &mut bool) {
     let (label, hint) = match sprite.pixel_shape() {
         PixelShape::Square => return,
-        PixelShape::Wide => (t!("export.keep_pixels_double_wide").to_owned(), t!("export.makes_the_image_twice_as_wide").to_owned()),
-        PixelShape::High => (t!("export.keep_pixels_double_high").into(), t!("export.makes_the_image_twice_as_high").into()),
+        PixelShape::Wide => (t!("export.keep_double_wide").to_owned(), t!("export.double_wide.hint").to_owned()),
+        PixelShape::High => (t!("export.keep_double_high").into(), t!("export.double_high.hint").into()),
         PixelShape::Other(width, height) => (
-            t!("export.keep_pixels_width_height", width = width, height = height),
-            t!("export.every_pixel_of_the_sprite_takes_width", width = width, height = height),
+            t!("export.keep_pixel_shape", width = width, height = height),
+            t!("export.pixel_shape.hint", width = width, height = height),
         ),
     };
     ui.add_space(4.0);
@@ -875,7 +875,7 @@ pub(super) fn picture_box(ui: &mut Ui, height: f32, caption: &str) -> Rect {
     let (font, muted) = (FontId::proportional(12.0), theme::colors().muted);
     ui.painter().text(pos, Align2::CENTER_CENTER, caption, font, muted);
     response.widget_info(|| {
-        WidgetInfo::labeled(Role::Label, true, t!("export.preview_caption", caption = caption))
+        WidgetInfo::labeled(Role::Label, true, t!("export.preview", caption = caption))
     });
     let mut room = rect.shrink(14.0);
     room.max.y = rect.bottom() - below;
@@ -913,14 +913,14 @@ pub(super) fn paint_shaped(ui: &Ui, room: Rect, texture: &TextureHandle, pixel: 
 fn caption(sheet: &Sheet, tiles: bool) -> String {
     let (frames, places) = (sheet.frames.len(), sheet.places());
     let text = match (tiles, frames) {
-        (true, 1) => t!("export.sheet_with_1_tile", width = sheet.width, height = sheet.height),
-        (true, _) => t!("export.sheet_with_tiles", width = sheet.width, height = sheet.height, count = frames),
-        (false, 1) => t!("export.sheet_with_1_frame", width = sheet.width, height = sheet.height),
-        (false, _) => t!("export.sheet_with_frames", width = sheet.width, height = sheet.height, count = frames),
+        (true, 1) => t!("export.size_and_one_tile", width = sheet.width, height = sheet.height),
+        (true, _) => t!("export.size_and_tiles", width = sheet.width, height = sheet.height, count = frames),
+        (false, 1) => t!("export.size_and_one_frame", width = sheet.width, height = sheet.height),
+        (false, _) => t!("export.size_and_frames", width = sheet.width, height = sheet.height, count = frames),
     };
     match places {
-        1 if places < frames => t!("export.in_1_place", sheet = text),
-        _ if places < frames => t!("export.in_places", sheet = text, places = places),
+        1 if places < frames => t!("export.sheet_in_one_place", sheet = text),
+        _ if places < frames => t!("export.sheet_in_places", sheet = text, places = places),
         _ => text,
     }
 }

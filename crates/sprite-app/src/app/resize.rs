@@ -138,7 +138,7 @@ impl App {
         let enter = enter_pressed(ui.ctx());
         let sprite = self.project.doc.sprite();
         let old = (sprite.width(), sprite.height());
-        ui.heading(t!("resize.resize_sprite"));
+        ui.heading(t!("resize.sprite.title"));
         ui.add_space(4.0);
         let preview = size_preview(ui, size.width, size.height, pixel_size(sprite));
         self.project.canvas.paint_sprite(ui.painter(), preview);
@@ -225,7 +225,7 @@ impl App {
     pub(super) fn canvas_size_dialog(&mut self, ui: &mut Ui, size: &mut CanvasSize) -> bool {
         let enter = enter_pressed(ui.ctx());
         let old = whole(self.project.doc.sprite());
-        ui.heading(t!("resize.resize_canvas"));
+        ui.heading(t!("resize.canvas.title"));
         ui.add_space(4.0);
         self.canvas_preview(ui, old, size.bounds);
         ui.add_space(4.0);
@@ -242,22 +242,22 @@ impl App {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
             ui.vertical(|ui| {
-                ui.colored_label(theme::colors().muted, t!("resize.artwork_at"));
+                ui.colored_label(theme::colors().muted, t!("resize.artwork_position"));
                 anchors(ui, size, old);
             });
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                ui.colored_label(theme::colors().muted, t!("resize.added_on_each_side"));
+                ui.colored_label(theme::colors().muted, t!("resize.added_on_sides"));
                 ui.add_space(8.0);
                 sides(ui, &mut size.bounds, old);
             });
         });
         ui.add_space(8.0);
-        check_box(ui, &mut size.cut, t!("resize.cut_off_artwork_outside"))
-            .on_hover_text(t!("resize.otherwise_it_is_kept_and_shows_again"));
+        check_box(ui, &mut size.cut, t!("resize.cut_off_artwork"))
+            .on_hover_text(t!("resize.cut_off_artwork.hint"));
         if self.project.doc.splits_tiles((size.bounds.x, size.bounds.y)) {
             ui.add_space(4.0);
-            let note = t!("resize.tilemaps_will_not_line_up_with_their");
+            let note = t!("resize.tiles_misaligned");
             ui.colored_label(theme::colors().muted, note);
         }
         ui.add_space(12.0);
@@ -317,7 +317,7 @@ impl App {
         let font = FontId::proportional(12.0);
         painter.text(pos, Align2::CENTER_CENTER, &label, font, theme::colors().muted);
         response.widget_info(|| {
-            WidgetInfo::labeled(Role::Label, true, t!("resize.preview_label", label = label))
+            WidgetInfo::labeled(Role::Label, true, t!("resize.preview", label = label))
         });
     }
 }

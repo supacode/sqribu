@@ -153,7 +153,7 @@ impl App {
                 Err(mpsc::TryRecvError::Empty) => None,
                 Err(mpsc::TryRecvError::Disconnected) => {
                     let title = title(running.doing, &running.place);
-                    Some(Box::new(move |app: &mut Self| app.message(t!("work.title_did_not_work", title = title))) as Finish)
+                    Some(Box::new(move |app: &mut Self| app.message(t!("work.failed", title = title))) as Finish)
                 }
             };
             if let Some(finish) = finish {
@@ -188,11 +188,11 @@ impl App {
         }
         let more = match self.works.waiting.len() {
             0 => String::new(),
-            count => t!("work.count_more_after_that", count = count),
+            count => t!("work.more_errors", count = count),
         };
         ui.allocate_ui_with_layout(vec2(WIDTH, ui.available_height()), Layout::right_to_left(Align::Center), |ui| {
             ui.add_space(8.0);
-            if icon_button(ui, icon::X, t!("work.stop"), t!("work.stop_this_work"), !stopping).clicked() {
+            if icon_button(ui, icon::X, t!("work.stop"), t!("work.stop.title"), !stopping).clicked() {
                 self.works.stop();
             }
             ui.add_space(4.0);
@@ -209,7 +209,7 @@ impl App {
             self.proceed(Pending::Quit { from: self.project_count() }, ui.ctx());
             return true;
         }
-        ui.heading(t!("work.quit_when_this_is_done"));
+        ui.heading(t!("work.quit_when_done"));
         ui.add_space(8.0);
         if let Some(running) = &self.works.running {
             ui.label(title(running.doing, &running.place));

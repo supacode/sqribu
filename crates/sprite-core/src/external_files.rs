@@ -65,7 +65,7 @@ impl Document {
         if let Some(id) = (1..).find(|id| !files.contains_key(id)).filter(|_| !name.is_empty()) {
             files.insert(id, ExternalFile { kind: TILE_PLUGIN, name: name.to_owned() });
         }
-        self.named(t!("core.external_files.sprite_properties")).edit(None, |state| state.sprite.external_files = ExternalFiles::new(files));
+        self.named(t!("undo.sprite_properties")).edit(None, |state| state.sprite.external_files = ExternalFiles::new(files));
     }
 }
 

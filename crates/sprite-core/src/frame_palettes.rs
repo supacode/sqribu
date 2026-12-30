@@ -389,7 +389,7 @@ impl Document {
         if !self.can_separate_palette(frames) {
             return;
         }
-        self.named(t!("core.frame_palettes.separate_palette")).edit(None, |state| {
+        self.named(t!("undo.separate_palette")).edit(None, |state| {
             let sprite = &mut state.sprite;
             let mut all: Vec<Colors> = sprite.all_colors();
             // Each run gets another one, wherever the frames have been together.
@@ -420,7 +420,7 @@ impl Document {
         if !self.can_join_palette(frames) {
             return;
         }
-        self.named(t!("core.frame_palettes.join_palettes")).edit(None, |state| {
+        self.named(t!("undo.join_palettes")).edit(None, |state| {
             let sprite = &mut state.sprite;
             let all = sprite.all_colors();
             let palette = sprite.frames[frames[0] - 1].palette;

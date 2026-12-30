@@ -8,9 +8,9 @@ use super::{App, Command, images, menu::{Entry, Menu}};
 use crate::web;
 
 /// What the menu is called, and what is in it.
-pub(super) const TITLE: &str = key!("open_with_web.get_a_copy");
-pub(super) const DEFAULT: &str = key!("open_with_web.show_in_new_browser_tab");
-pub(super) const OTHER: &str = key!("open_with_web.download");
+pub(super) const TITLE: &str = key!("open_with.web.menu");
+pub(super) const DEFAULT: &str = key!("open_with.web.show_in_new_tab");
+pub(super) const OTHER: &str = key!("open_with.web.download");
 
 /// Where to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -130,7 +130,7 @@ pub(super) const COMBINATIONS: usize = 8;
 fn keys() -> [&'static str; COMBINATIONS] {
     if is_mac() {
         [
-            t!("wheel.wheel"),
+            t!("wheel.plain_wheel"),
             t!("wheel.shift_wheel"),
             t!("wheel.cmd_wheel"),
             t!("wheel.shift_cmd_wheel"),
@@ -141,7 +141,7 @@ fn keys() -> [&'static str; COMBINATIONS] {
         ]
     } else {
         [
-            t!("wheel.wheel"),
+            t!("wheel.plain_wheel"),
             t!("wheel.shift_wheel"),
             t!("wheel.ctrl_wheel"),
             t!("wheel.ctrl_shift_wheel"),

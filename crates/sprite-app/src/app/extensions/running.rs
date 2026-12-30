@@ -328,7 +328,7 @@ impl App {
             }
             // It would be a way to write to any other file.
             if running.folder.join(PREFERENCES).is_symlink() {
-                problems.push(t!("extensions.running.title_preferences_is_a_link_so_nothing", title = running.title, preferences = PREFERENCES));
+                problems.push(t!("extensions.running.preferences_is_link", title = running.title, preferences = PREFERENCES));
                 continue;
             }
             match writing::replace(&running.folder.join(PREFERENCES), text.clone()) {

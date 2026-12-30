@@ -53,12 +53,12 @@ impl Kind {
 
     fn explanation(self) -> &'static str {
         match self {
-            Self::Simple => t!("inks.see_through_colors_blend_with_what_is"),
-            Self::Compose => t!("inks.blends_with_what_is_there_as_strongly"),
-            Self::Copy => t!("inks.replaces_what_is_there_along_with_how"),
-            Self::LockAlpha => t!("inks.only_changes_colors_what_is_transparent_stays"),
+            Self::Simple => t!("inks.simple.hint"),
+            Self::Compose => t!("inks.alpha_compositing.hint"),
+            Self::Copy => t!("inks.copy_alpha_and_color.hint"),
+            Self::LockAlpha => t!("inks.lock_alpha.hint"),
             Self::Shade => {
-                t!("inks.each_stroke_moves_colors_one_step_along")
+                t!("inks.shading.hint")
             }
         }
     }
@@ -182,7 +182,7 @@ impl App {
         }
         let kind = self.ink_kind();
         let changed = kind != Kind::Simple;
-        let button = toggle_button(ui, kind.icon(), t!("inks.ink"), kind.name(), changed, true);
+        let button = toggle_button(ui, kind.icon(), t!("inks.title"), kind.name(), changed, true);
         Popup::from_toggle_button_response(&button)
             .frame(theme::floating(12, 12))
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -208,7 +208,7 @@ impl App {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    let label = ui.colored_label(muted, t!("inks.ink_opacity")).id;
+                    let label = ui.colored_label(muted, t!("inks.opacity")).id;
                     ui.spacing_mut().slider_width = ui.available_width() - 62.0;
                     slider(ui, egui::Slider::new(&mut self.ink.opacity, 1..=100).show_value(false)).labelled_by(label);
                     let value = egui::DragValue::new(&mut self.ink.opacity).range(1..=100).suffix("%");
@@ -217,7 +217,7 @@ impl App {
             }
             Kind::Shade => {
                 if self.tool == Tool::Gradient {
-                    ui.colored_label(muted, t!("inks.gradients_use_the_simple_ink_instead"));
+                    ui.colored_label(muted, t!("inks.shading.gradients"));
                 }
                 ui.add_space(4.0);
                 self.shade_settings(ui);
@@ -234,29 +234,29 @@ impl App {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 let any = !ink.shade.is_empty();
-                if icon_button(ui, icon::TRASH, t!("inks.clear_shades"), "", any).clicked() {
+                if icon_button(ui, icon::TRASH, t!("inks.shades.clear"), "", any).clicked() {
                     ink.shade.clear();
                 }
                 let several = ink.shade.len() > 1;
                 let known = ink.saved.contains(&ink.shade);
-                if icon_button(ui, icon::BOOKMARK_SIMPLE, t!("inks.save_shades"), "", several && !known).clicked() {
+                if icon_button(ui, icon::BOOKMARK_SIMPLE, t!("inks.shades.save"), "", several && !known).clicked() {
                     ink.saved.push(ink.shade.clone());
                 }
-                if icon_button(ui, icon::ARROWS_LEFT_RIGHT, t!("inks.reverse_shades"), "", several).clicked() {
+                if icon_button(ui, icon::ARROWS_LEFT_RIGHT, t!("inks.shades.reverse"), "", several).clicked() {
                     ink.shade.reverse();
                 }
             });
         });
         if ink.shade.len() < 2 {
-            ui.colored_label(muted, t!("inks.uses_the_whole_palette_until_you_click"));
+            ui.colored_label(muted, t!("inks.shades.whole_palette"));
         }
         if !ink.shade.is_empty() {
-            let strip = shade_strip(ui, &ink.shade, t!("inks.current_shades"), WIDTH, Sense::hover());
-            strip.on_hover_text(t!("inks.from_left_to_right"));
+            let strip = shade_strip(ui, &ink.shade, t!("inks.shades.current"), WIDTH, Sense::hover());
+            strip.on_hover_text(t!("inks.shades.direction"));
         }
 
         ui.add_space(4.0);
-        ui.colored_label(muted, t!("inks.click_colors_in_order_click_again_to"));
+        ui.colored_label(muted, t!("inks.shades.hint"));
         let sprite = self.project.doc.sprite();
         egui::ScrollArea::vertical().id_salt("shade colors").max_height(104.0).show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
@@ -281,18 +281,18 @@ impl App {
             return;
         }
         ui.add_space(4.0);
-        ui.colored_label(muted, t!("inks.saved_shades"));
+        ui.colored_label(muted, t!("inks.shades.saved"));
         let mut removed = None;
         egui::ScrollArea::vertical().id_salt("saved shades").max_height(112.0).show(ui, |ui| {
             for (index, shade) in ink.saved.iter().enumerate() {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    let label = t!("inks.shades_index", index = index + 1);
+                    let label = t!("inks.shades.numbered", index = index + 1);
                     let strip = shade_strip(ui, shade, &label, WIDTH - 48.0, Sense::click());
-                    if strip.on_hover_text(t!("inks.click_to_use_these")).clicked() {
+                    if strip.on_hover_text(t!("inks.shades.use.hint")).clicked() {
                         ink.shade.clone_from(shade);
                     }
-                    let label = t!("inks.delete_shades_index", index = index + 1);
+                    let label = t!("inks.shades.delete", index = index + 1);
                     if icon_button(ui, icon::TRASH, &label, "", true).clicked() {
                         removed = Some(index);
                     }

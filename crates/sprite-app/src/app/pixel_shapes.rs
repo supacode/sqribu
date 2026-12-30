@@ -37,7 +37,7 @@ impl ShapeChoice {
 }
 
 /// For what is above the fields.
-pub(super) const HINT: &str = key!("pixel_shapes.only_how_pixels_are_shown_exported_images");
+pub(super) const HINT: &str = key!("pixel_shapes.hint");
 
 pub(super) fn shape_fields(ui: &mut Ui, choice: &mut ShapeChoice) {
     let named = ShapeChoice::NAMED.iter().position(|shape| *shape == choice.shape());

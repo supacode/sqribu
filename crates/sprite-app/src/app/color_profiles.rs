@@ -27,7 +27,7 @@ pub(super) struct ProfileChoice {
 pub(super) fn read_profile(path: &Path, or_gray: bool) -> Result<ColorProfile, String> {
     let size = disk::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if size > LARGEST_FILE {
-        return Err(t!("color_profiles.the_file_is_too_large_for_a").into());
+        return Err(t!("color_profiles.file_too_large").into());
     }
     let bytes = disk::fs::read(path).map_err(|e| e.to_string())?;
     let profile = ColorProfile::Icc(IccProfile::new(bytes));
@@ -87,7 +87,7 @@ impl ProfileChoice {
                 (self.chosen, self.problem) = (picked, None);
                 return true;
             }
-            let dialog = FileDialog::new().set_title(t!("color_profiles.choose_a_color_profile")).add_filter(t!("color_profiles.color_profiles"), PROFILES);
+            let dialog = FileDialog::new().set_title(t!("color_profiles.choose_file")).add_filter(t!("color_profiles.file_type"), PROFILES);
             ask_for_field(ctx, field, dialog, Wanted::File);
         }
         let Some(path) = answer_for(ctx, field) else {
@@ -108,10 +108,10 @@ impl App {
     /// The profile of the sprite, and buttons for giving it another one. These work
     /// right away, each as a step of its own.
     pub(super) fn color_profile_row(&mut self, ui: &mut Ui, choice: &mut ProfileChoice) {
-        let label = ui.colored_label(theme::colors().muted, t!("color_profiles.color_profile"))
-            .on_hover_text(t!("color_profiles.what_the_numbers_of_the_colors_stand"));
+        let label = ui.colored_label(theme::colors().muted, t!("color_profiles.title"))
+            .on_hover_text(t!("color_profiles.hint"));
         ui.horizontal(|ui| {
-            let picked = self.drop_down(ui, t!("color_profiles.color_profile"), 200.0, label.id, choice.menu());
+            let picked = self.drop_down(ui, t!("color_profiles.title"), 200.0, label.id, choice.menu());
             choice.follow(ui.ctx(), Id::unique("profile of the sprite"), picked, true);
             let sprite = self.project.doc.sprite();
             let (current, is_gray) = (sprite.color_profile(), sprite.is_gray());
@@ -119,13 +119,13 @@ impl App {
             let known = *choice.chosen() != ColorProfile::None && *current != ColorProfile::None;
             let button = |text| Button::new(text).min_size(vec2(72.0, 28.0));
             let assign = ui.add_enabled(other, button(t!("color_profiles.assign")));
-            if assign.on_hover_text(t!("color_profiles.keeps_the_numbers_of_all_colors_so")).clicked() {
+            if assign.on_hover_text(t!("color_profiles.assign.hint")).clicked() {
                 self.project.doc.assign_color_profile(choice.chosen());
                 // Without a sprite that could use it, it is only kept.
                 choice.problem = choice.chosen().check(is_gray).err().map(|e| e.to_string());
             }
             let convert = ui.add_enabled(other && known, button(t!("color_profiles.convert")));
-            if convert.on_hover_text(t!("color_profiles.changes_the_numbers_of_all_colors_so")).clicked() {
+            if convert.on_hover_text(t!("color_profiles.convert.hint")).clicked() {
                 choice.problem = self.project.doc.convert_color_profile(choice.chosen()).err().map(|e| e.to_string());
             }
         });

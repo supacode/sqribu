@@ -148,7 +148,7 @@ impl App {
                     Ending::Stopped { written: 0, .. } => {}
                     Ending::Stopped { written, count } => {
                         app.wrote(&target.join("image"));
-                        app.message(t!("export.repeat.written_of_count_images_were_exported_before", written = written, count = count));
+                        app.message(t!("export.repeat.stopped_early", written = written, count = count));
                     }
                 })
             }),
@@ -184,7 +184,7 @@ impl App {
         update(export.tileset(), &last.names.tileset, &tilesets, key!("export.repeat.lost_tileset"))?;
         update(export.slice(), &last.names.slice, &slices, key!("export.repeat.lost_slice"))?;
         if export.last_frame() >= sprite.frames().len() {
-            return Err(t!("export.repeat.the_frames_of_the_last_export_are").into());
+            return Err(t!("export.repeat.lost_frames").into());
         }
         Ok(export)
     }
@@ -233,10 +233,10 @@ impl App {
         // A link counts even if it leads nowhere.
         for path in paths.iter().filter(|path| disk::fs::symlink_metadata(path).is_ok()) {
             if disk::is_dir(path) {
-                return Err((path.clone(), t!("export.repeat.there_is_a_folder_with_this_name").into()));
+                return Err((path.clone(), t!("export.repeat.is_a_folder").into()));
             }
             if self.tab_of(path).is_some() {
-                return Err((path.clone(), t!("export.repeat.this_file_is_open_close_it_first").into()));
+                return Err((path.clone(), t!("export.repeat.file_is_open").into()));
             }
             there.insert(path.clone());
         }
@@ -253,15 +253,15 @@ impl App {
 
     pub(in crate::app) fn replace_dialog(&mut self, ui: &mut Ui, about: &Replacing) -> bool {
         let Replacing { asked, count, .. } = *about;
-        ui.heading(if asked == 1 { t!("export.repeat.replace_a_file") } else { t!("export.repeat.replace_files") });
+        ui.heading(if asked == 1 { t!("export.repeat.replace.title_one") } else { t!("export.repeat.replace.title_many") });
         ui.add_space(8.0);
         ui.label(match (about.again, asked, count) {
-            (true, 1, 1) => t!("export.repeat.changed_1_of_1").to_owned(),
-            (true, 1, _) => t!("export.repeat.changed_1", count = count),
-            (true, ..) => t!("export.repeat.changed", asked = asked, count = count),
-            (false, 1, 1) => t!("export.repeat.there_1_of_1").to_owned(),
-            (false, 1, _) => t!("export.repeat.there_1", count = count),
-            (false, ..) => t!("export.repeat.there", asked = asked, count = count),
+            (true, 1, 1) => t!("export.repeat.changed.only").to_owned(),
+            (true, 1, _) => t!("export.repeat.one_changed", count = count),
+            (true, ..) => t!("export.repeat.some_changed", asked = asked, count = count),
+            (false, 1, 1) => t!("export.repeat.exists.only").to_owned(),
+            (false, 1, _) => t!("export.repeat.one_exists", count = count),
+            (false, ..) => t!("export.repeat.some_exist", asked = asked, count = count),
         });
         ui.colored_label(theme::colors().muted, about.place.display().to_string());
         ui.add_space(12.0);

@@ -471,7 +471,7 @@ impl App {
             }
             if app.shows_only_canvas() {
                 menu.separator();
-                app.item_as(menu, t!("menus.show_everything_again"), Command::ToggleOnlyCanvas);
+                app.item_as(menu, t!("menus.show_everything"), Command::ToggleOnlyCanvas);
             }
         });
     }
@@ -493,7 +493,7 @@ impl App {
                 self.item(menu, pick(true));
             }
             if let Some(found) = sprite.layer_at(frame, at.0, at.1).filter(|i| *i != layer) {
-                let label = t!("menus.go_to_shorten", shorten = shorten(&sprite.layers()[found].name));
+                let label = t!("menus.go_to_linked", shorten = shorten(&sprite.layers()[found].name));
                 self.item_as(menu, &label, Command::SelectLayer(found));
             }
             // Says why drawing does not work, and helps with it.
@@ -530,7 +530,7 @@ impl App {
         let label = if self.right_click_menus {
             self.right_button.instead_of_menu()
         } else {
-            t!("menus.open_menus_with_right_click")
+            t!("menus.open_with_right_click")
         };
         self.item_as(menu, label, Command::ToggleRightClickMenus);
     }
@@ -565,7 +565,7 @@ impl App {
         };
         self.item_with(menu, icon, label, Command::ToggleLayerVisible);
         let label = if doc.is_solo(&layers) {
-            t!("menus.show_the_other_layers_again")
+            t!("menus.show_other_layers")
         } else {
             or(t!("menus.show_only_these_layers"), Command::SoloLayer.label())
         };
@@ -613,7 +613,7 @@ impl App {
         self.item_as(menu, or(t!("menus.merge_layers"), single), Command::MergeLayers);
         let label = if doc.has_hidden_layers() {
             self.item(menu, Command::FlattenLayers { visible_only: true });
-            t!("menus.flatten_and_drop_hidden_layers")
+            t!("menus.flatten_and_drop_hidden")
         } else {
             t!("menus.flatten_layers")
         };
@@ -646,7 +646,7 @@ impl App {
         self.playback_menu(&mut playback);
         menu.submenu(icon::PLAY, t!("menus.playback"), playback);
         let duration = doc.sprite().frames()[doc.active_frame()].duration_ms;
-        let label = t!("menus.use_duration_ms_for_all_frames", duration = duration);
+        let label = t!("menus.use_duration_for_all", duration = duration);
         self.item_as(menu, &label, Command::UseDurationForAll);
         self.item(menu, Command::AskForFrame);
         self.item(menu, Command::ExportFrame);
@@ -741,7 +741,7 @@ impl App {
     pub(super) fn slice_menu(&self, menu: &mut Menu) {
         let key = self.slice_key();
         self.item(menu, Command::RenameSlice);
-        self.item_as(menu, &self.slices_label(key!("menus.duplicate_slice"), key!("menus.duplicate_slices")), Command::DuplicateSlice);
+        self.item_as(menu, &self.slices_label(key!("menus.duplicate_slices.one"), key!("menus.duplicate_slices.many")), Command::DuplicateSlice);
         self.item(menu, Command::SliceProperties);
         menu.separator();
         let nine = key.is_some_and(|key| key.center.is_some());
@@ -757,7 +757,7 @@ impl App {
         self.item(menu, Command::ExportSlice);
         menu.separator();
         self.item(menu, Command::SelectSlices);
-        self.item_as(menu, &self.slices_label(key!("menus.delete_slice"), key!("menus.delete_slices")), Command::DeleteSlice);
+        self.item_as(menu, &self.slices_label(key!("menus.delete_slices.one"), key!("menus.delete_slices.many")), Command::DeleteSlice);
         self.added_items(menu, Place::Slice);
     }
 

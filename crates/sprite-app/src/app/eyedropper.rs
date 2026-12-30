@@ -17,10 +17,10 @@ impl App {
 
     pub(super) fn eyedropper_options(&mut self, ui: &mut Ui) {
         if self.project.doc.places_tiles() {
-            return tool_hint(ui, t!("eyedropper.picks_a_tile_with_other_tools_hold"));
+            return tool_hint(ui, t!("eyedropper.tile.hint"));
         }
         ui.spacing_mut().item_spacing.x = 8.0;
-        let label = ui.colored_label(theme::colors().muted, t!("eyedropper.pick")).id;
+        let label = ui.colored_label(theme::colors().muted, t!("eyedropper.label")).id;
         let mut menu = Menu::default();
         for (index, picking) in Picking::ALL.into_iter().enumerate() {
             menu.choice(picking.name(), picking == self.picking, index);
@@ -37,6 +37,6 @@ impl App {
             self.pick_source = PickSource::ALL[chosen];
         }
         ui.add_space(GAP);
-        tool_hint(ui, t!("eyedropper.click_a_color_with_other_tools_hold"));
+        tool_hint(ui, t!("eyedropper.color.hint"));
     }
 }

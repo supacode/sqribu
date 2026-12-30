@@ -33,7 +33,7 @@ impl Part {
         let there = fs::metadata(&path).ok();
         #[cfg(not(target_arch = "wasm32"))]
         if there.as_ref().is_some_and(|about| about.permissions().readonly()) {
-            return Err(io::Error::new(ErrorKind::PermissionDenied, t!("writing.the_file_is_write_protected")));
+            return Err(io::Error::new(ErrorKind::PermissionDenied, t!("writing.write_protected")));
         }
         if cfg!(target_arch = "wasm32") {
             // Browsers put new contents next to the file themselves until all is written.

@@ -79,7 +79,7 @@ impl App {
     /// Everything shows right away.
     pub(super) fn checkerboard_dialog(&mut self, ui: &mut Ui, dialog: &mut CheckerboardDialog) -> bool {
         let enter = enter_pressed(ui.ctx());
-        ui.heading(t!("checkerboard.checkerboard"));
+        ui.heading(t!("checkerboard.title"));
         ui.add_space(8.0);
         self.checkerboard_rows(ui, dialog);
         ui.add_space(12.0);
@@ -115,14 +115,14 @@ impl App {
         };
         ui.add_space(8.0);
         amount(ui, t!("checkerboard.cell_size"), &mut board.size, 1..=MAX_CELL, " px");
-        switch_row(ui, &mut board.zooms, t!("checkerboard.zoom_with_the_sprite"))
-            .on_hover_text(t!("checkerboard.the_size_is_in_pixels_of_the"));
+        switch_row(ui, &mut board.zooms, t!("checkerboard.zoom_with_sprite"))
+            .on_hover_text(t!("checkerboard.zoom_with_sprite.hint"));
         ui.add_space(8.0);
 
         let before = board.colors(usual);
         let mut colors = before;
         ui.horizontal(|ui| {
-            let named = [(t!("checkerboard.first"), t!("checkerboard.first_color"), colors[0]), (t!("checkerboard.second"), t!("checkerboard.second_color"), colors[1])];
+            let named = [(t!("checkerboard.first.label"), t!("checkerboard.first"), colors[0]), (t!("checkerboard.second.label"), t!("checkerboard.second"), colors[1])];
             two_colors(ui, named, &mut dialog.second);
         });
         ui.add_space(4.0);
@@ -131,7 +131,7 @@ impl App {
             board.colors[usize::from(theme::is_light())] = Some(colors);
         }
         ui.add_space(4.0);
-        let about = if theme::is_light() { t!("checkerboard.colors_for_light_mode_dark_mode_has") } else { t!("checkerboard.colors_for_dark_mode_light_mode_has") };
+        let about = if theme::is_light() { t!("checkerboard.light_mode.hint") } else { t!("checkerboard.dark_mode.hint") };
         ui.colored_label(theme::colors().muted, about);
     }
 

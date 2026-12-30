@@ -118,7 +118,7 @@ pub(super) fn without_ending(text: &str, paths: &[PathBuf]) -> String {
 pub(super) fn numbered(paths: &[PathBuf], text: &str) -> Result<Vec<(PathBuf, PathBuf)>, &'static str> {
     let text = without_ending(text, paths);
     if text.is_empty() {
-        return Err(t!("files.changes.a_name_is_missing"));
+        return Err(t!("files.changes.name_missing"));
     }
     check_name(&text)?;
     // The names of those being renamed become free.
@@ -141,10 +141,10 @@ impl App {
     /// Moves or renames one thing. Whatever knows it by its path follows.
     fn relocate(&mut self, from: &Path, to: &Path) -> Result<(), String> {
         if exists(to) && !is_same(from, to) {
-            return Err(t!("files.changes.there_already_is_something_with_the_name", name = name(to)));
+            return Err(t!("files.changes.name_taken", name = name(to)));
         }
         if to != from && to.starts_with(from) {
-            return Err(t!("files.changes.a_folder_cant_be_moved_into_itself").to_owned());
+            return Err(t!("files.changes.moved_into_itself").to_owned());
         }
         let tabs = self.tabs_inside(from);
         fs::rename(from, to).map_err(|e| e.to_string())?;
@@ -175,10 +175,10 @@ impl App {
     /// Takes something out of the trash again.
     fn bring_back(&self, trashed: Option<&Path>, to: &Path) -> Result<(), String> {
         let Some(trashed) = trashed else {
-            return Err(t!("files.changes.it_is_in_the_trash_of_the").to_owned());
+            return Err(t!("files.changes.in_system_trash").to_owned());
         };
         if exists(to) {
-            return Err(t!("files.changes.there_already_is_something_with_the_name", name = name(to)));
+            return Err(t!("files.changes.name_taken", name = name(to)));
         }
         fs::rename(trashed, to).map_err(|e| e.to_string())
     }
@@ -233,7 +233,7 @@ impl App {
     fn take_back(&mut self, changes: &mut Vec<Change>) {
         while let Some(mut change) = changes.pop() {
             if let Err(e) = self.apply(&mut change, true) {
-                self.message(t!("files.changes.not_everything_could_be_put_back_error", error = e));
+                self.message(t!("files.changes.not_undone", error = e));
             }
         }
         self.read_folder();
@@ -345,7 +345,7 @@ impl App {
             };
             let to = place_in(target, path);
             let copied = if target.starts_with(path) {
-                Err(t!("files.changes.a_folder_cant_be_copied_into_itself").to_owned())
+                Err(t!("files.changes.copied_into_itself").to_owned())
             } else {
                 copy_all(path, &to).map_err(|e| e.to_string())
             };

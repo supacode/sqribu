@@ -111,7 +111,7 @@ impl App {
         if size.is_some() {
             matrix_grid(ui, matrix);
         } else {
-            ui.colored_label(theme::colors().muted, t!("neighbors.this_one_is_too_large_to_edit"));
+            ui.colored_label(theme::colors().muted, t!("neighbors.too_large"));
         }
         ui.add_space(6.0);
         let mut by_sum = matrix.divisor.is_none();
@@ -122,7 +122,7 @@ impl App {
         if divisor != before {
             matrix.divisor = Some(divisor);
         }
-        let hint = t!("neighbors.keeps_the_picture_as_bright_as_it");
+        let hint = t!("neighbors.divide_by_the_sum.hint");
         if check_box(ui, &mut by_sum, t!("neighbors.divide_by_the_sum")).on_hover_text(hint).changed() {
             matrix.divisor = (!by_sum).then_some(before);
         }
@@ -147,7 +147,7 @@ fn matrix_grid(ui: &mut Ui, matrix: &mut Matrix) {
                 for (column, value) in values.iter_mut().enumerate() {
                     let field = DragValue::new(value).range(-999..=999).speed(0.1);
                     let response = ui.add_sized(vec2(width, 26.0), field);
-                    response.on_hover_text(t!("neighbors.row_row_column_column", row = row + 1, column = column + 1));
+                    response.on_hover_text(t!("neighbors.row_and_column", row = row + 1, column = column + 1));
                 }
             });
         }

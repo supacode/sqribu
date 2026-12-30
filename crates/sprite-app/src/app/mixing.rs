@@ -20,7 +20,7 @@ impl App {
     pub(super) fn mixing_options(&mut self, ui: &mut Ui) {
         let jumbles = self.tool == Tool::Jumble;
         if self.project.doc.places_tiles() {
-            let hint = if jumbles { t!("mixing.only_pixels_can_be_jumbled_not_tiles") } else { t!("mixing.only_pixels_can_be_blurred_not_tiles") };
+            let hint = if jumbles { t!("mixing.jumble.pixels_only") } else { t!("mixing.blur.pixels_only") };
             return tool_hint(ui, hint);
         }
         self.brush_size_field(ui);
@@ -32,14 +32,14 @@ impl App {
         let (strength, about, hint) = if jumbles {
             (
                 &mut self.strengths.jumble,
-                t!("mixing.strength_how_many_of_the_pixels_move"),
-                t!("mixing.go_over_pixels_to_mix_them_up"),
+                t!("mixing.jumble.strength.hint"),
+                t!("mixing.jumble.hint"),
             )
         } else {
             (
                 &mut self.strengths.blur,
-                t!("mixing.strength_how_much_of_the_colors_around"),
-                t!("mixing.each_stroke_makes_it_softer_shift_click"),
+                t!("mixing.blur.strength.hint"),
+                t!("mixing.blur.hint"),
             )
         };
         let value = egui::DragValue::new(strength).range(1..=100).speed(0.5).suffix("%");

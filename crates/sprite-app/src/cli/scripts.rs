@@ -35,7 +35,7 @@ impl Job<'_> {
     pub(super) fn script(&mut self, path: &str) -> Done {
         let path = PathBuf::from(path);
         let ended = self.lend(|app, parameters, sprites, print| app.run_script_on(&path, parameters, sprites, print))?;
-        match ended.map_err(|e| failure(t!("cli.scripts.could_not_run_path_error", path = path.display(), error = e)))? {
+        match ended.map_err(|e| failure(t!("cli.scripts.not_run", path = path.display(), error = e)))? {
             Ended::Returned(0) => Ok(()),
             // The system only has room for these.
             Ended::Returned(code) => Err(Failure::Ended(u8::try_from(code).unwrap_or(1))),
@@ -45,9 +45,9 @@ impl Job<'_> {
 
     /// Runs what is typed, line by line, until there is no more.
     pub(super) fn shell(&mut self, input: impl BufRead) -> Done {
-        self.print(&t!("cli.scripts.app_name_version_runs_lua_line_by", app_name = APP_NAME, version = env!("CARGO_PKG_VERSION")));
+        self.print(&t!("cli.scripts.welcome", app_name = APP_NAME, version = env!("CARGO_PKG_VERSION")));
         for line in input.lines() {
-            let line = line.map_err(|e| failure(t!("cli.scripts.could_not_read_the_next_line_error", error = e)))?;
+            let line = line.map_err(|e| failure(t!("cli.scripts.line_not_read", error = e)))?;
             if self.lend(|app, _, sprites, print| app.run_line_on(&line, sprites, print))? {
                 break;
             }

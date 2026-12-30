@@ -5,14 +5,14 @@ use crate::{Bounds, Document, Slice, SliceKey, UserData, document::{Merge, copy_
 impl Document {
     /// Adds a slice on top, as it is, and returns its position.
     pub fn put_slice(&mut self, slice: Slice) -> usize {
-        self.named(t!("core.slices.new_slice")).edit(None, |state| state.sprite.slices.push(slice));
+        self.named(t!("undo.new_slice")).edit(None, |state| state.sprite.slices.push(slice));
         self.sprite().slices.len() - 1
     }
 
     /// Changes anything about a slice.
     pub fn set_slice(&mut self, index: usize, slice: Slice) {
         if self.sprite().slices[index] != slice {
-            self.named(t!("core.slices.change_slice")).edit(None, |state| state.sprite.slices[index] = slice);
+            self.named(t!("undo.change_slice")).edit(None, |state| state.sprite.slices[index] = slice);
         }
     }
 
@@ -28,7 +28,7 @@ impl Document {
             [(index, _)] => Merge::Slice(*index),
             _ => Merge::Slices,
         };
-        self.named(t!("core.slices.change_slice")).edit(Some(merge), |state| {
+        self.named(t!("undo.change_slice")).edit(Some(merge), |state| {
             for (index, key) in changed {
                 state.sprite.slices[index].set_key(frame, key);
             }
@@ -39,7 +39,7 @@ impl Document {
     pub fn add_slice_keys(&mut self, which: &[usize]) {
         let (frame, slices) = (self.active_frame(), self.sprite().slices());
         if which.iter().any(|index| slices[*index].key(frame).is_some_and(|key| key.frame != frame)) {
-            self.named(t!("core.slices.change_slice")).edit(None, |state| which.iter().for_each(|index| state.sprite.slices[*index].add_key(frame)));
+            self.named(t!("undo.change_slice")).edit(None, |state| which.iter().for_each(|index| state.sprite.slices[*index].add_key(frame)));
         }
     }
 
@@ -71,13 +71,13 @@ impl Document {
             key.bounds.x += offset.0;
             key.bounds.y += offset.1;
         }
-        self.named(t!("core.slices.duplicate_slice")).edit(None, |state| state.sprite.slices = slices);
+        self.named(t!("undo.duplicate_slice")).edit(None, |state| state.sprite.slices = slices);
         copies.collect()
     }
 
     pub fn remove_slices(&mut self, which: &[usize]) {
         if !which.is_empty() {
-            self.named(t!("core.slices.delete_slice")).edit(None, |state| {
+            self.named(t!("undo.delete_slice")).edit(None, |state| {
                 let mut index = 0;
                 state.sprite.slices.retain(|_| {
                     index += 1;
@@ -97,7 +97,7 @@ impl Document {
             slices[*index].set_user_data(data);
         }
         if slices != self.sprite().slices {
-            self.named(t!("core.slices.slice_properties")).edit(None, |state| state.sprite.slices = slices);
+            self.named(t!("undo.slice_properties")).edit(None, |state| state.sprite.slices = slices);
         }
     }
 }

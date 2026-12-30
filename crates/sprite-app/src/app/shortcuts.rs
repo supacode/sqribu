@@ -149,15 +149,15 @@ impl App {
         {
             self.take_keys(ui.ctx(), dialog, key, modifiers);
         }
-        ui.heading(t!("shortcuts.keyboard_shortcuts"));
+        ui.heading(t!("shortcuts.title"));
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            let field = egui::TextEdit::singleline(&mut dialog.search).hint_text(t!("shortcuts.find_a_command_or_keys"));
+            let field = egui::TextEdit::singleline(&mut dialog.search).hint_text(t!("shortcuts.find.hint"));
             let field = ui.add_sized(vec2(ui.available_width() - 150.0, 30.0), field.align(Align2::LEFT_CENTER));
-            field.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, t!("shortcuts.find_a_command_or_keys")));
+            field.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, t!("shortcuts.find.hint")));
             ui.add_space(8.0);
             check_box(ui, &mut dialog.everything, t!("shortcuts.all_commands"))
-                .on_hover_text(t!("shortcuts.also_those_without_a_shortcut"));
+                .on_hover_text(t!("shortcuts.all_commands.hint"));
         });
         ui.add_space(8.0);
 
@@ -203,7 +203,7 @@ impl App {
         if key == Key::Escape && modifiers.is_none() {
             dialog.step = Step::Nothing;
         } else if let Some(why) = refusal(&shortcut) {
-            dialog.note = t!("shortcuts.shortcut_text_cant_be_used_why", shortcut_text = shortcut_text(ctx, &shortcut), why = why);
+            dialog.note = t!("shortcuts.not_allowed", shortcut_text = shortcut_text(ctx, &shortcut), why = why);
         } else if self.keymap.others(command, &shortcut).is_empty() {
             self.move_shortcut(command, shortcut);
             dialog.step = Step::Nothing;
@@ -272,7 +272,7 @@ impl App {
             .auto_shrink(false)
             .show(ui, |ui| {
                 if lists.is_empty() {
-                    ui.label(t!("shortcuts.nothing_has_that_in_its_name"));
+                    ui.label(t!("shortcuts.nothing_found"));
                 }
                 ui.columns(2, |columns| {
                     // Fills the first column up to about half of all rows.
@@ -331,7 +331,7 @@ impl App {
             let all = self.keymap.keys(command);
             taken = all.iter().flat_map(|key| self.keymap.others(command, key)).collect();
             if !taken.is_empty() {
-                let text = t!("shortcuts.also_the_shortcut_of_names_only_one", names = dialog.names(&taken));
+                let text = t!("shortcuts.also_used_by", names = dialog.names(&taken));
                 response = response.on_hover_text(text);
             } else if all.len() > 1 {
                 let all: Vec<_> = all.iter().map(|key| shortcut_text(ui.ctx(), key)).collect();
@@ -373,7 +373,7 @@ impl App {
         let muted = theme::colors().muted;
         match (dialog.step, selected) {
             (Step::ResetAll, _) => {
-                ui.label(t!("shortcuts.give_all_commands_their_usual_shortcuts_again"));
+                ui.label(t!("shortcuts.reset_all.confirm"));
                 ui.horizontal(|ui| {
                     if primary_button(ui, t!("shortcuts.reset")).clicked() {
                         self.reset_shortcuts(None);
@@ -386,7 +386,7 @@ impl App {
             }
             (Step::Waiting, Some((_, name))) => {
                 ui.horizontal(|ui| {
-                    ui.label(t!("shortcuts.press_the_keys_for_name", name = name));
+                    ui.label(t!("shortcuts.press_keys", name = name));
                     if ui.button(t!("common.cancel")).clicked() {
                         dialog.step = Step::Nothing;
                         dialog.note.clear();
@@ -396,9 +396,9 @@ impl App {
             }
             (Step::Taken(shortcut), Some((command, name))) => {
                 let others = dialog.names(&self.keymap.others(command, &shortcut));
-                ui.label(t!("shortcuts.shortcut_text_is_the_shortcut_of_others", shortcut_text = shortcut_text(ui.ctx(), &shortcut), others = others));
+                ui.label(t!("shortcuts.already_used", shortcut_text = shortcut_text(ui.ctx(), &shortcut), others = others));
                 ui.horizontal(|ui| {
-                    if primary_button(ui, t!("shortcuts.use_it_here")).on_hover_text(t!("shortcuts.others_loses_it_to_name", others = others, name = name)).clicked() {
+                    if primary_button(ui, t!("shortcuts.use_here")).on_hover_text(t!("shortcuts.takes_from", others = others, name = name)).clicked() {
                         self.move_shortcut(command, shortcut);
                         dialog.step = Step::Nothing;
                     }
@@ -422,14 +422,14 @@ impl App {
                         let text = shortcut_text(ui.ctx(), key);
                         ui.label(&text);
                         let (id, rect) = ui.allocate_space(vec2(20.0, 20.0));
-                        if small_icon(ui, rect, id, icon::X, &t!("shortcuts.remove_text", text = text), false).clicked() {
+                        if small_icon(ui, rect, id, icon::X, &t!("shortcuts.remove", text = text), false).clicked() {
                             let left: Vec<_> = keys.iter().copied().filter(|other| other != key).collect();
                             self.set_shortcuts(command, &left);
                         }
                     }
                 });
                 ui.horizontal(|ui| {
-                    if ui.button(t!("shortcuts.add_shortcut")).clicked() {
+                    if ui.button(t!("shortcuts.add")).clicked() {
                         dialog.step = Step::Waiting;
                         dialog.note.clear();
                     }
@@ -440,7 +440,7 @@ impl App {
                 });
             }
             (_, None) => {
-                let usual = t!("shortcuts.click_a_command_to_change_its_shortcuts");
+                let usual = t!("shortcuts.choose_command.hint");
                 let note = if dialog.note.is_empty() { usual } else { &dialog.note };
                 ui.add(egui::Label::new(RichText::new(note).color(muted)).wrap());
             }
@@ -448,7 +448,7 @@ impl App {
     }
 
     fn ask_for_shortcuts(&mut self) {
-        let dialog = FileDialog::new().set_title(t!("shortcuts.import_shortcuts")).add_filter(t!("shortcuts.shortcuts"), &["txt"]);
+        let dialog = FileDialog::new().set_title(t!("shortcuts.import.title")).add_filter(t!("shortcuts.file_type"), &["txt"]);
         self.ask_from_dialog(dialog, Wanted::File, |app, paths| {
             let note = app.note_after_import(&paths[0]);
             app.note_in_shortcuts(note);
@@ -464,26 +464,26 @@ impl App {
 
     fn note_after_import(&mut self, path: &Path) -> String {
         match self.import_shortcuts(path) {
-            Ok(problems) if problems.is_empty() => t!("shortcuts.the_shortcuts_are_in_use_now").into(),
+            Ok(problems) if problems.is_empty() => t!("shortcuts.imported").into(),
             Ok(problems) => {
                 let more = if problems.len() > 3 { ", …" } else { "" };
                 let some: Vec<_> = problems.iter().take(3).map(|text| text.chars().take(40).collect::<String>()).collect();
-                t!("shortcuts.the_shortcuts_are_in_use_now_except", some = some.join(", "), more = more)
+                t!("shortcuts.imported_partly", some = some.join(", "), more = more)
             }
-            Err(e) => t!("shortcuts.could_not_import_path_error", path = path.display(), error = e),
+            Err(e) => t!("shortcuts.not_imported", path = path.display(), error = e),
         }
     }
 
     fn ask_where_to_save_shortcuts(&mut self) {
         let dialog = FileDialog::new()
-            .set_title(t!("shortcuts.export_shortcuts"))
+            .set_title(t!("shortcuts.export.title"))
             .set_file_name("shortcuts.txt")
-            .add_filter(t!("shortcuts.shortcuts"), &["txt"]);
+            .add_filter(t!("shortcuts.file_type"), &["txt"]);
         self.ask_from_dialog(dialog, Wanted::Save, |app, paths| {
             let path = &paths[0];
             let note = match app.export_shortcuts(path) {
-                Ok(()) => t!("shortcuts.saved_as_path", path = path.display()),
-                Err(e) => t!("shortcuts.could_not_save_path_error", path = path.display(), error = e),
+                Ok(()) => t!("shortcuts.saved", path = path.display()),
+                Err(e) => t!("shortcuts.not_saved", path = path.display(), error = e),
             };
             app.note_in_shortcuts(note);
         });

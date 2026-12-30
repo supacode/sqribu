@@ -51,20 +51,20 @@ impl App {
     pub(super) fn font_rows(&mut self, ui: &mut Ui) {
         let mut family = self.interface_font.family.clone();
         ui.horizontal(|ui| {
-            ui.label(t!("interface_font.interface_font"));
+            ui.label(t!("interface_font.title"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                self.family_field(ui, "interface font", 160.0, t!("interface_font.interface_font"), &mut family);
+                self.family_field(ui, "interface font", 160.0, t!("interface_font.title"), &mut family);
             });
         });
         self.interface_font.family = family;
         if let Some(problem) = self.used_font.problem {
-            ui.colored_label(theme::colors().muted, t!("interface_font.problem_built_in_is_used_instead", problem = problem, built_in = BUILT_IN));
+            ui.colored_label(theme::colors().muted, t!("interface_font.fallback", problem = problem, built_in = BUILT_IN));
         }
         let mut menu = Menu::default();
         for (index, size) in SIZES.iter().enumerate() {
             menu.choice(&format!("{size}%"), self.interface_font.size == *size, index);
         }
-        if let Some(chosen) = self.choice_row(ui, t!("interface_font.letter_size"), menu) {
+        if let Some(chosen) = self.choice_row(ui, t!("interface_font.size"), menu) {
             self.interface_font.size = SIZES[chosen];
         }
     }
@@ -72,7 +72,7 @@ impl App {
     /// Goes back to the usual font. The button is always written with that.
     pub(super) fn reset_font_button(&mut self, ui: &mut Ui) {
         let changed = self.interface_font != InterfaceFont::default();
-        let text = RichText::new(t!("interface_font.reset_font")).font(theme::built_in(13.0));
+        let text = RichText::new(t!("interface_font.reset")).font(theme::built_in(13.0));
         if ui.add_enabled(changed, Button::new(text)).clicked() {
             self.interface_font = InterfaceFont::default();
         }

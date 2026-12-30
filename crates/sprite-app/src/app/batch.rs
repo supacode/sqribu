@@ -51,7 +51,7 @@ impl App {
         self.scripts.failed = false;
         self.scripts.result = 0;
         let places = self.take_sprites(sprites);
-        self.run_script(t!("batch.script"), &String::from_utf8_lossy(&source), &format!("@{}", path.display()), parameters);
+        self.run_script(t!("undo.script"), &String::from_utf8_lossy(&source), &format!("@{}", path.display()), parameters);
         self.finish_and_print(print);
         self.give_back(&places, sprites);
         Ok(if self.scripts.failed { Ended::Failed } else { Ended::Returned(self.scripts.result) })

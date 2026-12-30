@@ -99,18 +99,18 @@ impl App {
 
     pub(super) fn numbered_dialog(&mut self, ui: &mut Ui, images: &mut Numbered) -> bool {
         let enter = enter_pressed(ui.ctx());
-        ui.heading(t!("numbered.open_as_an_animation"));
+        ui.heading(t!("numbered_images.title"));
         ui.add_space(8.0);
         let (first, last) = (images.files[0].0, images.files[images.files.len() - 1].0);
         ui.label(images.summary());
         ui.add_space(8.0);
         // Neither can go past the other.
         let from = DragValue::new(&mut images.from).range(first..=images.to).speed(0.1);
-        dialog_fields(ui, [(t!("numbered.from_number"), from), (t!("numbered.to_number"), DragValue::new(&mut images.to).range(first..=last).speed(0.1))]);
+        dialog_fields(ui, [(t!("numbered_images.from_number"), from), (t!("numbered_images.to_number"), DragValue::new(&mut images.to).range(first..=last).speed(0.1))]);
         images.to = images.to.max(images.from);
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            let label = ui.colored_label(theme::colors().muted, t!("numbered.duration_of_each_frame")).id;
+            let label = ui.colored_label(theme::colors().muted, t!("numbered_images.frame_duration")).id;
             let field = DragValue::new(&mut images.duration).range(DURATIONS).suffix(" ms");
             ui.add_sized([80.0, 28.0], field).labelled_by(label);
         });
@@ -118,8 +118,8 @@ impl App {
         let (mut animate, mut alone, mut cancel) = (enter, false, false);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            animate |= primary_button(ui, t!("numbered.open_animation")).clicked();
-            let label = if images.chosen.len() == 1 { t!("numbered.only_this_one") } else { t!("numbered.separately") };
+            animate |= primary_button(ui, t!("numbered_images.open_animation")).clicked();
+            let label = if images.chosen.len() == 1 { t!("numbered_images.open_one") } else { t!("numbered_images.open_separately") };
             alone = ui.button(label).clicked();
             cancel = ui.button(t!("common.cancel")).clicked();
         });
@@ -175,7 +175,7 @@ impl App {
         if !missing.is_empty() {
             missing.sort_unstable();
             missing.dedup();
-            self.message(t!("numbered.something_in_these_images_could_not_be", missing = missing.join(", ")));
+            self.message(t!("numbered_images.missing_parts", missing = missing.join(", ")));
         }
     }
 }
@@ -197,8 +197,8 @@ impl Numbered {
         let mut names = self.range().map(|(_, path)| name(path));
         let (first, count) = (names.next().unwrap_or_default(), self.to - self.from + 1);
         match names.last() {
-            Some(last) => t!("numbered.count_images_from_first_to_last_have", count = count, first = first, last = last),
-            None => t!("numbered.1_image_first", first = first),
+            Some(last) => t!("numbered_images.count_and_range", count = count, first = first, last = last),
+            None => t!("numbered_images.one_image", first = first),
         }
     }
 }

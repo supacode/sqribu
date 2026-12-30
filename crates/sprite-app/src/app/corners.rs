@@ -14,7 +14,7 @@ const CLOSING: f32 = 5.0;
 const CURVE_POINTS: usize = 4;
 
 pub(super) const CORNERS_HINT: &str =
-    key!("corners.double_click_or_enter_finishes_delete_takes");
+    key!("corners.polygon.hint");
 
 /// The points that have been clicked. Nothing changes until there are enough.
 pub(super) struct Corners {
@@ -203,10 +203,10 @@ impl App {
 
     pub(super) fn curve_hint(&self) -> &'static str {
         match self.project.corners.as_ref().map(|made| made.corners.len()) {
-            None => t!("corners.drag_a_line_then_click_twice_to"),
-            Some(1) => t!("corners.click_where_it_ends_shift_for_even"),
-            Some(2) => t!("corners.click_to_bend_the_start_or_press"),
-            Some(_) => t!("corners.click_to_bend_the_end_or_press"),
+            None => t!("corners.curve.start"),
+            Some(1) => t!("corners.curve.end"),
+            Some(2) => t!("corners.curve.bend_start"),
+            Some(_) => t!("corners.curve.bend_end"),
         }
     }
 

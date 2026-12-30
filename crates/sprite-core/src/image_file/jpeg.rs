@@ -20,7 +20,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Sprite> {
     let options = DecoderOptions::default().set_max_width(limit).set_max_height(limit);
     let options = options.jpeg_set_out_colorspace(ColorSpace::RGB);
     let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
-    let failed = |error| ImageError::Other(t!("core.image_file.jpeg.the_jpeg_file_cant_be_read_error", error = error));
+    let failed = |error| ImageError::Other(t!("formats.jpeg.unreadable", error = error));
     decoder.decode_headers().map_err(failed)?;
     let (width, height) = decoder.dimensions().ok_or(ImageError::Damaged)?;
     let size = checked(width as u32, height as u32)?;

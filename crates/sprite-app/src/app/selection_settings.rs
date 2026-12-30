@@ -48,7 +48,7 @@ impl SelectionSettings {
 
 impl App {
     pub(super) fn selection_settings_button(&mut self, ui: &mut Ui) {
-        let button = icon_button(ui, icon::SLIDERS_HORIZONTAL, t!("selection_settings.more_selection_settings"), "", true);
+        let button = icon_button(ui, icon::SLIDERS_HORIZONTAL, t!("selection_settings.more"), "", true);
         Popup::from_toggle_button_response(&button)
             .frame(theme::floating(12, 12))
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -62,12 +62,12 @@ impl App {
     /// Those that are kept, for sprites of any kind.
     pub(super) fn selection_rows(&mut self, ui: &mut Ui) {
         let settings = &mut self.selection_settings;
-        switch_row(ui, &mut settings.drag_edges, t!("selection_settings.drag_the_edges_on_their_own"))
-            .on_hover_text(t!("selection_settings.dragging_the_dashes_around_the_selection_moves"));
+        switch_row(ui, &mut settings.drag_edges, t!("selection_settings.drag_edges"))
+            .on_hover_text(t!("selection_settings.drag_edges.hint"));
         let empty = switch_row(ui, &mut settings.opaque, t!("selection_settings.cover_with_empty_pixels"))
-            .on_hover_text(t!("selection_settings.what_you_move_covers_what_is_below"));
-        let background = switch_row(ui, &mut settings.opaque_background, t!("selection_settings.cover_with_the_background_color"))
-            .on_hover_text(t!("selection_settings.the_same_on_the_background_where_it"));
+            .on_hover_text(t!("selection_settings.cover_with_empty.hint"));
+        let background = switch_row(ui, &mut settings.opaque_background, t!("selection_settings.cover_with_background"))
+            .on_hover_text(t!("selection_settings.cover_with_background.tile_hint"));
         if empty.changed() || background.changed() {
             let doc = &mut self.project.doc;
             doc.set_opaque(settings.opaque());
@@ -79,10 +79,10 @@ impl App {
         let doc = &mut self.project.doc;
         let settings = &mut self.selection_settings;
         let (covers, label, hint) = if doc.sprite().is_background(doc.active_layer()) {
-            let hint = t!("selection_settings.what_you_move_covers_what_is_below_2");
-            (&mut settings.opaque_background, t!("selection_settings.cover_with_the_background_color"), hint)
+            let hint = t!("selection_settings.cover_with_background.hint");
+            (&mut settings.opaque_background, t!("selection_settings.cover_with_background"), hint)
         } else {
-            let hint = t!("selection_settings.what_you_move_covers_what_is_below");
+            let hint = t!("selection_settings.cover_with_empty.hint");
             let label = if doc.places_tiles() { t!("selection_settings.cover_with_empty_tiles") } else { t!("selection_settings.cover_with_empty_pixels") };
             (&mut settings.opaque, label, hint)
         };
@@ -91,9 +91,9 @@ impl App {
             doc.cover_again();
         }
         ui.add_space(4.0);
-        let hint = t!("selection_settings.move_the_selection_with_the_pointer_or");
-        switch_row(ui, &mut settings.only_edges, t!("selection_settings.move_only_the_edges")).on_hover_text(hint);
-        let hint = t!("selection_settings.dragging_the_dashes_around_the_selection_moves");
-        switch_row(ui, &mut settings.drag_edges, t!("selection_settings.drag_the_edges_on_their_own")).on_hover_text(hint);
+        let hint = t!("selection_settings.move_only_edges.hint");
+        switch_row(ui, &mut settings.only_edges, t!("selection_settings.move_only_edges")).on_hover_text(hint);
+        let hint = t!("selection_settings.drag_edges.hint");
+        switch_row(ui, &mut settings.drag_edges, t!("selection_settings.drag_edges")).on_hover_text(hint);
     }
 }

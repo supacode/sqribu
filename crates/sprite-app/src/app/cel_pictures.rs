@@ -189,7 +189,7 @@ impl App {
         let shape = pixel_size(sprite);
         let whole = vec2(sprite.width() as f32, sprite.height() as f32) * shape;
         let space = fitted(whole, Vec2::splat(side)).max(Vec2::splat(8.0));
-        let label = t!("cel_pictures.artwork_of_name_frame_frame_number", name = sprite.layers()[cel.0].name, frame_number = self.frame_number(cel.1));
+        let label = t!("cels.artwork_of", name = sprite.layers()[cel.0].name, frame_number = self.frame_number(cel.1));
         let (rect, response) = ui.allocate_exact_size(space, egui::Sense::hover());
         response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &label));
         self.paint_cel(ui, rect, cel, 1.0);

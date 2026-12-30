@@ -163,7 +163,7 @@ impl App {
         let doc = &self.project.doc;
         let layer = &doc.sprite().layers()[doc.active_layer()];
         let percent = |opacity: u8| format!("{}%", (u32::from(opacity) * 100 + 127) / 255);
-        let entry = |ink: super::Ink| ink.index.map_or_else(|| t!("value_drag.not_in_the_palette").to_owned(), |i| i.to_string());
+        let entry = |ink: super::Ink| ink.index.map_or_else(|| t!("value_drag.not_in_palette").to_owned(), |i| i.to_string());
         if let Some(part) = action.part() {
             return self.picker.part_text(self.primary.color, part);
         }
@@ -172,7 +172,7 @@ impl App {
             WheelAction::BrushSize => self.brush_width().to_string(),
             WheelAction::BrushAngle if self.can_turn_brush() => format!("{}°", self.brush_look().1),
             WheelAction::LeftColor | WheelAction::RightColor if doc.places_tiles() => {
-                t!("value_drag.tile_index", index = self.current_tile().index)
+                t!("value_drag.tile", index = self.current_tile().index)
             }
             WheelAction::LeftColor => entry(self.primary),
             WheelAction::RightColor => entry(self.secondary),
@@ -188,7 +188,7 @@ impl App {
     }
 
     pub(super) fn value_drag_rows(&mut self, ui: &mut Ui) {
-        ui.colored_label(theme::colors().muted, t!("value_drag.drag_on_the_canvas_with_these_keys"));
+        ui.colored_label(theme::colors().muted, t!("value_drag.hint"));
         for (way, direction) in [t!("value_drag.sideways"), t!("value_drag.up_or_down")].into_iter().enumerate() {
             ui.add_space(6.0);
             ui.colored_label(theme::colors().muted, direction);
@@ -197,7 +197,7 @@ impl App {
                 // There are other ways to pan by dragging.
                 let actions = || WheelAction::ALL.into_iter().filter(|action| !action.pans());
                 for (place, action) in actions().enumerate() {
-                    let name = if action == WheelAction::Nothing { t!("value_drag.as_the_tool_does") } else { action.name() };
+                    let name = if action == WheelAction::Nothing { t!("value_drag.same_as_tool") } else { action.name() };
                     menu.choice(name, action == self.value_drags.0[index][way], place);
                 }
                 let chosen = ui.horizontal(|ui| {

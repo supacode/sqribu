@@ -19,9 +19,9 @@ impl Scaling {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Nearest => t!("core.scaling.nearest_neighbor"),
-            Self::Bilinear => t!("core.scaling.bilinear"),
-            Self::RotSprite => t!("core.scaling.rotsprite"),
+            Self::Nearest => t!("scaling.nearest_neighbor"),
+            Self::Bilinear => t!("scaling.bilinear"),
+            Self::RotSprite => t!("scaling.rotsprite"),
         }
     }
 }

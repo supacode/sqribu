@@ -43,7 +43,7 @@ impl Kind {
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::Keys => t!("extensions.package.shortcuts"),
-            Self::Languages => t!("extensions.package.languages_which_are_not_used"),
+            Self::Languages => t!("extensions.package.languages"),
             Self::Themes => t!("extensions.package.themes"),
             Self::Palettes => t!("extensions.package.palettes"),
             Self::Matrices => t!("extensions.package.dithering_matrices"),
@@ -65,7 +65,7 @@ pub(in crate::app) struct Package {
 
 impl Package {
     pub(super) fn parse(text: &str) -> Result<Self, String> {
-        let json = Json::parse(text).map_err(|problem| t!("extensions.package.its_package_json_is_damaged_problem", problem = problem))?;
+        let json = Json::parse(text).map_err(|problem| t!("extensions.package.package_damaged", problem = problem))?;
         // Each is shown in one line.
         let text = |value: &Json| -> String {
             let text = value.text().unwrap_or_default();
@@ -73,10 +73,10 @@ impl Package {
         };
         let name = json.get("name").text().unwrap_or_default();
         if name.is_empty() {
-            return Err(t!("extensions.package.its_package_json_has_no_name_for").to_owned());
+            return Err(t!("extensions.package.name_missing").to_owned());
         }
         if !is_plain_name(name) || name.starts_with('.') || name.len() > 100 {
-            return Err(t!("extensions.package.extensions_cant_have_a_name_like_name", name = name));
+            return Err(t!("extensions.package.name_not_allowed", name = name));
         }
         let author = json.get("author");
         let mut package = Self {

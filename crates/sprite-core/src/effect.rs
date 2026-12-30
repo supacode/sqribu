@@ -346,7 +346,7 @@ impl Document {
         self.commit();
         let sprite = self.adjusted(by, None);
         if sprite != *self.sprite() {
-            self.or_named(t!("core.effect.change_colors")).edit(None, |state| state.sprite = sprite);
+            self.or_named(t!("undo.change_colors")).edit(None, |state| state.sprite = sprite);
             self.commit();
         }
     }

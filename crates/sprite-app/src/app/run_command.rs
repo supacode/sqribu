@@ -140,10 +140,10 @@ impl App {
         let [up, down, page_up, page_down] = [Key::ArrowUp, Key::ArrowDown, Key::PageUp, Key::PageDown].map(pressed);
         let enter = pressed(Key::Enter) > 0;
 
-        let field = egui::TextEdit::singleline(&mut search.text).id(Id::unique("find a command")).hint_text(t!("run_command.find_a_command_calculate_12_3_4"));
+        let field = egui::TextEdit::singleline(&mut search.text).id(Id::unique("find a command")).hint_text(t!("run_command.find_command.hint"));
         let field = field.align(Align2::LEFT_CENTER);
         let field = ui.add_sized(vec2(ui.available_width(), 32.0), field);
-        field.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, t!("run_command.find_a_command")));
+        field.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, t!("run_command.find_command")));
         if std::mem::take(&mut search.new) || !field.has_focus() {
             field.request_focus();
         }
@@ -152,7 +152,7 @@ impl App {
         }
         // Nothing else is meant then.
         if let Some(line) = lua(&search.text) {
-            let label = if line.is_empty() { t!("run_command.type_a_line_of_lua") } else { line };
+            let label = if line.is_empty() { t!("run_command.lua.hint") } else { line };
             let clicked = command_row(ui, &Entry::new(icon::SCROLL, label, !line.is_empty(), ()), t!("run_command.run_as_lua"), true);
             let runs = (enter || clicked) && !line.is_empty();
             if runs {
@@ -184,7 +184,7 @@ impl App {
         ui.spacing_mut().item_spacing.y = 0.0;
         if rows == 0 {
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-            ui.put(rect.with_max_y(rect.top() + ROW), egui::Label::new(t!("run_command.nothing_has_that_in_its_name")));
+            ui.put(rect.with_max_y(rect.top() + ROW), egui::Label::new(t!("run_command.nothing_found")));
             return false;
         }
         let mut chosen = enter.then_some(search.selected);

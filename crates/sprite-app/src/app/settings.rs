@@ -130,81 +130,81 @@ enum Page {
 impl Page {
     /// With what can be found on them. Those that only show at times are left out.
     const ALL: [(Self, &'static str, &'static [&'static str]); 15] = [
-        (Self::General, key!("settings.general"), &[key!("extensions.themes.theme"), key!("scale.interface_size"), key!("interface_font.interface_font"), key!("interface_font.letter_size"), key!("settings.tips_appear_after"), key!("settings.start_page")]),
+        (Self::General, key!("settings.general"), &[key!("extensions.themes.theme"), key!("interface_size.title"), key!("interface_font.title"), key!("interface_font.size"), key!("settings.tooltip_delay"), key!("settings.start_page")]),
         (
             Self::Files,
             key!("settings.files"),
             &[
-                key!("settings.recent_files_and_folders"),
-                key!("settings.images_with_numbers"),
-                key!("settings.ask_before_moving_files"),
-                key!("settings.ask_before_exports_replace_files"),
-                key!("settings.back_up_unsaved_changes"),
+                key!("settings.recent_files"),
+                key!("settings.numbered_images"),
+                key!("settings.ask_before_moving"),
+                key!("settings.ask_before_replacing"),
+                key!("settings.back_up"),
                 key!("settings.back_up_every"),
             ],
         ),
         (
             Self::Colors,
             key!("settings.colors"),
-            &[key!("color_settings.working_profile"), key!("color_settings.files_with_a_profile"), key!("color_settings.files_without_one"), key!("color_settings.window"), key!("settings.compare_colors_by"), key!("settings.compare_them_roughly")],
+            &[key!("color_settings.working_profile"), key!("color_settings.files_with_profile"), key!("color_settings.files_without_profile"), key!("color_settings.window"), key!("settings.compare_colors_by"), key!("settings.compare_roughly")],
         ),
         (
             Self::Canvas,
             key!("settings.canvas"),
             &[
                 key!("settings.scroll_bars"),
-                key!("settings.scroll_at_the_edges"),
-                key!("settings.smooth_when_zoomed_out"),
-                key!("settings.wheel_zooms_around_the_middle"),
-                key!("settings.keys_zoom_around_the_pointer"),
-                key!("settings.flash_the_layer_that_is_chosen"),
+                key!("settings.scroll_at_edges"),
+                key!("settings.smooth_zoom"),
+                key!("settings.zoom_wheel_at_middle"),
+                key!("settings.zoom_keys_at_pointer"),
+                key!("settings.flash_layer"),
                 key!("settings.dim_other_layers"),
             ],
         ),
         (
             Self::Cursor,
             key!("settings.cursor"),
-            &[key!("cursor.crosshair"), key!("brush_preview.brush_preview"), key!("cursor.one_color_for_crosshair_and_edges"), key!("settings.picking_a_color_puts_custom_brushes_away")],
+            &[key!("cursor.crosshair"), key!("brush_preview.title"), key!("cursor.one_color"), key!("settings.picking_drops_brush")],
         ),
         (
             Self::Selection,
             key!("settings.selection"),
             &[
-                key!("settings.show_the_edges"),
-                key!("selection_settings.drag_the_edges_on_their_own"),
+                key!("settings.show_edges"),
+                key!("selection_settings.drag_edges"),
                 key!("selection_settings.cover_with_empty_pixels"),
-                key!("selection_settings.cover_with_the_background_color"),
+                key!("selection_settings.cover_with_background"),
                 key!("settings.deselect_after_deleting"),
-                key!("settings.double_click_selects_a_grid_cell"),
+                key!("settings.double_click_selects_cell"),
             ],
         ),
         (
             Self::Timeline,
             key!("settings.timeline"),
             &[
-                key!("settings.show_it_for_animations"),
-                key!("settings.go_back_when_playback_stops"),
-                key!("settings.number_of_the_first_frame"),
-                key!("timeline_settings.show_the_artwork_of_cels"),
-                key!("timeline_settings.enlarge_the_one_pointed_at"),
+                key!("settings.animation_timeline"),
+                key!("settings.return_to_start"),
+                key!("settings.first_frame_number"),
+                key!("timeline_settings.show_artwork"),
+                key!("timeline_settings.enlarge_on_hover"),
             ],
         ),
-        (Self::Checkerboard, key!("settings.checkerboard"), &[key!("checkerboard.cell_size"), key!("checkerboard.zoom_with_the_sprite"), key!("settings.first_color"), key!("settings.second_color")]),
+        (Self::Checkerboard, key!("settings.checkerboard"), &[key!("checkerboard.cell_size"), key!("checkerboard.zoom_with_sprite"), key!("settings.first_color"), key!("settings.second_color")]),
         (
             Self::Grid,
             key!("settings.grid"),
-            &[key!("grid.show_the_grid"), key!("grid.snap_to_the_grid"), key!("settings.grid_opacity"), key!("grid.lines_between_pixels"), key!("settings.pixel_grid_opacity")],
+            &[key!("grid.show"), key!("grid.snap"), key!("settings.grid_opacity"), key!("grid.pixel_grid.label"), key!("settings.pixel_grid_opacity")],
         ),
-        (Self::Guides, key!("settings.guides_and_slices"), &[key!("settings.show_guides"), key!("settings.color_of_guides"), key!("settings.always_show_slices"), key!("settings.color_of_new_slices")]),
-        (Self::Undo, key!("settings.undo"), &[key!("settings.keep_steps_that_were_undone"), key!("settings.limit_the_memory_for_undo")]),
+        (Self::Guides, key!("settings.guides_and_slices"), &[key!("settings.show_guides"), key!("settings.guide_color"), key!("settings.always_show_slices"), key!("settings.slice_color")]),
+        (Self::Undo, key!("settings.undo"), &[key!("settings.keep_undone_steps"), key!("settings.limit_undo")]),
         (
             Self::Mouse,
             key!("settings.mouse"),
-            &[key!("right_button.right_click_opens_menus"), key!("right_button.right_drag"), key!("wheel.wheel"), key!("wheel.shift_wheel"), key!("wheel.alt_wheel")],
+            &[key!("right_click.opens_menus"), key!("right_click.right_drag"), key!("wheel.plain_wheel"), key!("wheel.shift_wheel"), key!("wheel.alt_wheel")],
         ),
         (Self::Dragging, key!("settings.dragging"), &[key!("value_drag.sideways"), key!("value_drag.up_or_down")]),
-        (Self::Extensions, key!("settings.extensions"), &[key!("extensions.window.manage_extensions")]),
-        (Self::Reset, key!("settings.reset_2"), &[key!("settings.reset.all_settings"), key!("settings.reset.tools"), key!("settings.reset.keyboard_shortcuts"), key!("settings.reset.layout_of_the_sections")]),
+        (Self::Extensions, key!("settings.extensions"), &[key!("extensions.window.manage")]),
+        (Self::Reset, key!("settings.reset"), &[key!("settings.reset.all_settings"), key!("settings.reset.tools"), key!("settings.reset.shortcuts"), key!("settings.reset.layout")]),
     ];
 }
 
@@ -355,7 +355,7 @@ impl App {
     fn settings_pages(&mut self, ui: &mut Ui, about: &mut SettingsDialog) {
         let field = TextEdit::singleline(&mut about.search).id(search_id()).hint_text(t!("settings.search")).align(Align2::LEFT_CENTER);
         let field = ui.add_sized(vec2(SIDE, 30.0), field);
-        field.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, t!("settings.search_settings")));
+        field.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, t!("settings.search.label")));
         ui.add_space(4.0);
         ScrollArea::vertical().id_salt("settings pages").auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
@@ -388,7 +388,7 @@ impl App {
             if enter {
                 ui.memory_mut(|memory| memory.request_focus(search_id()));
             }
-            ui.colored_label(theme::colors().muted, t!("settings.no_setting_has_that_in_its_name"));
+            ui.colored_label(theme::colors().muted, t!("settings.nothing_found"));
         }
         for (place, (page, name, setting)) in found.into_iter().enumerate() {
             let clicked = list_row(ui, Role::Button, setting, name, false).clicked();
@@ -406,17 +406,17 @@ impl App {
             Page::Files => self.file_settings(ui),
             Page::Colors => {
                 self.color_settings(ui);
-                title(ui, t!("settings.closest_colors_in_a_palette"));
+                title(ui, t!("settings.closest_colors"));
                 self.matching_rows(ui);
             }
             Page::Canvas => self.canvas_settings(ui),
             Page::Cursor => self.cursor_settings(ui),
             Page::Selection => self.selection_page(ui),
             Page::Timeline => {
-                switch_row(ui, &mut self.options.shows_timeline, t!("settings.show_it_for_animations"))
-                    .on_hover_text(t!("settings.when_a_sprite_with_more_than_one"));
-                switch_row(ui, &mut self.playback.returns, t!("settings.go_back_when_playback_stops"))
-                    .on_hover_text(t!("settings.to_the_frame_that_it_was_started"));
+                switch_row(ui, &mut self.options.shows_timeline, t!("settings.animation_timeline"))
+                    .on_hover_text(t!("settings.animation_timeline.hint"));
+                switch_row(ui, &mut self.playback.returns, t!("settings.return_to_start"))
+                    .on_hover_text(t!("settings.return_to_start.hint"));
                 self.timeline_rows(ui);
             }
             Page::Checkerboard => self.checkerboard_rows(ui, &mut about.checkerboard),
@@ -468,9 +468,9 @@ impl App {
         self.look_row(ui);
         self.scale_row(ui);
         self.font_rows(ui);
-        number_row(ui, t!("settings.tips_appear_after"), &mut self.options.tip_delay, 0..=3000, "ms");
+        number_row(ui, t!("settings.tooltip_delay"), &mut self.options.tip_delay, 0..=3000, "ms");
         let page = switch_row(ui, &mut self.start_page.on, t!("settings.start_page"))
-            .on_hover_text(t!("settings.while_nothing_is_open_without_it_there"));
+            .on_hover_text(t!("settings.start_page.hint"));
         if page.changed() {
             self.start_page.stays = false;
         }
@@ -485,7 +485,7 @@ impl App {
 
     fn file_settings(&mut self, ui: &mut Ui) {
         let mut most = self.recent.most();
-        number_row(ui, t!("settings.recent_files_and_folders"), &mut most, 0..=recent::MOST, t!("settings.of_each"));
+        number_row(ui, t!("settings.recent_files"), &mut most, 0..=recent::MOST, t!("settings.backups.kept"));
         if most != self.recent.most() {
             self.recent.keep(most);
         }
@@ -496,22 +496,22 @@ impl App {
             }
         });
         title(ui, t!("settings.opening_and_replacing"));
-        let all = [(Series::Ask, t!("settings.ask")), (Series::Always, t!("settings.open_as_an_animation")), (Series::Never, t!("settings.open_on_their_own"))];
+        let all = [(Series::Ask, t!("settings.numbered_images.ask")), (Series::Always, t!("settings.numbered_images.open_as_animation")), (Series::Never, t!("settings.numbered_images.open_separately"))];
         let mut menu = Menu::default();
         for (place, (series, name)) in all.iter().enumerate() {
             menu.choice(name, *series == self.options.series, place);
         }
-        if let Some(place) = self.choice_row(ui, t!("settings.images_with_numbers"), menu) {
+        if let Some(place) = self.choice_row(ui, t!("settings.numbered_images"), menu) {
             self.options.series = all[place].0;
         }
         let mut asks = !self.moves_without_asking;
-        switch_row(ui, &mut asks, t!("settings.ask_before_moving_files")).on_hover_text(t!("settings.when_they_are_dragged_to_a_folder"));
+        switch_row(ui, &mut asks, t!("settings.ask_before_moving")).on_hover_text(t!("settings.ask_before_moving.hint"));
         self.moves_without_asking = !asks;
-        switch_row(ui, &mut self.options.asks_to_replace, t!("settings.ask_before_exports_replace_files"));
+        switch_row(ui, &mut self.options.asks_to_replace, t!("settings.ask_before_replacing"));
         title(ui, t!("settings.backups"));
         let backups = &mut self.backups.settings;
-        switch_row(ui, &mut backups.on, t!("settings.back_up_unsaved_changes"))
-            .on_hover_text(t!("settings.after_a_crash_the_next_start_offers"));
+        switch_row(ui, &mut backups.on, t!("settings.back_up"))
+            .on_hover_text(t!("settings.backups.hint"));
         if backups.on {
             number_row(ui, t!("settings.back_up_every"), &mut backups.minutes, 1..=60, t!("settings.minutes"));
         }
@@ -520,22 +520,22 @@ impl App {
     fn canvas_settings(&mut self, ui: &mut Ui) {
         let (display, options) = (&mut self.display, &mut self.options);
         switch_row(ui, &mut display.scroll_bars, t!("settings.scroll_bars"))
-            .on_hover_text(t!("settings.only_while_the_sprite_is_larger_than"));
-        switch_row(ui, &mut display.edge_scroll, t!("settings.scroll_at_the_edges"))
-            .on_hover_text(t!("settings.while_something_is_drawn_selected_or_moved"));
-        switch_row(ui, &mut display.smooth, t!("settings.smooth_when_zoomed_out"))
-            .on_hover_text(t!("settings.mixes_pixels_when_there_are_too_many"));
+            .on_hover_text(t!("settings.scroll_bars.hint"));
+        switch_row(ui, &mut display.edge_scroll, t!("settings.scroll_at_edges"))
+            .on_hover_text(t!("settings.scroll_at_edges.hint"));
+        switch_row(ui, &mut display.smooth, t!("settings.smooth_zoom"))
+            .on_hover_text(t!("settings.smooth_zoom.hint"));
         title(ui, t!("settings.zoom"));
-        switch_row(ui, &mut options.wheel_zooms_center, t!("settings.wheel_zooms_around_the_middle"))
-            .on_hover_text(t!("settings.of_the_canvas_instead_of_around_the"));
-        switch_row(ui, &mut options.keys_zoom_pointer, t!("settings.keys_zoom_around_the_pointer"))
-            .on_hover_text(t!("settings.while_it_is_over_the_canvas_instead"));
+        switch_row(ui, &mut options.wheel_zooms_center, t!("settings.zoom_wheel_at_middle"))
+            .on_hover_text(t!("settings.zoom_middle.hint"));
+        switch_row(ui, &mut options.keys_zoom_pointer, t!("settings.zoom_keys_at_pointer"))
+            .on_hover_text(t!("settings.zoom_keys_at_pointer.hint"));
         title(ui, t!("settings.layers"));
-        switch_row(ui, &mut display.flash, t!("settings.flash_the_layer_that_is_chosen"));
+        switch_row(ui, &mut display.flash, t!("settings.flash_layer"));
         switch_row(ui, &mut self.dimming.on, t!("settings.dim_other_layers"));
         if self.dimming.on {
             ui.horizontal(|ui| {
-                let label = ui.label(t!("settings.opacity_of_the_others")).id;
+                let label = ui.label(t!("settings.dimmed_opacity")).id;
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let percent = &mut self.dimming.percent;
                     ui.add_sized([54.0, 28.0], DragValue::new(percent).range(0..=100).suffix("%")).labelled_by(label);
@@ -548,38 +548,38 @@ impl App {
 
     fn cursor_settings(&mut self, ui: &mut Ui) {
         self.brush_preview_row(ui);
-        switch_row(ui, &mut self.options.picking_drops_brush, t!("settings.picking_a_color_puts_custom_brushes_away"))
-            .on_hover_text(t!("settings.the_next_stroke_is_with_a_square"));
+        switch_row(ui, &mut self.options.picking_drops_brush, t!("settings.picking_drops_brush"))
+            .on_hover_text(t!("settings.picking_drops_brush.hint"));
         self.cursor_rows(ui, PICKER);
     }
 
     fn selection_page(&mut self, ui: &mut Ui) {
-        switch_row(ui, &mut self.display.selection, t!("settings.show_the_edges"));
+        switch_row(ui, &mut self.display.selection, t!("settings.show_edges"));
         self.selection_rows(ui);
         switch_row(ui, &mut self.options.clear_deselects, t!("settings.deselect_after_deleting"))
-            .on_hover_text(t!("settings.when_what_is_selected_gets_deleted"));
-        switch_row(ui, &mut self.options.double_click_selects, t!("settings.double_click_selects_a_grid_cell"))
-            .on_hover_text(t!("settings.with_the_marquees_and_the_lasso"));
+            .on_hover_text(t!("settings.deselect_after_deleting.hint"));
+        switch_row(ui, &mut self.options.double_click_selects, t!("settings.double_click_selects_cell"))
+            .on_hover_text(t!("settings.double_click_selects_cell.hint"));
     }
 
     fn guide_settings(&mut self, ui: &mut Ui) {
         let drawing = self.primary();
         switch_row(ui, &mut self.display.guides, t!("settings.show_guides"))
-            .on_hover_text(t!("settings.distances_and_what_something_lines_up_with"));
-        color_row(ui, t!("settings.color_of_guides"), t!("settings.usual"), &mut self.options.guide_color, drawing);
+            .on_hover_text(t!("settings.guides.hint"));
+        color_row(ui, t!("settings.guide_color"), t!("settings.usual"), &mut self.options.guide_color, drawing);
         ui.add_space(8.0);
-        switch_row(ui, &mut self.display.slices, t!("settings.always_show_slices")).on_hover_text(t!("settings.if_not_only_with_their_own_tool"));
-        color_row(ui, t!("settings.color_of_new_slices"), t!("settings.different"), &mut self.options.slice_color, drawing);
+        switch_row(ui, &mut self.display.slices, t!("settings.always_show_slices")).on_hover_text(t!("settings.show_edges.hint"));
+        color_row(ui, t!("settings.slice_color"), t!("settings.different"), &mut self.options.slice_color, drawing);
     }
 
     fn undo_settings_rows(&mut self, ui: &mut Ui) {
         let undo = &mut self.undo_settings;
-        switch_row(ui, &mut undo.branches, t!("settings.keep_steps_that_were_undone"))
-            .on_hover_text(t!("settings.also_when_something_new_is_done_the"));
-        switch_row(ui, &mut undo.limited, t!("settings.limit_the_memory_for_undo"))
-            .on_hover_text(t!("settings.for_each_sprite_the_oldest_steps_go"));
+        switch_row(ui, &mut undo.branches, t!("settings.keep_undone_steps"))
+            .on_hover_text(t!("settings.keep_undone_steps.hint"));
+        switch_row(ui, &mut undo.limited, t!("settings.limit_undo"))
+            .on_hover_text(t!("settings.undo_limit.hint"));
         if undo.limited {
-            number_row(ui, t!("settings.use_at_most"), &mut undo.megabytes, 1..=100_000, "MB");
+            number_row(ui, t!("settings.undo_limit"), &mut undo.megabytes, 1..=100_000, "MB");
         }
     }
 }

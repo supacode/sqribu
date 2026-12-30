@@ -149,7 +149,7 @@ impl SystemMenu {
 
         let first = submenu(&bar, APP_NAME, mtm);
         first.addItem(&system_item(
-            &t!("system_menu.about_app_name", app_name = APP_NAME),
+            &t!("system_menu.about", app_name = APP_NAME),
             sel!(orderFrontStandardAboutPanel:),
             "",
             "info.circle",
@@ -159,7 +159,7 @@ impl SystemMenu {
         let settings = OwnItem::new(t!("system_menu.settings"), "gear", SETTINGS, &target);
         first.addItem(&settings.item);
         first.addItem(&NSMenuItem::separatorItem(mtm));
-        let hide = t!("system_menu.hide_app_name", app_name = APP_NAME);
+        let hide = t!("system_menu.hide", app_name = APP_NAME);
         first.addItem(&system_item(&hide, sel!(hide:), "h", "eye.slash", mtm));
         let others = sel!(hideOtherApplications:);
         let others = system_item(t!("system_menu.hide_others"), others, "h", "", mtm);
@@ -171,7 +171,7 @@ impl SystemMenu {
         first.addItem(&system_item(t!("system_menu.show_all"), all, "", "", mtm));
         first.addItem(&NSMenuItem::separatorItem(mtm));
         // Ours, as there may be something to save.
-        let quit = OwnItem::new(&t!("system_menu.quit_app_name", app_name = APP_NAME), "xmark.rectangle", QUIT, &target);
+        let quit = OwnItem::new(&t!("system_menu.quit", app_name = APP_NAME), "xmark.rectangle", QUIT, &target);
         first.addItem(&quit.item);
 
         let mut menus = Vec::new();

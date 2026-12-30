@@ -817,7 +817,7 @@ impl Behavior<Section> for Sections<'_> {
         }
         response
             .on_hover_cursor(CursorIcon::Grab)
-            .on_hover_text(t!("layout.drag_to_move_right_click_for_more"))
+            .on_hover_text(t!("layout.drag.hint"))
     }
 
     /// The button for the shown section's menu.
@@ -843,7 +843,7 @@ impl Behavior<Section> for Sections<'_> {
             theme::colors().muted
         };
         paint_icon(ui.painter(), rect, icon::DOTS_THREE_VERTICAL, 18.0, color);
-        let label = t!("layout.title_options", title = section.title());
+        let label = t!("layout.section_options", title = section.title());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
         self.menu(egui::Popup::menu(&response), section);
     }

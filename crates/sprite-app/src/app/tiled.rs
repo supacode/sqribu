@@ -17,7 +17,7 @@ impl App {
     pub(super) fn tiled_button(&mut self, ui: &mut Ui) {
         let before = self.project.doc.tiled();
         let on = before.x || before.y;
-        let button = toggle_button(ui, icon::DOTS_NINE, t!("tiled.tiled_mode"), "", on, true);
+        let button = toggle_button(ui, icon::DOTS_NINE, t!("tiled.label"), "", on, true);
         Popup::from_toggle_button_response(&button)
             .frame(theme::floating(12, 12))
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -26,10 +26,10 @@ impl App {
                 let (rect, _) = ui.allocate_exact_size(vec2(236.0, 24.0), Sense::hover());
                 let (font, color) = (theme::semibold(13.0), theme::colors().text);
                 let left = rect.left_center();
-                ui.painter().text(left, Align2::LEFT_CENTER, t!("tiled.tiled_mode_2"), font, color);
+                ui.painter().text(left, Align2::LEFT_CENTER, t!("tiled.title"), font, color);
                 let mut tiled = before;
-                switch_row(ui, &mut tiled.x, t!("tiled.repeat_left_and_right"));
-                switch_row(ui, &mut tiled.y, t!("tiled.repeat_up_and_down"));
+                switch_row(ui, &mut tiled.x, t!("tiled.horizontally"));
+                switch_row(ui, &mut tiled.y, t!("tiled.vertically"));
                 if tiled != before {
                     self.project.doc.set_tiled(tiled);
                 }

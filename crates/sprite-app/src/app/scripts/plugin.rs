@@ -125,7 +125,7 @@ impl UserData for Plugin {
         });
         methods.add_method("newFileFormat", |_, this, _: Value| {
             // Not in the console, as it would be there at every start.
-            let note = t!("scripts.plugin.it_has_a_file_format_of_its");
+            let note = t!("scripts.plugin.file_formats_unsupported");
             this.with(|running| {
                 if running.notes.is_empty() {
                     running.notes.push(note.to_owned());
@@ -164,7 +164,7 @@ fn is_plain(value: &Value) -> bool {
 
 fn write(value: &Value, text: &mut Vec<u8>, depth: usize) -> Result<(), String> {
     if text.len() > LONGEST {
-        return Err(t!("scripts.plugin.the_preferences_are_longer_than_value_mb", value = LONGEST >> 20));
+        return Err(t!("scripts.plugin.preferences_too_large", value = LONGEST >> 20));
     }
     match value {
         Value::Boolean(value) => text.extend(value.to_string().bytes()),
@@ -198,7 +198,7 @@ fn write_text(value: &[u8], text: &mut Vec<u8>) {
 
 fn write_table(table: &Table, text: &mut Vec<u8>, depth: usize) -> Result<(), String> {
     if depth == DEEPEST {
-        return Err(t!("scripts.plugin.the_preferences_have_too_many_tables_inside").into());
+        return Err(t!("scripts.plugin.preferences_too_deep").into());
     }
     let mut named = Vec::new();
     let mut other = Vec::new();
@@ -354,7 +354,7 @@ impl App {
                 }
                 match values.front().and_then(Value::as_userdata).and_then(|data| data.take::<Request>().ok()) {
                     Some(Request::Access(ask)) => {
-                        return Err(mlua::Error::runtime(t!("scripts.plugin.it_wants_to_in_words_which_nobody", in_words = ask.need.in_words())));
+                        return Err(mlua::Error::runtime(t!("scripts.plugin.cannot_ask_now", in_words = ask.need.in_words())));
                     }
                     Some(Request::Clipboard) => return Err(mlua::Error::runtime("There is no time for the clipboard now.")),
                     // The others get no answer.

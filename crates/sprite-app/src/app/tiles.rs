@@ -11,8 +11,8 @@ use super::{App, Command, dialog_buttons, enter_pressed, size_fields, theme, men
 use crate::{canvas::pixel_size, shown, widgets::{checker, choices, color32, icon_button, toggle_button, trash_button}};
 
 const CARRIED: CarriedNames = CarriedNames {
-    copying: (key!("tiles.copy_tile"), key!("tiles.copy_tiles")),
-    moving: (key!("tiles.move_tile"), key!("tiles.move_tiles")),
+    copying: (key!("tiles.copy.one"), key!("tiles.copy.many")),
+    moving: (key!("tiles.move.one"), key!("tiles.move.many")),
 };
 
 /// Tiles in a row, or more if there is room.
@@ -147,7 +147,7 @@ impl App {
 
     pub(super) fn tileset_section(&mut self, ui: &mut Ui) {
         let Some(tileset) = self.project.doc.active_tileset() else {
-            let hint = t!("tiles.shows_the_tiles_when_a_tilemap_layer");
+            let hint = t!("tiles.no_tilemap.hint");
             ui.colored_label(theme::colors().muted, hint);
             return;
         };
@@ -158,7 +158,7 @@ impl App {
         let current = self.current_tile();
 
         if count < 2 {
-            let hint = t!("tiles.no_tiles_yet_switch_to_pixels_and");
+            let hint = t!("tiles.empty.hint");
             ui.colored_label(theme::colors().muted, hint);
             return;
         }
@@ -173,7 +173,7 @@ impl App {
             for (icon, label, flag, enabled) in [
                 (icon::FLIP_HORIZONTAL, t!("tiles.flip_tile_horizontally"), &mut tile.flip_x, true),
                 (icon::FLIP_VERTICAL, t!("tiles.flip_tile_vertically"), &mut tile.flip_y, true),
-                (icon::SWAP, t!("tiles.swap_tile_rows_and_columns"), &mut tile.swap_axes, square),
+                (icon::SWAP, t!("tiles.swap_rows_and_columns"), &mut tile.swap_axes, square),
             ] {
                 // Would leave holes in tiles that are not square.
                 *flag &= enabled;
@@ -247,7 +247,7 @@ impl App {
             self.context_menu(&response, Self::tile_menu);
         }
         let set = self.project.doc.active_tileset().map(|tileset| &self.project.doc.sprite().tilesets()[tileset]);
-        let label = t!("tiles.tile_map_or", map_or = set.map_or(0, |set| set.number(index.into())));
+        let label = t!("tiles.label", map_or = set.map_or(0, |set| set.number(index.into())));
         let notes = set.map(|set| set.tile_user_data(index.into()));
         if let Some(color) = notes.and_then(|notes| notes.color) {
             let corner = Rect::from_min_size(rect.right_top() - vec2(10.0, -3.0), Vec2::splat(7.0));

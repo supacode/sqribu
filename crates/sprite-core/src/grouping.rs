@@ -17,7 +17,7 @@ pub fn step_name(name: &str) -> &'static str {
     static NAMES: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
     let name: String = name.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_NAME).collect();
     if name.is_empty() {
-        return t!("core.grouping.script");
+        return t!("undo.script");
     }
     let mut names = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
     let names = names.get_or_insert_default();
@@ -25,7 +25,7 @@ pub fn step_name(name: &str) -> &'static str {
         return known;
     }
     if names.len() >= MAX_NAMES {
-        return t!("core.grouping.script");
+        return t!("undo.script");
     }
     let name: &'static str = Box::leak(name.into_boxed_str());
     names.insert(name);

@@ -37,7 +37,7 @@ impl Kind {
             Self::Text => t!("user_data.text"),
             Self::Whole => t!("user_data.whole_number"),
             Self::Decimal => t!("user_data.decimal"),
-            Self::Bool => t!("user_data.yes_or_no"),
+            Self::Bool => t!("user_data.boolean"),
         }
     }
 
@@ -179,14 +179,14 @@ impl Notes {
         for row in &self.rows {
             let name = row.name.trim();
             if name.is_empty() {
-                return Err(t!("user_data.every_property_needs_a_name").into());
+                return Err(t!("user_data.name_missing").into());
             }
             if properties.iter().any(|(other, _)| other == name) {
-                return Err(t!("user_data.there_are_two_properties_called_name", name = name));
+                return Err(t!("user_data.duplicate_name", name = name));
             }
             let value = row.value().ok_or_else(|| {
                 let whole = row.kind == Some(Kind::Whole);
-                if whole { t!("user_data.name_is_not_a_whole_number", name = name) } else { t!("user_data.name_is_not_a_number", name = name) }
+                if whole { t!("user_data.not_a_whole_number", name = name) } else { t!("user_data.not_a_number", name = name) }
             })?;
             properties.push((name.to_owned(), value));
         }
@@ -200,8 +200,8 @@ impl App {
         let layers = self.selected_layers();
         let layer = &self.project.doc.sprite().layers()[self.project.doc.active_layer()];
         let title = match layers.len() {
-            1 => t!("user_data.properties_of_name", name = layer.name),
-            count => t!("user_data.properties_of_count_layers", count = count),
+            1 => t!("user_data.title.named", name = layer.name),
+            count => t!("user_data.title.layers", count = count),
         };
         let id = layer.id().filter(|_| layers.len() == 1).map(|id| id.to_string());
         let notes = Notes::new(layer.user_data.clone());
@@ -220,8 +220,8 @@ impl App {
         };
         let (layer, frame) = (&layers[*layer], self.project.doc.active_frame());
         let title = match selected.len() * range.frames().count() {
-            1 => t!("user_data.properties_of_name_frame_frame_number", name = layer.name, frame_number = self.frame_number(frame)),
-            count => t!("user_data.properties_of_count_cels", count = count),
+            1 => t!("user_data.title.cel", name = layer.name, frame_number = self.frame_number(frame)),
+            count => t!("user_data.title.cels", count = count),
         };
         let notes = Notes::new(layer.cel_user_data(frame).clone());
         self.show_user_data(UserDataDialog { target: Target::Cels(range), title, id: None, notes });
@@ -234,8 +234,8 @@ impl App {
         let slice = &self.project.doc.sprite().slices()[index];
         let which = self.selected_slices();
         let title = match which.len() {
-            1 => t!("user_data.properties_of_name", name = slice.name),
-            count => t!("user_data.properties_of_count_slices", count = count),
+            1 => t!("user_data.title.named", name = slice.name),
+            count => t!("user_data.title.slices", count = count),
         };
         let notes = Notes::new(slice.user_data());
         self.show_user_data(UserDataDialog { target: Target::Slices(which), title, id: None, notes });
@@ -251,8 +251,8 @@ impl App {
         let shown = if tiles.contains(&current) { current } else { *first };
         let set = &self.project.doc.sprite().tilesets()[tileset];
         let title = match tiles.len() {
-            1 => t!("user_data.properties_of_tile_number", number = set.number(shown)),
-            count => t!("user_data.properties_of_count_tiles", count = count),
+            1 => t!("user_data.title.tile", number = set.number(shown)),
+            count => t!("user_data.title.tiles", count = count),
         };
         let notes = Notes::new(set.tile_user_data(shown).clone());
         self.show_user_data(UserDataDialog { target: Target::Tiles(tileset, tiles), title, id: None, notes });
@@ -343,7 +343,7 @@ impl App {
             });
         });
         if notes.rows.is_empty() {
-            muted(ui, t!("user_data.named_values_for_games_and_scripts_that"));
+            muted(ui, t!("user_data.custom_properties.hint"));
         }
         let mut deleted = None;
         ScrollArea::vertical().id_salt("properties").max_height(list_height).show(ui, |ui| {
@@ -374,13 +374,13 @@ impl App {
         let name = subject.name();
         let mut choices = Vec::new();
         if subject.can_be_plain() {
-            choices.push((None, t!("user_data.no_name_color", name = name)));
+            choices.push((None, t!("user_data.color.none", name = name)));
         }
         let named = LABEL_COLORS.iter().enumerate();
-        choices.extend(named.map(|(index, color)| (Some(*color), t!("user_data.capitalized_color_index", capitalized = capitalized(name), index = index + 1))));
+        choices.extend(named.map(|(index, color)| (Some(*color), t!("user_data.color.numbered", capitalized = capitalized(name), index = index + 1))));
         // Any other can be chosen by drawing with it.
         let drawing = self.primary();
-        for (other, label) in [(*color, t!("user_data.current_name_color", name = name)), (Some(drawing), t!("user_data.drawing_color").into())] {
+        for (other, label) in [(*color, t!("user_data.color.current", name = name)), (Some(drawing), t!("user_data.color.drawing").into())] {
             let seen = choices.iter().any(|(known, _)| *known == other);
             if !seen && other.is_some_and(|other| other[3] != 0) {
                 choices.push((other, label));
@@ -404,7 +404,7 @@ impl App {
                 let name = ui.add_sized([NAME_WIDTH, ROW], name);
                 let number = index + 1;
                 name.widget_info(|| WidgetInfo::text_edit(true, "", &row.name, t!("user_data.name")));
-                named(ui, &name, t!("user_data.name_of_property_number", number = number));
+                named(ui, &name, t!("user_data.property_name", number = number));
                 if focus {
                     name.request_focus();
                     name.scroll_to_me(None);
@@ -424,7 +424,7 @@ impl App {
                         row.before = None;
                     }
                     let size = vec2(width - KIND_WIDTH - 6.0, ROW);
-                    let label = t!("user_data.value_of_property_number", number = number);
+                    let label = t!("user_data.property_value", number = number);
                     if row.kind == Some(Kind::Bool) {
                         let (rect, mut response) = ui.allocate_exact_size(size, Sense::hover());
                         let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect));
@@ -447,10 +447,10 @@ impl App {
                     let (rect, response) = ui.allocate_exact_size(vec2(width, ROW), Sense::hover());
                     let label = egui::Label::new(egui::RichText::new(&row.text).color(theme::colors().muted));
                     ui.put(rect.shrink2(vec2(6.0, 0.0)), label.truncate());
-                    response.on_hover_text(t!("user_data.this_is_kept_as_it_is_it"));
+                    response.on_hover_text(t!("user_data.unknown_value.hint"));
                 }
                 ui.add_space((end - ui.cursor().left()).max(0.0));
-                icon_button(ui, icon::TRASH, &t!("user_data.delete_property_number", number = number), "", true).clicked()
+                icon_button(ui, icon::TRASH, &t!("user_data.delete_property", number = number), "", true).clicked()
             })
             .inner
         })

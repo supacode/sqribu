@@ -119,7 +119,7 @@ impl Document {
     pub fn convert_to_gray(&mut self, how: ToGray) {
         self.end_preview();
         if !self.sprite().is_gray() {
-            self.named(t!("core.gray.convert_to_grayscale")).edit(None, |state| state.sprite.make_gray(how));
+            self.named(t!("undo.convert_to_grayscale")).edit(None, |state| state.sprite.make_gray(how));
         }
     }
 

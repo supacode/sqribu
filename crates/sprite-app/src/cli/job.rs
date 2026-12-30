@@ -113,7 +113,7 @@ impl<'a> Job<'a> {
         self.finish_sheet()?;
         for flag in std::mem::take(&mut self.waiting) {
             let name = flag.name();
-            self.note(&t!("cli.job.name_changed_nothing_as_it_has_to", name = name));
+            self.note(&t!("cli.job.option_too_late", name = name));
         }
         if shell { self.shell(std::io::stdin().lock()) } else { Ok(()) }
     }
@@ -135,7 +135,7 @@ impl<'a> Job<'a> {
                     Flag::Palette => self.use_palette(value)?,
                     _ => self.color_mode(value)?,
                 }
-                self.say(&t!("cli.job.followed_name_value", name = flag.name(), value = value));
+                self.say(&t!("cli.job.followed_option", name = flag.name(), value = value));
                 return Ok(());
             }
             Flag::DitheringAlgorithm => settings.colors.algorithm = Colors::algorithm(value)?,
@@ -165,7 +165,7 @@ impl<'a> Job<'a> {
             Flag::ListTags if !self.exporting => settings.lists.tags = true,
             Flag::ListSlices if !self.exporting => settings.lists.slices = true,
             _ if !self.exporting => {
-                self.note(&t!("cli.job.name_changed_nothing_without_sheet_or_data", name = flag.name()));
+                self.note(&t!("cli.job.option_without_sheet", name = flag.name()));
                 return Ok(());
             }
             _ => return self.sheet.follow(flag, value),
@@ -207,7 +207,7 @@ impl<'a> Job<'a> {
     /// All open sprites, for an option that changes them.
     pub(super) fn all(&mut self, option: &str) -> Done<&mut Vec<Opened>> {
         if self.opened.is_empty() {
-            return Err(failure(t!("cli.job.option_has_to_come_after_a_file", option = option)));
+            return Err(failure(t!("cli.job.option_before_file", option = option)));
         }
         Ok(&mut self.opened)
     }
@@ -217,7 +217,7 @@ impl<'a> Job<'a> {
         if real(path).is_some_and(|path| self.sources.contains(&path)) && !self.is_open(path) {
             return Ok(());
         }
-        let failed = |path: &Path, error: String| failure(t!("cli.job.could_not_open_path_error", path = path.display(), error = error));
+        let failed = |path: &Path, error: String| failure(t!("cli.job.not_opened", path = path.display(), error = error));
         let (mut sprite, mut has_palette) = (None, false);
         if !self.settings.one_frame {
             sprite = self.read_series(path)?;
@@ -229,10 +229,10 @@ impl<'a> Job<'a> {
                 let (sprite, unsupported) = images::decode(path, &bytes).map_err(|e| failed(path, e))?;
                 if !unsupported.is_empty() {
                     let missing = unsupported.join(", ");
-                    self.note(&t!("cli.job.path_has_something_that_cant_be_kept", path = path.display(), missing = missing));
+                    self.note(&t!("cli.job.unsupported_parts", path = path.display(), missing = missing));
                 }
                 if !sprite.files_with_tiles().is_empty() {
-                    self.note(&t!("cli.job.path_has_tiles_in_another_file_which", path = path.display()));
+                    self.note(&t!("cli.job.external_tiles", path = path.display()));
                 }
                 self.sources.extend(real(path));
                 has_palette = is_aseprite(&bytes) || sprite.is_indexed();
@@ -243,7 +243,7 @@ impl<'a> Job<'a> {
         let sprite = if self.settings.all_layers { with_all_layers(sprite) } else { sprite };
         self.used_settings(|flag| matches!(flag, Flag::OneFrame | Flag::AllLayers));
         let (width, height, frames) = (sprite.width(), sprite.height(), sprite.frames().len());
-        self.say(&t!("cli.job.opened_path_width_height_frames_frames", path = path.display(), width = width, height = height, frames = frames));
+        self.say(&t!("cli.job.opened", path = path.display(), width = width, height = height, frames = frames));
         self.opened.push(Opened { path: path.to_owned(), doc: Document::from_sprite(sprite), has_palette, id: None });
         if self.exporting {
             self.add_to_sheet()?;
@@ -268,7 +268,7 @@ impl<'a> Job<'a> {
             return Ok(None);
         }
         for file in files {
-            let failed = |e: String| failure(t!("cli.job.could_not_open_file_error", file = file.display(), error = e));
+            let failed = |e: String| failure(t!("cli.job.palette_not_opened", file = file.display(), error = e));
             let (image, _) = numbered::read(&file).map_err(failed)?;
             series.add(image).map_err(|e| failed(e.to_string()))?;
             self.sources.extend(real(&file));

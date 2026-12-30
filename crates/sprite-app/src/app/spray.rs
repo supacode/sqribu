@@ -71,8 +71,8 @@ impl App {
         let radius = egui::DragValue::new(&mut self.spray.radius).range(1..=MAX_RADIUS).speed(0.2);
         let rate = egui::DragValue::new(&mut self.spray.rate).range(1..=100).speed(0.5);
         for (name, hint, field) in [
-            (t!("spray.radius"), t!("spray.how_far_from_the_pointer_drops_land"), radius),
-            (t!("spray.rate"), t!("spray.how_many_drops_there_are_in_percent"), rate),
+            (t!("spray.radius"), t!("spray.radius.hint"), radius),
+            (t!("spray.rate"), t!("spray.rate.hint"), rate),
         ] {
             ui.spacing_mut().item_spacing.x = 5.0;
             let label = ui.colored_label(theme::colors().muted, name).id;
@@ -80,6 +80,6 @@ impl App {
             ui.add_space(3.0);
         }
         ui.add_space(GAP);
-        tool_hint(ui, t!("spray.hold_the_button_for_more"));
+        tool_hint(ui, t!("spray.hold.hint"));
     }
 }

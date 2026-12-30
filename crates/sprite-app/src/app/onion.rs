@@ -99,7 +99,7 @@ impl App {
 
     /// Added right to left.
     pub(super) fn onion_buttons(&mut self, ui: &mut Ui) {
-        let label = t!("onion.onion_skin_settings");
+        let label = t!("onion.settings");
         let settings = icon_button(ui, icon::CARET_DOWN, label, "", true);
         Popup::from_toggle_button_response(&settings)
             .frame(theme::floating(12, 12))
@@ -107,7 +107,7 @@ impl App {
             .show(|ui| self.onion_settings(ui));
         let hint = self.hint(ui.ctx(), Command::ToggleOnionSkin);
         let on = self.onion.on;
-        if toggle_button(ui, icon::CARDS, t!("onion.onion_skin"), &hint, on, true).clicked() {
+        if toggle_button(ui, icon::CARDS, t!("onion.label"), &hint, on, true).clicked() {
             self.onion.on = !on;
         }
     }
@@ -119,7 +119,7 @@ impl App {
         let (rect, _) = ui.allocate_exact_size(vec2(236.0, 24.0), Sense::hover());
         let (font, color) = (theme::semibold(13.0), theme::colors().text);
         let left = rect.left_center();
-        ui.painter().text(left, Align2::LEFT_CENTER, t!("onion.onion_skin_2"), font, color);
+        ui.painter().text(left, Align2::LEFT_CENTER, t!("onion.title"), font, color);
 
         let before = *onion;
         let row = |ui: &mut Ui, label: &str, dot: Option<Color>, field: &mut dyn FnMut(&mut Ui, Id)| {
@@ -136,10 +136,10 @@ impl App {
         // Which color is which, as long as there are any.
         let dot = |color| before.tint.then_some(color);
         row(ui, t!("onion.frames_before"), dot(BEFORE), &mut |ui, label| {
-            stepper(ui, &mut onion.before, 0..=MAX_FRAMES, label, t!("onion.frames_before_2"));
+            stepper(ui, &mut onion.before, 0..=MAX_FRAMES, label, t!("onion.frames_before.label"));
         });
         row(ui, t!("onion.frames_after"), dot(AFTER), &mut |ui, label| {
-            stepper(ui, &mut onion.after, 0..=MAX_FRAMES, label, t!("onion.frames_after_2"));
+            stepper(ui, &mut onion.after, 0..=MAX_FRAMES, label, t!("onion.frames_after.label"));
         });
         // Fading says how much fainter each one further away is.
         for (label, percent, range) in
@@ -154,10 +154,10 @@ impl App {
         }
         divider(ui);
         ui.add_space(-6.0);
-        switch_row(ui, &mut onion.tint, t!("onion.tint_red_and_blue"));
-        switch_row(ui, &mut onion.only_layer, t!("onion.only_the_current_layer"));
-        switch_row(ui, &mut onion.in_front, t!("onion.in_front_of_the_artwork"));
-        switch_row(ui, &mut onion.looped, t!("onion.go_around_in_loops"));
+        switch_row(ui, &mut onion.tint, t!("onion.tint"));
+        switch_row(ui, &mut onion.only_layer, t!("onion.only_current_layer"));
+        switch_row(ui, &mut onion.in_front, t!("onion.in_front"));
+        switch_row(ui, &mut onion.looped, t!("onion.wrap_around"));
         // Whoever changes something wants to see it.
         onion.on |= *onion != before;
     }

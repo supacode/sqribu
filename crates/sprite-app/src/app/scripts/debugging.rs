@@ -172,7 +172,7 @@ pub(super) fn at_line(signals: &Signals, lua: &Lua) -> mlua::Result<VmState> {
     };
     if !can_stop {
         if watch.missed.borrow_mut().insert((source.clone(), line)) {
-            let text = t!("scripts.debugging.the_debugger_cant_stop_at_short_name", short_name = short_name(&String::from_utf8_lossy(&source)), line = line);
+            let text = t!("scripts.debugging.cannot_stop_here", short_name = short_name(&String::from_utf8_lossy(&source)), line = line);
             host::with(|app| {
                 app.scripts.print(text, false);
                 Ok(())
@@ -788,7 +788,7 @@ impl App {
                 if rows.part(0, "globals", t!("scripts.debugging.globals"), false) {
                     let globals = frame.globals(&lua);
                     rows.globals(1, "globals", &globals, |name| !debugger.known.contains(name));
-                    if rows.part(1, "globals of the app", t!("scripts.debugging.of_the_app"), false) {
+                    if rows.part(1, "globals of the app", t!("scripts.debugging.built_in"), false) {
                         rows.globals(2, "globals of the app", &globals, |name| debugger.known.contains(name));
                     }
                 }

@@ -49,7 +49,7 @@ impl Document {
             set.set_tile_user_data(index, data);
         }
         if set != self.sprite().tilesets[tileset] {
-            self.named(t!("core.tile_notes.tile_properties")).edit(None, |state| state.sprite.tilesets[tileset] = set);
+            self.named(t!("undo.tile_properties")).edit(None, |state| state.sprite.tilesets[tileset] = set);
         }
     }
 }

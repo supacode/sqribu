@@ -22,8 +22,8 @@ impl App {
     /// The same for what is being dragged on the canvas.
     pub(super) fn name_steps_after_drag(&mut self) {
         let name = match self.drag {
-            Some(Drag::Move(_) | Drag::Artwork(_)) => t!("history.move"),
-            Some(Drag::Handle(_)) => t!("history.transform"),
+            Some(Drag::Move(_) | Drag::Artwork(_)) => t!("undo.move"),
+            Some(Drag::Handle(_)) => t!("undo.transform"),
             _ => self.tool.name(),
         };
         self.project.doc.set_step_name(name);
@@ -41,7 +41,7 @@ impl App {
     pub(super) fn history_item(&self, menu: &mut Menu) {
         let command = Command::ToggleSection(Section::History);
         let checked = Some(self.layout.is_open(Section::History));
-        let label = t!("history.undo_history");
+        let label = t!("history.title");
         menu.add(Entry { checked, ..Entry::new(command.icon(), label, true, command) });
     }
 
@@ -79,9 +79,9 @@ impl App {
             let response = ui.interact(rect.shrink2(vec2(0.0, 1.0)), ui.scope_id().with(("step", step)), Sense::click());
             let on = step == current;
             let aside = branches.as_ref().is_some_and(|branches| !branches.way[step]);
-            let mut label = if saved == Some(step) { t!("history.name_saved", name = name) } else { name.to_owned() };
+            let mut label = if saved == Some(step) { t!("history.saved", name = name) } else { name.to_owned() };
             if aside {
-                label += t!("history.on_another_branch");
+                label += t!("history.other_branch");
             }
             response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &label));
             if on || response.hovered() || response.has_focus() {
@@ -103,7 +103,7 @@ impl App {
                 clicked = Some(step);
             }
             if saved == Some(step) {
-                response.on_hover_text(t!("history.this_is_what_the_file_has"));
+                response.on_hover_text(t!("history.file_state"));
             }
         }
         if let Some(lines) = lines {

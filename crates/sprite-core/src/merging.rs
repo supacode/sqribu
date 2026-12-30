@@ -205,7 +205,7 @@ impl Document {
     /// Puts a layer where the topmost of some others is, instead of them.
     fn replace_layers(&mut self, gone: &[bool], place: usize, layer: Layer) {
         let below = gone[..place].iter().filter(|gone| !**gone).count();
-        self.or_named(t!("core.merging.merge_layers")).edit(None, |state| {
+        self.or_named(t!("undo.merge_layers")).edit(None, |state| {
             state.sprite.drop_layers(gone);
             state.sprite.layers.insert(below, layer);
             state.layer = below;
@@ -250,8 +250,8 @@ impl Document {
         // Above the group that it was in, if that is still there.
         let root = sprite.parents(topmost).last().unwrap_or(topmost);
         let place = if gone[root] { root } else { root + 1 };
-        let mut flat = new_layer(sprite, LayerKind::Image, t!("core.merging.layer"), 0);
-        flat.name = t!("core.merging.flattened").into();
+        let mut flat = new_layer(sprite, LayerKind::Image, t!("names.layer"), 0);
+        flat.name = t!("names.flattened").into();
         flat.cels = sprite.without_tilemaps().merged_cels(|_| true);
         // It is alone now, or in front of what does not show.
         (0..sprite.frames.len()).for_each(|frame| flat.cels.set_z_index(frame, 0));
@@ -309,7 +309,7 @@ impl Document {
         let wanted = |frame: usize| frames.frames().contains(&frame) || (cut && linked(frame));
 
         let topmost = sprite.outermost(layers).last().copied().unwrap_or(0);
-        let mut new = new_layer(sprite, LayerKind::Image, t!("core.merging.layer"), sprite.layers[topmost].level);
+        let mut new = new_layer(sprite, LayerKind::Image, t!("names.layer"), sprite.layers[topmost].level);
         if let [source] = sources[..] {
             // Exactly the same pixels, that look the same for the same reasons.
             let mut part = sprite.part(&[source]);
@@ -347,7 +347,7 @@ impl Document {
             }
             changed.push((*layer, cels));
         }
-        self.or_named(t!("core.merging.selection_to_new_layer")).edit(None, |state| {
+        self.or_named(t!("undo.selection_to_new_layer")).edit(None, |state| {
             for (layer, cels) in changed {
                 state.sprite.layers[layer].cels = cels;
             }

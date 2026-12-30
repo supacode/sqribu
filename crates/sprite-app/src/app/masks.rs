@@ -8,7 +8,7 @@ use super::App;
 use crate::disk::{self, FileDialog, Wanted};
 
 const EXTENSION: &str = "msk";
-const KIND: &str = key!("masks.selections");
+const KIND: &str = key!("selection_files.file_type");
 
 impl App {
     /// All that can be selected.
@@ -24,7 +24,7 @@ impl App {
     }
 
     pub(super) fn ask_for_selection(&mut self) {
-        let dialog = FileDialog::new().set_title(t!("masks.load_selection")).add_filter(t!(KIND), &[EXTENSION]);
+        let dialog = FileDialog::new().set_title(t!("selection_files.load")).add_filter(t!(KIND), &[EXTENSION]);
         self.ask_for_file(dialog, Wanted::File, |app, path| app.load_selection(&path));
     }
 
@@ -33,7 +33,7 @@ impl App {
         let read = disk::fs::read(path).map_err(|e| e.to_string());
         let loaded = read.and_then(|file| decode_mask(&file).map_err(|e| e.to_string())).and_then(|new| {
             let inside = Selection::combine(Some(&new), self.whole_sprite(), Combine::Intersect);
-            inside.ok_or_else(|| t!("masks.all_of_it_is_outside_of_this").into())
+            inside.ok_or_else(|| t!("selection_files.outside_sprite").into())
         });
         match loaded {
             Ok(selection) => {
@@ -48,7 +48,7 @@ impl App {
     pub(super) fn ask_where_to_save_selection(&mut self) {
         let name = super::stem(Path::new(&self.project.file_name()));
         let dialog = FileDialog::new()
-            .set_title(t!("masks.save_selection"))
+            .set_title(t!("selection_files.save"))
             .set_file_name(format!("{name}.{EXTENSION}"))
             .add_filter(t!(KIND), &[EXTENSION]);
         self.ask_for_file(dialog, Wanted::Save, Self::save_selection);
@@ -56,7 +56,7 @@ impl App {
 
     pub fn save_selection(&mut self, path: PathBuf) {
         let Some(selection) = self.selection_to_save() else {
-            return self.message(t!("masks.there_is_nothing_selected_inside_of_the").into());
+            return self.message(t!("selection_files.nothing_inside").into());
         };
         match disk::fs::write(&path, encode_mask(&selection)) {
             Ok(()) => self.wrote(&path),

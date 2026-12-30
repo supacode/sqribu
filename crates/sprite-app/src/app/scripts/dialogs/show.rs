@@ -426,7 +426,7 @@ fn title_bar(ui: &mut Ui, window: &mut Window, rect: Rect, id: Id, told: &mut To
     let left = bar.left_center() + vec2(arrange::PADDING, 1.0);
     painter.text(left, egui::Align2::LEFT_CENTER, &window.title, title_font(), theme::colors().text);
     let mut corner = ui.new_child(UiBuilder::new().id_salt("close").max_rect(close));
-    told.closes |= icon_button(&mut corner, icon::X, t!("scripts.dialogs.show.close_dialog"), "", true).clicked();
+    told.closes |= icon_button(&mut corner, icon::X, t!("scripts.dialogs.close_dialog"), "", true).clicked();
 }
 
 /// Has the edges at the right and at the bottom change the size.
@@ -497,7 +497,7 @@ fn tab_button(ui: &mut Ui, window: &mut Window, index: usize, place: usize, rect
         let y = if at_bottom { rect.top() + 1.0 } else { rect.bottom() - 1.0 };
         painter.hline(rect.x_range(), y, Stroke::new(2.0, theme::colors().accent));
     }
-    let label = [&tab.text, &tab.id].into_iter().find(|text| !text.is_empty()).map_or(t!("scripts.dialogs.show.tab"), String::as_str);
+    let label = [&tab.text, &tab.id].into_iter().find(|text| !text.is_empty()).map_or(t!("scripts.dialogs.tab"), String::as_str);
     response.widget_info(|| WidgetInfo::selected(Role::Tab, enabled, is_chosen, label));
     if !response.clicked() {
         return;
@@ -597,9 +597,9 @@ fn file_field(ui: &mut Ui, file: &mut File, id: Id, size: Vec2, name: &str, name
     let chosen = if file.has_entry {
         let field = TextEdit::singleline(&mut file.path).id(id).char_limit(MOST_LETTERS);
         changed = named(ui.add_sized(vec2(size.x - 38.0, size.y), field)).changed();
-        icon_button(ui, icon::FOLDER_OPEN, t!("scripts.dialogs.show.choose_a_file"), "", true).clicked()
+        icon_button(ui, icon::FOLDER_OPEN, t!("scripts.dialogs.choose_file"), "", true).clicked()
     } else {
-        let text = if file.name().is_empty() { t!("scripts.dialogs.show.select_file") } else { file.name() }.to_owned();
+        let text = if file.name().is_empty() { t!("scripts.dialogs.select_file") } else { file.name() }.to_owned();
         let button = ui.add_sized(size, Button::new(&text).truncate());
         paint_icon(ui.painter(), button.rect.with_max_x(button.rect.left() + 28.0), icon::FILE, 14.0, theme::colors().muted);
         let label = format!("{name}, {text}");

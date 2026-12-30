@@ -174,16 +174,16 @@ pub(super) fn refusal(shortcut: &KeyboardShortcut) -> Option<&'static str> {
         key,
         Key::ShiftLeft | Key::ShiftRight | Key::ControlLeft | Key::ControlRight | Key::AltLeft | Key::AltRight | Key::SuperLeft | Key::SuperRight
     ) {
-        return Some(t!("keymap.there_has_to_be_another_key"));
+        return Some(t!("keymap.needs_another_key"));
     }
     if key == Key::Escape {
-        return Some(t!("keymap.escape_always_cancels"));
+        return Some(t!("keymap.escape_is_taken"));
     }
     if key == Key::Space && plain {
-        return Some(t!("keymap.space_is_for_panning"));
+        return Some(t!("keymap.space_is_taken"));
     }
     if key == Key::Tab && plain {
-        return Some(t!("keymap.tab_goes_from_one_field_to_the"));
+        return Some(t!("keymap.tab_is_taken"));
     }
     let system = is_mac()
         && match (modifiers.ctrl, modifiers.alt, modifiers.shift) {
@@ -192,7 +192,7 @@ pub(super) fn refusal(shortcut: &KeyboardShortcut) -> Option<&'static str> {
             (true, false, false) => key == Key::F,
             _ => false,
         };
-    (modifiers.command && system).then_some(t!("keymap.the_system_uses_these_keys_itself"))
+    (modifiers.command && system).then_some(t!("keymap.used_by_system"))
 }
 
 pub(super) fn encode(shortcut: &KeyboardShortcut) -> String {
@@ -322,7 +322,7 @@ impl Keymap {
 
     /// All shortcuts as a file, also what has none any more.
     fn file(&self) -> String {
-        let mut text = t!("keymap.keyboard_shortcuts_of_app_name_every_line", app_name = APP_NAME);
+        let mut text = t!("keymap.file_header", app_name = APP_NAME);
         for (command, keys) in self.bindings() {
             let keys: Vec<_> = keys.iter().map(encode).collect();
             text += &format!("{} = {}\n", self.id(command), keys.join(", "));
@@ -393,7 +393,7 @@ impl App {
             listed.entry.label = match listed.entry.action {
                 Command::RunScript(place) => self.script_files.title(place),
                 Command::RunExtension(_) => std::mem::take(&mut listed.entry.label),
-                Command::UseBrush(place) => t!("keymap.use_saved_brush_place", place = place + 1),
+                Command::UseBrush(place) => t!("keymap.use_saved_brush", place = place + 1),
                 Command::Nudge { x, y } => {
                     let steps = x.abs().max(y.abs());
                     match (x.signum(), y.signum()) {
@@ -486,7 +486,7 @@ impl App {
         let bytes = disk::fs::read(path).map_err(|e| e.to_string())?;
         let known: Vec<_> = self.known_commands().iter().map(|listed| listed.entry.action).collect();
         let read = read(&String::from_utf8_lossy(&bytes), &known, &self.keymap);
-        let (keymap, problems) = read.ok_or(t!("keymap.there_are_no_shortcuts_in_this_file"))?;
+        let (keymap, problems) = read.ok_or(t!("keymap.no_shortcuts_in_file"))?;
         self.keymap = keymap;
         Ok(problems)
     }

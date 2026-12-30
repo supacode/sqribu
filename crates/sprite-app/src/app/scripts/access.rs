@@ -265,7 +265,7 @@ pub(super) fn guard<R: IntoLuaMulti>(lua: &Lua, need: Need, act: impl FnOnce() -
 /// stopped, or can't wait where it is.
 pub(super) fn question(lua: &Lua, need: Need) -> mlua::Result<Option<Request>> {
     let owner = lua.app_data_ref::<Owner>().map(|owner| owner.clone());
-    let owner = owner.ok_or_else(|| error(t!("scripts.access.nobody_knows_whose_script_this_is")))?;
+    let owner = owner.ok_or_else(|| error(t!("scripts.access.unknown_script")))?;
     let allowed = host::with(|app| {
         if app.scripts.signals.stop.get() {
             return Err(error("Stopped"));
@@ -287,7 +287,7 @@ pub(super) fn can_wait(lua: &Lua) -> mlua::Result<()> {
     let thread = lua.current_thread();
     // SAFETY: It only looks at a number of the thread, which is the running one.
     if unsafe { mlua::ffi::lua_isyieldable(thread.state()) } == 0 {
-        return Err(error(t!("scripts.access.the_script_needs_your_permission_which_it")));
+        return Err(error(t!("scripts.access.cannot_ask_now")));
     }
     Ok(())
 }
@@ -307,7 +307,7 @@ impl App {
             let kinds = if ask.everything { ALL } else if ask.always { ask.need.kind } else { 0 };
             self.scripts.access.allow(&ask.owner, ask.need, kinds);
         } else {
-            self.scripts.print(t!("scripts.access.the_script_was_not_allowed_to_in", in_words = ask.need.in_words()), true);
+            self.scripts.print(t!("scripts.access.denied", in_words = ask.need.in_words()), true);
             self.scripts.clipboard.forget_said();
             // It finds out as soon as it goes on.
             self.scripts.signals.stop.set(true);

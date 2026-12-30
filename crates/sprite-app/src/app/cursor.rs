@@ -118,8 +118,8 @@ impl App {
             self.display.cursor.crosshair = Crosshair::ALL[place];
         }
         let cursor = &mut self.display.cursor;
-        switch_row(ui, &mut cursor.one_color, t!("cursor.one_color_for_crosshair_and_edges"))
-            .on_hover_text(t!("cursor.if_not_they_are_black_and_white"));
+        switch_row(ui, &mut cursor.one_color, t!("cursor.one_color"))
+            .on_hover_text(t!("cursor.one_color.hint"));
         if cursor.one_color {
             ui.scope(|ui| {
                 ui.set_max_width(width);

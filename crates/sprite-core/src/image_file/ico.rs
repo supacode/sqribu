@@ -108,7 +108,7 @@ pub(super) struct Drawn {
 
 pub(super) fn check(width: u32, height: u32) -> Result<()> {
     if width.max(height) > MAX_SIDE {
-        return Err(ImageError::Other(t!("core.image_file.ico.icons_cant_be_larger_than_max_side", max_side = MAX_SIDE)));
+        return Err(ImageError::Other(t!("formats.ico.too_large", max_side = MAX_SIDE)));
     }
     Ok(())
 }
@@ -135,7 +135,7 @@ impl Drawn {
 }
 
 pub(super) fn encode(pictures: &[Drawn]) -> Result<Vec<u8>> {
-    let count = u16::try_from(pictures.len()).map_err(|_| ImageError::Other(t!("core.image_file.ico.these_are_too_many_frames_for_an").into()))?;
+    let count = u16::try_from(pictures.len()).map_err(|_| ImageError::Other(t!("formats.ico.too_many_frames").into()))?;
     let mut out = vec![0, 0, 1, 0];
     out.extend(count.to_le_bytes());
     let mut start = 6 + 16 * u32::from(count);

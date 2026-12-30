@@ -17,7 +17,7 @@ impl ColorPicker {
         let size = row.width().clamp(1.0, HEIGHT);
         let rect = Rect::from_center_size(row.center(), Vec2::splat(size));
         let response = ui.interact(rect, ui.scope_id().with("normals"), Sense::click_and_drag());
-        name(&response, t!("color_picker.normals.direction_of_the_surface"));
+        name(&response, t!("color_picker.normals.direction"));
 
         let stepped = self.view.stepped;
         let picked = response.interact_pointer_pos().map(|pos| {

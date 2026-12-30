@@ -120,16 +120,16 @@ pub(super) fn described(lua: &Lua, value: &Value) -> (String, bool) {
         Value::Table(table) => {
             let count = table.pairs::<Value, Value>().take(MOST_COUNTED).count();
             let text = match count {
-                0 => t!("scripts.inspect.empty_table").to_owned(),
-                1 => t!("scripts.inspect.table_1_entry").to_owned(),
-                MOST_COUNTED => t!("scripts.inspect.table_count_entries_or_more", count = count),
-                _ => t!("scripts.inspect.table_count_entries", count = count),
+                0 => t!("scripts.inspect.table.empty").to_owned(),
+                1 => t!("scripts.inspect.table.one").to_owned(),
+                MOST_COUNTED => t!("scripts.inspect.table.at_least", count = count),
+                _ => t!("scripts.inspect.table.many", count = count),
             };
             return (text, count > 0 || table.metatable().is_some());
         }
         Value::Function(function) => match stack::info_of(lua, function) {
-            Ok(info) if info.what != "C" => t!("scripts.inspect.function_place_name_first", place_name = place_name(&info.short), first = info.first),
-            _ => t!("scripts.inspect.function_of_the_app").to_owned(),
+            Ok(info) if info.what != "C" => t!("scripts.inspect.function", place_name = place_name(&info.short), first = info.first),
+            _ => t!("scripts.inspect.built_in_function").to_owned(),
         },
         Value::Thread(_) => "coroutine".to_owned(),
         Value::UserData(data) => return object(data),
@@ -215,7 +215,7 @@ impl Rows<'_> {
 
     fn more(&mut self, depth: usize, path: &str, left_out: usize) {
         if left_out > 0 {
-            let value = t!("scripts.inspect.left_out_more", left_out = left_out);
+            let value = t!("scripts.inspect.more", left_out = left_out);
             self.rows.push(Row { depth, path: format!("{path}/…"), name: "…".to_owned(), value, open: None });
         }
     }

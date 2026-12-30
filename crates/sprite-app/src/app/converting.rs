@@ -155,7 +155,7 @@ impl App {
 
     /// The same for the settings.
     pub(super) fn matching_rows(&mut self, ui: &mut Ui) {
-        let names = [t!("converting.weighted_rgb"), "RGB", t!("converting.light"), "CIEXYZ", "CIELAB"];
+        let names = [t!("converting.weighted_rgb"), "RGB", t!("converting.linear_rgb"), "CIEXYZ", "CIELAB"];
         let mut menu = Menu::default();
         for (place, (matching, name)) in Matching::ALL.into_iter().zip(names).enumerate() {
             menu.choice(name, matching == self.conversion.matching().0, place);
@@ -163,8 +163,8 @@ impl App {
         if let Some(place) = self.choice_row(ui, t!("converting.compare_colors_by"), menu) {
             self.conversion.match_by(Matching::ALL[place]);
         }
-        switch_row(ui, &mut self.conversion.rough, t!("converting.compare_them_roughly"))
-            .on_hover_text(t!("converting.colors_that_are_almost_the_same_always"));
+        switch_row(ui, &mut self.conversion.rough, t!("converting.compare_roughly"))
+            .on_hover_text(t!("converting.similar_colors_alike.hint"));
     }
 
     pub(super) fn reset_matching(&mut self) {
@@ -189,7 +189,7 @@ impl App {
 
     pub(super) fn conversion_dialog(&mut self, ui: &mut Ui, dialog: &mut ConversionDialog) -> bool {
         let enter = enter_pressed(ui.ctx());
-        ui.heading(if dialog.gray { t!("converting.convert_to_grayscale") } else { t!("converting.convert_to_indexed_color") });
+        ui.heading(if dialog.gray { t!("converting.to_grayscale.title") } else { t!("converting.to_indexed.title") });
         ui.add_space(8.0);
         if dialog.gray {
             self.gray_settings(ui);
@@ -225,7 +225,7 @@ impl App {
 
     fn gray_settings(&mut self, ui: &mut Ui) {
         let muted = theme::colors().muted;
-        ui.colored_label(muted, t!("converting.each_gray_is_as_light_as"));
+        ui.colored_label(muted, t!("converting.luminance.hint"));
         let kinds = [Gray::Luminance, Gray::Value, Gray::Lightness];
         let settings = &mut self.conversion;
         let selected = kinds.iter().position(|kind| *kind == settings.gray);
@@ -233,13 +233,13 @@ impl App {
             settings.gray = kinds[choice];
         }
         let note = match settings.gray {
-            Gray::Luminance => t!("converting.the_way_people_see_it_green_looks"),
-            Gray::Value => t!("converting.the_strongest_of_red_green_and_blue"),
-            Gray::Lightness => t!("converting.halfway_between_the_strongest_and_the_weakest"),
+            Gray::Luminance => t!("converting.luma.hint"),
+            Gray::Value => t!("converting.hsv_value.hint"),
+            Gray::Lightness => t!("converting.hsl_lightness.hint"),
         };
         ui.colored_label(muted, note);
         if self.project.doc.without_preview().has_several_palettes() {
-            ui.colored_label(muted, t!("converting.all_frames_get_the_same_palette"));
+            ui.colored_label(muted, t!("converting.palette_for_all_frames"));
         }
     }
 
@@ -247,22 +247,22 @@ impl App {
         let fits = dialog.fits;
         let muted = theme::colors().muted;
         let settings = &mut self.conversion;
-        check_box(ui, &mut settings.add_colors, t!("converting.add_missing_colors_to_the_palette"))
-            .on_hover_text(t!("converting.only_if_there_is_room_for_all"));
+        check_box(ui, &mut settings.add_colors, t!("converting.add_missing_colors"))
+            .on_hover_text(t!("converting.add_missing_colors.hint"));
         let complete = fits && settings.add_colors;
         let note = match (settings.add_colors, fits) {
-            (true, true) => t!("converting.there_is_room_for_all_colors_so"),
-            (true, false) => t!("converting.there_are_too_many_colors_so_the"),
-            (false, _) => t!("converting.pixels_take_the_closest_colors_that_the"),
+            (true, true) => t!("converting.colors_fit"),
+            (true, false) => t!("converting.colors_dont_fit"),
+            (false, _) => t!("converting.closest_colors.hint"),
         };
         ui.colored_label(muted, note);
         ui.add_space(8.0);
 
         ui.add_enabled_ui(!complete, |ui| {
             ui.colored_label(muted, t!("converting.compare_colors_by"))
-                .on_hover_text(t!("converting.this_is_also_how_drawing_and_pasting"));
+                .on_hover_text(t!("converting.compare_colors_by.hint"));
             let rows = [
-                vec![(t!("converting.weighted"), Closest::Weighted), ("RGB", Closest::Rgb), (t!("converting.light"), Closest::Linear)],
+                vec![(t!("converting.luma"), Closest::Weighted), ("RGB", Closest::Rgb), (t!("converting.linear_rgb"), Closest::Linear)],
                 vec![("CIEXYZ", Closest::Xyz), ("CIELAB", Closest::Lab)],
             ];
             for row in rows {
@@ -273,21 +273,21 @@ impl App {
                 }
             }
             let note = match settings.closest {
-                Closest::Weighted => t!("converting.rgb_with_green_counting_most_and_red"),
-                Closest::Rgb => t!("converting.red_green_and_blue_count_the_same"),
-                Closest::Linear => t!("converting.rgb_as_amounts_of_light_dark_colors"),
-                Closest::Xyz => t!("converting.light_as_the_eye_takes_it_in"),
-                Closest::Lab => t!("converting.the_way_people_see_differences"),
+                Closest::Weighted => t!("converting.weighted_rgb.hint"),
+                Closest::Rgb => t!("converting.rgb.hint"),
+                Closest::Linear => t!("converting.linear_rgb.hint"),
+                Closest::Xyz => t!("converting.ciexyz.hint"),
+                Closest::Lab => t!("converting.cielab.hint"),
             };
             ui.colored_label(muted, note);
             ui.add_space(4.0);
-            check_box(ui, &mut settings.rough, t!("converting.treat_similar_colors_alike"))
-                .on_hover_text(t!("converting.compares_5_bits_of_red_green_and"));
+            check_box(ui, &mut settings.rough, t!("converting.similar_colors_alike"))
+                .on_hover_text(t!("converting.compare_roughly.hint"));
             ui.add_space(8.0);
             ui.colored_label(muted, t!("converting.dithering"));
             let kinds = [Mixing::None, Mixing::Pattern, Mixing::Opposite, Mixing::Diffusion];
             let selected = kinds.iter().position(|kind| *kind == settings.mixing);
-            if let Some(choice) = choices(ui, &[t!("converting.none"), t!("converting.pattern"), t!("converting.old_pattern"), t!("converting.diffusion")], selected, 6.0) {
+            if let Some(choice) = choices(ui, &[t!("converting.dithering.none"), t!("converting.dithering.pattern"), t!("converting.dithering.old_pattern"), t!("converting.dithering.diffusion")], selected, 6.0) {
                 settings.mixing = kinds[choice];
             }
             ui.add_space(4.0);
@@ -295,12 +295,12 @@ impl App {
                 Mixing::None => {}
                 Mixing::Pattern | Mixing::Opposite => {
                     if settings.mixing == Mixing::Opposite {
-                        ui.colored_label(muted, t!("converting.only_colors_close_to_halfway_between_two"));
+                        ui.colored_label(muted, t!("converting.pattern_amount.hint"));
                         ui.add_space(4.0);
                     }
                     let selected = DITHER_SIZES.iter().position(|size| *size == settings.size);
                     let selected = selected.filter(|_| !settings.own).or(Some(DITHER_SIZES.len()));
-                    if let Some(choice) = choices(ui, &["2 × 2", "4 × 4", "8 × 8", t!("converting.image")], selected, 6.0) {
+                    if let Some(choice) = choices(ui, &["2 × 2", "4 × 4", "8 × 8", t!("converting.dithering.image")], selected, 6.0) {
                         settings.own = choice == DITHER_SIZES.len();
                         settings.size = DITHER_SIZES.get(choice).copied().unwrap_or(settings.size);
                     }
@@ -319,7 +319,7 @@ impl App {
                 }
                 Mixing::Diffusion => {
                     let mut value = settings.amount.into();
-                    amount(ui, t!("converting.amount"), &mut value, 0..=100, " %");
+                    amount(ui, t!("converting.dithering.amount"), &mut value, 0..=100, " %");
                     settings.amount = value as u8;
                 }
             }

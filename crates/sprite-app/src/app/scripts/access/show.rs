@@ -29,19 +29,19 @@ impl Need {
     /// What it wants, to go on after "wants to".
     fn wish(&self) -> &'static str {
         match (&self.what, self.kind) {
-            (What::Files(files), READ) if files.len() > 1 => t!("scripts.access.show.read_these_files"),
-            (What::Files(files), WRITE) if files.len() > 1 => t!("scripts.access.show.write_to_these_files"),
-            (What::Files(_), READ) => t!("scripts.access.show.read_this_file"),
-            (What::Files(_), WRITE) => t!("scripts.access.show.write_to_this_file"),
-            (What::Files(_), _) => t!("scripts.access.show.read_and_write_this_file"),
-            (What::Remove(_), _) => t!("scripts.access.show.remove_this"),
-            (What::Folder(_), _) => t!("scripts.access.show.make_this_folder"),
-            (What::Move(..), _) => t!("scripts.access.show.move_or_rename_this_file"),
-            (What::Code(..), _) => t!("scripts.access.show.run_the_code_in_this_file"),
-            (What::Text(_), CONNECT) => t!("scripts.access.show.connect_to_this_address"),
-            (What::Text(_), _) => t!("scripts.access.show.run_this_command"),
-            (What::Clipboard, COPY) => t!("scripts.access.show.change_what_is_on_the_clipboard"),
-            (What::Clipboard, _) => t!("scripts.access.show.see_what_is_on_the_clipboard"),
+            (What::Files(files), READ) if files.len() > 1 => t!("scripts.access.read_files"),
+            (What::Files(files), WRITE) if files.len() > 1 => t!("scripts.access.write_files"),
+            (What::Files(_), READ) => t!("scripts.access.read_file"),
+            (What::Files(_), WRITE) => t!("scripts.access.write_file"),
+            (What::Files(_), _) => t!("scripts.access.read_and_write_file"),
+            (What::Remove(_), _) => t!("scripts.access.remove"),
+            (What::Folder(_), _) => t!("scripts.access.make_folder"),
+            (What::Move(..), _) => t!("scripts.access.move_file"),
+            (What::Code(..), _) => t!("scripts.access.run_file"),
+            (What::Text(_), CONNECT) => t!("scripts.access.connect"),
+            (What::Text(_), _) => t!("scripts.access.run_command"),
+            (What::Clipboard, COPY) => t!("scripts.access.write_clipboard"),
+            (What::Clipboard, _) => t!("scripts.access.read_clipboard"),
         }
     }
 
@@ -50,7 +50,7 @@ impl Need {
         match &self.what {
             What::Files(files) => files.iter().map(|file| plain(&file.to_string_lossy())).collect(),
             What::Move(from, to, replaces) => {
-                let how = if *replaces { t!("scripts.access.show.in_place_of") } else { t!("scripts.access.show.to") };
+                let how = if *replaces { t!("scripts.access.in_place_of") } else { t!("scripts.access.to") };
                 vec![plain(&from.to_string_lossy()), format!("{how} {}", plain(&to.to_string_lossy()))]
             }
             What::Code(file, _) | What::Folder(file) | What::Remove(file) => vec![plain(&file.to_string_lossy())],
@@ -66,21 +66,21 @@ impl Need {
     /// What it does not have to ask for any more if that is wanted.
     fn always(&self) -> &'static str {
         match self.kind {
-            RUN => t!("scripts.access.show.always_let_it_run_programs"),
-            WRITE => t!("scripts.access.show.always_let_it_write_files"),
-            READ => t!("scripts.access.show.always_let_it_read_files"),
-            CONNECT => t!("scripts.access.show.always_let_it_open_connections"),
-            LOAD => t!("scripts.access.show.always_let_it_run_other_files"),
-            PASTE => t!("scripts.access.show.always_let_it_see_the_clipboard"),
-            COPY => t!("scripts.access.show.always_let_it_change_the_clipboard"),
-            _ => t!("scripts.access.show.always_let_it_read_and_write_files"),
+            RUN => t!("scripts.access.always.run_programs"),
+            WRITE => t!("scripts.access.always.write_files"),
+            READ => t!("scripts.access.always.read_files"),
+            CONNECT => t!("scripts.access.always.connect"),
+            LOAD => t!("scripts.access.always.run_files"),
+            PASTE => t!("scripts.access.always.read_clipboard"),
+            COPY => t!("scripts.access.always.write_clipboard"),
+            _ => t!("scripts.access.always.read_and_write_files"),
         }
     }
 }
 
 impl Owner {
     fn name(&self) -> String {
-        self.script.as_ref().map_or_else(|| t!("scripts.access.show.a_script_without_a_file").to_owned(), |(path, _)| plain(&path.to_string_lossy()))
+        self.script.as_ref().map_or_else(|| t!("scripts.access.script_without_file").to_owned(), |(path, _)| plain(&path.to_string_lossy()))
     }
 }
 
@@ -88,7 +88,7 @@ impl Ask {
     /// Returns the answer once there is one. No key allows anything, as one may
     /// just have been meant for something else.
     pub(in crate::app::scripts) fn show(&mut self, ui: &mut Ui) -> Option<bool> {
-        ui.heading(t!("scripts.access.show.allow_this"));
+        ui.heading(t!("scripts.access.allow_this"));
         ui.add_space(8.0);
         let long = |ui: &mut Ui, id: &str, lines: &[String]| {
             ScrollArea::vertical().id_salt(id).max_height(HEIGHT).show(ui, |ui| {
@@ -99,10 +99,10 @@ impl Ask {
                 }
             });
         };
-        ui.colored_label(theme::colors().muted, t!("scripts.access.show.this_script"));
+        ui.colored_label(theme::colors().muted, t!("scripts.access.this_script"));
         long(ui, "script", &[self.owner.name()]);
         ui.add_space(8.0);
-        ui.colored_label(theme::colors().muted, t!("scripts.access.show.wants_to_wish", wish = self.need.wish()));
+        ui.colored_label(theme::colors().muted, t!("scripts.access.request", wish = self.need.wish()));
         long(ui, "wish", &self.need.lines());
         ui.add_space(8.0);
         if self.owner.script.is_some() {
@@ -112,17 +112,17 @@ impl Ask {
                     self.always = always;
                 }
             });
-            check_box(ui, &mut self.everything, t!("scripts.access.show.trust_this_script_with_everything"))
-                .on_hover_text(t!("scripts.access.show.it_can_then_read_and_change_all"));
-            ui.colored_label(theme::colors().muted, t!("scripts.access.show.it_asks_again_if_its_file_changes"));
+            check_box(ui, &mut self.everything, t!("scripts.access.trust"))
+                .on_hover_text(t!("scripts.access.trust.hint"));
+            ui.colored_label(theme::colors().muted, t!("scripts.access.ask_again.hint"));
         }
         ui.add_space(12.0);
         ui.horizontal(|ui| {
-            let allow = if self.everything { t!("scripts.access.show.allow_everything") } else { t!("scripts.access.show.allow") };
+            let allow = if self.everything { t!("scripts.access.allow_everything") } else { t!("scripts.access.allow") };
             if primary_button(ui, allow).clicked() {
                 return Some(true);
             }
-            ui.button(t!("scripts.access.show.stop_script")).clicked().then_some(false)
+            ui.button(t!("scripts.access.stop_script")).clicked().then_some(false)
         })
         .inner
     }
@@ -136,9 +136,9 @@ impl App {
             return;
         }
         ui.horizontal(|ui| {
-            ui.label(if count == 1 { t!("scripts.access.show.1_trusted_script").to_owned() } else { t!("scripts.access.show.count_trusted_scripts", count = count) });
+            ui.label(if count == 1 { t!("scripts.access.trusted_scripts.one").to_owned() } else { t!("scripts.access.trusted_scripts.many", count = count) });
             ui.with_layout(eframe::egui::Layout::right_to_left(eframe::egui::Align::Center), |ui| {
-                let button = ui.add(Button::new(t!("scripts.access.show.ask_again"))).on_hover_text(t!("scripts.access.show.scripts_ask_again_before_they_use_files"));
+                let button = ui.add(Button::new(t!("scripts.access.ask_again"))).on_hover_text(t!("scripts.access.settings.hint"));
                 if button.clicked() {
                     self.scripts.access.trusted = Default::default();
                 }

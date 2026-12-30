@@ -39,10 +39,10 @@ impl App {
     pub(super) fn dimming_buttons(&mut self, ui: &mut Ui) {
         let hint = self.hint(ui.ctx(), Command::ToggleDimming);
         let on = self.dimming.on;
-        if toggle_button(ui, icon::FLASHLIGHT, t!("dimming.dim_other_layers"), &hint, on, true).clicked() {
+        if toggle_button(ui, icon::FLASHLIGHT, t!("dimming.title"), &hint, on, true).clicked() {
             self.dimming.on = !on;
         }
-        let settings = icon_button(ui, icon::CARET_DOWN, t!("dimming.dimming_settings"), "", true);
+        let settings = icon_button(ui, icon::CARET_DOWN, t!("dimming.settings"), "", true);
         Popup::from_toggle_button_response(&settings)
             .frame(theme::floating(12, 12))
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -50,7 +50,7 @@ impl App {
                 let dimming = &mut self.dimming;
                 let before = dimming.percent;
                 ui.set_width(236.0);
-                let label = ui.colored_label(theme::colors().muted, t!("dimming.opacity_of_the_others")).id;
+                let label = ui.colored_label(theme::colors().muted, t!("dimming.opacity")).id;
                 ui.add_space(4.0);
                 ui.allocate_ui_with_layout(vec2(236.0, 28.0), Layout::right_to_left(Align::Center), |ui| {
                     let field = egui::DragValue::new(&mut dimming.percent).range(0..=100).suffix("%");

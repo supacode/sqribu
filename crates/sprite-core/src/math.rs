@@ -21,11 +21,11 @@ pub enum MathError {
 impl fmt::Display for MathError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::NotMath => t!("core.math.this_cant_be_calculated"),
-            Self::DividedByZero => t!("core.math.nothing_can_be_divided_by_0"),
-            Self::TooLarge => t!("core.math.the_result_is_too_large"),
-            Self::Undefined => t!("core.math.this_has_no_result"),
-            Self::TooLong => t!("core.math.this_is_too_long_to_calculate"),
+            Self::NotMath => t!("calculator.not_calculable"),
+            Self::DividedByZero => t!("calculator.divided_by_zero"),
+            Self::TooLarge => t!("calculator.too_large"),
+            Self::Undefined => t!("calculator.no_result"),
+            Self::TooLong => t!("calculator.too_long"),
         })
     }
 }

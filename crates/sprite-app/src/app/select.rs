@@ -266,9 +266,9 @@ impl App {
     pub(super) fn reshape_dialog(&mut self, ui: &mut Ui, reshape: Reshape) -> bool {
         let enter = enter_pressed(ui.ctx());
         let (title, amount, action) = match reshape {
-            Reshape::Expand => (t!("select.expand_selection"), t!("select.expand_by"), t!("select.expand")),
-            Reshape::Contract => (t!("select.contract_selection"), t!("select.contract_by"), t!("select.contract")),
-            Reshape::Border => (t!("select.border_of_selection"), t!("select.width"), t!("select.select")),
+            Reshape::Expand => (t!("select.expand.title"), t!("select.expand.amount"), t!("select.expand.button")),
+            Reshape::Contract => (t!("select.contract.title"), t!("select.contract.amount"), t!("select.contract.button")),
+            Reshape::Border => (t!("select.border.title"), t!("select.border.width"), t!("select.border.button")),
         };
         ui.heading(title);
         ui.add_space(8.0);
@@ -357,13 +357,13 @@ impl App {
         ui.spacing_mut().item_spacing.x = 2.0;
         for (how, icon, label, hint) in [
             (Combine::Replace, icon::SELECTION, t!("select.new_selection"), ""),
-            (Combine::Add, icon::UNITE, t!("select.add_to_selection"), t!("select.hold_shift")),
-            (Combine::Subtract, icon::SUBTRACT, t!("select.subtract_from_selection"), t!("select.hold_alt")),
+            (Combine::Add, icon::UNITE, t!("select.add_to_selection"), t!("select.add_to_selection.keys")),
+            (Combine::Subtract, icon::SUBTRACT, t!("select.subtract_from_selection"), t!("select.subtract_from_selection.keys")),
             (
                 Combine::Intersect,
                 icon::INTERSECT,
                 t!("select.intersect_with_selection"),
-                t!("select.hold_shift_and_alt"),
+                t!("select.intersect_with_selection.keys"),
             ),
         ] {
             if toggle_button(ui, icon, label, hint, self.combine == how, true).clicked() {
@@ -383,12 +383,12 @@ impl App {
         }
         if self.tool != Tool::Wand {
             let hint = match self.tool {
-                Tool::Lasso if only_edges => t!("select.drag_around_what_to_select_or_inside"),
-                Tool::Lasso => t!("select.drag_around_what_to_select_or_inside_2"),
+                Tool::Lasso if only_edges => t!("select.lasso.move_edges.hint"),
+                Tool::Lasso => t!("select.lasso.hint"),
                 Tool::PolygonLasso if self.project.corners.is_some() => t!(CORNERS_HINT),
-                Tool::PolygonLasso => t!("select.click_the_corners_of_what_to_select"),
-                _ if only_edges => t!("select.drag_to_select_or_inside_the_selection"),
-                _ => t!("select.drag_to_select_or_inside_the_selection_2"),
+                Tool::PolygonLasso => t!("select.polygon_lasso.hint"),
+                _ if only_edges => t!("select.marquee.move_edges.hint"),
+                _ => t!("select.marquee.hint"),
             };
             super::tool_hint(ui, hint);
             return;
@@ -398,7 +398,7 @@ impl App {
             tolerance_field(ui, &mut self.tolerance);
         }
         crate::widgets::check_box(ui, &mut self.connected, t!("select.connected"))
-            .on_hover_text(t!("select.only_what_touches_instead_of_everything_that"));
+            .on_hover_text(t!("select.connected.hint"));
     }
 
     /// Dashes that move along the edges of what is selected.
@@ -481,7 +481,7 @@ impl App {
     pub(super) fn copy_merged(&mut self) {
         match self.project.doc.copy_merged() {
             Some(clip) => self.keep_clip(clip),
-            None => self.message(t!("select.there_is_nothing_visible_in_the_selection").into()),
+            None => self.message(t!("select.nothing_visible").into()),
         }
     }
 
@@ -538,7 +538,7 @@ impl App {
                 return;
             }
             if width.max(height) > MAX_SIZE as usize {
-                return self.message(t!("select.the_copied_image_is_width_height_px", width = width, height = height, max_size = MAX_SIZE));
+                return self.message(t!("select.copy_too_large", width = width, height = height, max_size = MAX_SIZE));
             }
             let pixels = image.pixels().iter().map(|pixel| pixel.to_srgba_unmultiplied());
             let image = Image::from_pixels(width as u32, height as u32, pixels.collect());

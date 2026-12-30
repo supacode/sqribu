@@ -142,7 +142,7 @@ impl App {
 
     pub(super) fn grid_button(&mut self, ui: &mut Ui) {
         let on = self.grid_view.grid.on || self.grid_view.snap;
-        let button = toggle_button(ui, icon::HASH_STRAIGHT, t!("grid.grid"), "", on, true);
+        let button = toggle_button(ui, icon::HASH_STRAIGHT, t!("grid.title"), "", on, true);
         Popup::from_toggle_button_response(&button)
             .frame(theme::floating(12, 12))
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -156,26 +156,26 @@ impl App {
     fn grid_settings(&mut self, ui: &mut Ui) {
         let (rect, _) = ui.allocate_exact_size(vec2(WIDTH, 24.0), Sense::hover());
         let (font, color) = (theme::semibold(13.0), theme::colors().text);
-        ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, t!("grid.grid"), font, color);
+        ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, t!("grid.title"), font, color);
         self.grid_rows(ui);
     }
 
     pub(super) fn grid_rows(&mut self, ui: &mut Ui) {
         let hint = self.hint(ui.ctx(), Command::ToggleGrid);
-        switch_row(ui, &mut self.grid_view.grid.on, t!("grid.show_the_grid")).on_hover_text(hint);
+        switch_row(ui, &mut self.grid_view.grid.on, t!("grid.show")).on_hover_text(hint);
         let hint = self.hint(ui.ctx(), Command::ToggleSnap);
-        switch_row(ui, &mut self.grid_view.snap, t!("grid.snap_to_the_grid")).on_hover_text(hint);
+        switch_row(ui, &mut self.grid_view.snap, t!("grid.snap")).on_hover_text(hint);
         // Each sprite has its own.
         if !self.shows_start_page() {
             self.grid_size_rows(ui);
         }
         let drawing = self.primary();
-        line_settings(ui, &mut self.grid_view.grid, drawing, t!("grid.grid"));
+        line_settings(ui, &mut self.grid_view.grid, drawing, t!("grid.title"));
 
         divider(ui);
         ui.add_space(-6.0);
         let hint = self.hint(ui.ctx(), Command::TogglePixelGrid);
-        switch_row(ui, &mut self.grid_view.pixels.on, t!("grid.lines_between_pixels")).on_hover_text(hint);
+        switch_row(ui, &mut self.grid_view.pixels.on, t!("grid.pixel_grid.label")).on_hover_text(hint);
         line_settings(ui, &mut self.grid_view.pixels, drawing, t!("grid.pixel_grid"));
     }
 
@@ -195,12 +195,12 @@ impl App {
             self.grid_view.grid.on = true;
         }
         let selected = self.project.doc.selection().is_some();
-        let button = egui::Button::new(t!("grid.use_the_selection"));
+        let button = egui::Button::new(t!("grid.use_selection"));
         if ui.add_enabled_ui(selected, |ui| ui.add_sized(vec2(ui.available_width(), 30.0), button)).inner.clicked() {
             self.use_selection_as_grid();
         }
         if self.project.doc.active_tileset().is_some() {
-            ui.colored_label(theme::colors().muted, t!("grid.on_this_layer_the_size_of_its"));
+            ui.colored_label(theme::colors().muted, t!("grid.tile_size.hint"));
         }
     }
 }
@@ -226,7 +226,7 @@ fn line_settings(ui: &mut Ui, lines: &mut Lines, drawing: Color, name: &str) {
         });
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            let label = ui.colored_label(theme::colors().muted, t!("grid.name_opacity", name = name)).id;
+            let label = ui.colored_label(theme::colors().muted, t!("grid.opacity", name = name)).id;
             let layout = egui::Layout::right_to_left(egui::Align::Center);
             ui.with_layout(layout, |ui| {
                 let field = DragValue::new(&mut lines.percent).range(5..=100).suffix("%");

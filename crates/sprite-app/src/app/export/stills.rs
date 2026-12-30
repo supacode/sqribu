@@ -137,7 +137,7 @@ impl App {
 
     pub(in crate::app) fn still_dialog(&mut self, ui: &mut Ui, preview: &mut StillPreview) -> bool {
         let enter = enter_pressed(ui.ctx());
-        ui.heading(if preview.series { t!("export.stills.export_frames_as_images") } else { t!("export.stills.export_frame") });
+        ui.heading(if preview.series { t!("export.stills.title.many") } else { t!("export.stills.title.one") });
         ui.add_space(4.0);
         self.still_preview(ui, preview);
         ui.add_space(4.0);
@@ -149,7 +149,7 @@ impl App {
         self.still_fields(ui, &mut settings);
         if let [first, .., last] = &preview.names[..] {
             ui.add_space(4.0);
-            ui.colored_label(theme::colors().muted, t!("export.stills.first_to_last", first = first, last = last));
+            ui.colored_label(theme::colors().muted, t!("export.stills.frame_range", first = first, last = last));
         }
         palette_note(ui, preview, settings.format);
         ui.add_space(12.0);
@@ -158,7 +158,7 @@ impl App {
         let (export, cancel) = dialog_buttons(ui, t!("export.stills.export"), enter);
         if export && !matches!(preview.result, Some(Err(_))) {
             if preview.series {
-                let dialog = FileDialog::new().set_title(t!("export.stills.choose_a_folder_for_the_images"));
+                let dialog = FileDialog::new().set_title(t!("export.stills.choose_folder"));
                 let id = self.project.id();
                 self.ask_from_dialog(dialog, Wanted::Folder, move |app, paths| {
                     if app.project.id() == id {
@@ -169,7 +169,7 @@ impl App {
                 return cancel;
             }
             let format = self.project.stills.format;
-            self.ask_where("", &t!("export.stills.name_image", name = format.name()), format.extensions(), Self::write_frame);
+            self.ask_where("", &t!("export.stills.file_type", name = format.name()), format.extensions(), Self::write_frame);
         }
         cancel
     }
@@ -249,7 +249,7 @@ impl App {
         shape_box(ui, self.project.doc.sprite(), &mut settings.shape);
         self.format_fields(ui, settings.format, &mut settings.options, &mut settings.behind);
         if settings.format == ImageFormat::Css {
-            check_box(ui, &mut settings.page, t!("export.stills.add_an_html_page")).on_hover_text(t!("export.stills.shows_the_image_in_a_browser_it"));
+            check_box(ui, &mut settings.page, t!("export.stills.html_page")).on_hover_text(t!("export.stills.html_page.hint"));
         }
     }
 
@@ -279,8 +279,8 @@ impl App {
                 let size = format!("{width} × {height} px");
                 let caption = match names.len() {
                     0 => size,
-                    1 => t!("export.stills.1_image_size", size = size),
-                    count => t!("export.stills.count_images_size", count = count, size = size),
+                    1 => t!("export.stills.summary.one", size = size),
+                    count => t!("export.stills.summary.many", count = count, size = size),
                 };
                 preview.names = names;
                 (texture, caption)
@@ -312,7 +312,7 @@ impl App {
         if let Some(format) = ImageFormat::from_extension(extension) {
             if !format.can_export() {
                 let names: Vec<&str> = formats().map(|format| format.name()).collect();
-                let error = t!("export.stills.frames_cant_be_exported_as_name_choose", name = format.name(), names = names.join(", "));
+                let error = t!("export.stills.wrong_format", name = format.name(), names = names.join(", "));
                 return self.fail(key!("could_not.export"), &path, &error);
             }
             settings.format = format;
@@ -320,7 +320,7 @@ impl App {
             path.as_mut_os_string().push(format!(".{}", settings.format.extensions()[0]));
             // The system has only asked about the name without that.
             if disk::exists(&path) {
-                return self.fail(key!("could_not.export"), &path, t!("export.stills.this_file_is_there_already_choose_another"));
+                return self.fail(key!("could_not.export"), &path, t!("export.stills.file_exists"));
             }
         }
         if let Some((page, bytes)) = settings.page(&path)
@@ -328,7 +328,7 @@ impl App {
             && disk::fs::read(&page).ok().is_none_or(|there| there != bytes)
         {
             // The system has only asked about the CSS.
-            return self.fail(key!("could_not.export"), &page, t!("export.stills.this_file_is_there_already_choose_another_2"));
+            return self.fail(key!("could_not.export"), &page, t!("export.stills.css_file_exists"));
         }
         let frame = self.project.doc.active_frame();
         self.export_to(Export::Frame(settings, frame), &path, &HashSet::new(), false);
@@ -361,11 +361,11 @@ fn palette_note(ui: &mut Ui, preview: &StillPreview, format: ImageFormat) {
     if preview.loses_palette {
         ui.add_space(4.0);
         let why = match format {
-            ImageFormat::Qoi | ImageFormat::Jpeg | ImageFormat::WebP | ImageFormat::Svg => &t!("export.stills.name_files_have_no_palette", name = format.name()),
-            ImageFormat::Ico => t!("export.stills.not_all_colors_fit_in_the_palette"),
-            ImageFormat::Bmp => t!("export.stills.bmp_files_with_a_palette_cant_be"),
-            _ => t!("export.stills.some_colors_are_not_in_the_palette"),
+            ImageFormat::Qoi | ImageFormat::Jpeg | ImageFormat::WebP | ImageFormat::Svg => &t!("export.stills.no_palette_in_format", name = format.name()),
+            ImageFormat::Ico => t!("export.stills.too_many_colors_for_ico"),
+            ImageFormat::Bmp => t!("export.stills.bmp_not_transparent"),
+            _ => t!("export.stills.colors_not_in_palette"),
         };
-        ui.colored_label(theme::colors().muted, format!("{why} {}", if preview.series { t!("export.stills.such_images_have_just_the_colors") } else { t!("export.stills.the_image_has_just_the_colors") }));
+        ui.colored_label(theme::colors().muted, format!("{why} {}", if preview.series { t!("export.stills.only_colors.many") } else { t!("export.stills.only_colors.one") }));
     }
 }

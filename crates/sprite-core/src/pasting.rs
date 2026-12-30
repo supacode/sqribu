@@ -106,13 +106,13 @@ impl Document {
         });
         let (content, cells) = self.content_of(clip, tiles.map(|(tiles, _)| tiles), view);
         let (kind, name) = match tiles {
-            Some((_, tileset)) => (LayerKind::Tilemap { tileset }, t!("core.pasting.tilemap")),
-            None => (LayerKind::Image, t!("core.pasting.layer")),
+            Some((_, tileset)) => (LayerKind::Tilemap { tileset }, t!("names.tilemap")),
+            None => (LayerKind::Image, t!("names.layer")),
         };
         // On other layers this makes no difference.
         self.tile_mode |= tiles.is_some();
         // The same kind of edit as placing it, so that it is one undo step.
-        self.named(t!("core.pasting.paste_as_new_layer")).edit(Some(Merge::Float), |state| Self::insert(state, kind, name));
+        self.named(t!("undo.paste_as_new_layer")).edit(Some(Merge::Float), |state| Self::insert(state, kind, name));
         self.place(self.float_above(content), &cells);
         self.commit();
     }

@@ -20,10 +20,10 @@ impl Direction {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Forward => t!("core.tag.forward"),
-            Self::Reverse => t!("core.tag.reverse"),
-            Self::PingPong => t!("core.tag.ping_pong"),
-            Self::PingPongReverse => t!("core.tag.ping_pong_reverse"),
+            Self::Forward => t!("playback.directions.forward"),
+            Self::Reverse => t!("playback.directions.reverse"),
+            Self::PingPong => t!("playback.directions.ping_pong"),
+            Self::PingPongReverse => t!("playback.directions.ping_pong_reverse"),
         }
     }
 
