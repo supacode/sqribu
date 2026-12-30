@@ -262,7 +262,7 @@ impl App {
 
         let id = ui.scope_id().with(("name", index));
         let response = ui.interact(rect, id, Sense::click());
-        let label = format!("Cels of {name}");
+        let label = t!("cels.cels_of_name", name = name);
         response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, selected, &label));
         self.click_layer(ui, &response, index);
         if selected || response.hovered() {
@@ -280,9 +280,9 @@ impl App {
         if !is_group && (continuous || response.contains_pointer()) {
             let place = Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(22.0));
             let label = if continuous {
-                format!("Stop linking new frames on {name}")
+                t!("cels.stop_linking_new_frames_on_name", name = name)
             } else {
-                format!("Link new frames on {name}")
+                t!("cels.link_new_frames_on_name", name = name)
             };
             let link = small_icon(ui, place, id.with("link"), icon::LINK_SIMPLE, &label, continuous);
             if link.clicked() {
@@ -333,7 +333,7 @@ impl App {
         let range = self.selected_cels();
         let selected = range.contains(index, frame);
         let layer = &self.project.doc.sprite().layers()[index];
-        let label = format!("{}, frame {}", layer.name, self.frame_number(frame));
+        let label = t!("cels.name_frame_frame_number", name = layer.name, frame_number = self.frame_number(frame));
         response.widget_info(|| WidgetInfo::selected(Role::Cell, true, selected, &label));
 
         let place = rect.shrink2(vec2(1.0, 1.0));
@@ -431,13 +431,15 @@ impl App {
         let (opacity, z_index) = (layer.cel_opacity(frame), layer.z_index(frame));
         let mut notes = Vec::new();
         if opacity != 255 {
-            notes.push(format!("Opacity {}%", (f32::from(opacity) / 2.55).round()));
+            notes.push(t!("cels.opacity_opacity", opacity = (f32::from(opacity) / 2.55).round()));
         }
         if z_index != 0 {
-            let place = if z_index > 0 { "in front" } else { "behind" };
-            let count = z_index.unsigned_abs();
-            let layers = if count == 1 { "layer" } else { "layers" };
-            notes.push(format!("Moved {count} {layers} further {place}"));
+            notes.push(match (z_index > 0, z_index.unsigned_abs()) {
+                (true, 1) => t!("cels.moved_1_in_front").into(),
+                (true, count) => t!("cels.moved_in_front", count = count),
+                (false, 1) => t!("cels.moved_1_behind").into(),
+                (false, count) => t!("cels.moved_behind", count = count),
+            });
         }
         let text = &layer.cel_user_data(frame).text;
         if !text.is_empty() {

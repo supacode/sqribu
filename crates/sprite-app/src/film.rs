@@ -59,7 +59,7 @@ impl Film {
         }
         let pixels = u64::from(size.0) * u64::from(size.1);
         if let Some(shown) = &self.frames[frame]
-            && (!shown.old || busy && pixels > LARGE.into())
+            && (!shown.old || busy && pixels > u64::from(LARGE))
         {
             return shown.texture.id();
         }

@@ -7,6 +7,8 @@ use eframe::egui::{
 };
 
 use super::{Extension, Offer, installing, package::{Kind, Package}};
+use crate::disk::{self, FileDialog, Wanted};
+use crate::platform::IS_WEB;
 use crate::{
     app::{App, Dialog, dialog_buttons, enter_pressed, open_with::With, scripts},
     theme,
@@ -47,7 +49,7 @@ impl ExtensionsDialog {
             let path = self.files.remove(0);
             match Offer::read(&path) {
                 Ok(offer) => self.question = Some(Question::Install(Box::new(offer))),
-                Err(e) => self.problems.push(format!("Could not install {}: {e}", path.file_name().unwrap_or_default().to_string_lossy())),
+                Err(e) => self.problems.push(t!("extensions.window.could_not_install_file_name_error", file_name = path.file_name().unwrap_or_default().to_string_lossy(), error = e)),
             }
         }
     }
@@ -60,8 +62,9 @@ fn contents(ui: &mut Ui, package: &Package) {
         let more = names.len().saturating_sub(MOST_NAMES);
         names.truncate(MOST_NAMES);
         if !names.is_empty() {
-            let more = if more > 0 { format!(" and {more} more") } else { String::new() };
-            ui.label(format!("{}: {}{more}", kind.label(), names.join(", ")));
+            let names = names.join(", ");
+            let names = if more > 0 { t!("extensions.window.and_more", names = names, count = more) } else { names };
+            ui.label(format!("{}: {names}", kind.label()));
         }
     }
 }
@@ -75,7 +78,7 @@ fn about(ui: &mut Ui, package: &Package) {
         ui.label(package.description.as_str());
     }
     if !package.author.is_empty() {
-        ui.colored_label(theme::colors().muted, format!("By {}", package.author));
+        ui.colored_label(theme::colors().muted, t!("extensions.window.by_author", author = package.author));
     }
     contents(ui, package);
 }
@@ -93,8 +96,8 @@ fn row(ui: &mut Ui, extension: &Extension, notes: &[String], selected: bool) -> 
         let clicked = ui.horizontal(|ui| {
             // The box alone, as the name shows what is in it.
             let response = ui.push_id(&package.name, |ui| check_box(ui, &mut on, "")).inner;
-            response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, format!("Use {}", package.title)));
-            response.on_hover_text(if extension.on { "Turn off" } else { "Turn on" });
+            response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, t!("extensions.window.use_title", title = package.title)));
+            response.on_hover_text(if extension.on { t!("extensions.window.turn_off") } else { t!("extensions.window.turn_on") });
             let color = if extension.on { colors.text } else { colors.muted };
             let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
             let mut job = LayoutJob::simple_singleline(title.clone(), TextStyle::Body.resolve(ui.style()), color);
@@ -120,7 +123,7 @@ impl App {
     /// Turns extensions on and off in the settings. The rest is in their own window.
     pub(in crate::app) fn extension_rows(&mut self, ui: &mut Ui) {
         if self.extensions.list.is_empty() {
-            ui.colored_label(theme::colors().muted, "None are installed.");
+            ui.colored_label(theme::colors().muted, t!("extensions.window.none_are_installed"));
         }
         let mut turned = None;
         for extension in &self.extensions.list {
@@ -137,7 +140,7 @@ impl App {
             self.turn_extension(&name, on);
         }
         ui.add_space(8.0);
-        if ui.button("Manage Extensions…").on_hover_text("To add and remove them, and to see what is in them").clicked() {
+        if ui.button(t!("extensions.window.manage_extensions")).on_hover_text(t!("extensions.window.to_add_and_remove_them_and_to")).clicked() {
             self.dialog = Some(Dialog::Extensions(Box::default()));
         }
     }
@@ -171,31 +174,31 @@ impl App {
         let package = &offer.package;
         let there = self.extensions.get(&package.name).map(|extension| extension.package.version.clone());
         let (question, action) = match &there {
-            None => (format!("Install {}?", title(package)), "Install"),
+            None => (t!("extensions.window.install_title", title = title(package)), t!("extensions.window.install")),
             Some(before) => match scripts::compare_versions(before, &package.version) {
-                std::cmp::Ordering::Less => (format!("Update {}?", package.title), "Update"),
-                std::cmp::Ordering::Equal => (format!("Install {} again?", title(package)), "Install"),
-                std::cmp::Ordering::Greater => (format!("Go back to an older version of {}?", package.title), "Go Back"),
+                std::cmp::Ordering::Less => (t!("extensions.window.update_title", title = package.title), t!("extensions.window.update")),
+                std::cmp::Ordering::Equal => (t!("extensions.window.install_title_again", title = title(package)), t!("extensions.window.install")),
+                std::cmp::Ordering::Greater => (t!("extensions.window.go_back_to_an_older_version_of", title = package.title), t!("extensions.window.go_back")),
             },
         };
         let enter = enter_pressed(ui.ctx());
         ui.heading(question);
         ui.add_space(8.0);
         if let Some(before) = there {
-            let name = |version: &str| if version.is_empty() { "one without a number".to_owned() } else { version.to_owned() };
-            ui.label(format!("Version {} is installed, and this is {}.", name(&before), name(&package.version)));
+            let name = |version: &str| if version.is_empty() { t!("extensions.window.one_without_a_number").to_owned() } else { version.to_owned() };
+            ui.label(t!("extensions.window.version_installed_is_installed_and_this_is", installed = name(&before), new = name(&package.version)));
             ui.add_space(4.0);
         }
         about(ui, package);
         if package.parts(Kind::Scripts).next().is_some() {
             ui.add_space(4.0);
-            ui.colored_label(theme::colors().muted, "Only install scripts from people that you trust.");
+            ui.colored_label(theme::colors().muted, t!("extensions.window.only_install_scripts_from_people_that_you"));
         }
         ui.add_space(12.0);
         let (install, cancel) = dialog_buttons(ui, action, enter);
         if install {
             let done = self.install_extension(offer);
-            return Some(done.map_err(|e| format!("Could not install {}: {e}", package.title)));
+            return Some(done.map_err(|e| t!("extensions.window.could_not_install_title_error", title = package.title, error = e)));
         }
         cancel.then_some(Ok(()))
     }
@@ -206,24 +209,24 @@ impl App {
         };
         let title = extension.package.title.clone();
         let enter = enter_pressed(ui.ctx());
-        ui.heading(format!("Remove {title}?"));
+        ui.heading(t!("extensions.window.remove_title", title = title));
         ui.add_space(8.0);
-        ui.label("Its files and what it remembers will be deleted.");
+        ui.label(t!("extensions.window.its_files_and_what_it_remembers_will"));
         ui.add_space(12.0);
-        let (remove, cancel) = dialog_buttons(ui, "Remove", enter);
+        let (remove, cancel) = dialog_buttons(ui, t!("extensions.window.remove"), enter);
         if remove {
-            return Some(self.remove_extension(name).map_err(|e| format!("Could not remove {title}: {e}")));
+            return Some(self.remove_extension(name).map_err(|e| t!("extensions.window.could_not_remove_title_error", title = title, error = e)));
         }
         cancel.then_some(Ok(()))
     }
 
     fn extension_list(&mut self, ui: &mut Ui, dialog: &mut ExtensionsDialog) -> bool {
-        ui.heading("Extensions");
+        ui.heading(t!("extensions.window.extensions"));
         ui.add_space(8.0);
         let muted = theme::colors().muted;
         let extensions = &self.extensions;
         if extensions.list.is_empty() {
-            ui.colored_label(muted, "None are installed. Add one from a file, or drop it on the window.");
+            ui.colored_label(muted, t!("extensions.window.none_are_installed_add_one_from_a"));
         }
         let mut turned = None;
         let height = (ui.ctx().content_rect().height() - 300.0).clamp(80.0, 420.0);
@@ -260,28 +263,32 @@ impl App {
             const GAP: f32 = 8.0;
             ui.spacing_mut().item_spacing.x = GAP;
             let size = vec2((ui.available_width() - 3.0 * GAP) / 4.0, 34.0);
-            if ui.add_sized(size, Button::new("Add…")).clicked() {
-                let picked = rfd::FileDialog::new().set_title("Add extensions").add_filter("Extensions", &[super::ENDING, "zip"]).pick_files();
-                dialog.offer(picked.unwrap_or_default());
+            if ui.add_sized(size, Button::new(t!("extensions.window.add"))).clicked() {
+                let window = FileDialog::new().set_title(t!("extensions.window.add_extensions")).add_filter(t!("extensions.window.extensions"), &[super::ENDING, "zip"]);
+                self.ask_from_dialog(window, Wanted::Files, |app, paths| {
+                    if let Some(Dialog::Extensions(dialog)) = &mut app.dialog {
+                        dialog.offer(paths);
+                    }
+                });
             }
-            let remove = ui.add_enabled_ui(removable, |ui| ui.add_sized(size, Button::new("Remove…"))).inner;
-            let remove = if chosen.is_some() { remove.on_disabled_hover_text("It was put there by hand. Take its folder away yourself.") } else { remove.on_disabled_hover_text("Click one first") };
+            let remove = ui.add_enabled_ui(removable, |ui| ui.add_sized(size, Button::new(t!("extensions.window.remove_2")))).inner;
+            let remove = if chosen.is_some() { remove.on_disabled_hover_text(t!("extensions.window.it_was_put_there_by_hand_take")) } else { remove.on_disabled_hover_text(t!("extensions.window.click_one_first")) };
             if let Some((name, _)) = chosen.as_ref().filter(|_| remove.clicked()) {
                 dialog.problems.clear();
                 dialog.question = Some(Question::Remove(name.clone()));
             }
-            if ui.add_sized(size, Button::new("Open Folder")).clicked() {
+            if !IS_WEB && ui.add_sized(size, Button::new(t!("extensions.window.open_folder"))).clicked() {
                 let folder = chosen.map(|(_, folder)| folder).or_else(|| self.extensions.folder.clone());
                 if let Some(folder) = folder {
                     // There is none yet before the first one is installed.
-                    let made = std::fs::create_dir_all(&folder);
+                    let made = disk::fs::create_dir_all(&folder);
                     match made {
                         Ok(()) => self.open_with(&folder, With::Default),
                         Err(e) => dialog.problems.push(e.to_string()),
                     }
                 }
             }
-            primary_button_sized(ui, "Done", size).clicked()
+            primary_button_sized(ui, t!("common.done"), size).clicked()
         })
         .inner
     }

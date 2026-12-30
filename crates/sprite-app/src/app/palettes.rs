@@ -17,6 +17,7 @@ use super::{
     ASEPRITE, App, Command, Dialog, Project, dialog_buttons, enter_pressed, extensions::Place, has_extension, images, menu::Menu,
     stem, theme,
 };
+use crate::disk::{self, FileDialog, Wanted};
 use crate::{shown::sprite_color, widgets::{checker, choices, hex_code, small_icon}};
 
 const ROW: f32 = 46.0;
@@ -61,12 +62,12 @@ impl App {
         menu.separator();
         self.item(menu, Command::PaletteFromSprite);
         self.item(menu, Command::PaletteSize);
-        menu.submenu(icon::SELECTION, "Selected Colors", self.selected_colors_menu());
+        menu.submenu(icon::SELECTION, t!("palettes.selected_colors"), self.selected_colors_menu());
         if self.project.doc.sprite().is_indexed() {
             self.check_item(menu, self.keeps_artwork, Command::ToggleKeepArtwork);
             self.item(menu, Command::RemapArtwork);
         }
-        menu.submenu(icon::GRID_FOUR, "Swatch Size", self.swatch_size_menu());
+        menu.submenu(icon::GRID_FOUR, t!("palettes.swatch_size"), self.swatch_size_menu());
         self.frame_palettes_item(menu);
         menu.separator();
         for order in PaletteOrder::ALL {
@@ -88,20 +89,15 @@ impl App {
     pub(super) fn ask_for_palette(&mut self) {
         let extensions = PaletteFormat::ALL.map(PaletteFormat::extension);
         let all: Vec<&str> = [&extensions[..], &images::extensions()].concat();
-        let picked = rfd::FileDialog::new()
-            .set_title("Load palette")
-            .add_filter("Palettes, sprites and images", &all)
-            .pick_file();
-        if let Some(path) = picked {
-            self.load_palette(&path);
-        }
+        let dialog = FileDialog::new().set_title(t!("palettes.load_palette")).add_filter(t!("palettes.palettes_sprites_and_images"), &all);
+        self.ask_for_file(dialog, Wanted::File, |app, path| app.load_palette(&path));
     }
 
     /// Uses the palette in a file, or the colours of an image.
     pub fn load_palette(&mut self, path: &Path) {
         match read_palette(path) {
             Ok((colors, names)) => self.offer_palette(stem(path), colors, &names),
-            Err(e) => self.fail("load", path, &e),
+            Err(e) => self.fail(key!("could_not.load"), path, &e),
         }
     }
 
@@ -124,7 +120,7 @@ impl App {
         }
         self.use_palette(&colors, names, false);
         if count > MOST {
-            self.message(format!("The palette has {count} colors. The first {MOST} were loaded."));
+            self.message(t!("palettes.the_palette_has_count_colors_the_first", count = count, most = MOST));
         }
     }
 
@@ -135,7 +131,7 @@ impl App {
         let colors: Vec<Color> = palette.filter(|(i, _)| !sprite.is_transparent_index(*i)).map(|(_, c)| *c).collect();
         if !colors.is_empty() {
             self.default_palette = colors;
-            self.message("New sprites start with this palette from now on.".into());
+            self.message(t!("palettes.new_sprites_start_with_this_palette_from").into());
         }
     }
 
@@ -160,18 +156,16 @@ impl App {
 
     pub(super) fn ask_where_to_save_palette(&mut self) {
         let name = stem(Path::new(&self.project.file_name()));
-        let mut dialog = rfd::FileDialog::new()
-            .set_title("Save palette")
+        let mut dialog = FileDialog::new()
+            .set_title(t!("palettes.save_palette"))
             .set_file_name(format!("{name}.gpl"));
         for format in PaletteFormat::ALL {
             dialog = dialog.add_filter(format.name(), &[format.extension()]);
         }
         for format in writable_images() {
-            dialog = dialog.add_filter(format!("{} image", format.name()), format.extensions());
+            dialog = dialog.add_filter(t!("palettes.name_image", name = format.name()), format.extensions());
         }
-        if let Some(path) = dialog.save_file() {
-            self.save_palette(path);
-        }
+        self.ask_for_file(dialog, Wanted::Save, Self::save_palette);
     }
 
     /// Writes the palette in the format that the name asks for.
@@ -180,7 +174,7 @@ impl App {
         let written = write_palette(&path, sprite.palette(), sprite.color_names());
         match written {
             Ok(()) => self.wrote(&path),
-            Err(e) => self.fail("save", &path, &e),
+            Err(e) => self.fail(key!("could_not.save"), &path, &e),
         }
     }
 
@@ -188,27 +182,27 @@ impl App {
         let enter = enter_pressed(ui.ctx());
         let mut accept = false;
         if let Some(loaded) = &choice.loaded {
-            ui.heading("Load palette");
+            ui.heading(t!("palettes.load_palette"));
             ui.add_space(8.0);
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
             paint_preset(ui, rect, &loaded.name, "", &loaded.colors);
         } else {
-            ui.heading("Palette presets");
+            ui.heading(t!("palettes.palette_presets"));
             ui.add_space(8.0);
             accept = self.preset_list(ui, &mut choice.selected);
         }
         if self.project.doc.sprite().is_indexed() {
             ui.add_space(12.0);
-            ui.colored_label(theme::colors().muted, "What the artwork gets");
+            ui.colored_label(theme::colors().muted, t!("palettes.what_the_artwork_gets"));
             ui.add_space(2.0);
             let selected = usize::from(choice.keep_positions);
-            let labels = ["Closest colors", "Colors at the same positions"];
+            let labels = [t!("palettes.closest_colors"), t!("palettes.colors_at_the_same_positions")];
             if let Some(picked) = choices(ui, &labels, Some(selected), 6.0) {
                 choice.keep_positions = picked == 1;
             }
         }
         ui.add_space(12.0);
-        let (confirm, cancel) = dialog_buttons(ui, "Use Palette", enter);
+        let (confirm, cancel) = dialog_buttons(ui, t!("palettes.use_palette"), enter);
         if confirm || accept {
             let own = choice.loaded.as_ref().or(self.presets.get(choice.selected));
             let others = self.extensions.palettes();
@@ -253,7 +247,7 @@ impl App {
                 }
                 paint_preset(ui, rect, name, author, colors);
                 response.widget_info(|| {
-                    let label = format!("{name} palette");
+                    let label = t!("palettes.name_palette", name = name);
                     WidgetInfo::selected(Role::Button, true, on, label)
                 });
                 if response.clicked() {
@@ -264,7 +258,7 @@ impl App {
                     let corner = pos2(rect.right() - 28.0, rect.top() + 2.0);
                     let area = Rect::from_min_size(corner, vec2(24.0, 22.0));
                     let id = ui.scope_id().with(("remove", index));
-                    let label = format!("Delete preset {name}");
+                    let label = t!("palettes.delete_preset_name", name = name);
                     if small_icon(ui, area, id, icon::TRASH, &label, false).clicked() {
                         removed = Some(index);
                     }
@@ -281,9 +275,9 @@ impl App {
 
     pub(super) fn save_preset_dialog(&mut self, ui: &mut Ui, name: &mut String) -> bool {
         let enter = enter_pressed(ui.ctx());
-        ui.heading("Save as preset");
+        ui.heading(t!("palettes.save_as_preset"));
         ui.add_space(8.0);
-        let label = ui.colored_label(theme::colors().muted, "Name").id;
+        let label = ui.colored_label(theme::colors().muted, t!("palettes.name")).id;
         let field = egui::TextEdit::singleline(name)
             .char_limit(60)
             .desired_width(f32::INFINITY);
@@ -292,10 +286,10 @@ impl App {
         let existing = self.presets.iter().position(|own| own.name == trimmed);
         if existing.is_some() {
             ui.add_space(4.0);
-            ui.colored_label(theme::colors().muted, "Replaces your preset with that name.");
+            ui.colored_label(theme::colors().muted, t!("palettes.replaces_your_preset_with_that_name"));
         }
         ui.add_space(12.0);
-        let (save, cancel) = dialog_buttons(ui, "Save", enter);
+        let (save, cancel) = dialog_buttons(ui, t!("palettes.save"), enter);
         // Without a name there would be nothing to choose it by.
         let save = save && !trimmed.is_empty();
         if save {
@@ -344,7 +338,7 @@ impl App {
 
     pub(super) fn color_name_dialog(&mut self, ui: &mut Ui, place: usize, name: &mut String) -> bool {
         let enter = enter_pressed(ui.ctx());
-        ui.heading("Name color");
+        ui.heading(t!("palettes.name_color"));
         ui.add_space(8.0);
         let palette = self.project.doc.sprite().palette();
         let color = palette.get(place).copied().unwrap_or_default();
@@ -352,10 +346,10 @@ impl App {
             let (rect, _) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::hover());
             checker(ui.painter(), rect, 4.0);
             ui.painter().rect_filled(rect, 0.0, sprite_color(color));
-            ui.colored_label(theme::colors().muted, format!("{}, number {place}", hex_code(color)));
+            ui.colored_label(theme::colors().muted, t!("palettes.hex_code_number_place", hex_code = hex_code(color), place = place));
         });
         ui.add_space(8.0);
-        let label = ui.colored_label(theme::colors().muted, "Name").id;
+        let label = ui.colored_label(theme::colors().muted, t!("palettes.name")).id;
         let field = egui::TextEdit::singleline(name)
             .char_limit(60)
             .desired_width(f32::INFINITY);
@@ -364,7 +358,7 @@ impl App {
             field.request_focus();
         }
         ui.add_space(12.0);
-        let (set, cancel) = dialog_buttons(ui, "Set", enter);
+        let (set, cancel) = dialog_buttons(ui, t!("palettes.set"), enter);
         if set {
             self.project.doc.set_color_name(place, name);
         }
@@ -373,19 +367,19 @@ impl App {
 
     pub(super) fn palette_from_sprite_dialog(&mut self, ui: &mut Ui, limit: &mut usize) -> bool {
         let enter = enter_pressed(ui.ctx());
-        ui.heading("Palette from sprite");
+        ui.heading(t!("palettes.palette_from_sprite"));
         ui.add_space(8.0);
-        ui.label("Replaces the palette with the colors of all layers and frames.");
+        ui.label(t!("palettes.replaces_the_palette_with_the_colors_of"));
         if self.project.doc.sprite().is_indexed() {
-            ui.label("If there are more than the limit, the artwork takes the closest ones.");
+            ui.label(t!("palettes.if_there_are_more_than_the_limit"));
         }
         ui.add_space(8.0);
-        let label = ui.colored_label(theme::colors().muted, "Colors at most").id;
+        let label = ui.colored_label(theme::colors().muted, t!("palettes.colors_at_most")).id;
         let most = MOST - usize::from(self.project.doc.sprite().is_indexed());
         let field = egui::DragValue::new(limit).range(1..=most).speed(0.5);
         ui.add_sized(vec2(ui.available_width(), 32.0), field).labelled_by(label);
         ui.add_space(12.0);
-        let (create, cancel) = dialog_buttons(ui, "Create", enter);
+        let (create, cancel) = dialog_buttons(ui, t!("common.create"), enter);
         if create {
             self.project.doc.palette_from_artwork(*limit);
             self.palette_moved();
@@ -397,18 +391,18 @@ impl App {
         let enter = enter_pressed(ui.ctx());
         let sprite = self.project.doc.sprite();
         let (now, indexed) = (sprite.palette().len(), sprite.is_indexed());
-        ui.heading("Number of colors");
+        ui.heading(t!("palettes.number_of_colors"));
         ui.add_space(8.0);
-        ui.label("New ones are black and go to the end, which is also where colors are removed.");
+        ui.label(t!("palettes.new_ones_are_black_and_go_to"));
         if indexed {
-            ui.label("Artwork with a removed color takes the closest one that is left.");
+            ui.label(t!("palettes.artwork_with_a_removed_color_takes_the"));
         }
         ui.add_space(8.0);
-        let label = ui.colored_label(theme::colors().muted, format!("Colors, {now} now")).id;
+        let label = ui.colored_label(theme::colors().muted, t!("palettes.colors_now_now", now = now)).id;
         let field = egui::DragValue::new(count).range(self.project.doc.palette_sizes()).speed(0.5);
         ui.add_sized(vec2(ui.available_width(), 32.0), field).labelled_by(label);
         ui.add_space(12.0);
-        let (set, cancel) = dialog_buttons(ui, "Set", enter);
+        let (set, cancel) = dialog_buttons(ui, t!("palettes.set"), enter);
         if set {
             self.resize_palette(*count);
         }
@@ -424,10 +418,10 @@ fn paint_preset(ui: &Ui, rect: Rect, name: &str, author: &str, colors: &[Color])
     let shown = painter.with_clip_rect(inner.with_max_x(inner.right() - 24.0));
     let name = shown.text(inner.left_top(), Align2::LEFT_TOP, name, text, theme::colors().text);
     let count = match colors.len() {
-        1 => "1 color".to_owned(),
-        count => format!("{count} colors"),
+        1 => t!("palettes.1_color").to_owned(),
+        count => t!("palettes.count_colors", count = count),
     };
-    let details = if author.is_empty() { count } else { format!("{count}, by {author}") };
+    let details = if author.is_empty() { count } else { t!("palettes.count_by_author", count = count, author = author) };
     let pos = pos2(name.right() + 8.0, name.center().y);
     let small = FontId::proportional(11.0);
     shown.text(pos, Align2::LEFT_CENTER, details, small, theme::colors().muted);
@@ -463,9 +457,9 @@ pub(super) fn write_palette(path: &Path, colors: &[Color], names: &ColorNames) -
         let known = PaletteFormat::ALL.into_iter().map(PaletteFormat::extension);
         let known = known.chain(writable_images().map(|format| format.extensions()[0]));
         let known: Vec<String> = known.map(|extension| format!(".{extension}")).collect();
-        return Err(format!("The name has to end in one of {}.", known.join(", ")));
+        return Err(t!("palettes.the_name_has_to_end_in_one", known = known.join(", ")));
     };
-    std::fs::write(path, bytes).map_err(|e| e.to_string())
+    disk::fs::write(path, bytes).map_err(|e| e.to_string())
 }
 
 /// Has colors for an indexed sprite, where one has to be transparent, keep their
@@ -480,7 +474,7 @@ pub(crate) fn keep_places(sprite: &sprite_core::Sprite, colors: &mut [Color]) {
 }
 
 pub(crate) fn read_palette(path: &Path) -> Result<(Vec<Color>, ColorNames), String> {
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let bytes = disk::fs::read(path).map_err(|e| e.to_string())?;
     if let Some(format) = palette_format(path) {
         return format.decode_named(&bytes).map_err(|e| e.to_string());
     }

@@ -79,10 +79,10 @@ impl App {
     }
 
     /// "Delete Slice" or "Delete 3 Slices".
-    pub(super) fn slices_label(&self, what: &str) -> String {
+    pub(super) fn slices_label(&self, one: &'static str, many: &'static str) -> String {
         match self.selected_slices().len() {
-            0 | 1 => format!("{what} Slice"),
-            count => format!("{what} {count} Slices"),
+            0 | 1 => t!(one).to_owned(),
+            count => t!(many, count = count),
         }
     }
 }

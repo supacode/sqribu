@@ -13,6 +13,8 @@ use std::{
         mpsc::{Receiver, TryRecvError, channel},
     },
 };
+use crate::platform::IS_WEB;
+use crate::{background, disk};
 
 use eframe::egui::{
     self, Align2, Color32, Context, CornerRadius, FontId, Id, Key, Popup, Rect, Response, Sense, Stroke, Ui, Vec2,
@@ -149,6 +151,12 @@ impl Files {
         self.thumbs.forget();
     }
 
+    /// Has the start page look at its files again.
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn forget_looked(&mut self) {
+        self.looked.forget();
+    }
+
     pub(super) fn folder(&self) -> Option<&Path> {
         self.folder.as_deref()
     }
@@ -191,7 +199,7 @@ impl Files {
 }
 
 /// What to bring back in the next run.
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Session {
     folder: Option<PathBuf>,
     expanded: Vec<PathBuf>,
@@ -203,6 +211,18 @@ pub(super) struct Session {
     /// Of tabs that have several.
     #[serde(default)]
     views: Vec<(PathBuf, Views)>,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Session {
+    pub(super) fn folder(&self) -> Option<&Path> {
+        self.folder.as_deref()
+    }
+
+    /// All that is needed to go on.
+    pub(super) fn paths(&self) -> Vec<PathBuf> {
+        self.folder.iter().chain(&self.tabs).cloned().collect()
+    }
 }
 
 /// What was chosen for something in the list.
@@ -258,24 +278,24 @@ fn free_path(folder: &Path, name: &str, extension: &str) -> PathBuf {
     std::iter::once(format!("{name}{extension}"))
         .chain(numbered)
         .map(|name| folder.join(name))
-        .find(|path| path.symlink_metadata().is_err())
+        .find(|path| disk::fs::symlink_metadata(path).is_err())
         .unwrap_or_default()
 }
 
 /// The extension with its dot, if it is a file that has one.
 fn ending(path: &Path) -> String {
-    let extension = path.extension().filter(|_| !path.is_dir());
+    let extension = path.extension().filter(|_| !disk::is_dir(path));
     extension.map_or_else(String::new, |e| format!(".{}", e.to_string_lossy()))
 }
 
 /// What is wrong with a name for a file or folder.
 fn check_name(name: &str) -> Result<(), &'static str> {
     if name.starts_with('.') {
-        return Err("Names that start with a dot are hidden.");
+        return Err(t!("files.names_that_start_with_a_dot_are"));
     }
     // Not allowed on Windows, where the project may go one day.
     if name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) || name.contains(char::is_control) {
-        return Err("Names can't have any of these in them: / \\ : * ? \" < > |");
+        return Err(t!("files.names_cant_have_any_of_these_in"));
     }
     Ok(())
 }
@@ -288,12 +308,12 @@ impl App {
 
     /// Shows what is in a folder, instead of the one before.
     pub fn open_folder(&mut self, path: PathBuf) {
-        let path = std::path::absolute(&path).unwrap_or(path);
-        if let Err(e) = std::fs::read_dir(&path) {
+        let path = disk::absolute(&path);
+        if let Err(e) = disk::fs::read_dir(&path) {
             if e.kind() == io::ErrorKind::NotFound {
                 self.recent.forget(&path);
             }
-            return self.fail("open", &path, &e.to_string());
+            return self.fail(key!("could_not.open"), &path, &e.to_string());
         }
         self.recent.add_folder(&path);
         self.layout.set_open(Section::Files, true);
@@ -332,11 +352,24 @@ impl App {
         let (sender, done) = channel();
         self.files.reading = Some(Reading { cancelled: cancelled.clone(), done });
         let ctx = self.ctx.clone();
-        std::thread::spawn(move || {
+        background::start(move || {
             // Nobody may be waiting for it any more.
             let _ = sender.send(Listing::read(&folder, &cancelled));
             ctx.request_repaint();
         });
+    }
+
+    /// Finds out what other programs have done to the files.
+    fn look_again(&mut self) {
+        let look = |app: &mut Self| {
+            app.read_folder();
+            app.looked_outside = None;
+            app.files.looked.forget();
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        look(self);
+        #[cfg(target_arch = "wasm32")]
+        disk::look(look);
     }
 
     /// Has the list include a file that was just written.
@@ -351,10 +384,8 @@ impl App {
     pub(super) fn follow_files(&mut self, ctx: &Context) {
         let in_front = ctx.input(|i| i.focused);
         if in_front && !std::mem::replace(&mut self.files.in_front, in_front) {
-            self.read_folder();
-            self.looked_outside = None;
             self.other_apps.forget();
-            self.files.looked.forget();
+            self.look_again();
         }
         self.files.in_front = in_front;
         self.files.thumbs.update(ctx);
@@ -388,6 +419,10 @@ impl App {
     pub(super) fn session(&self) -> Session {
         // Without a folder, the app starts empty.
         let Some(folder) = self.files.folder.clone() else {
+            #[cfg(target_arch = "wasm32")]
+            if let Some(left) = &self.left {
+                return left.clone();
+            }
             return Session::default();
         };
         let tabs = (0..self.project_count()).filter_map(|i| self.project_at(i).path.clone());
@@ -409,13 +444,13 @@ impl App {
 
     /// Goes on where the last run ended, as far as it is still there.
     pub(super) fn restore_folder(&mut self, session: Session) {
-        let Some(folder) = session.folder.filter(|folder| folder.is_dir()) else {
+        let Some(folder) = session.folder.filter(|folder| disk::is_dir(&folder)) else {
             return;
         };
         self.show_folder(folder);
         self.files.expanded = session.expanded.into_iter().collect();
         for path in session.tabs {
-            if !path.is_file() {
+            if !disk::is_file(&path) {
                 continue;
             }
             if session.preview.as_ref() == Some(&path) {
@@ -447,21 +482,21 @@ impl App {
             }
             FileAction::NewSprite(folder) => self.ask_for_new_sprite(Some(folder)),
             FileAction::NewFolder(folder) => {
-                let path = free_path(&folder, "New Folder", "");
-                match std::fs::create_dir(&path) {
+                let path = free_path(&folder, t!("files.new_folder"), "");
+                match disk::fs::create_dir(&path) {
                     Ok(()) => self.name_new(path),
-                    Err(e) => self.fail("make", &path, &e.to_string()),
+                    Err(e) => self.fail(key!("could_not.make"), &path, &e.to_string()),
                 }
             }
             FileAction::Rename(path) => self.start_rename(path),
             FileAction::Trash(path) => {
-                let has_folder = path.is_dir();
+                let has_folder = disk::is_dir(&path);
                 self.dialog = Some(Dialog::Trash { paths: vec![path], has_folder });
             }
             FileAction::CopyPath(path) => self.ctx.copy_text(path.display().to_string()),
             FileAction::Reveal(path) => {
                 if let Err(e) = menus::reveal(&path) {
-                    self.fail("show", &path, &e.to_string());
+                    self.fail(key!("could_not.show"), &path, &e.to_string());
                 }
             }
             FileAction::OpenWith(path, with) => self.open_with(&path, with),
@@ -471,7 +506,7 @@ impl App {
             }
             FileAction::Color(path, color) => self.folder_colors.set(path, color),
             FileAction::CollapseAll => self.files.expanded.clear(),
-            FileAction::Refresh => self.read_folder(),
+            FileAction::Refresh => self.look_again(),
             FileAction::Together(action) => self.run_together(action),
             FileAction::PasteInto(folder) => self.paste_files_into(&folder),
             FileAction::Step { back } => self.step_files(back),
@@ -483,11 +518,11 @@ impl App {
 
     /// Saves a new sprite in the folder and opens it.
     pub(super) fn new_file(&mut self, folder: &Path, sprite: &Sprite) {
-        let path = free_path(folder, "Untitled", ".aseprite");
-        let written = std::fs::File::create_new(&path)
+        let path = free_path(folder, t!("files.untitled"), ".aseprite");
+        let written = disk::fs::File::create_new(&path)
             .and_then(|mut file| file.write_all(&encode_aseprite(sprite)));
         if let Err(e) = written {
-            return self.fail("make", &path, &e.to_string());
+            return self.fail(key!("could_not.make"), &path, &e.to_string());
         }
         self.open(path.clone());
         self.name_new(path);
@@ -519,21 +554,21 @@ impl App {
         let width = ui.available_width() - 3.0 * 30.0 - 6.0;
         let field = egui::TextEdit::singleline(&mut self.files.filter)
             .id(Id::unique("filter files"))
-            .hint_text("Filter");
+            .hint_text(t!("files.filter"));
         let field = ui.add_sized(vec2(width, 26.0), field);
-        field.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, "Filter files"));
+        field.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, t!("files.filter_files")));
         if field.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
             self.files.filter.clear();
         }
         ui.add_space(6.0);
-        if icon_button(ui, icon::FILE_PLUS, "New sprite in folder", "", true).clicked() {
+        if icon_button(ui, icon::FILE_PLUS, t!("files.new_sprite_in_folder"), "", true).clicked() {
             self.run_on_file(FileAction::NewSprite(folder.clone()));
         }
-        if icon_button(ui, icon::FOLDER_PLUS, "New folder", "", true).clicked() {
+        if icon_button(ui, icon::FOLDER_PLUS, t!("files.new_folder_2"), "", true).clicked() {
             self.run_on_file(FileAction::NewFolder(folder));
         }
         let can = self.files.can_collapse();
-        if icon_button(ui, icon::ARROWS_IN_LINE_VERTICAL, "Collapse all folders", "", can).clicked() {
+        if icon_button(ui, icon::ARROWS_IN_LINE_VERTICAL, t!("files.collapse_all_folders"), "", can).clicked() {
             self.run_on_file(FileAction::CollapseAll);
         }
     }
@@ -551,18 +586,18 @@ impl App {
         match &listing {
             None => {
                 ui.add_space(6.0);
-                ui.colored_label(muted, "Reading the folder…");
+                ui.colored_label(muted, t!("files.reading_the_folder"));
             }
             Some(Err(e)) => {
                 ui.add_space(6.0);
-                ui.colored_label(muted, format!("The folder could not be read.\n{e}"));
+                ui.colored_label(muted, t!("files.the_folder_could_not_be_read_error", error = e));
             }
             Some(Ok(listing)) => {
                 let revealed = self.reveal_file(listing);
                 self.file_rows(ui, header, listing, revealed.as_deref());
                 if listing.partial {
                     ui.add_space(6.0);
-                    ui.colored_label(muted, "There is too much in this folder to list all of it.");
+                    ui.colored_label(muted, t!("files.there_is_too_much_in_this_folder"));
                 }
             }
         }
@@ -583,8 +618,8 @@ impl App {
             }
             // The same place may have been written in another way.
             let root = self.files.folder()?;
-            let rest = file.canonicalize().ok()?;
-            let path = root.join(rest.strip_prefix(root.canonicalize().ok()?).ok()?);
+            let rest = disk::fs::canonicalize(file).ok()?;
+            let path = root.join(rest.strip_prefix(disk::fs::canonicalize(root).ok()?).ok()?);
             has(&path).then_some(path)
         });
         // One that was just saved may only be in the list after reading it again.
@@ -601,7 +636,7 @@ impl App {
     }
 
     fn no_folder(&mut self, ui: &mut Ui) {
-        ui.colored_label(theme::colors().muted, "Open a folder to see the sprites, images and palettes in it.");
+        ui.colored_label(theme::colors().muted, t!("files.open_a_folder_to_see_the_sprites"));
         if primary_button(ui, Command::OpenFolder.label()).clicked() {
             self.command = Some(Command::OpenFolder);
         }
@@ -624,7 +659,7 @@ impl App {
     fn folder_row(&mut self, ui: &mut Ui, folder: &Path) -> Rect {
         let (rect, row) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
         let name = name(folder);
-        let label = format!("Folder {name}");
+        let label = t!("files.folder_name", name = name);
         row.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
         paint_row(ui, rect, &row, false);
         let color = theme::colors().text;
@@ -644,8 +679,8 @@ impl App {
         let filtered = !self.files.filter.trim().is_empty();
         menu.add(expand_entry(folder, !filtered));
         let can = self.files.can_collapse();
-        menu.add(Entry::new(icon::ARROWS_IN_LINE_VERTICAL, "Collapse All Folders", can, FileAction::CollapseAll));
-        menu.add(Entry::new(icon::ARROWS_CLOCKWISE, "Refresh", true, FileAction::Refresh));
+        menu.add(Entry::new(icon::ARROWS_IN_LINE_VERTICAL, t!("files.collapse_all_folders_2"), can, FileAction::CollapseAll));
+        menu.add(Entry::new(icon::ARROWS_CLOCKWISE, t!("files.refresh"), true, FileAction::Refresh));
         menu.separator();
         menu.add(paste_entry(folder, !self.files.copied.is_empty()));
         self.add_history_entries(&mut menu);
@@ -680,9 +715,9 @@ impl App {
         if shown.is_empty() {
             ui.add_space(6.0);
             let text = if listing.items.is_empty() {
-                "There are no sprites, images or palettes in this folder."
+                t!("files.there_are_no_sprites_images_or_palettes")
             } else {
-                "Nothing has that in its name."
+                t!("files.nothing_has_that_in_its_name")
             };
             ui.colored_label(theme::colors().muted, text);
             self.files.rename = None;
@@ -869,40 +904,40 @@ impl App {
                 // Also if only folders inside of it are still open.
                 if self.files.expanded.iter().any(|folder| folder.starts_with(&item.path)) {
                     let collapse = FileAction::CollapseInside(item.path.clone());
-                    menu.add(Entry::new(icon::ARROWS_IN_LINE_VERTICAL, "Collapse All", !filtered, collapse));
+                    menu.add(Entry::new(icon::ARROWS_IN_LINE_VERTICAL, t!("files.collapse_all"), !filtered, collapse));
                 }
                 menu.separator();
                 let choices = self.folder_colors.menu(&item.path);
-                menu.submenu(icon::PAINT_BRUSH, "Folder Color", choices);
+                menu.submenu(icon::PAINT_BRUSH, t!("files.folder_color"), choices);
             }
             Kind::Sprite => {
                 let open = FileAction::Open(item.path.clone());
-                menu.add(Entry::new(icon::FOLDER_OPEN, "Open", true, open));
+                menu.add(Entry::new(icon::FOLDER_OPEN, t!("files.open"), true, open));
             }
-            Kind::Palette => menu.add(Entry::new(icon::PALETTE, "Use Palette", true, main)),
+            Kind::Palette => menu.add(Entry::new(icon::PALETTE, t!("files.use_palette"), true, main)),
         }
         menu.separator();
         add_place_entries(&mut menu, &item.path);
         if !is_folder {
             let others = self.open_with_menu(Some(&item.path), |with| FileAction::OpenWith(item.path.clone(), with));
-            menu.submenu(icon::ARROW_SQUARE_OUT, "Open With", others);
+            menu.submenu(icon::ARROW_SQUARE_OUT, t!(super::open_with::TITLE), others);
         }
         menu.separator();
         let rename = FileAction::Rename(item.path.clone());
-        menu.add(Entry::new(icon::TEXTBOX, "Rename", true, rename));
-        for (label, action) in [("Copy", Together::Copy), ("Duplicate", Together::Duplicate)] {
+        menu.add(Entry::new(icon::TEXTBOX, t!("files.rename"), true, rename));
+        for (label, action) in [(t!("files.copy"), Together::Copy), (t!("files.duplicate"), Together::Duplicate)] {
             menu.add(Entry::new(icon::COPY, label, true, FileAction::Together(action)));
         }
         if is_folder {
             menu.add(paste_entry(&item.path, !self.files.copied.is_empty()));
         }
         let trash = FileAction::Trash(item.path.clone());
-        menu.add(Entry::new(icon::TRASH, "Move to Trash…", true, trash));
+        menu.add(Entry::new(icon::TRASH, if IS_WEB { t!("files.delete") } else { t!("files.move_to_trash") }, true, trash));
         self.show_file_menu(Popup::context_menu(&row), row.secondary_clicked(), menu);
         row.on_hover_ui(|ui| {
             ui.label(&item.name);
             if item.kind == Kind::Palette {
-                ui.colored_label(colors.muted, "Click to use these colors in the open sprite");
+                ui.colored_label(colors.muted, t!("files.click_to_use_these_colors_in_the"));
             }
         });
         click
@@ -946,7 +981,7 @@ impl App {
             .char_limit(200)
             .desired_width(rect.width());
         let response = ui.put(rect.shrink2(vec2(0.0, 3.0)), edit);
-        response.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, "File name"));
+        response.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, t!("files.file_name")));
         if !rename.focused {
             response.request_focus();
             rename.focused = true;
@@ -967,26 +1002,29 @@ fn new_entries(folder: &Path) -> (Entry<FileAction>, Entry<FileAction>) {
     let sprite = FileAction::NewSprite(folder.to_owned());
     let inner = FileAction::NewFolder(folder.to_owned());
     (
-        Entry::new(icon::FILE_PLUS, "New Sprite…", true, sprite),
-        Entry::new(icon::FOLDER_PLUS, "New Folder", true, inner),
+        Entry::new(icon::FILE_PLUS, t!("files.new_sprite"), true, sprite),
+        Entry::new(icon::FOLDER_PLUS, t!("files.new_folder"), true, inner),
     )
 }
 
 fn paste_entry(folder: &Path, enabled: bool) -> Entry<FileAction> {
-    Entry::new(icon::CLIPBOARD, "Paste", enabled, FileAction::PasteInto(folder.to_owned()))
+    Entry::new(icon::CLIPBOARD, t!("files.paste"), enabled, FileAction::PasteInto(folder.to_owned()))
 }
 
 /// A filter looks into all folders already.
 fn expand_entry(folder: &Path, enabled: bool) -> Entry<FileAction> {
     let expand = FileAction::ExpandAll(folder.to_owned());
-    Entry::new(icon::ARROWS_OUT_LINE_VERTICAL, "Expand Recursively", enabled, expand)
+    Entry::new(icon::ARROWS_OUT_LINE_VERTICAL, t!("files.expand_recursively"), enabled, expand)
 }
 
 fn add_place_entries(menu: &mut Menu<FileAction>, path: &Path) {
     let copy = FileAction::CopyPath(path.to_owned());
-    menu.add(Entry::new(icon::COPY, "Copy Path", true, copy));
+    menu.add(Entry::new(icon::COPY, t!("files.copy_path"), true, copy));
     let reveal = FileAction::Reveal(path.to_owned());
-    menu.add(Entry::new(icon::FOLDER_OPEN, menus::REVEAL, true, reveal));
+    // Browsers do not say where it is.
+    if !IS_WEB {
+        menu.add(Entry::new(icon::FOLDER_OPEN, t!(menus::REVEAL), true, reveal));
+    }
 }
 
 /// How a row looks because of what is around it.

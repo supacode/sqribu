@@ -138,7 +138,7 @@ impl App {
         let enter = enter_pressed(ui.ctx());
         let sprite = self.project.doc.sprite();
         let old = (sprite.width(), sprite.height());
-        ui.heading("Resize sprite");
+        ui.heading(t!("resize.resize_sprite"));
         ui.add_space(4.0);
         let preview = size_preview(ui, size.width, size.height, pixel_size(sprite));
         self.project.canvas.paint_sprite(ui.painter(), preview);
@@ -161,7 +161,7 @@ impl App {
         ui.add_space(4.0);
 
         let before = (size.width, size.height);
-        let fields = [("Width", &mut size.width), ("Height", &mut size.height)];
+        let fields = [(t!("resize.width"), &mut size.width), (t!("resize.height"), &mut size.height)];
         size_fields(ui, fields, MAX_SIZE);
         size.follow(before, old);
         ui.add_space(4.0);
@@ -178,8 +178,8 @@ impl App {
                 .suffix(" %")
         };
         let fields = [
-            ("Width in percent", field(&mut across, old.0)),
-            ("Height in percent", field(&mut down, old.1)),
+            (t!("resize.width_in_percent"), field(&mut across, old.0)),
+            (t!("resize.height_in_percent"), field(&mut down, old.1)),
         ];
         dialog_fields(ui, fields);
         let pixels = |percent: f64, old: u32| {
@@ -193,11 +193,11 @@ impl App {
         size.follow(before, old);
         ui.add_space(4.0);
 
-        if check_box(ui, &mut size.keep_ratio, "Keep proportions").changed() && size.keep_ratio {
+        if check_box(ui, &mut size.keep_ratio, t!("resize.keep_proportions")).changed() && size.keep_ratio {
             (size.width, size.height) = in_ratio(size.width, old);
         }
         ui.add_space(4.0);
-        let label = ui.colored_label(theme::colors().muted, "Method").id;
+        let label = ui.colored_label(theme::colors().muted, t!("resize.method")).id;
         let mut menu = Menu::default();
         for (index, scaling) in Scaling::ALL.into_iter().enumerate() {
             menu.choice(scaling.name(), scaling == size.scaling, index);
@@ -208,7 +208,7 @@ impl App {
         }
         ui.add_space(12.0);
 
-        let (resize, cancel) = dialog_buttons(ui, "Resize", enter);
+        let (resize, cancel) = dialog_buttons(ui, t!("resize.resize"), enter);
         if resize {
             let SpriteSize {
                 width,
@@ -225,14 +225,14 @@ impl App {
     pub(super) fn canvas_size_dialog(&mut self, ui: &mut Ui, size: &mut CanvasSize) -> bool {
         let enter = enter_pressed(ui.ctx());
         let old = whole(self.project.doc.sprite());
-        ui.heading("Resize canvas");
+        ui.heading(t!("resize.resize_canvas"));
         ui.add_space(4.0);
         self.canvas_preview(ui, old, size.bounds);
         ui.add_space(4.0);
 
         let before = (size.bounds.width as u32, size.bounds.height as u32);
         let (mut width, mut height) = before;
-        size_fields(ui, [("Width", &mut width), ("Height", &mut height)], MAX_SIZE);
+        size_fields(ui, [(t!("resize.width"), &mut width), (t!("resize.height"), &mut height)], MAX_SIZE);
         if (width, height) != before {
             (size.bounds.width, size.bounds.height) = (width as i32, height as i32);
             size.stick_to(size.anchor, old);
@@ -242,27 +242,27 @@ impl App {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
             ui.vertical(|ui| {
-                ui.colored_label(theme::colors().muted, "Artwork at");
+                ui.colored_label(theme::colors().muted, t!("resize.artwork_at"));
                 anchors(ui, size, old);
             });
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                ui.colored_label(theme::colors().muted, "Added on each side");
+                ui.colored_label(theme::colors().muted, t!("resize.added_on_each_side"));
                 ui.add_space(8.0);
                 sides(ui, &mut size.bounds, old);
             });
         });
         ui.add_space(8.0);
-        check_box(ui, &mut size.cut, "Cut off artwork outside")
-            .on_hover_text("Otherwise it is kept, and shows again once there is room for it");
+        check_box(ui, &mut size.cut, t!("resize.cut_off_artwork_outside"))
+            .on_hover_text(t!("resize.otherwise_it_is_kept_and_shows_again"));
         if self.project.doc.splits_tiles((size.bounds.x, size.bounds.y)) {
             ui.add_space(4.0);
-            let note = "Tilemaps will not line up with their tiles, so new tiles get added.";
+            let note = t!("resize.tilemaps_will_not_line_up_with_their");
             ui.colored_label(theme::colors().muted, note);
         }
         ui.add_space(12.0);
 
-        let (resize, cancel) = dialog_buttons(ui, "Resize", enter);
+        let (resize, cancel) = dialog_buttons(ui, t!("resize.resize"), enter);
         if resize {
             let doc = &mut self.project.doc;
             let result = if size.cut { doc.cut_canvas(size.bounds) } else { doc.set_canvas(size.bounds) };
@@ -317,7 +317,7 @@ impl App {
         let font = FontId::proportional(12.0);
         painter.text(pos, Align2::CENTER_CENTER, &label, font, theme::colors().muted);
         response.widget_info(|| {
-            WidgetInfo::labeled(Role::Label, true, format!("Preview, {label}"))
+            WidgetInfo::labeled(Role::Label, true, t!("resize.preview_label", label = label))
         });
     }
 }
@@ -332,9 +332,9 @@ fn anchors(ui: &mut Ui, size: &mut CanvasSize, old: Bounds) {
         [icon::ARROW_DOWN_LEFT, icon::ARROW_DOWN, icon::ARROW_DOWN_RIGHT],
     ];
     let names = [
-        ["Top left", "Top", "Top right"],
-        ["Left edge", "Center", "Right edge"],
-        ["Bottom left", "Bottom edge", "Bottom right"],
+        [t!("resize.top_left"), t!("resize.top"), t!("resize.top_right")],
+        [t!("resize.left_edge"), t!("resize.center"), t!("resize.right_edge")],
+        [t!("resize.bottom_left"), t!("resize.bottom_edge"), t!("resize.bottom_right")],
     ];
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(3.0 * CELL + 2.0 * GAP), Sense::hover());
     let colors = theme::colors();
@@ -387,10 +387,10 @@ fn sides(ui: &mut Ui, bounds: &mut Bounds, old: Bounds) {
     numbers(
         ui,
         &mut [
-            ("Left", left_side, left_range),
-            ("Right", right_side, right_range),
-            ("Top", top_side, top_range),
-            ("Bottom", bottom_side, bottom_range),
+            (t!("resize.left"), left_side, left_range),
+            (t!("resize.right"), right_side, right_range),
+            (t!("resize.top"), top_side, top_range),
+            (t!("resize.bottom"), bottom_side, bottom_range),
         ],
     );
     if added != before {

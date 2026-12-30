@@ -10,6 +10,7 @@ use super::{
     export::{number_field, paint_shaped, picture_box, reduced},
     images, stem, theme,
 };
+use crate::disk::{self, FileDialog, Wanted};
 use crate::{canvas::pixel_size, shown, widgets::check_box};
 
 /// Most lines around cells to draw. More would only cover the picture.
@@ -51,7 +52,7 @@ impl App {
 
     /// The same for a file.
     pub fn import_sheet_file(&mut self, path: PathBuf) {
-        let read = std::fs::read(&path).map_err(|e| e.to_string());
+        let read = disk::fs::read(&path).map_err(|e| e.to_string());
         match read.and_then(|bytes| images::read(&path, &bytes)) {
             Ok(Loaded { mut sprite, has_profile, .. }) => {
                 // The dialog shows it, and there is nothing to ask twice.
@@ -60,13 +61,13 @@ impl App {
                 let import = SheetImport { file: Some((path, sprite)), cells, texture: None };
                 self.dialog = Some(Dialog::ImportSheet(Box::new(import)));
             }
-            Err(e) => self.fail("open", &path, &e),
+            Err(e) => self.fail(key!("could_not.open"), &path, &e),
         }
     }
 
     pub(super) fn import_dialog(&mut self, ui: &mut Ui, import: &mut SheetImport) -> bool {
         let enter = enter_pressed(ui.ctx());
-        ui.heading("Import sprite sheet");
+        ui.heading(t!("import.import_sprite_sheet"));
         ui.add_space(4.0);
         let size = {
             let sprite = import.file.as_ref().map_or(self.project.doc.sprite(), |(_, sprite)| sprite);
@@ -83,10 +84,10 @@ impl App {
                 ui.add_space(4.0);
                 let name = match &import.file {
                     Some((path, _)) => path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
-                    None => format!("{} (open)", self.project.file_name()),
+                    None => t!("import.file_name_open", file_name = self.project.file_name()),
                 };
                 ui.add(egui::Label::new(egui::RichText::new(name).color(theme::colors().muted)).truncate());
-                choose = ui.add_sized(vec2(half, 30.0), egui::Button::new("Choose File…")).clicked();
+                choose = ui.add_sized(vec2(half, 30.0), egui::Button::new(t!("import.choose_file"))).clicked();
             });
             ui.vertical(|ui| {
                 ui.set_width(half);
@@ -95,12 +96,10 @@ impl App {
         });
         ui.add_space(12.0);
 
-        let (confirm, cancel) = dialog_buttons(ui, "Import", enter && !choose);
+        let (confirm, cancel) = dialog_buttons(ui, t!("import.import"), enter && !choose);
         if choose {
-            let picked = rfd::FileDialog::new().add_filter("Sprites and images", &images::extensions()).pick_file();
-            if let Some(path) = picked {
-                self.import_sheet_file(path);
-            }
+            let dialog = FileDialog::new().add_filter(t!("import.sprites_and_images"), &images::extensions());
+            self.ask_from_dialog(dialog, Wanted::File, |app, mut paths| app.import_sheet_file(paths.remove(0)));
             // Either way, this goes on: with the file, or as it was.
             return false;
         }
@@ -142,7 +141,7 @@ impl App {
         let column = (whole - DIALOG_GAP) / 2.0;
         let names = CellOrder::ALL.map(CellOrder::name);
         let chosen = CellOrder::ALL.iter().position(|order| *order == cells.order).unwrap_or(0);
-        if let Some(chosen) = self.list_field(ui, whole, "Arranged as", &names, chosen) {
+        if let Some(chosen) = self.list_field(ui, whole, t!("import.arranged_as"), &names, chosen) {
             cells.order = CellOrder::ALL[chosen];
         }
         ui.add_space(4.0);
@@ -150,19 +149,19 @@ impl App {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = DIALOG_GAP;
             let field = egui::DragValue::new(&mut columns).range(0..=size.0).speed(0.05);
-            if number_field(ui, column, "Columns", field).changed() {
+            if number_field(ui, column, t!("import.columns"), field).changed() {
                 cells.fit_columns(columns.max(1), size.0);
             }
             let field = egui::DragValue::new(&mut rows).range(0..=size.1).speed(0.05);
-            if number_field(ui, column, "Rows", field).changed() {
+            if number_field(ui, column, t!("import.rows"), field).changed() {
                 cells.fit_rows(rows.max(1), size.1);
             }
         });
         let pixels = |value, least, most| egui::DragValue::new(value).range(least..=most).speed(0.1).suffix(" px");
         for fields in [
-            [("Tile width", &mut cells.width, 1, size.0), ("Tile height", &mut cells.height, 1, size.1)],
-            [("Offset X", &mut cells.x, 0, size.0 - 1), ("Offset Y", &mut cells.y, 0, size.1 - 1)],
-            [("Padding X", &mut cells.gap_x, 0, size.0), ("Padding Y", &mut cells.gap_y, 0, size.1)],
+            [(t!("import.tile_width"), &mut cells.width, 1, size.0), (t!("import.tile_height"), &mut cells.height, 1, size.1)],
+            [(t!("import.offset_x"), &mut cells.x, 0, size.0 - 1), (t!("import.offset_y"), &mut cells.y, 0, size.1 - 1)],
+            [(t!("import.padding_x"), &mut cells.gap_x, 0, size.0), (t!("import.padding_y"), &mut cells.gap_y, 0, size.1)],
         ] {
             ui.add_space(4.0);
             let mut changed = [false; 2];
@@ -172,7 +171,7 @@ impl App {
                     let field = number_field(ui, column, label, pixels(value, least, most));
                     *changed = field.changed();
                     if label.starts_with("Padding") {
-                        field.on_hover_text("Space between tiles");
+                        field.on_hover_text(t!("import.space_between_tiles"));
                     }
                 }
             });
@@ -185,8 +184,8 @@ impl App {
             }
         }
         ui.add_space(4.0);
-        if check_box(ui, &mut cells.partial, "Include partial tiles")
-            .on_hover_text("Those that the right or the bottom edge of the sheet cuts off")
+        if check_box(ui, &mut cells.partial, t!("import.include_partial_tiles"))
+            .on_hover_text(t!("import.those_that_the_right_or_the_bottom"))
             .clicked()
         {
             (cells.columns, cells.rows) = (None, None);
@@ -205,8 +204,8 @@ impl App {
         });
         let count = cells.check(size);
         let caption = match count {
-            Ok(1) => format!("{} × {} px, 1 frame", size.0, size.1),
-            Ok(count) => format!("{} × {} px, {count} frames", size.0, size.1),
+            Ok(1) => t!("import.width_height_px_1_frame", width = size.0, height = size.1),
+            Ok(count) => t!("import.width_height_px_count_frames", width = size.0, height = size.1, count = count),
             Err(e) => e.to_string(),
         };
         let room = picture_box(ui, 244.0, &caption);

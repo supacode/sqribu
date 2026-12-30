@@ -83,7 +83,7 @@ impl App {
         }
         self.item(&mut show, Command::DuplicateView);
         self.added_items(&mut show, Place::Canvas);
-        menu.submenu(icon::EYE, "Show on Canvas", show);
+        menu.submenu(icon::EYE, t!("display.show_on_canvas"), show);
     }
 
     /// Whether to leave out the line around what is selected. While something is

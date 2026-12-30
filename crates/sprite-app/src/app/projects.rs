@@ -33,13 +33,15 @@ use super::{
     timeline::Thumbnails,
     viewer::Viewer,
 };
+use crate::disk;
+use crate::platform::IS_WEB;
 use crate::{
     canvas::Canvas,
     shown::Look,
     widgets::{clicked_twice, icon_button, paint_icon},
 };
 
-const UNTITLED: &str = "Untitled";
+const UNTITLED: &str = key!("projects.untitled");
 /// Longer names are cut off.
 const NAME_WIDTH: f32 = 180.0;
 const TAB_PADDING: f32 = 12.0;
@@ -170,7 +172,7 @@ impl Project {
 
     /// The empty sprite that is there when nothing else is open.
     pub(super) fn placeholder(ctx: &Context, id: u64, palette: &[Color]) -> Self {
-        let name = format!("{UNTITLED}.aseprite");
+        let name = format!("{}.aseprite", t!(UNTITLED));
         Self {
             placeholder: true,
             ..Self::new(ctx, id, Sprite::new(32, 32).with_palette(palette), None, name)
@@ -316,8 +318,8 @@ impl App {
 
     /// A name for a new sprite that no open one has.
     fn untitled(&self) -> String {
-        let numbered = (2..).map(|n| format!("{UNTITLED} {n}.aseprite"));
-        std::iter::once(format!("{UNTITLED}.aseprite"))
+        let numbered = (2..).map(|n| format!("{} {n}.aseprite", t!(UNTITLED)));
+        std::iter::once(format!("{}.aseprite", t!(UNTITLED)))
             .chain(numbered)
             .find(|name| !self.is_name_taken(name))
             .unwrap_or_default()
@@ -515,7 +517,7 @@ impl App {
                 // It was opened again in another way.
                 return self.select_project(tab);
             }
-            if tab.is_some() || !file.exists() {
+            if tab.is_some() || !disk::exists(&file) {
                 project.name = project.file_name();
                 (project.path, project.known, project.preview) = (None, None, None);
                 project.doc.mark_unsaved();
@@ -568,20 +570,20 @@ impl App {
     pub(super) fn tab_of(&self, path: &Path) -> Option<usize> {
         let same = |other: &PathBuf| {
             other == path
-                || matches!((other.canonicalize(), path.canonicalize()), (Ok(a), Ok(b)) if a == b)
+                || matches!((disk::fs::canonicalize(other), disk::fs::canonicalize(path)), (Ok(a), Ok(b)) if a == b)
         };
         (0..self.project_count()).find(|i| self.project_at(*i).file().is_some_and(same))
     }
 
     /// The tabs of a file or of everything in a folder, with where in it.
     pub(super) fn tabs_inside(&self, path: &Path) -> Vec<(u64, PathBuf)> {
-        let real = path.canonicalize().ok();
+        let real = disk::fs::canonicalize(path).ok();
         let inside = |file: &Path| {
             if let Ok(rest) = file.strip_prefix(path) {
                 return Some(rest.to_owned());
             }
             // The same place may have been written in another way.
-            let rest = file.canonicalize().ok()?;
+            let rest = disk::fs::canonicalize(file).ok()?;
             Some(rest.strip_prefix(real.as_ref()?).ok()?.to_owned())
         };
         let all = (0..self.project_count()).map(|index| self.project_at(index));
@@ -669,7 +671,7 @@ impl App {
                         scroll_at_ends(ui, self.tab_bar);
                     }
                     let hint = self.hint(ui.ctx(), Command::New);
-                    if icon_button(ui, icon::PLUS, "New sprite", &hint, true).clicked() {
+                    if icon_button(ui, icon::PLUS, t!("projects.new_sprite"), &hint, true).clicked() {
                         *command = Some(Command::New);
                     }
                 });
@@ -704,7 +706,7 @@ impl App {
             TabAction::CopyPath(path) => self.ctx.copy_text(path.display().to_string()),
             TabAction::Reveal(path) => {
                 if let Err(e) = menus::reveal(&path) {
-                    self.fail("show", &path, &e.to_string());
+                    self.fail(key!("could_not.show"), &path, &e.to_string());
                 }
             }
             TabAction::OpenWith(path, with) => self.open_with(&path, with),
@@ -752,7 +754,7 @@ impl App {
         let center = pos2(rect.right() - 6.0 - CLOSE_SIZE / 2.0, middle);
         let square = Rect::from_center_size(center, Vec2::splat(CLOSE_SIZE));
         let close = ui.interact(square, id.with("close"), Sense::click());
-        close.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("Close {name}")));
+        close.widget_info(|| WidgetInfo::labeled(Role::Button, true, t!("projects.close_name", name = name)));
         if close.hovered() {
             ui.painter().rect_filled(square, 4.0, theme::colors().hover);
         }
@@ -793,7 +795,7 @@ impl App {
         }
         let mut hint = path.map_or(String::new(), |path| path.display().to_string());
         if preview {
-            hint += "\nThe next file from the list opens here. Double-click to keep this one open.";
+            hint += t!("projects.the_next_file_from_the_list_opens");
         }
         if !hint.is_empty() {
             response.on_hover_text(hint.trim_start());
@@ -813,19 +815,21 @@ impl App {
         let others = self.open_with_menu(path, |with| TabAction::OpenWith(path.unwrap_or(Path::new("")).to_owned(), with));
         let (saved, path) = (path.is_some(), path.unwrap_or(Path::new("")).to_owned());
         let copy = TabAction::CopyPath(path.clone());
-        menu.add(Entry::new(icon::COPY, "Copy Path", saved, copy));
+        menu.add(Entry::new(icon::COPY, t!("projects.copy_path"), saved, copy));
         let reveal = TabAction::Reveal(path);
-        menu.add(Entry::new(icon::FOLDER_OPEN, menus::REVEAL, saved, reveal));
-        menu.submenu(icon::ARROW_SQUARE_OUT, "Open With", others);
+        if !IS_WEB {
+            menu.add(Entry::new(icon::FOLDER_OPEN, t!(menus::REVEAL), saved, reveal));
+        }
+        menu.submenu(icon::ARROW_SQUARE_OUT, t!(super::open_with::TITLE), others);
         menu.separator();
         if self.project_at(index).preview.is_some() {
-            menu.add(Entry::new(icon::PUSH_PIN, "Keep Open", true, TabAction::KeepOpen(index)));
+            menu.add(Entry::new(icon::PUSH_PIN, t!("projects.keep_open"), true, TabAction::KeepOpen(index)));
         }
         let (count, views) = (self.project_count(), self.project_at(index).views.count());
         menu.add(self.entry(Command::CloseTab).map(|_| TabAction::Close(index, view)));
         let others = TabAction::CloseOthers(index, view);
-        menu.add(Entry::new(icon::X_CIRCLE, "Close Others", count > 1 || views > 1, others));
-        let (label, after) = ("Close Tabs to the Right", TabAction::CloseAfter(index, view));
+        menu.add(Entry::new(icon::X_CIRCLE, t!("projects.close_others"), count > 1 || views > 1, others));
+        let (label, after) = (t!("projects.close_tabs_to_the_right"), TabAction::CloseAfter(index, view));
         menu.add(Entry::new(icon::ARROW_LINE_RIGHT, label, index + 1 < count || view + 1 < views, after));
         menu.add(run(Command::CloseAllTabs));
         menu

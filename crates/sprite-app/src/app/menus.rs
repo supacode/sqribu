@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use eframe::egui::{Event, Id, Key, Modifiers, Popup, Pos2, Response, ScrollArea, Ui};
+use eframe::egui::{Event, Id, Key, Modifiers, Popup, Pos2, Response, Ui};
 use egui_phosphor::regular as icon;
 use sprite_core::{Color, ColorMode, Tile, Reshape, Transform};
 
@@ -22,6 +22,9 @@ use super::{
 use crate::widgets::drop_down_button;
 #[cfg(target_os = "macos")]
 use super::system_menu::SystemMenu;
+
+/// Drop-down lists that are higher are scrolled.
+const LONGEST_LIST: f32 = 436.0;
 
 /// Longer names are cut off in menus.
 const NAME_LENGTH: usize = 24;
@@ -58,13 +61,13 @@ impl App {
             menu
         };
         vec![
-            ("File", menu(&|menu| self.file_menu(menu))),
-            ("Edit", menu(&|menu| self.edit_menu(menu))),
-            ("Sprite", menu(&|menu| self.sprite_menu(menu))),
-            ("Palette", menu(&|menu| self.palette_menu(menu))),
-            ("Layer", menu(&|menu| self.layer_menu(menu))),
-            ("Frame", menu(&|menu| self.frame_menu(menu))),
-            ("Effects", menu(&|menu| {
+            (t!("menus.file"), menu(&|menu| self.file_menu(menu))),
+            (t!("menus.edit"), menu(&|menu| self.edit_menu(menu))),
+            (t!("menus.sprite"), menu(&|menu| self.sprite_menu(menu))),
+            (t!("menus.palette"), menu(&|menu| self.palette_menu(menu))),
+            (t!("menus.layer"), menu(&|menu| self.layer_menu(menu))),
+            (t!("menus.frame"), menu(&|menu| self.frame_menu(menu))),
+            (t!("menus.effects"), menu(&|menu| {
                 for kind in EffectKind::ALL {
                     if kind == EffectKind::Outline {
                         menu.separator();
@@ -73,8 +76,8 @@ impl App {
                 }
                 self.added_items(menu, Place::Effects);
             })),
-            ("View", menu(&|menu| self.view_menu(menu))),
-            ("Help", menu(&|menu| {
+            (t!("menus.view"), menu(&|menu| self.view_menu(menu))),
+            (t!("menus.help"), menu(&|menu| {
                 self.item(menu, Command::RunByName);
                 self.item(menu, Command::Shortcuts);
                 self.added_items(menu, Place::Help);
@@ -86,7 +89,7 @@ impl App {
         self.item(menu, Command::New);
         self.item(menu, Command::Open);
         self.item(menu, Command::OpenFolder);
-        menu.submenu(icon::CLOCK_COUNTER_CLOCKWISE, "Open Recent", self.recent_menu());
+        menu.submenu(icon::CLOCK_COUNTER_CLOCKWISE, t!("menus.open_recent"), self.recent_menu());
         self.item(menu, Command::ReopenTab);
         self.recovery_item(menu);
         self.item(menu, Command::ImportSheet);
@@ -105,10 +108,10 @@ impl App {
         export.separator();
         self.item(&mut export, Command::RepeatExport);
         self.added_items(&mut export, Place::Export);
-        menu.submenu(icon::EXPORT, "Export", export);
+        menu.submenu(icon::EXPORT, t!("menus.export"), export);
         self.screenshot_menu(menu);
-        menu.submenu(icon::ARROW_SQUARE_OUT, "Open With", self.open_with_commands());
-        menu.submenu(icon::SCROLL, "Scripts", self.scripts_menu());
+        menu.submenu(icon::ARROW_SQUARE_OUT, t!(super::open_with::TITLE), self.open_with_commands());
+        menu.submenu(icon::SCROLL, t!("menus.scripts"), self.scripts_menu());
         menu.separator();
         self.item(menu, Command::CloseTab);
         self.item(menu, Command::CloseAllTabs);
@@ -134,7 +137,7 @@ impl App {
         self.item(&mut special, Command::PasteAsReference);
         self.item(&mut special, Command::InsertText);
         self.added_items(&mut special, Place::PasteSpecial);
-        menu.submenu(icon::CLIPBOARD, "Paste Special", special);
+        menu.submenu(icon::CLIPBOARD, t!("menus.paste_special"), special);
         self.item(menu, Command::Clear);
         self.item(menu, Command::FillSelection);
         self.item(menu, Command::StrokeSelection);
@@ -156,7 +159,7 @@ impl App {
         self.item(&mut modify, Command::LoadSelection);
         self.item(&mut modify, Command::SaveSelection);
         self.added_items(&mut modify, Place::Select);
-        menu.submenu(icon::SELECTION, "Modify Selection", modify);
+        menu.submenu(icon::SELECTION, t!("menus.modify_selection"), modify);
         menu.separator();
         self.item(menu, Command::NewBrush);
         menu.separator();
@@ -167,12 +170,12 @@ impl App {
             self.item(if flips { &mut *menu } else { &mut rotate }, Command::Transform(transform));
         }
         self.added_items(&mut rotate, Place::Transform);
-        menu.submenu(icon::ARROW_CLOCKWISE, "Rotate", rotate);
+        menu.submenu(icon::ARROW_CLOCKWISE, t!("menus.rotate"), rotate);
         let mut shift = Menu::default();
         for (x, y) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
             self.item(&mut shift, Command::ShiftAround { x, y });
         }
-        menu.submenu(icon::ARROWS_OUT_CARDINAL, "Shift Around", shift);
+        menu.submenu(icon::ARROWS_OUT_CARDINAL, t!("menus.shift_around"), shift);
         menu.separator();
         self.check_item(menu, self.right_click_menus, Command::ToggleRightClickMenus);
     }
@@ -205,7 +208,7 @@ impl App {
         if !matches!(mode, ColorMode::Indexed { .. }) {
             self.item(menu, Command::ConvertToIndexed);
         }
-        menu.submenu(icon::PALETTE, "Closest Colors", self.matching_menu());
+        menu.submenu(icon::PALETTE, t!("menus.closest_colors"), self.matching_menu());
         self.check_item(menu, self.project.doc.sprite().has_layer_ids(), Command::ToggleLayerIds);
         menu.separator();
         self.item(menu, Command::Tilesets);
@@ -245,13 +248,13 @@ impl App {
         let tiled = self.project.doc.tiled();
         self.check_item(menu, tiled.x, Command::ToggleTiled { across: true });
         self.check_item(menu, tiled.y, Command::ToggleTiled { across: false });
-        menu.submenu(icon::HASH_STRAIGHT, "Grid and Snapping", self.grid_menu());
+        menu.submenu(icon::HASH_STRAIGHT, t!("menus.grid_and_snapping"), self.grid_menu());
         self.show_menu_items(menu);
         menu.separator();
         self.check_item(menu, self.dimming.on, Command::ToggleDimming);
         self.check_item(menu, self.onion.on, Command::ToggleOnionSkin);
         self.look_menu(menu);
-        menu.submenu(icon::LAYOUT, "Layouts", self.layout_menu());
+        menu.submenu(icon::LAYOUT, t!("menus.layouts"), self.layout_menu());
     }
 
     /// Opens the system menu that was asked for, and returns what was chosen
@@ -387,8 +390,7 @@ impl App {
             return Some(picked);
         }
         let popup = Popup::menu(&button).width(width).show(|ui| {
-            let list = ScrollArea::vertical().max_height(420.0);
-            list.show(ui, |ui| menu.show(ui)).inner
+            menu.show_as_list(ui, LONGEST_LIST)
         });
         popup?.inner
     }
@@ -469,7 +471,7 @@ impl App {
             }
             if app.shows_only_canvas() {
                 menu.separator();
-                app.item_as(menu, "Show Everything Again", Command::ToggleOnlyCanvas);
+                app.item_as(menu, t!("menus.show_everything_again"), Command::ToggleOnlyCanvas);
             }
         });
     }
@@ -484,23 +486,23 @@ impl App {
             if doc.places_tiles() {
                 let tile = sprite.tile_at(layer, frame, at.0, at.1);
                 if tile.is_some_and(|tile| tile != Tile::EMPTY) {
-                    self.item_with(menu, icon::EYEDROPPER, "Pick Tile", pick(false));
+                    self.item_with(menu, icon::EYEDROPPER, t!("menus.pick_tile"), pick(false));
                 }
             } else if sprite.find_color(self.pick_source, layer, frame, self.menu_at).is_some_and(|(c, _)| c[3] != 0) {
                 self.item(menu, pick(false));
                 self.item(menu, pick(true));
             }
             if let Some(found) = sprite.layer_at(frame, at.0, at.1).filter(|i| *i != layer) {
-                let label = format!("Go to “{}”", shorten(&sprite.layers()[found].name));
+                let label = t!("menus.go_to_shorten", shorten = shorten(&sprite.layers()[found].name));
                 self.item_as(menu, &label, Command::SelectLayer(found));
             }
             // Says why drawing does not work, and helps with it.
             if !self.layers_are(|layer| layer.visible) {
-                self.item_as(menu, "Show Layer", Command::ToggleLayerVisible);
+                self.item_as(menu, t!("menus.show_layer"), Command::ToggleLayerVisible);
             }
             if self.layers_are(|layer| layer.locked) {
                 let icon = icon::LOCK_SIMPLE_OPEN;
-                self.item_with(menu, icon, "Unlock Layer", Command::ToggleLayerLocked);
+                self.item_with(menu, icon, t!("menus.unlock_layer"), Command::ToggleLayerLocked);
             }
         }
         menu.separator();
@@ -528,7 +530,7 @@ impl App {
         let label = if self.right_click_menus {
             self.right_button.instead_of_menu()
         } else {
-            "Open Menus with Right-Click"
+            t!("menus.open_menus_with_right_click")
         };
         self.item_as(menu, label, Command::ToggleRightClickMenus);
     }
@@ -554,24 +556,24 @@ impl App {
         menu.separator();
         self.item(menu, Command::RenameLayer);
         self.item(menu, Command::LayerProperties);
-        self.item_as(menu, or("Duplicate Layers", "Duplicate Layer"), Command::DuplicateLayer);
+        self.item_as(menu, or(t!("menus.duplicate_layers"), t!("menus.duplicate_layer")), Command::DuplicateLayer);
         self.part_items(menu, &[Part::Layers]);
         let (icon, label) = if self.layers_are(|layer| layer.visible) {
-            (icon::EYE_CLOSED, or("Hide Layers", "Hide Layer"))
+            (icon::EYE_CLOSED, or(t!("menus.hide_layers"), t!("menus.hide_layer")))
         } else {
-            (icon::EYE, or("Show Layers", "Show Layer"))
+            (icon::EYE, or(t!("menus.show_layers"), t!("menus.show_layer")))
         };
         self.item_with(menu, icon, label, Command::ToggleLayerVisible);
         let label = if doc.is_solo(&layers) {
-            "Show the Other Layers Again"
+            t!("menus.show_the_other_layers_again")
         } else {
-            or("Show Only These Layers", Command::SoloLayer.label())
+            or(t!("menus.show_only_these_layers"), Command::SoloLayer.label())
         };
         self.item_as(menu, label, Command::SoloLayer);
         let (icon, label) = if self.layers_are(|layer| layer.locked) {
-            (icon::LOCK_SIMPLE_OPEN, or("Unlock Layers", "Unlock Layer"))
+            (icon::LOCK_SIMPLE_OPEN, or(t!("menus.unlock_layers"), t!("menus.unlock_layer")))
         } else {
-            (icon::LOCK_SIMPLE, or("Lock Layers", "Lock Layer"))
+            (icon::LOCK_SIMPLE, or(t!("menus.lock_layers"), t!("menus.lock_layer")))
         };
         self.item_with(menu, icon, label, Command::ToggleLayerLocked);
         if self.layers_are(|layer| !layer.is_group()) {
@@ -579,13 +581,13 @@ impl App {
             self.check_item(menu, continuous, Command::ToggleLayerContinuous);
         }
         menu.separator();
-        self.item_as(menu, or("Group Layers", "Group Layer"), Command::Group);
+        self.item_as(menu, or(t!("menus.group_layers"), t!("menus.group_layer")), Command::Group);
         if layer.is_group() && !several {
             self.item(menu, Command::Ungroup);
             let (icon, label) = if layer.collapsed {
-                (icon::ARROWS_OUT_LINE_VERTICAL, "Expand Group")
+                (icon::ARROWS_OUT_LINE_VERTICAL, t!("menus.expand_group"))
             } else {
-                (icon::ARROWS_IN_LINE_VERTICAL, "Collapse Group")
+                (icon::ARROWS_IN_LINE_VERTICAL, t!("menus.collapse_group"))
             };
             self.item_with(menu, icon, label, Command::ToggleGroupCollapsed);
         }
@@ -600,29 +602,29 @@ impl App {
             } else {
                 let mut tileset = Menu::default();
                 self.tileset_menu(&mut tileset);
-                menu.submenu(icon::GRID_FOUR, "Tileset", tileset);
+                menu.submenu(icon::GRID_FOUR, t!("menus.tileset"), tileset);
             }
             if layer.tileset().is_some() || doc.sprite().is_background(doc.active_layer()) {
                 self.item(menu, Command::MakePlain);
             }
         }
         menu.separator();
-        let single = if layer.is_group() { "Merge Group" } else { "Merge Down" };
-        self.item_as(menu, or("Merge Layers", single), Command::MergeLayers);
+        let single = if layer.is_group() { t!("menus.merge_group") } else { t!("menus.merge_down") };
+        self.item_as(menu, or(t!("menus.merge_layers"), single), Command::MergeLayers);
         let label = if doc.has_hidden_layers() {
             self.item(menu, Command::FlattenLayers { visible_only: true });
-            "Flatten and Drop Hidden Layers"
+            t!("menus.flatten_and_drop_hidden_layers")
         } else {
-            "Flatten Layers"
+            t!("menus.flatten_layers")
         };
         self.item_as(menu, label, Command::FlattenLayers { visible_only: false });
         menu.separator();
         if several && doc.selection().is_none() {
-            self.item_as(menu, "Clear Artwork", Command::ClearCels);
+            self.item_as(menu, t!("menus.clear_artwork"), Command::ClearCels);
         } else if !layer.is_group() {
             self.item(menu, Command::Clear);
         }
-        self.item_as(menu, or("Delete Layers", "Delete Layer"), Command::DeleteLayer);
+        self.item_as(menu, or(t!("menus.delete_layers"), t!("menus.delete_layer")), Command::DeleteLayer);
         self.added_items(menu, Place::Layer);
     }
 
@@ -642,9 +644,9 @@ impl App {
         menu.separator();
         let mut playback = Menu::default();
         self.playback_menu(&mut playback);
-        menu.submenu(icon::PLAY, "Playback", playback);
+        menu.submenu(icon::PLAY, t!("menus.playback"), playback);
         let duration = doc.sprite().frames()[doc.active_frame()].duration_ms;
-        let label = format!("Use {duration} ms for All Frames");
+        let label = t!("menus.use_duration_ms_for_all_frames", duration = duration);
         self.item_as(menu, &label, Command::UseDurationForAll);
         self.item(menu, Command::AskForFrame);
         self.item(menu, Command::ExportFrame);
@@ -652,7 +654,7 @@ impl App {
         self.cel_menu(menu);
         menu.separator();
         let several = self.selected_frames().len() > 1;
-        self.item_as(menu, if several { "Delete Frames" } else { "Delete Frame" }, Command::DeleteFrame);
+        self.item_as(menu, if several { t!("menus.delete_frames") } else { t!("menus.delete_frame") }, Command::DeleteFrame);
         self.added_items(menu, Place::Frame);
     }
 
@@ -662,15 +664,15 @@ impl App {
             self.item_as(menu, if several { plural } else { command.label() }, command);
         };
         let copy = |linked| Command::DuplicateCels { linked };
-        item(menu, copy(false), "Duplicate Cels to Next Frames");
-        item(menu, copy(true), "Duplicate as Linked Cels");
+        item(menu, copy(false), t!("menus.duplicate_cels_to_next_frames"));
+        item(menu, copy(true), t!("menus.duplicate_as_linked_cels"));
         menu.separator();
         self.item(menu, Command::LinkCels);
-        item(menu, Command::UnlinkCels, "Unlink Cels");
-        item(menu, Command::ClearCels, "Clear Cels");
+        item(menu, Command::UnlinkCels, t!("menus.unlink_cels"));
+        item(menu, Command::ClearCels, t!("menus.clear_cels"));
         menu.separator();
-        item(menu, Command::CelForward, "Bring Cels Forward");
-        item(menu, Command::CelBackward, "Send Cels Backward");
+        item(menu, Command::CelForward, t!("menus.bring_cels_forward"));
+        item(menu, Command::CelBackward, t!("menus.send_cels_backward"));
         self.item(menu, Command::ResetCelOrder);
         menu.separator();
         self.item(menu, Command::ReverseFrames);
@@ -682,7 +684,7 @@ impl App {
 
     /// For the space next to the frames, too.
     pub(super) fn new_frame_items(&self, menu: &mut Menu) {
-        let label = if self.has_several_frames() { "Duplicate Frames" } else { Command::NewFrame.label() };
+        let label = if self.has_several_frames() { t!("menus.duplicate_frames") } else { Command::NewFrame.label() };
         self.item_as(menu, label, Command::NewFrame);
         self.item(menu, Command::NewEmptyFrame);
         self.item(menu, Command::NewTag);
@@ -690,9 +692,9 @@ impl App {
 
     pub(super) fn play_item(&self, menu: &mut Menu) {
         let (icon, label) = if self.is_playing() {
-            (icon::PAUSE, "Pause")
+            (icon::PAUSE, t!("menus.pause"))
         } else {
-            (icon::PLAY, "Play")
+            (icon::PLAY, t!("menus.play"))
         };
         self.item_with(menu, icon, label, Command::Play);
     }
@@ -704,8 +706,8 @@ impl App {
         self.item(menu, Command::EditTag(index));
         menu.separator();
         for (icon, label, frame) in [
-            (icon::SKIP_BACK, "Go to First Frame", tag.from),
-            (icon::SKIP_FORWARD, "Go to Last Frame", tag.to),
+            (icon::SKIP_BACK, t!("menus.go_to_first_frame"), tag.from),
+            (icon::SKIP_FORWARD, t!("menus.go_to_last_frame"), tag.to),
         ] {
             self.item_with(menu, icon, label, Command::GoToFrame(frame));
         }
@@ -718,7 +720,7 @@ impl App {
         self.play_preview_item(menu);
         let mut playback = Menu::default();
         self.preview_playback_menu(&mut playback);
-        menu.submenu(icon::SLIDERS_HORIZONTAL, "Playback", playback);
+        menu.submenu(icon::SLIDERS_HORIZONTAL, t!("menus.playback"), playback);
         self.item(menu, Command::ToggleOnlyPreview);
         menu.separator();
         for command in [
@@ -739,14 +741,14 @@ impl App {
     pub(super) fn slice_menu(&self, menu: &mut Menu) {
         let key = self.slice_key();
         self.item(menu, Command::RenameSlice);
-        self.item_as(menu, &self.slices_label("Duplicate"), Command::DuplicateSlice);
+        self.item_as(menu, &self.slices_label(key!("menus.duplicate_slice"), key!("menus.duplicate_slices")), Command::DuplicateSlice);
         self.item(menu, Command::SliceProperties);
         menu.separator();
         let nine = key.is_some_and(|key| key.center.is_some());
-        let label = if nine { "Remove 9-Slice" } else { "Add 9-Slice" };
+        let label = if nine { t!("menus.remove_9_slice") } else { t!("menus.add_9_slice") };
         self.item_as(menu, label, Command::ToggleNineSlice);
         let pivot = key.is_some_and(|key| key.pivot.is_some());
-        let label = if pivot { "Remove Pivot" } else { "Add Pivot" };
+        let label = if pivot { t!("menus.remove_pivot") } else { t!("menus.add_pivot") };
         self.item_as(menu, label, Command::TogglePivot);
         if self.project.doc.sprite().frames().len() > 1 {
             self.item(menu, Command::ChangeSliceFromHere);
@@ -755,7 +757,7 @@ impl App {
         self.item(menu, Command::ExportSlice);
         menu.separator();
         self.item(menu, Command::SelectSlices);
-        self.item_as(menu, &self.slices_label("Delete"), Command::DeleteSlice);
+        self.item_as(menu, &self.slices_label(key!("menus.delete_slice"), key!("menus.delete_slices")), Command::DeleteSlice);
         self.added_items(menu, Place::Slice);
     }
 
@@ -821,15 +823,21 @@ fn shorten(name: &str) -> String {
     format!("{}…", start.trim_end())
 }
 
+#[cfg(target_arch = "wasm32")]
+pub(super) fn reveal(_: &Path) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
 /// What the system calls showing a file in its folder.
 pub(super) const REVEAL: &str = if cfg!(target_os = "macos") {
-    "Show in Finder"
+    key!("menus.show_in_finder")
 } else if cfg!(target_os = "windows") {
-    "Show in Explorer"
+    key!("menus.show_in_explorer")
 } else {
-    "Open Containing Folder"
+    key!("menus.open_containing_folder")
 };
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn reveal(path: &Path) -> std::io::Result<()> {
     use std::process::Command;
 

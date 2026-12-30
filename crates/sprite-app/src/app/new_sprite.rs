@@ -96,7 +96,7 @@ impl App {
     pub(super) fn new_dialog(&mut self, ui: &mut Ui, width: &mut u32, height: &mut u32, folder: Option<&Path>) -> bool {
         let enter = enter_pressed(ui.ctx());
         ui.set_width(STAGE + BETWEEN + FIELDS);
-        ui.heading("New sprite");
+        ui.heading(t!("new_sprite.new_sprite"));
         ui.add_space(6.0);
         let corner = ui.cursor().min;
         let fields = Rect::from_min_size(corner + vec2(STAGE + BETWEEN, 0.0), vec2(FIELDS, 0.0));
@@ -104,7 +104,7 @@ impl App {
             ui.set_width(FIELDS);
             self.new_fields(ui, width, height);
             ui.add_space(12.0);
-            dialog_buttons(ui, "Create", enter)
+            dialog_buttons(ui, t!("common.create"), enter)
         });
         // As high as what is next to it, and with what was just chosen.
         let stage = Rect::from_min_size(corner, vec2(STAGE, fields.response.rect.height()));
@@ -138,11 +138,11 @@ impl App {
         const SWAP: f32 = 34.0;
         let row = Rect::from_min_size(ui.cursor().min, vec2(FIELDS - SWAP, 0.0));
         let row = ui.scope_builder(UiBuilder::new().max_rect(row), |ui| {
-            size_fields(ui, [("Width", &mut *width), ("Height", &mut *height)], MAX_SIZE);
+            size_fields(ui, [(t!("new_sprite.width"), &mut *width), (t!("new_sprite.height"), &mut *height)], MAX_SIZE);
         });
         let place = Rect::from_min_size(row.response.rect.right_bottom() + vec2(SWAP - 30.0, -31.0), Vec2::splat(30.0));
         ui.scope_builder(UiBuilder::new().max_rect(place), |ui| {
-            if icon_button(ui, icon::SWAP, "Swap width and height", "", width != height).clicked() {
+            if icon_button(ui, icon::SWAP, t!("new_sprite.swap_width_and_height"), "", width != height).clicked() {
                 std::mem::swap(width, height);
             }
         });
@@ -150,10 +150,10 @@ impl App {
 
         let (palette, drawing) = (&self.default_palette, self.primary());
         let settings = &mut self.new_sprite;
-        ui.colored_label(muted, "Color mode");
+        ui.colored_label(muted, t!("new_sprite.color_mode"));
         let modes = [Mode::Rgb, Mode::Gray, Mode::Indexed];
         let selected = modes.iter().position(|mode| *mode == settings.mode);
-        let chosen = picture_choices(ui, &["RGB", "Grayscale", "Indexed"], selected, |place, painter, room| {
+        let chosen = picture_choices(ui, &["RGB", t!("new_sprite.grayscale"), t!("new_sprite.indexed")], selected, |place, painter, room| {
             let blocks = match modes[place] {
                 Mode::Rgb => (0..12).map(|i| egui::ecolor::HsvaGamma { h: i as f32 / 12.0, s: 0.75, v: 0.95, a: 1.0 }.into()).collect(),
                 Mode::Gray => (0..12).map(|i| Color32::from_gray((i * 255 / 11) as u8)).collect(),
@@ -166,10 +166,10 @@ impl App {
             settings.mode = modes[chosen];
         }
         ui.add_space(12.0);
-        ui.colored_label(muted, "Background");
+        ui.colored_label(muted, t!("new_sprite.background"));
         let kinds = [Background::Transparent, Background::White, Background::Black, Background::Current];
         let selected = kinds.iter().position(|kind| *kind == settings.background);
-        let chosen = picture_choices(ui, &["None", "White", "Black", "Current"], selected, |place, painter, room| {
+        let chosen = picture_choices(ui, &[t!("new_sprite.none"), t!("new_sprite.white"), t!("new_sprite.black"), t!("new_sprite.current")], selected, |place, painter, room| {
             let sheet = Rect::from_center_size(room.center(), vec2(32.0, 22.0));
             match kinds[place] {
                 Background::Transparent => checker(painter, sheet, 5.5),
@@ -188,7 +188,7 @@ impl App {
         let square = settings.pixels.shape() == PixelShape::Square;
         let open = ui.data(|data| data.get_temp(id)).unwrap_or(!square);
         let arrow = if open { icon::CARET_DOWN } else { icon::CARET_RIGHT };
-        if icon_text_button(ui, arrow, "Pixel shape").on_hover_text(HINT).clicked() {
+        if icon_text_button(ui, arrow, t!("new_sprite.pixel_shape")).on_hover_text(t!(HINT)).clicked() {
             ui.data_mut(|data| data.insert_temp(id, !open));
         }
         if open {
@@ -214,7 +214,7 @@ impl App {
         let colors = theme::colors();
         let response = ui.interact(rect, egui::Id::unique("new sprite"), Sense::hover());
         let label = format!("{width} × {height} px");
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("Preview, {label}")));
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, t!("new_sprite.preview_label", label = label)));
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 10.0, colors.canvas);
 
@@ -271,7 +271,7 @@ impl App {
         }
         painter.text(pos2(rect.center().x, bottom - 8.0), Align2::CENTER_CENTER, &label, FontId::proportional(13.0), colors.muted);
         if shows {
-            response.on_hover_text("The slime is 16 pixels wide");
+            response.on_hover_text(t!("new_sprite.the_slime_is_16_pixels_wide"));
         }
     }
 }

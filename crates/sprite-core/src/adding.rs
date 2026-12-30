@@ -44,9 +44,9 @@ impl Document {
             _ => (layers.len(), 0),
         };
         let (usual, step) = match new {
-            NewLayer::Image => ("Layer", "New Layer"),
-            NewLayer::Group => ("Group", "New Group"),
-            NewLayer::Tilemap(_) => ("Tilemap", "New Tilemap"),
+            NewLayer::Image => (t!("core.adding.layer"), t!("core.adding.new_layer")),
+            NewLayer::Group => (t!("core.adding.group"), t!("core.adding.new_group")),
+            NewLayer::Tilemap(_) => (t!("core.adding.tilemap"), t!("core.adding.new_tilemap")),
         };
         self.named(step).edit(None, |state| {
             let sprite = &mut state.sprite;

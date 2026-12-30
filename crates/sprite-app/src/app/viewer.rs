@@ -242,7 +242,7 @@ impl App {
     }
 
     pub(super) fn play_preview_item(&self, menu: &mut Menu) {
-        let (icon, label) = if self.preview_is_playing() { (icon::PAUSE, "Pause") } else { (icon::PLAY, "Play") };
+        let (icon, label) = if self.preview_is_playing() { (icon::PAUSE, t!("viewer.pause")) } else { (icon::PLAY, t!("viewer.play")) };
         self.item_with(menu, icon, label, Command::PlayPreview);
     }
 
@@ -261,20 +261,20 @@ impl App {
 
     pub(super) fn preview_buttons(&mut self, ui: &mut Ui) {
         let (icon, label) =
-            if self.preview_is_playing() { (icon::PAUSE, "Pause preview") } else { (icon::PLAY, "Play preview") };
+            if self.preview_is_playing() { (icon::PAUSE, t!("viewer.pause_preview")) } else { (icon::PLAY, t!("viewer.play_preview")) };
         let hint = self.hint(ui.ctx(), Command::PlayPreview);
         let several = self.can_run(Command::PlayPreview);
         if icon_button(ui, icon, label, &hint, several).clicked() {
             self.toggle_preview_playback(ui.ctx());
         }
-        let settings = icon_button(ui, icon::CARET_DOWN, "Settings for playing the preview", "", true);
+        let settings = icon_button(ui, icon::CARET_DOWN, t!("viewer.settings_for_playing_the_preview"), "", true);
         self.button_menu(&settings, Self::preview_playback_menu);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let fitted = self.project.viewer.view.is_none();
             for (command, label, enabled) in [
-                (Command::FitPreview, "Fit preview", !fitted),
-                (Command::ZoomPreview { closer: true }, "Zoom in on preview", true),
-                (Command::ZoomPreview { closer: false }, "Zoom out of preview", true),
+                (Command::FitPreview, t!("viewer.fit_preview"), !fitted),
+                (Command::ZoomPreview { closer: true }, t!("viewer.zoom_in_on_preview"), true),
+                (Command::ZoomPreview { closer: false }, t!("viewer.zoom_out_of_preview"), true),
             ] {
                 if icon_button(ui, command.icon(), label, "", enabled).clicked() {
                     self.command = Some(command);
@@ -290,7 +290,7 @@ impl App {
     pub(super) fn preview_section(&mut self, ui: &mut Ui) {
         self.advance_preview(ui.ctx());
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::CLICK | Sense::DRAG);
-        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, "Preview of the sprite"));
+        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, t!("viewer.preview_of_the_sprite")));
         self.context_menu(&response, Self::preview_menu);
         self.move_preview(ui, &response);
         self.paint_preview(ui, rect, rect.shrink(4.0), Tiled::default());
@@ -374,7 +374,7 @@ impl App {
         self.advance_preview(&ctx);
         let rect = ui.max_rect();
         let response = ui.allocate_rect(rect, Sense::CLICK | Sense::DRAG);
-        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, "Only the preview, Escape goes back"));
+        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, t!("viewer.only_the_preview_escape_goes_back")));
         self.move_preview(ui, &response);
         self.paint_preview(ui, rect, rect, self.project.doc.tiled());
         ui.set_cursor_icon(CursorIcon::None);

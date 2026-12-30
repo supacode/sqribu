@@ -12,7 +12,7 @@ const ROWS: u32 = 16;
 
 impl ColorPicker {
     pub(super) fn spectrum(&mut self, ui: &mut Ui) -> bool {
-        let (rect, picked) = area_picks(ui, "Hue and lightness");
+        let (rect, picked) = area_picks(ui, t!("color_picker.spectrum.hue_and_lightness"));
         if let Some((hue, lightness)) = picked {
             self.set_hsl([hue * 360.0, self.shade.hsl()[1], lightness]);
         }
@@ -30,7 +30,7 @@ impl ColorPicker {
     pub(super) fn saturation_strip(&mut self, ui: &mut Ui) -> bool {
         let [hue, saturation, lightness] = self.shade.hsl();
         let width = ui.available_width();
-        let (response, share) = strip_picks(ui, "Saturation", width, |share| {
+        let (response, share) = strip_picks(ui, t!("color_picker.spectrum.saturation"), width, |share| {
             from_hsl([hue, share, lightness])
         });
         if let Some(saturation) = share {

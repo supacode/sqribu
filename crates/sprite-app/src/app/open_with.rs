@@ -17,6 +17,10 @@ use super::{
     recent,
 };
 
+/// What the menu is called, and what is in it.
+pub(super) const TITLE: &str = key!("open_with.open_with");
+pub(super) const DEFAULT: &str = key!("open_with.default_app");
+
 /// How many programs a menu has at most.
 const MOST: usize = 20;
 
@@ -139,9 +143,9 @@ fn command_with(app: &Path, file: &Path) -> process::Command {
 /// Has the user choose a program. `None` if that was cancelled.
 #[cfg(not(target_os = "windows"))]
 fn chosen_command(file: &Path) -> Option<process::Command> {
-    let dialog = rfd::FileDialog::new().set_title("Open with");
+    let dialog = rfd::FileDialog::new().set_title(t!("open_with.open_with_2"));
     let dialog = if cfg!(target_os = "macos") {
-        dialog.set_directory("/Applications").add_filter("Applications", &["app"])
+        dialog.set_directory("/Applications").add_filter(t!("open_with.applications"), &["app"])
     } else {
         dialog.set_directory("/usr/bin")
     };
@@ -169,7 +173,7 @@ impl App {
         let mut menu = Menu::default();
         // Other files may do anything when they are opened.
         let enabled = file.is_some_and(images::is_sprite_or_palette);
-        menu.add(Entry::new(icon::ARROW_SQUARE_OUT, "Default App", enabled, action(With::Default)));
+        menu.add(Entry::new(icon::ARROW_SQUARE_OUT, t!(DEFAULT), enabled, action(With::Default)));
         menu.separator();
         let apps = file.filter(|_| enabled).map_or_else(Vec::new, |file| self.other_apps.known(file));
         let names: Vec<PathBuf> = apps.iter().map(|app| app.with_extension("")).collect();
@@ -177,7 +181,7 @@ impl App {
             menu.add(Entry::new(icon::APP_WINDOW, name, true, action(With::Known(place))));
         }
         menu.separator();
-        menu.add(Entry::new(icon::MAGNIFYING_GLASS, "Other App…", enabled, action(With::Other)));
+        menu.add(Entry::new(icon::MAGNIFYING_GLASS, t!("open_with.other_app"), enabled, action(With::Other)));
         menu
     }
 
@@ -186,7 +190,7 @@ impl App {
         self.open_with_menu(self.project.path.as_deref(), Command::OpenWith)
     }
 
-    pub(super) fn can_open_with(&self) -> bool {
+    pub(super) fn can_open_with(&self, _: With) -> bool {
         self.project.path.as_deref().is_some_and(images::is_sprite_or_palette)
     }
 
@@ -203,7 +207,7 @@ impl App {
             command.map_or(Ok(()), self.other_apps.start)
         });
         if let Err(e) = started {
-            self.fail("open", file, &e.to_string());
+            self.fail(key!("could_not.open"), file, &e.to_string());
         }
     }
 }

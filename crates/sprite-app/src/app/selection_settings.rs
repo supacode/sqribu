@@ -48,7 +48,7 @@ impl SelectionSettings {
 
 impl App {
     pub(super) fn selection_settings_button(&mut self, ui: &mut Ui) {
-        let button = icon_button(ui, icon::SLIDERS_HORIZONTAL, "More selection settings", "", true);
+        let button = icon_button(ui, icon::SLIDERS_HORIZONTAL, t!("selection_settings.more_selection_settings"), "", true);
         Popup::from_toggle_button_response(&button)
             .frame(theme::floating(12, 12))
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -62,12 +62,12 @@ impl App {
     /// Those that are kept, for sprites of any kind.
     pub(super) fn selection_rows(&mut self, ui: &mut Ui) {
         let settings = &mut self.selection_settings;
-        switch_row(ui, &mut settings.drag_edges, "Drag the edges on their own")
-            .on_hover_text("Dragging the dashes around the selection moves them, but not what is in it");
-        let empty = switch_row(ui, &mut settings.opaque, "Cover with empty pixels")
-            .on_hover_text("What you move covers what is below also where it is empty");
-        let background = switch_row(ui, &mut settings.opaque_background, "Cover with the background color")
-            .on_hover_text("The same on the background, where it has the right color");
+        switch_row(ui, &mut settings.drag_edges, t!("selection_settings.drag_the_edges_on_their_own"))
+            .on_hover_text(t!("selection_settings.dragging_the_dashes_around_the_selection_moves"));
+        let empty = switch_row(ui, &mut settings.opaque, t!("selection_settings.cover_with_empty_pixels"))
+            .on_hover_text(t!("selection_settings.what_you_move_covers_what_is_below"));
+        let background = switch_row(ui, &mut settings.opaque_background, t!("selection_settings.cover_with_the_background_color"))
+            .on_hover_text(t!("selection_settings.the_same_on_the_background_where_it"));
         if empty.changed() || background.changed() {
             let doc = &mut self.project.doc;
             doc.set_opaque(settings.opaque());
@@ -79,12 +79,11 @@ impl App {
         let doc = &mut self.project.doc;
         let settings = &mut self.selection_settings;
         let (covers, label, hint) = if doc.sprite().is_background(doc.active_layer()) {
-            let hint = "What you move covers what is below also where it has the background color, \
-                        the right one";
-            (&mut settings.opaque_background, "Cover with the background color", hint)
+            let hint = t!("selection_settings.what_you_move_covers_what_is_below_2");
+            (&mut settings.opaque_background, t!("selection_settings.cover_with_the_background_color"), hint)
         } else {
-            let hint = "What you move covers what is below also where it is empty";
-            let label = if doc.places_tiles() { "Cover with empty tiles" } else { "Cover with empty pixels" };
+            let hint = t!("selection_settings.what_you_move_covers_what_is_below");
+            let label = if doc.places_tiles() { t!("selection_settings.cover_with_empty_tiles") } else { t!("selection_settings.cover_with_empty_pixels") };
             (&mut settings.opaque, label, hint)
         };
         if switch_row(ui, covers, label).on_hover_text(hint).changed() {
@@ -92,9 +91,9 @@ impl App {
             doc.cover_again();
         }
         ui.add_space(4.0);
-        let hint = "Move the selection with the pointer or the arrow keys, but not what is in it";
-        switch_row(ui, &mut settings.only_edges, "Move only the edges").on_hover_text(hint);
-        let hint = "Dragging the dashes around the selection moves them, but not what is in it";
-        switch_row(ui, &mut settings.drag_edges, "Drag the edges on their own").on_hover_text(hint);
+        let hint = t!("selection_settings.move_the_selection_with_the_pointer_or");
+        switch_row(ui, &mut settings.only_edges, t!("selection_settings.move_only_the_edges")).on_hover_text(hint);
+        let hint = t!("selection_settings.dragging_the_dashes_around_the_selection_moves");
+        switch_row(ui, &mut settings.drag_edges, t!("selection_settings.drag_the_edges_on_their_own")).on_hover_text(hint);
     }
 }

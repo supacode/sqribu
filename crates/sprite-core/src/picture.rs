@@ -35,12 +35,8 @@ pub enum BrushError {
 impl fmt::Display for BrushError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Self::Blank => write!(f, "There is nothing there on the active layer."),
-            Self::TooLarge { width, height } => write!(
-                f,
-                "It would be {width} × {height} pixels. The most is \
-                 {MAX_BRUSH_IMAGE} × {MAX_BRUSH_IMAGE}."
-            ),
+            Self::Blank => write!(f, "{}", t!("core.picture.there_is_nothing_there_on_the_active")),
+            Self::TooLarge { width, height } => write!(f, "{}", t!("core.picture.it_would_be_width_height_pixels_the", width = width, height = height, max_brush_image = MAX_BRUSH_IMAGE)),
         }
     }
 }

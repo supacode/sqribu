@@ -71,7 +71,7 @@ impl Sprite {
 impl Document {
     pub fn set_sprite_properties(&mut self, new: SpriteProperties) {
         if new != self.sprite().properties() {
-            self.named("Sprite Properties").edit(None, |state| {
+            self.named(t!("core.sprite_properties.sprite_properties")).edit(None, |state| {
                 *state.sprite.user_data = new.user_data;
                 state.sprite.pixel_shape = new.pixel_shape;
                 if let Some(index) = new.transparent {

@@ -21,9 +21,9 @@ use std::{
 use mlua::{IntoLuaMulti, Lua, MultiValue, Table, Value};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
-use sprite_core::brand::APP_SLUG;
 
 use super::{App, Request, host, parts::error};
+use crate::disk;
 pub(super) use files::{name_in, real, real_name};
 
 /// What can be allowed, as bits that can be combined.
@@ -90,7 +90,7 @@ impl Need {
     }
 
     pub(super) fn renaming(from: &Path, to: &Path) -> Self {
-        Self { kind: WRITE, what: What::Move(from.to_owned(), to.to_owned(), to.symlink_metadata().is_ok()) }
+        Self { kind: WRITE, what: What::Move(from.to_owned(), to.to_owned(), disk::fs::symlink_metadata(to).is_ok()) }
     }
 
     pub(super) fn code(path: &Path, content: &[u8]) -> Self {
@@ -134,12 +134,12 @@ fn is_same_place(one: &Path, other: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt as _;
-        let place = |path: &Path| std::fs::metadata(path).ok().map(|about| (about.dev(), about.ino()));
+        let place = |path: &Path| disk::fs::metadata(path).ok().map(|about| (about.dev(), about.ino()));
         if let (Some(one), Some(other)) = (place(one), place(other)) {
             return one == other;
         }
     }
-    let real = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let real = |path: &Path| disk::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
     real(one) == real(other)
 }
 
@@ -194,7 +194,7 @@ impl Access {
             return false;
         }
         // Whoever may change what is remembered here could allow itself the rest.
-        let settings = self.settings.clone().or_else(|| eframe::storage_dir(APP_SLUG));
+        let settings = self.settings.clone().or_else(|| disk::storage_folder());
         if trust.allows != ALL && settings.is_some_and(|settings| need.changes(&settings)) {
             return false;
         }
@@ -265,7 +265,7 @@ pub(super) fn guard<R: IntoLuaMulti>(lua: &Lua, need: Need, act: impl FnOnce() -
 /// stopped, or can't wait where it is.
 pub(super) fn question(lua: &Lua, need: Need) -> mlua::Result<Option<Request>> {
     let owner = lua.app_data_ref::<Owner>().map(|owner| owner.clone());
-    let owner = owner.ok_or_else(|| error("Nobody knows whose script this is."))?;
+    let owner = owner.ok_or_else(|| error(t!("scripts.access.nobody_knows_whose_script_this_is")))?;
     let allowed = host::with(|app| {
         if app.scripts.signals.stop.get() {
             return Err(error("Stopped"));
@@ -287,7 +287,7 @@ pub(super) fn can_wait(lua: &Lua) -> mlua::Result<()> {
     let thread = lua.current_thread();
     // SAFETY: It only looks at a number of the thread, which is the running one.
     if unsafe { mlua::ffi::lua_isyieldable(thread.state()) } == 0 {
-        return Err(error("The script needs your permission, which it can't ask for in the middle of this."));
+        return Err(error(t!("scripts.access.the_script_needs_your_permission_which_it")));
     }
     Ok(())
 }
@@ -307,7 +307,7 @@ impl App {
             let kinds = if ask.everything { ALL } else if ask.always { ask.need.kind } else { 0 };
             self.scripts.access.allow(&ask.owner, ask.need, kinds);
         } else {
-            self.scripts.print(format!("The script was not allowed to {}.", ask.need.in_words()), true);
+            self.scripts.print(t!("scripts.access.the_script_was_not_allowed_to_in", in_words = ask.need.in_words()), true);
             self.scripts.clipboard.forget_said();
             // It finds out as soon as it goes on.
             self.scripts.signals.stop.set(true);

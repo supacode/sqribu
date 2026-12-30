@@ -61,7 +61,7 @@ impl Document {
         let layer = layer.filter(|layer| sprite.layers[*layer].tileset() == Some(tileset) && !sprite.is_locked(*layer));
         let mut copy = sprite.tilesets[tileset].clone();
         copy.name = copy_name(&copy.name, |name| sprite.tilesets.iter().any(|set| set.name == name));
-        self.named("Duplicate Tileset").edit(None, |state| {
+        self.named(t!("core.tilesets.duplicate_tileset")).edit(None, |state| {
             let sprite = &mut state.sprite;
             if let Some(layer) = layer {
                 sprite.layers[layer].kind = LayerKind::Tilemap { tileset: sprite.tilesets.len() };
@@ -72,7 +72,7 @@ impl Document {
 
     /// Adds a tileset as it is. No layer uses it yet.
     pub fn add_tileset(&mut self, tileset: Tileset) {
-        self.named("New Tileset").edit(None, |state| state.sprite.tilesets.push(tileset));
+        self.named(t!("core.tilesets.new_tileset")).edit(None, |state| state.sprite.tilesets.push(tileset));
     }
 
     /// Gives a tile another picture, of which only as much is taken as fits. The
@@ -85,7 +85,7 @@ impl Document {
         }
         let bounds = set.tiles[0].bounds_at((0, 0));
         let new = Arc::new(Image::from_fn(bounds, |x, y| image.get(x, y).unwrap_or(TRANSPARENT)));
-        self.named("Change Tile").edit(None, |state| state.sprite.tilesets[tileset].tiles[tile] = new);
+        self.named(t!("core.tilesets.change_tile")).edit(None, |state| state.sprite.tilesets[tileset].tiles[tile] = new);
     }
 
     /// Draws a pixel of a tile. All of these are one undo step until the next commit,
@@ -111,7 +111,7 @@ impl Document {
             return Err(CanvasError::OtherTileSize);
         }
         if self.sprite().layers[layer].tileset() != Some(tileset) {
-            self.named("Change Tileset").edit(None, |state| state.sprite.layers[layer].kind = LayerKind::Tilemap { tileset });
+            self.named(t!("core.tilesets.change_tileset")).edit(None, |state| state.sprite.layers[layer].kind = LayerKind::Tilemap { tileset });
         }
         Ok(())
     }
@@ -137,13 +137,13 @@ impl Document {
             sprite.convert_layer(layer, None)?;
         }
         sprite.drop_tilesets(vec![tileset]);
-        self.named("Delete Tileset").edit(None, |state| state.sprite = sprite);
+        self.named(t!("core.tilesets.delete_tileset")).edit(None, |state| state.sprite = sprite);
         Ok(())
     }
 
     pub fn set_tileset_properties(&mut self, tileset: usize, new: TilesetProperties) {
         if self.sprite().tilesets()[tileset].properties() != new {
-            self.named("Tileset Properties").edit(None, |state| {
+            self.named(t!("core.tilesets.tileset_properties")).edit(None, |state| {
                 let set = &mut state.sprite.tilesets[tileset];
                 let TilesetProperties { name, first_number, flips, user_data } = new;
                 (set.name, set.base_index, set.flips, set.user_data) = (name, first_number, flips, user_data);

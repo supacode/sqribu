@@ -68,7 +68,7 @@ impl App {
             Export::Slice { slice, frame } => {
                 let sprite = doc.sprite();
                 let key = sprite.slices()[*slice].key(*frame);
-                let region = key.and_then(|key| on_canvas(key.bounds, sprite)).ok_or("Nothing of the slice is on the canvas.")?;
+                let region = key.and_then(|key| on_canvas(key.bounds, sprite)).ok_or(t!("export.writing.nothing_of_the_slice_is_on_the"))?;
                 (Work::Slice(Box::new(sprite.region_as_sprite(*frame, region))), size(sprite, 1, 1))
             }
         })
@@ -121,7 +121,7 @@ impl Work {
             Self::Frame { stills, settings, frame, tell } => {
                 let file = stills.file(frame, settings.scale, settings.format).map_err(|e| failed(e.to_string()))?;
                 if tell && file.lost_palette {
-                    *note = Some(format!("{} was exported without the palette, which did not fit in that format.", place.display()));
+                    *note = Some(t!("export.writing.place_was_exported_without_the_palette_which", place = place.display()));
                 }
                 return Ok([(place.to_owned(), file.bytes)].into_iter().chain(settings.page(place)).collect());
             }
@@ -166,7 +166,7 @@ impl Work {
                     written += 1;
                 }
                 Err(e) => {
-                    let done = format!("{index} of {} images were exported before that.", names.len());
+                    let done = t!("export.writing.index_of_names_images_were_exported_before", index = index, names = names.len());
                     return Ending::Failed((path, format!("{e}\n\n{done}")));
                 }
             }
@@ -175,10 +175,7 @@ impl Work {
             return Ending::Stopped { written, count: names.len() };
         }
         let note = (plain > 0 && !noted).then(|| {
-            format!(
-                "{plain} of {} images were exported without the palette, which did not fit in that format or has not all of their colors.",
-                names.len(),
-            )
+            t!("export.writing.plain_of_names_images_were_exported_without", plain = plain, names = names.len())
         });
         Ending::Done { files, note }
     }

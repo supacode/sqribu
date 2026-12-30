@@ -28,10 +28,10 @@ impl Axis {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            Self::LeftRight => "Mirror Left and Right",
-            Self::TopBottom => "Mirror Top and Bottom",
-            Self::Rising => "Mirror at Rising Diagonal",
-            Self::Falling => "Mirror at Falling Diagonal",
+            Self::LeftRight => t!("symmetry.mirror_left_and_right"),
+            Self::TopBottom => t!("symmetry.mirror_top_and_bottom"),
+            Self::Rising => t!("symmetry.mirror_at_rising_diagonal"),
+            Self::Falling => t!("symmetry.mirror_at_falling_diagonal"),
         }
     }
 
@@ -68,7 +68,7 @@ impl App {
 
     pub(super) fn symmetry_button(&mut self, ui: &mut Ui) {
         let on = self.project.doc.symmetry().is_on();
-        let button = toggle_button(ui, icon::BUTTERFLY, "Symmetry", "", on, true);
+        let button = toggle_button(ui, icon::BUTTERFLY, t!("symmetry.symmetry"), "", on, true);
         Popup::from_toggle_button_response(&button)
             .frame(theme::floating(12, 12))
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -83,13 +83,13 @@ impl App {
         let (rect, _) = ui.allocate_exact_size(vec2(236.0, 24.0), Sense::hover());
         let (font, color) = (theme::semibold(13.0), theme::colors().text);
         let left = rect.left_center();
-        ui.painter().text(left, Align2::LEFT_CENTER, "Symmetry", font, color);
+        ui.painter().text(left, Align2::LEFT_CENTER, t!("symmetry.symmetry"), font, color);
 
         for (axis, label) in [
-            (Axis::LeftRight, "Left and right"),
-            (Axis::TopBottom, "Top and bottom"),
-            (Axis::Rising, "Rising diagonal"),
-            (Axis::Falling, "Falling diagonal"),
+            (Axis::LeftRight, t!("symmetry.left_and_right")),
+            (Axis::TopBottom, t!("symmetry.top_and_bottom")),
+            (Axis::Rising, t!("symmetry.rising_diagonal")),
+            (Axis::Falling, t!("symmetry.falling_diagonal")),
         ] {
             switch_row(ui, axis.switch(&mut symmetry), label);
         }
@@ -100,7 +100,7 @@ impl App {
         let size = (sprite.width(), sprite.height());
         let mut center = self.project.doc.symmetry_center();
         for (label, half, size) in
-            [("Center X", &mut center.0, size.0), ("Center Y", &mut center.1, size.1)]
+            [(t!("symmetry.center_x"), &mut center.0, size.0), (t!("symmetry.center_y"), &mut center.1, size.1)]
         {
             ui.horizontal(|ui| {
                 let label = ui.colored_label(theme::colors().muted, label).id;
@@ -123,7 +123,7 @@ impl App {
             symmetry.center = Some(center);
         }
         ui.add_enabled_ui(symmetry.center.is_some(), |ui| {
-            if ui.add_sized([236.0, 30.0], egui::Button::new("Back to the Middle")).clicked() {
+            if ui.add_sized([236.0, 30.0], egui::Button::new(t!("symmetry.back_to_the_middle"))).clicked() {
                 symmetry.center = None;
             }
         });

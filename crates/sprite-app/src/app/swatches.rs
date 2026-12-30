@@ -6,8 +6,13 @@ use eframe::egui::{self, Sense, Vec2, WidgetInfo, accesskit::Role};
 use egui_phosphor::regular as icon;
 use sprite_core::{Color, Rearranged, TRANSPARENT, colors_from_text, colors_to_text};
 
-use super::{App, Command, Ink, Section, menu::Menu, picks::{Grid, Picks}, theme};
+use super::{App, Command, Ink, Section, menu::Menu, picks::{CarriedNames, Grid, Picks}, theme};
 use crate::widgets::{hex_code, icon_button, labelled_swatch, toggle_button, trash_button};
+
+const CARRIED: CarriedNames = CarriedNames {
+    copying: (key!("swatches.copy_color"), key!("swatches.copy_colors")),
+    moving: (key!("swatches.move_color"), key!("swatches.move_colors")),
+};
 
 /// How large the swatches are. They always fill the width.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -55,13 +60,13 @@ impl App {
             self.palette_grid(ui, &palette, (columns, gap), size);
         });
         if indexed && ink.color[3] != 0 && !palette.contains(&ink.color) {
-            ui.colored_label(theme::colors().muted, "Draws in the closest palette color.");
+            ui.colored_label(theme::colors().muted, t!("swatches.draws_in_the_closest_palette_color"));
         }
         self.frames_of_palette(ui);
         // At hand for those who move colors without the artwork.
         if !self.keeps_artwork && self.can_run(Command::RemapArtwork) {
-            let hint = "The artwork gets the colors it had before the palette was changed, or the closest ones";
-            if ui.button("Remap Artwork").on_hover_text(hint).clicked() {
+            let hint = t!("swatches.the_artwork_gets_the_colors_it_had");
+            if ui.button(t!("swatches.remap_artwork")).on_hover_text(hint).clicked() {
                 self.command = Some(Command::RemapArtwork);
             }
         }
@@ -70,20 +75,20 @@ impl App {
     pub(super) fn palette_buttons(&mut self, ui: &mut egui::Ui) {
         let ink = *self.edited_ink();
         let there = self.project.doc.sprite().palette().contains(&ink.color);
-        let hint = if there { "It is there already. To get more colors, drag the handle after the last one" } else { "" };
+        let hint = if there { t!("swatches.it_is_there_already_to_get_more") } else { "" };
         let can = self.can_run(Command::AddToPalette(ink.color));
-        if icon_button(ui, icon::PLUS, "Add color to palette", hint, can).clicked() {
+        if icon_button(ui, icon::PLUS, t!("swatches.add_color_to_palette"), hint, can).clicked() {
             self.edited_ink().index = self.add_to_palette(ink.color);
         }
-        let label = "Edit palette colors: the picker changes the selected one";
+        let label = t!("swatches.edit_palette_colors_the_picker_changes_the");
         let on = self.editing_palette;
         if toggle_button(ui, icon::PENCIL_SIMPLE, label, "", on, true).clicked() {
             self.editing_palette = !on;
         }
-        let menu = icon_button(ui, icon::SWATCHES, "Presets, files and sorting", "", true);
+        let menu = icon_button(ui, icon::SWATCHES, t!("swatches.presets_files_and_sorting"), "", true);
         self.button_menu(&menu, Self::palette_menu);
         let several = self.swatches.picks.selected.len() > 1;
-        let label = if several { "Delete selected colors" } else { "Delete palette color" };
+        let label = if several { t!("swatches.delete_selected_colors") } else { t!("swatches.delete_palette_color") };
         if trash_button(ui, label, self.can_run(Command::DeleteColors)) {
             self.delete_colors();
         }
@@ -182,7 +187,7 @@ impl App {
             self.click_swatch(position, None, egui::Modifiers::NONE);
         }
         let room = self.project.doc.can_add_palette_color();
-        if let Some((before, copy)) = self.swatches.picks.follow_carried(ui, &grid, "color", room) {
+        if let Some((before, copy)) = self.swatches.picks.follow_carried(ui, &grid, &CARRIED, room) {
             self.place_colors(before, copy);
         }
         let sizes = self.project.doc.palette_sizes();
@@ -244,7 +249,7 @@ impl App {
         self.select_swatches(moved.added);
         self.swatches.picks.has_keys = true;
         if added < wanted && !self.project.doc.can_add_palette_color() {
-            self.message(format!("There was only room for {added} of the {wanted} colors."));
+            self.message(t!("swatches.there_was_only_room_for_added_of", added = added, wanted = wanted));
         }
     }
 
@@ -285,7 +290,7 @@ impl App {
             _ => return false,
         };
         if colors.is_empty() {
-            self.message("There are no colors on the clipboard. They can be copied as hex codes, such as #FF8040.".into());
+            self.message(t!("swatches.there_are_no_colors_on_the_clipboard").into());
         } else if self.can_run(Command::PasteColors { after }) {
             let after = after.or(self.swatches.picks.selected.last().copied());
             let count = self.project.doc.sprite().palette().len();
@@ -421,8 +426,8 @@ impl App {
         self.tile_picks.picks.has_keys = false;
         self.layout.set_open(Section::Palette, true);
         if self.swatches.picks.selected.is_empty() {
-            let which = if used { "uses none" } else { "uses all" };
-            self.message(format!("The sprite {which} of the colors in the palette."));
+            let text = if used { t!("swatches.the_sprite_uses_none_of_the_colors") } else { t!("swatches.the_sprite_uses_all_of_the_colors") };
+            self.message(text.to_owned());
         }
     }
 
@@ -456,7 +461,7 @@ impl App {
         }
         self.item(menu, Command::NameColor(None));
         menu.separator();
-        let label = if count > 1 { format!("Delete {count} Colors") } else { "Delete Color".to_owned() };
+        let label = if count > 1 { t!("swatches.delete_count_colors", count = count) } else { t!("swatches.delete_color").to_owned() };
         self.item_as(menu, &label, Command::DeleteColors);
     }
 }

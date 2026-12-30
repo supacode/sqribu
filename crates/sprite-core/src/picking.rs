@@ -30,12 +30,12 @@ impl Picking {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::ColorAndAlpha => "Color and opacity",
-            Self::Color => "Color",
-            Self::Alpha => "Opacity",
-            Self::GrayAndAlpha => "Gray and opacity",
-            Self::Gray => "Gray",
-            Self::Closest => "Closest in palette",
+            Self::ColorAndAlpha => t!("core.picking.color_and_opacity"),
+            Self::Color => t!("core.picking.color"),
+            Self::Alpha => t!("core.picking.opacity"),
+            Self::GrayAndAlpha => t!("core.picking.gray_and_opacity"),
+            Self::Gray => t!("core.picking.gray"),
+            Self::Closest => t!("core.picking.closest_in_palette"),
         }
     }
 }
@@ -58,9 +58,9 @@ impl PickSource {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::AllLayers => "All layers",
-            Self::CurrentLayer => "Current layer",
-            Self::Reference => "Reference layer",
+            Self::AllLayers => t!("core.picking.all_layers"),
+            Self::CurrentLayer => t!("core.picking.current_layer"),
+            Self::Reference => t!("core.picking.reference_layer"),
         }
     }
 }

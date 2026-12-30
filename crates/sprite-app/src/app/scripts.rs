@@ -65,12 +65,13 @@ use std::{
     collections::VecDeque,
     path::PathBuf,
     rc::{Rc, Weak},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use eframe::egui::{Context, Id, Ui};
 use mlua::{AnyUserData, Function, debug::DebugEvent, HookTriggers, IntoLuaMulti, Lua, LuaOptions, MetaMethod, MultiValue, StdLib, Table, Thread, UserData, UserDataMethods, Value, VmState};
 use sprite_core::{StepGroup, step_name};
+use web_time::Instant;
 
 pub(super) use debugging::{Next, Why, short_name};
 pub(super) use inspect::Row;
@@ -376,7 +377,7 @@ fn new_lua(signals: &Rc<Signals>, owner: access::Owner, has_window: bool) -> mlu
             // What cleans up after this can go on.
             look_after(lua, STEPS);
             own.watch.ends.set(false);
-            return Err(mlua::Error::runtime("Stopped"));
+            return Err(mlua::Error::runtime(t!("scripts.stopped")));
         }
         if own.end.get().is_some_and(|end| Instant::now() >= end) {
             // So that nothing catches it.
@@ -603,7 +604,7 @@ impl App {
 
     fn script_failed(&mut self, error: &mlua::Error) {
         let stopped = self.scripts.signals.stop.take();
-        let text = if stopped { "Stopped".to_owned() } else { error_text(error) };
+        let text = if stopped { t!("scripts.stopped").to_owned() } else { error_text(error) };
         self.scripts.failed = true;
         self.scripts.print(text, true);
     }
@@ -757,13 +758,13 @@ impl App {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label("The script is running…");
+                ui.label(t!("scripts.the_script_is_running"));
             });
             ui.add_space(12.0);
             let mut stops = false;
             ui.horizontal(|ui| {
-                stops = ui.button("Stop").clicked();
-                if self.is_debugging() && ui.button("Pause").clicked() {
+                stops = ui.button(t!("scripts.stop")).clicked();
+                if self.is_debugging() && ui.button(t!("scripts.pause")).clicked() {
                     self.pause_script();
                 }
             });

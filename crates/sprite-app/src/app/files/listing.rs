@@ -3,15 +3,16 @@
 use std::{
     cmp::Ordering,
     collections::HashSet,
-    fs, io,
+    io,
     path::{Path, PathBuf},
     sync::atomic::{self, AtomicBool},
-    time::SystemTime,
 };
 
 use sprite_core::PaletteFormat;
+use web_time::SystemTime;
 
 use super::name;
+use crate::disk::fs;
 use crate::app::{has_extension, images};
 
 /// Most items to list, and most to look at for them. Someone may well open the

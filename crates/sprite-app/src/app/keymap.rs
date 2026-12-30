@@ -9,9 +9,10 @@ use sprite_core::{TilesetMode, brand::APP_NAME};
 use super::{
     App, Command,
     commands::{BRUSHES, NUDGES, bindings},
-    open_with::With,
     run_command::Listed,
 };
+use crate::disk;
+use crate::platform::is_mac;
 
 /// What the user has changed: the shortcuts of commands, by the names that these
 /// have in the code. Names that are not known, such as those of other versions,
@@ -49,11 +50,11 @@ impl Default for Keymap {
 /// Commands that menus have only sometimes, or only context menus, in the groups
 /// of the list. Without being here they could lose their shortcuts.
 const MORE: &[(&str, &[Command])] = &[
-    ("File", &[Command::ClearRecent, Command::RecoverWork, Command::Settings, Command::Quit]),
-    ("Edit", &[Command::SelectArtwork, Command::SelectionAsGrid]),
-    ("Sprite", &[Command::ConvertToRgb, Command::ConvertToGray, Command::ConvertToIndexed]),
+    (key!("menus.file"), &[Command::ClearRecent, Command::RecoverWork, Command::Settings, Command::Quit]),
+    (key!("menus.edit"), &[Command::SelectArtwork, Command::SelectionAsGrid]),
+    (key!("menus.sprite"), &[Command::ConvertToRgb, Command::ConvertToGray, Command::ConvertToIndexed]),
     (
-        "Tools",
+        key!("menus.tools"),
         &[
             Command::FlipTileX,
             Command::FlipTileY,
@@ -85,7 +86,7 @@ const MORE: &[(&str, &[Command])] = &[
         ],
     ),
     (
-        "Layers",
+        key!("menus.layers"),
         &[
             Command::NewReference,
             Command::FitReference,
@@ -97,7 +98,7 @@ const MORE: &[(&str, &[Command])] = &[
         ],
     ),
     (
-        "Animation",
+        key!("menus.animation"),
         &[
             Command::ClearCels,
             Command::CelProperties,
@@ -108,18 +109,21 @@ const MORE: &[(&str, &[Command])] = &[
             Command::TogglePlayInnerTags,
         ],
     ),
-    ("Palette", &[Command::ToggleKeepArtwork, Command::RemapArtwork, Command::SeparatePalette, Command::JoinPalette]),
-    ("View", &[Command::ToggleFullScreen, Command::ToggleLightMode]),
+    (key!("menus.palette"), &[Command::ToggleKeepArtwork, Command::RemapArtwork, Command::SeparatePalette, Command::JoinPalette]),
+    (key!("menus.view"), &[Command::ToggleFullScreen, Command::ToggleLightMode]),
 ];
 
 /// Whether a command is about one certain thing in the sprite or a list, which
 /// may be another one tomorrow.
 fn is_about_one_thing(command: Command) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    if matches!(command, Command::OpenWith(super::open_with::With::Known(_))) {
+        return true;
+    }
     matches!(
         command,
         Command::OpenRecent(_)
             | Command::OpenRecentFolder(_)
-            | Command::OpenWith(With::Known(_))
             | Command::GoToStep(_)
             | Command::UseLayout(_)
             | Command::UseLook(_)
@@ -146,7 +150,7 @@ fn usual(command: Command) -> &'static [KeyboardShortcut] {
 /// may be the same ones, as other systems have Ctrl for Cmd.
 fn pressed_for(shortcut: &KeyboardShortcut) -> KeyboardShortcut {
     let Modifiers { alt, ctrl, shift, mac_cmd, command } = shortcut.modifiers;
-    let mac = cfg!(target_os = "macos");
+    let mac = is_mac();
     let modifiers = Modifiers {
         alt,
         ctrl: mac && ctrl,
@@ -170,25 +174,25 @@ pub(super) fn refusal(shortcut: &KeyboardShortcut) -> Option<&'static str> {
         key,
         Key::ShiftLeft | Key::ShiftRight | Key::ControlLeft | Key::ControlRight | Key::AltLeft | Key::AltRight | Key::SuperLeft | Key::SuperRight
     ) {
-        return Some("There has to be another key.");
+        return Some(t!("keymap.there_has_to_be_another_key"));
     }
     if key == Key::Escape {
-        return Some("Escape always cancels.");
+        return Some(t!("keymap.escape_always_cancels"));
     }
     if key == Key::Space && plain {
-        return Some("Space is for panning.");
+        return Some(t!("keymap.space_is_for_panning"));
     }
     if key == Key::Tab && plain {
-        return Some("Tab goes from one field to the next.");
+        return Some(t!("keymap.tab_goes_from_one_field_to_the"));
     }
-    let system = cfg!(target_os = "macos")
+    let system = is_mac()
         && match (modifiers.ctrl, modifiers.alt, modifiers.shift) {
             (false, false, false) => matches!(key, Key::H | Key::M),
             (false, true, false) => key == Key::H,
             (true, false, false) => key == Key::F,
             _ => false,
         };
-    (modifiers.command && system).then_some("The system uses these keys itself.")
+    (modifiers.command && system).then_some(t!("keymap.the_system_uses_these_keys_itself"))
 }
 
 pub(super) fn encode(shortcut: &KeyboardShortcut) -> String {
@@ -318,10 +322,7 @@ impl Keymap {
 
     /// All shortcuts as a file, also what has none any more.
     fn file(&self) -> String {
-        let mut text = format!(
-            "# Keyboard shortcuts of {APP_NAME}. Every line has a command and its keys, with commas in between.\n\
-             # Cmd is Ctrl on Windows and Linux.\n"
-        );
+        let mut text = t!("keymap.keyboard_shortcuts_of_app_name_every_line", app_name = APP_NAME);
         for (command, keys) in self.bindings() {
             let keys: Vec<_> = keys.iter().map(encode).collect();
             text += &format!("{} = {}\n", self.id(command), keys.join(", "));
@@ -373,8 +374,8 @@ impl App {
     pub(super) fn known_commands(&self) -> Vec<Listed> {
         let mut all = self.all_commands();
         all.retain(|listed| !is_about_one_thing(listed.entry.action));
-        let more = MORE.iter().flat_map(|(title, commands)| commands.iter().map(|command| (*title, *command)));
-        let summed_up = NUDGES.iter().chain(BRUSHES).map(|(command, _)| ("Tools", *command));
+        let more = MORE.iter().flat_map(|(title, commands)| commands.iter().map(|command| (t!(*title), *command)));
+        let summed_up = NUDGES.iter().chain(BRUSHES).map(|(command, _)| (t!("menus.tools"), *command));
         for (title, command) in more.chain(summed_up) {
             if all.iter().all(|listed| listed.entry.action != command) {
                 all.push(Listed { entry: self.entry(command), path: title.to_owned() });
@@ -384,7 +385,7 @@ impl App {
         for command in self.extensions.scripted.commands() {
             let action = Command::RunExtension(command.place);
             if all.iter().all(|listed| listed.entry.action != action) {
-                all.push(Listed { entry: self.entry(action), path: "Extensions".to_owned() });
+                all.push(Listed { entry: self.entry(action), path: t!("menus.extensions").to_owned() });
             }
         }
         // Menus have other names for some, depending on what is there.
@@ -392,15 +393,15 @@ impl App {
             listed.entry.label = match listed.entry.action {
                 Command::RunScript(place) => self.script_files.title(place),
                 Command::RunExtension(_) => std::mem::take(&mut listed.entry.label),
-                Command::UseBrush(place) => format!("Use Saved Brush {}", place + 1),
+                Command::UseBrush(place) => t!("keymap.use_saved_brush_place", place = place + 1),
                 Command::Nudge { x, y } => {
-                    let way = match (x.signum(), y.signum()) {
-                        (-1, _) => "Left",
-                        (1, _) => "Right",
-                        (_, -1) => "Up",
-                        _ => "Down",
-                    };
-                    format!("Move Selection {way} by {}", x.abs().max(y.abs()))
+                    let steps = x.abs().max(y.abs());
+                    match (x.signum(), y.signum()) {
+                        (-1, _) => t!("keymap.move_selection_left", steps = steps),
+                        (1, _) => t!("keymap.move_selection_right", steps = steps),
+                        (_, -1) => t!("keymap.move_selection_up", steps = steps),
+                        _ => t!("keymap.move_selection_down", steps = steps),
+                    }
                 }
                 command => command.label().trim_end_matches('…').to_owned(),
             };
@@ -475,17 +476,17 @@ impl App {
     }
 
     pub fn export_shortcuts(&self, path: &Path) -> Result<(), String> {
-        std::fs::write(path, self.keymap.file()).map_err(|e| e.to_string())
+        disk::fs::write(path, self.keymap.file()).map_err(|e| e.to_string())
     }
 
     /// Uses the shortcuts from a file, and the usual ones for commands that are
     /// not in there. Returns the lines that made no sense. If there is no other
     /// one, everything stays as it was.
     pub fn import_shortcuts(&mut self, path: &Path) -> Result<Vec<String>, String> {
-        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        let bytes = disk::fs::read(path).map_err(|e| e.to_string())?;
         let known: Vec<_> = self.known_commands().iter().map(|listed| listed.entry.action).collect();
         let read = read(&String::from_utf8_lossy(&bytes), &known, &self.keymap);
-        let (keymap, problems) = read.ok_or("There are no shortcuts in this file.")?;
+        let (keymap, problems) = read.ok_or(t!("keymap.there_are_no_shortcuts_in_this_file"))?;
         self.keymap = keymap;
         Ok(problems)
     }

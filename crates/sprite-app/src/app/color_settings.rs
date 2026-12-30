@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use eframe::egui::{Align, Button, Layout, Ui};
+use eframe::egui::{Align, Button, Id, Layout, Ui};
 use serde::{Deserialize, Serialize};
 use sprite_core::{ColorProfile, ProfileRule, Sprite};
 
@@ -71,11 +71,11 @@ enum WithProfile {
 
 impl WithProfile {
     const ALL: [(Self, &'static str); 5] = [
-        (Self::Keep, "Keep the Profile"),
-        (Self::Convert, "Convert to Working Profile"),
-        (Self::Assign, "Assign Working Profile"),
-        (Self::Leave, "Remove the Profile"),
-        (Self::Ask, "Ask"),
+        (Self::Keep, key!("color_settings.keep_the_profile")),
+        (Self::Convert, key!("color_settings.convert_to_working_profile")),
+        (Self::Assign, key!("color_settings.assign_working_profile")),
+        (Self::Leave, key!("color_settings.remove_the_profile")),
+        (Self::Ask, key!("color_settings.ask")),
     ];
 }
 
@@ -89,7 +89,7 @@ enum WithoutProfile {
 
 impl WithoutProfile {
     const ALL: [(Self, &'static str); 3] =
-        [(Self::Assign, "Assign Working Profile"), (Self::Leave, "Leave Without One"), (Self::Ask, "Ask")];
+        [(Self::Assign, key!("color_settings.assign_working_profile")), (Self::Leave, key!("color_settings.leave_without_one")), (Self::Ask, key!("color_settings.ask"))];
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -141,7 +141,7 @@ impl ColorSettings {
     pub(super) fn settle(&self, sprite: &mut Sprite, has_profile: bool) -> (bool, Option<String>) {
         let (rule, asks) = self.rule(sprite.color_profile(), has_profile);
         let problem = sprite.settle_color_profile(rule, self.working()).err();
-        (asks, problem.map(|problem| format!("{problem} The colors were not converted.")))
+        (asks, problem.map(|problem| t!("color_settings.problem_the_colors_were_not_converted", problem = problem)))
     }
 }
 
@@ -179,16 +179,16 @@ impl App {
     pub(super) fn color_settings(&mut self, ui: &mut Ui) {
         let mut colors = std::mem::take(&mut self.colors);
         let mut problem = colors.problem.take();
-        if let Some(changed) = self.space_row(ui, "Working profile", "New sprites have it", &mut colors.working) {
+        if let Some(changed) = self.space_row(ui, t!("color_settings.working_profile"), t!("color_settings.new_sprites_have_it"), &mut colors.working) {
             problem = changed;
             if self.project.is_unused() {
                 self.project.doc.start_with_color_profile(colors.working.profile.clone());
             }
         }
-        self.rule_row(ui, "Files with a profile", &WithProfile::ALL, &mut colors.with_profile);
-        self.rule_row(ui, "Files without one", &WithoutProfile::ALL, &mut colors.without_profile);
-        let hint = "That of your screen, if you know it. With none, colors show without being converted";
-        if let Some(changed) = self.space_row(ui, "Window", hint, &mut colors.window) {
+        self.rule_row(ui, t!("color_settings.files_with_a_profile"), &WithProfile::ALL, &mut colors.with_profile);
+        self.rule_row(ui, t!("color_settings.files_without_one"), &WithoutProfile::ALL, &mut colors.without_profile);
+        let hint = t!("color_settings.that_of_your_screen_if_you_know");
+        if let Some(changed) = self.space_row(ui, t!("color_settings.window"), hint, &mut colors.window) {
             problem = changed;
             self.files.forget_pictures();
             ui.ctx().request_repaint();
@@ -203,18 +203,20 @@ impl App {
     /// Returns what went wrong, if anything was picked.
     fn space_row(&mut self, ui: &mut Ui, label: &str, hint: &str, space: &mut Space) -> Option<Option<String>> {
         let mut choice = ProfileChoice::of(&space.profile);
-        let picked = self.wide_choice(ui, label, Some(hint), choice.menu())?;
-        choice.pick(picked, false);
+        let picked = self.wide_choice(ui, label, Some(hint), choice.menu());
+        if !choice.follow(ui.ctx(), Id::unique(("profile in the settings", label)), picked, false) {
+            return None;
+        }
         if choice.problem.is_none() {
             space.take(&choice);
         }
         Some(choice.problem)
     }
 
-    fn rule_row<T: Copy + PartialEq>(&mut self, ui: &mut Ui, label: &str, all: &[(T, &str)], current: &mut T) {
+    fn rule_row<T: Copy + PartialEq>(&mut self, ui: &mut Ui, label: &str, all: &[(T, &'static str)], current: &mut T) {
         let mut menu = Menu::default();
         for (index, (rule, name)) in all.iter().enumerate() {
-            menu.choice(name, rule == current, index);
+            menu.choice(t!(*name), rule == current, index);
         }
         if let Some(picked) = self.wide_choice(ui, label, None, menu) {
             *current = all[picked].0;
@@ -252,24 +254,24 @@ impl App {
 
     /// Closing it leaves the sprite as it was opened.
     pub(super) fn color_profile_dialog(&mut self, ui: &mut Ui, question: &ProfileQuestion) -> bool {
-        ui.heading("Color profile");
+        ui.heading(t!("color_settings.color_profile"));
         ui.add_space(8.0);
         let name = self.project.file_name();
         let working = self.colors.working().name();
         let profile = self.project.doc.sprite().color_profile().name();
         ui.label(match question.has_profile {
-            true => format!("{name} has the color profile “{profile}”. Your working profile is “{working}”."),
-            false => format!("{name} has no color profile. Your working profile is “{working}”."),
+            true => t!("color_settings.name_has_the_color_profile_profile_your", name = name, profile = profile, working = working),
+            false => t!("color_settings.name_has_no_color_profile_your_working", name = name, working = working),
         });
         ui.add_space(12.0);
         let answers: &[(ProfileRule, &str)] = match question.has_profile {
             true => &[
-                (ProfileRule::Keep, "Keep the Profile"),
-                (ProfileRule::Convert, "Convert to Working Profile"),
-                (ProfileRule::Assign, "Assign Working Profile"),
-                (ProfileRule::Leave, "Remove the Profile"),
+                (ProfileRule::Keep, t!("color_settings.keep_the_profile")),
+                (ProfileRule::Convert, t!("color_settings.convert_to_working_profile")),
+                (ProfileRule::Assign, t!("color_settings.assign_working_profile")),
+                (ProfileRule::Leave, t!("color_settings.remove_the_profile")),
             ],
-            false => &[(ProfileRule::Assign, "Assign Working Profile"), (ProfileRule::Leave, "Leave Without One")],
+            false => &[(ProfileRule::Assign, t!("color_settings.assign_working_profile")), (ProfileRule::Leave, t!("color_settings.leave_without_one"))],
         };
         let mut answer = None;
         ui.vertical_centered_justified(|ui| {
@@ -285,7 +287,7 @@ impl App {
             return false;
         };
         if let Err(problem) = self.project.doc.settle_color_profile(rule, self.colors.working()) {
-            self.message(format!("{problem} The colors were not converted."));
+            self.message(t!("color_settings.problem_the_colors_were_not_converted", problem = problem));
         }
         true
     }

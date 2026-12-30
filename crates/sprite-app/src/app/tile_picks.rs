@@ -60,7 +60,7 @@ impl App {
         self.swatches.drop_keys();
         self.layout.set_open(Section::Tileset, true);
         if self.tile_picks.picks.selected.is_empty() {
-            let which = if used { "No tile is used." } else { "All tiles are used." };
+            let which = if used { t!("tile_picks.no_tile_is_used") } else { t!("tile_picks.all_tiles_are_used") };
             self.message(which.into());
         }
     }
@@ -121,7 +121,7 @@ impl App {
         let added = moved.added.len();
         self.select_tiles(moved.added);
         if added < wanted {
-            self.message(format!("There was only room for {added} of the {wanted} tiles."));
+            self.message(t!("tile_picks.there_was_only_room_for_added_of", added = added, wanted = wanted));
         }
     }
 
@@ -136,7 +136,7 @@ impl App {
         let (moved, wanted) = self.project.doc.paste_tiles(tileset, clip, copied, before);
         self.select_added_tiles(moved, wanted);
         if wanted == 0 {
-            self.message("There is nothing to make tiles of on the clipboard.".into());
+            self.message(t!("tile_picks.there_is_nothing_to_make_tiles_of").into());
         }
         self.ctx.request_repaint();
     }
@@ -224,12 +224,12 @@ impl App {
     /// For the selected tiles, or the one to place.
     pub(super) fn tiles_menu(&self, menu: &mut Menu) {
         let count = self.chosen_tiles().len();
-        let several = |what: &str| if count > 1 { format!("{what} {count} Tiles") } else { format!("{what} Tile") };
-        self.item_as(menu, &several("Cut"), Command::CutTiles);
-        self.item_as(menu, &several("Copy"), Command::CopyTiles);
+        let several = |one, many| if count > 1 { t!(many, count = count) } else { t!(one).to_owned() };
+        self.item_as(menu, &several(key!("tile_picks.cut_tile"), key!("tile_picks.cut_tiles")), Command::CutTiles);
+        self.item_as(menu, &several(key!("tile_picks.copy_tile"), key!("tile_picks.copy_tiles")), Command::CopyTiles);
         self.item(menu, Command::PasteTiles);
         menu.separator();
-        self.item_as(menu, &several("Delete"), Command::DeleteTiles);
+        self.item_as(menu, &several(key!("tile_picks.delete_tile"), key!("tile_picks.delete_tiles")), Command::DeleteTiles);
         menu.separator();
         self.item(menu, Command::TileProperties);
     }
@@ -240,7 +240,7 @@ impl App {
         self.item(&mut inside, Command::SelectTiles { used: false });
         inside.separator();
         self.tiles_menu(&mut inside);
-        menu.submenu(icon::SELECTION, "Selected Tiles", inside);
+        menu.submenu(icon::SELECTION, t!("tile_picks.selected_tiles"), inside);
     }
 }
 

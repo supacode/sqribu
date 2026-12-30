@@ -7,6 +7,7 @@ use sprite_core::{Bounds, Grid, Shift};
 use serde::{Deserialize, Serialize};
 
 use super::{App, Drag, GAP, Tool, tool_hint};
+use crate::platform::is_mac;
 use crate::widgets::choices;
 
 /// What the move tool goes for.
@@ -25,9 +26,9 @@ impl MoveTarget {
 
     fn name(self) -> &'static str {
         match self {
-            Self::ActiveLayer => "Active layer",
-            Self::ClickedLayer => "Clicked layer",
-            Self::Element => "Element",
+            Self::ActiveLayer => t!("moving.active_layer"),
+            Self::ClickedLayer => t!("moving.clicked_layer"),
+            Self::Element => t!("moving.element"),
         }
     }
 }
@@ -163,18 +164,18 @@ impl App {
             }
         });
         ui.add_space(GAP);
-        let key = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
+        let key = if is_mac() { t!("moving.cmd") } else { t!("moving.ctrl") };
         if self.project.doc.reference_area().is_some() {
-            tool_hint(ui, "Drag the picture to move it, and its corners to scale it. Shift stretches, Alt keeps the middle");
+            tool_hint(ui, t!("moving.drag_the_picture_to_move_it_and"));
             return;
         }
         if self.picks_elements() {
             if self.has_selection_numbers() {
                 return self.selection_numbers_in_bar(ui);
             }
-            tool_hint(ui, "Click a stroke or shape, or drag it right away. Shift-click for several, double-click for one color");
+            tool_hint(ui, t!("moving.click_a_stroke_or_shape_or_drag"));
             return;
         }
-        tool_hint(ui, &format!("Drag artwork, with Shift in a straight line. {key} click selects its layer with any tool"));
+        tool_hint(ui, &t!("moving.drag_artwork_with_shift_in_a_straight", key = key));
     }
 }

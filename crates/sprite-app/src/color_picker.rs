@@ -120,7 +120,7 @@ impl ColorPicker {
     }
 
     fn square(&mut self, ui: &mut Ui) -> bool {
-        let (rect, picked) = area_picks(ui, "Saturation and brightness");
+        let (rect, picked) = area_picks(ui, t!("color_picker.saturation_and_brightness"));
         if let Some((saturation, value)) = picked {
             self.set_hsv([self.shade.hsv()[0], saturation, value]);
         }
@@ -151,7 +151,7 @@ impl ColorPicker {
         let (s, v) = if self.view.matched { (saturation, value) } else { (1.0, 1.0) };
         let shown = |share: f64| from_hsv([share * 360.0, s, v]);
         let width = ui.available_width();
-        let (response, share) = strip_picks(ui, "Hue", width, shown);
+        let (response, share) = strip_picks(ui, t!("color_picker.hue"), width, shown);
         if let Some(share) = share {
             hue = share * 360.0;
             self.set_hsv([hue, saturation, value]);
@@ -180,7 +180,7 @@ impl ColorPicker {
                 .range(0.0..=100.0)
                 .suffix("%");
             let size = vec2(ui.available_width() - rest, ui.spacing().interact_size.y);
-            if ui.add_sized(size, drag).on_hover_text("Opacity").changed() {
+            if ui.add_sized(size, drag).on_hover_text(t!("color_picker.opacity")).changed() {
                 color[3] = (percent * 2.55).round() as u8;
             }
             if all {
@@ -198,7 +198,7 @@ impl ColorPicker {
             .char_limit(7)
             .align(egui::Align2::LEFT_CENTER);
         let response = ui.add(edit);
-        name(&response, "Hex color");
+        name(&response, t!("color_picker.hex_color"));
         if response.lost_focus()
             && let Some([r, g, b]) = parse_hex(text)
         {
@@ -212,7 +212,7 @@ impl ColorPicker {
 }
 
 fn alpha_strip(ui: &mut Ui, color: &mut Color, width: f32) -> Response {
-    let response = strip(ui, "Opacity", width);
+    let response = strip(ui, t!("color_picker.opacity"), width);
     let rect = response.rect;
     if let Some(pos) = response.interact_pointer_pos() {
         color[3] = remap_clamp(pos.x, track(rect), 0.0..=255.0).round() as u8;

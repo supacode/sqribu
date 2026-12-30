@@ -34,14 +34,14 @@ pub enum CanvasError {
 impl fmt::Display for CanvasError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::TooLarge => "All layers and frames together would get too large.",
+            Self::TooLarge => t!("core.canvas.all_layers_and_frames_together_would_get"),
             Self::TooManyTiles => {
-                "The artwork would have to be cut into more different tiles than a tileset can hold."
+                t!("core.canvas.the_artwork_would_have_to_be_cut")
             }
-            Self::TooManyFrames => "A sprite cannot have that many frames.",
-            Self::TooManyLayers => "A sprite cannot have that many layers.",
-            Self::Locked => "The layer that this would go to is locked.",
-            Self::OtherTileSize => "The tiles of the other tileset have another size.",
+            Self::TooManyFrames => t!("core.canvas.a_sprite_cannot_have_that_many_frames"),
+            Self::TooManyLayers => t!("core.canvas.a_sprite_cannot_have_that_many_layers"),
+            Self::Locked => t!("core.canvas.the_layer_that_this_would_go_to"),
+            Self::OtherTileSize => t!("core.canvas.the_tiles_of_the_other_tileset_have"),
         })
     }
 }
@@ -700,7 +700,7 @@ impl Document {
                 selection.contains(x + bounds.x, y + bounds.y)
             })
         });
-        self.or_named("Canvas Size").reshape(sprite, selection);
+        self.or_named(t!("core.canvas.canvas_size")).reshape(sprite, selection);
         Ok(())
     }
 
@@ -775,7 +775,7 @@ impl Document {
                 )
             })
         });
-        self.or_named("Sprite Size").reshape(sprite, selection);
+        self.or_named(t!("core.canvas.sprite_size")).reshape(sprite, selection);
         Ok(())
     }
 
@@ -790,7 +790,7 @@ impl Document {
                 selection.contains(x, y)
             })
         });
-        self.or_named("Turn Sprite").reshape(sprite, selection);
+        self.or_named(t!("core.canvas.turn_sprite")).reshape(sprite, selection);
         Ok(())
     }
 }

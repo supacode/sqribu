@@ -89,7 +89,7 @@ impl View {
     pub(super) fn button(&mut self, ui: &mut Ui) {
         // With an id of its own, or the popup would close when what is above changes.
         let place = UiBuilder::new().scope_id(Id::unique("how to choose colors"));
-        let label = "How to choose colors";
+        let label = t!("color_picker.view.how_to_choose_colors");
         let button = |ui: &mut Ui| icon_button(ui, icon::SLIDERS_HORIZONTAL, label, "", true);
         let button = ui.scope_builder(place, button).inner;
         Popup::from_toggle_button_response(&button)
@@ -103,11 +103,11 @@ impl View {
         ui.spacing_mut().item_spacing.y = 6.0;
         let (rect, _) = ui.allocate_exact_size(vec2(WIDTH, 24.0), Sense::hover());
         let (font, color) = (theme::semibold(13.0), theme::colors().text);
-        ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, "Choose Colors With", font, color);
+        ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, t!("color_picker.view.choose_colors_with"), font, color);
 
         let rows: [&[_]; 2] = [
-            &[(Mode::Square, "Square"), (Mode::Spectrum, "Spectrum"), (Mode::Wheel, "Wheel")],
-            &[(Mode::Normals, "Normal Map"), (Mode::Sliders, "Sliders")],
+            &[(Mode::Square, t!("color_picker.view.square")), (Mode::Spectrum, t!("color_picker.view.spectrum")), (Mode::Wheel, t!("color_picker.view.wheel"))],
+            &[(Mode::Normals, t!("color_picker.view.normal_map")), (Mode::Sliders, t!("color_picker.view.sliders"))],
         ];
         for row in rows {
             let names: Vec<_> = row.iter().map(|(_, name)| *name).collect();
@@ -119,29 +119,29 @@ impl View {
         match self.mode {
             Mode::Wheel => {}
             Mode::Square => {
-                switch_row(ui, &mut self.matched, "Hues match the color")
-                    .on_hover_text("The strip has them as pale and dark as the color is");
+                switch_row(ui, &mut self.matched, t!("color_picker.view.hues_match_the_color"))
+                    .on_hover_text(t!("color_picker.view.the_strip_has_them_as_pale_and"));
                 return;
             }
             Mode::Normals => {
-                switch_row(ui, &mut self.stepped, "In steps")
-                    .on_hover_text("Twelve directions, each in five steps from the front");
+                switch_row(ui, &mut self.stepped, t!("color_picker.view.in_steps"))
+                    .on_hover_text(t!("color_picker.view.twelve_directions_each_in_five_steps_from"));
                 return;
             }
             Mode::Spectrum | Mode::Sliders => return,
         }
 
         ui.add_space(4.0);
-        ui.colored_label(theme::colors().muted, "Opposite colors as in");
+        ui.colored_label(theme::colors().muted, t!("color_picker.view.opposite_colors_as_in"));
         let selected = Some(usize::from(self.paint));
-        if let Some(choice) = choices(ui, &["Light (RGB)", "Paint (RYB)"], selected, 6.0) {
+        if let Some(choice) = choices(ui, &[t!("color_picker.view.light_rgb"), t!("color_picker.view.paint_ryb")], selected, 6.0) {
             self.paint = choice == 1;
         }
-        switch_row(ui, &mut self.stepped, "In steps")
-            .on_hover_text("Twelve hues, each in five steps to white");
+        switch_row(ui, &mut self.stepped, t!("color_picker.view.in_steps"))
+            .on_hover_text(t!("color_picker.view.twelve_hues_each_in_five_steps_to"));
 
         ui.add_space(4.0);
-        let label = format!("Harmony: {}", self.harmony().name());
+        let label = t!("color_picker.view.harmony_harmony", harmony = self.harmony().name());
         ui.colored_label(theme::colors().muted, label);
         ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
         for row in 0..2 {

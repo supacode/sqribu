@@ -46,27 +46,27 @@ impl EffectKind {
     /// Its entry in the menu.
     pub fn label(self) -> &'static str {
         match self {
-            Self::ReplaceColor => "Replace Color…",
-            Self::Invert => "Invert Colors…",
-            Self::BrightnessContrast => "Brightness and Contrast…",
-            Self::HueSaturation => "Hue and Saturation…",
-            Self::Curve => "Color Curve…",
-            Self::Outline => "Outline…",
-            Self::Matrix => "Blur, Sharpen and More…",
-            Self::Despeckle => "Despeckle…",
+            Self::ReplaceColor => t!("effects.replace_color"),
+            Self::Invert => t!("effects.invert_colors"),
+            Self::BrightnessContrast => t!("effects.brightness_and_contrast"),
+            Self::HueSaturation => t!("effects.hue_and_saturation"),
+            Self::Curve => t!("effects.color_curve"),
+            Self::Outline => t!("effects.outline"),
+            Self::Matrix => t!("effects.blur_sharpen_and_more"),
+            Self::Despeckle => t!("effects.despeckle"),
         }
     }
 
     fn title(self) -> &'static str {
         match self {
-            Self::ReplaceColor => "Replace color",
-            Self::Invert => "Invert colors",
-            Self::BrightnessContrast => "Brightness and contrast",
-            Self::HueSaturation => "Hue and saturation",
-            Self::Curve => "Color curve",
-            Self::Outline => "Outline",
-            Self::Matrix => "Blur, sharpen and more",
-            Self::Despeckle => "Despeckle",
+            Self::ReplaceColor => t!("effects.replace_color_2"),
+            Self::Invert => t!("effects.invert_colors_2"),
+            Self::BrightnessContrast => t!("effects.brightness_and_contrast_2"),
+            Self::HueSaturation => t!("effects.hue_and_saturation_2"),
+            Self::Curve => t!("effects.color_curve_2"),
+            Self::Outline => t!("effects.outline_2"),
+            Self::Matrix => t!("effects.blur_sharpen_and_more_2"),
+            Self::Despeckle => t!("effects.despeckle_2"),
         }
     }
 
@@ -182,7 +182,7 @@ impl App {
         area.show(ui, |ui| self.effect_settings(ui, dialog));
         ui.add_space(12.0);
 
-        let (apply, cancel) = dialog_buttons(ui, "Apply", enter);
+        let (apply, cancel) = dialog_buttons(ui, t!("common.apply"), enter);
         if apply {
             self.project.doc.adjust(&dialog.adjustment());
             self.keep_effect(dialog.kind, &dialog.effect, dialog.channels);
@@ -198,9 +198,9 @@ impl App {
             Effect::Invert => {}
             Effect::Replace { from, to, tolerance } => {
                 ui.horizontal(|ui| {
-                    let ends = [("From", "Old color", *from), ("To", "New color", *to)];
+                    let ends = [(t!("effects.from"), t!("effects.old_color"), *from), (t!("effects.to"), t!("effects.new_color"), *to)];
                     two_colors(ui, ends, &mut dialog.picks_new);
-                    if icon_button(ui, icon::ARROWS_LEFT_RIGHT, "Swap old and new", "", true).clicked() {
+                    if icon_button(ui, icon::ARROWS_LEFT_RIGHT, t!("effects.swap_old_and_new"), "", true).clicked() {
                         std::mem::swap(from, to);
                     }
                 });
@@ -208,18 +208,18 @@ impl App {
                 dialog.picker.square_ui(ui, if dialog.picks_new { to } else { from });
                 ui.add_space(4.0);
                 let mut value = (*tolerance).into();
-                amount(ui, "Tolerance", &mut value, 0..=255, "");
+                amount(ui, t!("effects.tolerance"), &mut value, 0..=255, "");
                 *tolerance = value as u8;
                 ui.add_space(4.0);
-                ui.colored_label(theme::colors().muted, "Click the canvas to pick a color from it.");
+                ui.colored_label(theme::colors().muted, t!("effects.click_the_canvas_to_pick_a_color"));
             }
             Effect::Outline { color, background, inside, directions } => {
                 outline_settings(ui, inside, directions);
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     let ends = [
-                        ("Line", "Outline color", *color),
-                        ("Background", "Background color", *background),
+                        (t!("effects.line"), t!("effects.outline_color"), *color),
+                        (t!("effects.background"), t!("effects.background_color"), *background),
                     ];
                     two_colors(ui, ends, &mut dialog.picks_new);
                 });
@@ -227,25 +227,25 @@ impl App {
                 dialog.picker.square_ui(ui, if dialog.picks_new { background } else { color });
                 ui.add_space(4.0);
                 let text = if dialog.picks_new {
-                    "Counts as empty, like what is transparent. Click the canvas to pick it."
+                    t!("effects.counts_as_empty_like_what_is_transparent")
                 } else {
-                    "Click the canvas to pick a color from it."
+                    t!("effects.click_the_canvas_to_pick_a_color")
                 };
                 ui.colored_label(theme::colors().muted, text);
             }
             Effect::Matrix(matrix) => self.matrix_settings(ui, matrix, &mut dialog.channels),
             Effect::Despeckle { width, height } => {
-                for (label, size) in [("Width", width), ("Height", height)] {
+                for (label, size) in [(t!("effects.width"), width), (t!("effects.height"), height)] {
                     let mut value = (*size).into();
                     amount(ui, label, &mut value, 1..=MAX_DESPECKLE.into(), " px");
                     *size = value as u8;
                 }
-                let text = "Gives each pixel the middle color of an area this large around it.";
+                let text = t!("effects.gives_each_pixel_the_middle_color_of");
                 ui.colored_label(theme::colors().muted, text);
             }
             Effect::BrightnessContrast { brightness, contrast } => {
-                amount(ui, "Brightness", brightness, -100..=100, " %");
-                amount(ui, "Contrast", contrast, -100..=100, " %");
+                amount(ui, t!("effects.brightness"), brightness, -100..=100, " %");
+                amount(ui, t!("effects.contrast"), contrast, -100..=100, " %");
             }
             Effect::HueSaturation { model, adds, hue, saturation, lightness, alpha } => {
                 let selected = usize::from(*model == HueModel::Hsv);
@@ -253,16 +253,16 @@ impl App {
                     *model = [HueModel::Hsl, HueModel::Hsv][choice];
                 }
                 ui.add_space(4.0);
-                let light = if *model == HueModel::Hsl { "Lightness" } else { "Value" };
+                let light = if *model == HueModel::Hsl { t!("effects.lightness") } else { t!("effects.value") };
                 if !gray {
-                    amount(ui, "Hue", hue, -180..=180, "°");
-                    amount(ui, "Saturation", saturation, -100..=100, " %");
+                    amount(ui, t!("effects.hue"), hue, -180..=180, "°");
+                    amount(ui, t!("effects.saturation"), saturation, -100..=100, " %");
                 }
                 amount(ui, light, lightness, -100..=100, " %");
-                amount(ui, "Alpha", alpha, -100..=100, " %");
+                amount(ui, t!("effects.alpha"), alpha, -100..=100, " %");
                 ui.add_space(4.0);
-                check_box(ui, adds, "Add instead of multiplying")
-                    .on_hover_text("Changes all colors by as much, and also gives grays a color");
+                check_box(ui, adds, t!("effects.add_instead_of_multiplying"))
+                    .on_hover_text(t!("effects.changes_all_colors_by_as_much_and"));
             }
             Effect::Curve(curve) => curve_editor(ui, curve, &mut dialog.point),
         }
@@ -274,14 +274,14 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 12.0;
                 if gray {
                     let [red, green, blue, alpha] = &mut dialog.channels;
-                    check_box(ui, red, "Gray");
+                    check_box(ui, red, t!("effects.gray"));
                     (*green, *blue) = (*red, *red);
                     if dialog.kind != EffectKind::BrightnessContrast {
-                        check_box(ui, alpha, "Alpha");
+                        check_box(ui, alpha, t!("effects.alpha"));
                     }
                     return;
                 }
-                let labels = ["Red", "Green", "Blue", "Alpha"];
+                let labels = [t!("effects.red"), t!("effects.green"), t!("effects.blue"), t!("effects.alpha")];
                 // Brightness has nothing to do with how opaque something is.
                 let count = if dialog.kind == EffectKind::BrightnessContrast { 3 } else { 4 };
                 for (label, on) in labels.into_iter().zip(&mut dialog.channels).take(count) {
@@ -292,17 +292,17 @@ impl App {
         }
 
         if dialog.kind.looks_around() {
-            let hint = "For patterns: what is at the opposite edge counts as next to this one";
-            check_box(ui, &mut dialog.tiled.x, "Repeat left and right").on_hover_text(hint);
-            check_box(ui, &mut dialog.tiled.y, "Repeat up and down").on_hover_text(hint);
+            let hint = t!("effects.for_patterns_what_is_at_the_opposite");
+            check_box(ui, &mut dialog.tiled.x, t!("effects.repeat_left_and_right")).on_hover_text(hint);
+            check_box(ui, &mut dialog.tiled.y, t!("effects.repeat_up_and_down")).on_hover_text(hint);
             ui.add_space(8.0);
         } else if self.project.doc.sprite().is_indexed() {
-            check_box(ui, &mut dialog.palette, "Change the palette")
-                .on_hover_text("Changes all artwork at once. Otherwise pixels take the closest colors that the palette has");
+            check_box(ui, &mut dialog.palette, t!("effects.change_the_palette"))
+                .on_hover_text(t!("effects.changes_all_artwork_at_once_otherwise_pixels"));
             ui.add_space(8.0);
         }
         ui.add_enabled_ui(!dialog.palette, |ui| {
-            let labels = ["Selected cels", "All cels"];
+            let labels = [t!("effects.selected_cels"), t!("effects.all_cels")];
             if let Some(choice) = choices(ui, &labels, Some(dialog.all.into()), 6.0) {
                 dialog.all = choice == 1;
             }
@@ -312,7 +312,7 @@ impl App {
             ui.colored_label(theme::colors().muted, note);
         }
         ui.add_space(8.0);
-        check_box(ui, &mut dialog.preview, "Show on canvas");
+        check_box(ui, &mut dialog.preview, t!("effects.show_on_canvas"));
     }
 
     /// What may come unexpected.
@@ -321,20 +321,20 @@ impl App {
         let sprite = doc.sprite();
         if dialog.palette {
             let selected = doc.selection().is_some();
-            return selected.then_some("The palette is for all artwork, not only for what is selected.");
+            return selected.then_some(t!("effects.the_palette_is_for_all_artwork_not"));
         }
         let cels = (!dialog.all).then_some(&dialog.cels);
         if !doc.has_cels_to_adjust(cels) {
-            return Some("There is no artwork that can be changed.");
+            return Some(t!("effects.there_is_no_artwork_that_can_be"));
         }
         let mut layers = sprite.layers().iter().enumerate();
         let tiles = layers.any(|(index, layer)| {
             layer.tileset().is_some() && (dialog.all || dialog.cels.layers().contains(&index))
         });
         tiles.then_some(if dialog.kind.looks_around() {
-            "Tiles change everywhere that they are used. Each is treated on its own."
+            t!("effects.tiles_change_everywhere_that_they_are_used")
         } else {
-            "Tiles change everywhere that they are used."
+            t!("effects.tiles_change_everywhere_that_they_are_used_2")
         })
     }
 
@@ -419,7 +419,7 @@ pub(super) fn amount(
         ui.add_space((start + 82.0 - ui.cursor().left()).max(0.0));
         ui.spacing_mut().slider_width = ui.available_width() - NUMBER - ui.spacing().item_spacing.x;
         let response = slider(ui, Slider::new(value, range.clone()).show_value(false));
-        let response = response.labelled_by(name).on_hover_text("Double-click to reset");
+        let response = response.labelled_by(name).on_hover_text(t!("effects.double_click_to_reset"));
         if response.double_clicked() {
             *value = 0.clamp(*range.start(), *range.end());
         }
@@ -434,7 +434,7 @@ fn curve_editor(ui: &mut Ui, curve: &mut Curve, point: &mut usize) {
     const REACH: f32 = 12.0;
     let size = vec2(ui.available_width(), 220.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
-    response.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, "Curve"));
+    response.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, t!("effects.curve")));
     let area = rect.shrink(8.0);
     let to_screen = |x: u8, y: u8| {
         let at = vec2(f32::from(x), 255.0 - f32::from(y)) / 255.0;
@@ -503,14 +503,14 @@ fn curve_editor(ui: &mut Ui, curve: &mut Curve, point: &mut usize) {
 
     let (x, y) = curve.points()[*point];
     let (mut before, mut after) = (i32::from(x), i32::from(y));
-    numbers(ui, &mut [("Before", &mut before, 0..=255), ("After", &mut after, 0..=255)]);
+    numbers(ui, &mut [(t!("effects.before"), &mut before, 0..=255), (t!("effects.after"), &mut after, 0..=255)]);
     if (before, after) != (x.into(), y.into()) {
         curve.move_point(*point, (before as u8, after as u8));
     }
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        check_box(ui, &mut curve.smooth, "Smooth");
+        check_box(ui, &mut curve.smooth, t!("effects.smooth"));
         ui.add_space(8.0);
-        ui.colored_label(colors.muted, "Right-click a point to remove it");
+        ui.colored_label(colors.muted, t!("effects.right_click_a_point_to_remove_it"));
     });
 }

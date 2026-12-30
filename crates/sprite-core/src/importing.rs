@@ -24,10 +24,10 @@ impl CellOrder {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Rows => "Rows",
-            Self::Columns => "Columns",
-            Self::Horizontal => "Horizontal strip",
-            Self::Vertical => "Vertical strip",
+            Self::Rows => t!("core.importing.rows"),
+            Self::Columns => t!("core.importing.columns"),
+            Self::Horizontal => t!("core.importing.horizontal_strip"),
+            Self::Vertical => t!("core.importing.vertical_strip"),
         }
     }
 }
@@ -61,9 +61,9 @@ pub enum ImportError {
 impl fmt::Display for ImportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NoCells => f.write_str("There is no room for a cell on the sheet."),
-            Self::TooManyFrames => write!(f, "These are too many frames; the limit is {MAX_FRAMES}."),
-            Self::TooLarge => f.write_str("The frames are too large for one sprite."),
+            Self::NoCells => f.write_str(t!("core.importing.there_is_no_room_for_a_cell")),
+            Self::TooManyFrames => write!(f, "{}", t!("core.importing.these_are_too_many_frames_the_limit", max_frames = MAX_FRAMES)),
+            Self::TooLarge => f.write_str(t!("core.importing.the_frames_are_too_large_for_one")),
         }
     }
 }
@@ -192,7 +192,7 @@ impl Sprite {
             slices: Vec::new(),
             ..only
         };
-        let mut layer = new_layer(&sprite, LayerKind::Image, "Layer", 0);
+        let mut layer = new_layer(&sprite, LayerKind::Image, t!("core.importing.layer"), 0);
         layer.cels = Cels::of(images);
         sprite.layers.push(layer);
         Ok(sprite)
@@ -205,7 +205,7 @@ impl Document {
     pub fn import_sheet(&mut self, cells: &SheetCells) -> Result<(), ImportError> {
         self.commit();
         let sprite = self.sprite().frames_from_sheet(self.active_frame(), cells)?;
-        self.named("Import Sprite Sheet").edit(None, |state| {
+        self.named(t!("core.importing.import_sprite_sheet")).edit(None, |state| {
             state.sprite = sprite;
             (state.layer, state.frame, state.selection) = (0, 0, None);
         });

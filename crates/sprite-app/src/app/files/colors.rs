@@ -44,15 +44,15 @@ impl FolderColor {
 
     fn label(self) -> &'static str {
         match self {
-            Self::Red => "Red",
-            Self::Orange => "Orange",
-            Self::Yellow => "Yellow",
-            Self::Green => "Green",
-            Self::Teal => "Teal",
-            Self::Blue => "Blue",
-            Self::Purple => "Purple",
-            Self::Pink => "Pink",
-            Self::Gray => "Gray",
+            Self::Red => t!("files.colors.red"),
+            Self::Orange => t!("files.colors.orange"),
+            Self::Yellow => t!("files.colors.yellow"),
+            Self::Green => t!("files.colors.green"),
+            Self::Teal => t!("files.colors.teal"),
+            Self::Blue => t!("files.colors.blue"),
+            Self::Purple => t!("files.colors.purple"),
+            Self::Pink => t!("files.colors.pink"),
+            Self::Gray => t!("files.colors.gray"),
         }
     }
 
@@ -112,7 +112,7 @@ impl FolderColors {
                 ..Entry::new(icon::FOLDER, label, true, FileAction::Color(folder.to_owned(), color))
             });
         };
-        add("Default", None);
+        add(t!("files.colors.default"), None);
         for color in FolderColor::ALL {
             add(color.label(), Some(color));
         }

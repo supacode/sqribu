@@ -102,12 +102,12 @@ pub fn slider(ui: &mut Ui, slider: egui::Slider<'_>) -> Response {
 
 /// How different colors may be to still count as the same.
 pub fn tolerance_field(ui: &mut Ui, tolerance: &mut u8) {
-    let label = ui.colored_label(theme::colors().muted, "Tolerance").id;
+    let label = ui.colored_label(theme::colors().muted, t!("widgets.tolerance")).id;
     // Shorter if there is little room for it and what comes next.
     ui.spacing_mut().slider_width = (ui.available_width() - 250.0).clamp(50.0, 100.0);
     slider(ui, egui::Slider::new(tolerance, 0..=255).show_value(false))
         .labelled_by(label)
-        .on_hover_text("How different colors may be");
+        .on_hover_text(t!("widgets.how_different_colors_may_be"));
     let value = egui::DragValue::new(tolerance).range(0..=255);
     ui.add_sized([44.0, 28.0], value).labelled_by(label);
     ui.add_space(4.0);
@@ -238,8 +238,8 @@ pub fn stepper(
     let less = Rect::from_min_max(rect.min, field.left_bottom());
     let more = Rect::from_min_max(field.right_top(), rect.max);
     for (rect, icon, what, possible, next) in [
-        (less, icon::MINUS, "Less", *value > *range.start(), value.saturating_sub(1)),
-        (more, icon::PLUS, "More", *value < *range.end(), *value + 1),
+        (less, icon::MINUS, t!("widgets.less"), *value > *range.start(), value.saturating_sub(1)),
+        (more, icon::PLUS, t!("widgets.more"), *value < *range.end(), *value + 1),
     ] {
         let label = format!("{what} {name}");
         let sense = if possible { Sense::click() } else { Sense::hover() };
@@ -458,7 +458,7 @@ pub fn labelled_swatch(
 
 /// What a color is called.
 pub fn hex_code([r, g, b, a]: Color) -> String {
-    if a == 0 { "Transparent".into() } else { format!("#{r:02X}{g:02X}{b:02X}") }
+    if a == 0 { t!("widgets.transparent").into() } else { format!("#{r:02X}{g:02X}{b:02X}") }
 }
 
 /// A checkerboard, for showing transparency behind small previews.

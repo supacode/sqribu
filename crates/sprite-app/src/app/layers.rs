@@ -57,22 +57,22 @@ const BLEND_GROUPS: &[&[BlendMode]] = &[
 impl App {
     pub(super) fn layers_buttons(&mut self, ui: &mut Ui) {
         let hint = self.hint(ui.ctx(), Command::NewLayer);
-        if icon_button(ui, icon::PLUS, "New layer", &hint, true).clicked() {
+        if icon_button(ui, icon::PLUS, t!("layers.new_layer"), &hint, true).clicked() {
             self.project.doc.add_layer();
         }
         let hint = self.hint(ui.ctx(), Command::NewTilemap);
-        if icon_button(ui, icon::GRID_FOUR, "New tilemap layer", &hint, true).clicked() {
+        if icon_button(ui, icon::GRID_FOUR, t!("layers.new_tilemap_layer"), &hint, true).clicked() {
             self.tilemap_settings(false);
         }
         let hint = self.hint(ui.ctx(), Command::Group);
         let groups = self.project.doc.can_group_layers(&self.selected_layers());
-        if icon_button(ui, icon::FOLDER_PLUS, "Group layer", &hint, groups).clicked() {
+        if icon_button(ui, icon::FOLDER_PLUS, t!("layers.group_layer"), &hint, groups).clicked() {
             self.project.doc.group_layers(&self.selected_layers());
         }
         self.dimming_buttons(ui);
         let layers = self.selected_layers();
         let removable = self.project.doc.can_remove_layers(&layers);
-        if trash_button(ui, "Delete layer", removable) {
+        if trash_button(ui, t!("layers.delete_layer"), removable) {
             self.project.doc.remove_layers(&layers);
         }
     }
@@ -112,7 +112,7 @@ impl App {
         let blends = layers.iter().any(|layer| !self.project.doc.sprite().layers()[*layer].is_reference());
         ui.add_enabled_ui(blends, |ui| {
             ui.horizontal(|ui| {
-                let label = label_column(ui, "Blend");
+                let label = label_column(ui, t!("layers.blend"));
                 let current = self.project.doc.sprite().layers()[layer].blend;
                 let mut menu = Menu::default();
                 for group in BLEND_GROUPS {
@@ -122,20 +122,20 @@ impl App {
                     }
                 }
                 let width = ui.available_width();
-                if let Some(mode) = self.drop_down(ui, "blend mode", width, label, menu) {
+                if let Some(mode) = self.drop_down(ui, t!("layers.blend_mode"), width, label, menu) {
                     self.project.doc.set_layers_blend(&self.selected_layers(), BlendMode::ALL[mode]);
                 }
             });
         });
         let opacity = self.project.doc.sprite().layers()[layer].opacity;
-        if let Some(opacity) = opacity_row(ui, "Opacity", opacity, fades) {
+        if let Some(opacity) = opacity_row(ui, t!("layers.opacity"), opacity, fades) {
             self.project.doc.set_layers_opacity(&self.selected_layers(), opacity);
         }
         let cels = self.selected_cels();
         let frame = self.project.doc.active_frame();
         let opacity = self.project.doc.sprite().layers()[layer].cel_opacity(frame);
         let enabled = self.project.doc.can_arrange_cels(&cels);
-        if let Some(opacity) = opacity_row(ui, "Cel", opacity, enabled) {
+        if let Some(opacity) = opacity_row(ui, t!("layers.cel"), opacity, enabled) {
             self.project.doc.set_cel_opacity(&cels, opacity);
         }
     }
@@ -237,9 +237,9 @@ impl App {
 
         let button = |x: f32| Rect::from_center_size(pos2(x, rect.center().y), Vec2::splat(26.0));
         let (icon, label) = if visible {
-            (icon::EYE, format!("Hide {name}"))
+            (icon::EYE, t!("layers.hide_name", name = name))
         } else {
-            (icon::EYE_CLOSED, format!("Show {name}"))
+            (icon::EYE_CLOSED, t!("layers.show_name", name = name))
         };
         let id = row.id.with("eye");
         let eye = small_icon(ui, button(rect.left() + 16.0), id, icon, &label, !visible);
@@ -253,9 +253,9 @@ impl App {
         // The open lock only appears when it is useful.
         if locked || row.contains_pointer() {
             let (icon, label) = if locked {
-                (icon::LOCK_SIMPLE, format!("Unlock {name}"))
+                (icon::LOCK_SIMPLE, t!("layers.unlock_name", name = name))
             } else {
-                (icon::LOCK_SIMPLE_OPEN, format!("Lock {name}"))
+                (icon::LOCK_SIMPLE_OPEN, t!("layers.lock_name", name = name))
             };
             let id = row.id.with("lock");
             let lock = small_icon(ui, button(rect.right() - 16.0), id, icon, &label, locked);
@@ -283,9 +283,9 @@ impl App {
             LayerKind::Image => {}
             LayerKind::Group => {
                 let (icon, label) = if collapsed {
-                    (icon::CARET_RIGHT, format!("Expand {name}"))
+                    (icon::CARET_RIGHT, t!("layers.expand_name", name = name))
                 } else {
-                    (icon::CARET_DOWN, format!("Collapse {name}"))
+                    (icon::CARET_DOWN, t!("layers.collapse_name", name = name))
                 };
                 let id = row.id.with("caret");
                 let caret = button(text.left() + 5.0).shrink2(vec2(4.0, 0.0));
@@ -343,7 +343,7 @@ impl App {
         let edit = egui::TextEdit::singleline(&mut rename.text)
             .id(Id::unique("rename layer"))
             .char_limit(200)
-            .hint_text("Layer name")
+            .hint_text(t!("layers.layer_name"))
             .desired_width(rect.width());
         let response = ui.add(edit);
         if !rename.focused {
@@ -424,8 +424,8 @@ fn opacity_row(ui: &mut Ui, label: &str, opacity: u8, enabled: bool) -> Option<u
                 .labelled_by(label);
         });
     });
-    if label == "Cel" {
-        row.response.on_hover_text("Opacity on this frame, and on those linked to it");
+    if label == t!("layers.cel") {
+        row.response.on_hover_text(t!("layers.opacity_on_this_frame_and_on_those"));
     }
     (percent != before).then(|| (percent * 2.55).round() as u8)
 }

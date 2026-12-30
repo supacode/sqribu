@@ -2,13 +2,14 @@
 
 use std::{
     collections::BTreeSet,
-    fs, io,
+    io,
     path::{Path, PathBuf},
 };
 
 use sprite_core::{Json, Zip, plain_path};
 
 use super::{INFO, PACKAGE, PREFERENCES, package::Package};
+use crate::disk::{self, fs};
 
 /// Those being unpacked, and those that are being replaced. No extension has a name
 /// that starts with a dot.
@@ -37,7 +38,7 @@ fn name(path: &str) -> &str {
 impl Offer {
     pub(in crate::app) fn read(path: &Path) -> Result<Self, String> {
         if fs::metadata(path).map_err(|e| e.to_string())?.len() > MOST_BYTES {
-            return Err(format!("It is larger than {} MB.", MOST_BYTES >> 20));
+            return Err(t!("extensions.installing.it_is_larger_than_value_mb", value = MOST_BYTES >> 20));
         }
         Self::new(fs::read(path).map_err(|e| e.to_string())?)
     }
@@ -47,7 +48,7 @@ impl Offer {
             let zip = Zip::open(&bytes)?;
             // Others may be deeper inside, and belong to something else.
             let packages = zip.entries().iter().filter(|entry| !entry.is_folder && !is_junk(&entry.path) && name(&entry.path) == PACKAGE);
-            let entry = packages.min_by_key(|entry| entry.path.matches('/').count()).ok_or("There is no extension in it, as it has no package.json.")?;
+            let entry = packages.min_by_key(|entry| entry.path.matches('/').count()).ok_or(t!("extensions.installing.there_is_no_extension_in_it_as"))?;
             let package = Package::parse(&String::from_utf8_lossy(&zip.read(entry)?))?;
             (package, entry.path.strip_suffix(PACKAGE).unwrap_or_default().to_owned())
         };
@@ -79,7 +80,7 @@ impl Offer {
                 parent.and_then(|()| fs::File::create_new(&to)).and_then(|mut file| io::Write::write_all(&mut file, &data))
             };
             written.map_err(|e| match e.kind() {
-                io::ErrorKind::AlreadyExists => format!("It has {path} twice."),
+                io::ErrorKind::AlreadyExists => t!("extensions.installing.it_has_path_twice", path = path),
                 _ => format!("{path}: {e}"),
             })?;
         }
@@ -112,7 +113,7 @@ impl Offer {
             let _ = fs::remove_dir_all(&new);
         }
         done?;
-        finish(folder).map_err(|e| format!("It is installed, but some files of the version before are still in {}: {e}", old.display()))
+        finish(folder).map_err(|e| t!("extensions.installing.it_is_installed_but_some_files_of", old = old.display(), error = e))
     }
 }
 
@@ -147,11 +148,11 @@ fn keep_own(old: &Path, new: &Path, within: &str, installed: &BTreeSet<String>) 
         let path = match entry.file_name().to_str() {
             Some(name) if within.is_empty() => name.to_owned(),
             Some(name) => format!("{within}/{name}"),
-            None => return Err(io::Error::other("A file has a name that is not text.")),
+            None => return Err(io::Error::other(t!("extensions.installing.a_file_has_a_name_that_is"))),
         };
         let to = new.join(&path);
         let is_folder = entry.file_type()?.is_dir();
-        if is_folder && (installed.contains(&path) || to.is_dir()) {
+        if is_folder && (installed.contains(&path) || disk::is_dir(&to)) {
             keep_own(old, new, &path, installed)?;
         } else if !installed.contains(&path) && fs::symlink_metadata(&to).is_err() {
             if let Some(parent) = to.parent() {
@@ -178,8 +179,8 @@ pub(super) fn finish_all(folder: &Path) {
 /// What an installation has put into a folder.
 pub(super) fn list(folder: &Path) -> Result<Vec<String>, String> {
     let text = fs::read_to_string(folder.join(INFO));
-    let text = text.map_err(|_| "It was put there by hand, and not installed from a file. Take its folder away yourself.".to_owned())?;
-    let json = Json::parse(&text).map_err(|problem| format!("The list of its files is damaged. {problem}"))?;
+    let text = text.map_err(|_| t!("extensions.installing.it_was_put_there_by_hand_and").to_owned())?;
+    let json = Json::parse(&text).map_err(|problem| t!("extensions.installing.the_list_of_its_files_is_damaged", problem = problem))?;
     let files = json.get("installedFiles").list().iter();
     // Someone may have changed it.
     Ok(files.filter_map(|file| plain_path(file.text()?)).collect())

@@ -45,7 +45,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Picture> {
     }
     let size = checked(width, height)?;
     if !matches!((kind, bits), (INDEXED, 8) | (COLORS, 15 | 16 | 24 | 32) | (GRAY, 8 | 16)) {
-        return Err(ImageError::Unsupported("this many bits per pixel"));
+        return Err(ImageError::Unsupported(t!("core.image_file.tga.this_many_bits_per_pixel")));
     }
     data.take(id_length.into())?;
 
@@ -54,7 +54,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Picture> {
         let bytes = data.take(usize::from(count) * usize::from(depth).div_ceil(8))?;
         if kind == INDEXED {
             if !matches!(depth, 15 | 16 | 24 | 32) || usize::from(start) + usize::from(count) > MAX_INDEXED {
-                return Err(ImageError::Unsupported("a palette of this kind"));
+                return Err(ImageError::Unsupported(t!("core.image_file.tga.a_palette_of_this_kind")));
             }
             palette.resize(start.into(), [0, 0, 0, 255]);
             let mut colors: Vec<Color> = bytes.chunks_exact(usize::from(depth).div_ceil(8)).map(color).collect();

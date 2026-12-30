@@ -81,8 +81,8 @@ impl App {
         ui.scope_builder(UiBuilder::new().max_rect(footer).layout(Layout::top_down(Align::Center)), |ui| {
             ui.add_space((FOOTER - 28.0) / 2.0);
             let page = &mut self.start_page;
-            let shown = check_box(ui, &mut page.on, "Show this page when nothing is open")
-                .on_hover_text("If not, there is an empty sprite to draw on. This is in the settings too");
+            let shown = check_box(ui, &mut page.on, t!("start_page.show_this_page_when_nothing_is_open"))
+                .on_hover_text(t!("start_page.if_not_there_is_an_empty_sprite"));
             if shown.changed() {
                 page.stays = !page.on;
             }
@@ -93,25 +93,31 @@ impl App {
     }
 
     fn start_buttons(&mut self, ui: &mut Ui) {
-        ui.label(RichText::new("Start").font(theme::semibold(20.0)));
+        ui.label(RichText::new(t!("start_page.start")).font(theme::semibold(20.0)));
         let mut chosen = None;
         ui.horizontal_wrapped(|ui| {
             let size = vec2(0.0, BUTTON);
             let hint = |command| self.hint(ui.ctx(), command);
             let (new, open, folder) = (hint(Command::New), hint(Command::Open), hint(Command::OpenFolder));
-            if primary_button_sized(ui, "New Sprite…", size).on_hover_text(new).clicked() {
+            if primary_button_sized(ui, t!("start_page.new_sprite"), size).on_hover_text(new).clicked() {
                 chosen = Some(Command::New);
             }
             for (label, hint, command) in
-                [("Open File…", open, Command::Open), ("Open Folder…", folder, Command::OpenFolder)]
+                [(t!("start_page.open_file"), open, Command::Open), (t!("start_page.open_folder"), folder, Command::OpenFolder)]
             {
                 if ui.add(Button::new(label).min_size(size)).on_hover_text(hint).clicked() {
                     chosen = Some(command);
                 }
             }
+            #[cfg(target_arch = "wasm32")]
+            if let Some(name) = self.left_folder().map(files::name)
+                && ui.add(Button::new(t!("start_page.continue_in_name", name = name)).min_size(size)).on_hover_text(t!("start_page.opens_the_folder_and_the_tabs_of")).clicked()
+            {
+                self.open_left();
+            }
             if self.can_recover() {
                 let button = ui.add(Button::new(Command::RecoverWork.label()).min_size(size));
-                if button.on_hover_text("Sprites with changes that were not saved before a crash").clicked() {
+                if button.on_hover_text(t!("start_page.sprites_with_changes_that_were_not_saved")).clicked() {
                     chosen = Some(Command::RecoverWork);
                 }
             }
@@ -122,20 +128,20 @@ impl App {
     fn recent_lists(&mut self, ui: &mut Ui, files: &[PathBuf]) {
         let folders = self.recent.folders().to_vec();
         if files.is_empty() && folders.is_empty() {
-            ui.colored_label(theme::colors().muted, "The files and folders you open are listed here.");
+            ui.colored_label(theme::colors().muted, t!("start_page.the_files_and_folders_you_open_are"));
             return;
         }
         let both = !files.is_empty() && !folders.is_empty();
         if both && ui.available_width() >= TWO_COLUMNS {
             ui.columns(2, |columns| {
-                self.recent_list(&mut columns[0], "Recent files", files, Command::OpenRecent);
-                self.recent_list(&mut columns[1], "Recent folders", &folders, Command::OpenRecentFolder);
+                self.recent_list(&mut columns[0], t!("start_page.recent_files"), files, Command::OpenRecent);
+                self.recent_list(&mut columns[1], t!("start_page.recent_folders"), &folders, Command::OpenRecentFolder);
             });
             return;
         }
         for (title, paths, command) in [
-            ("Recent files", files, Command::OpenRecent as fn(usize) -> Command),
-            ("Recent folders", &folders, Command::OpenRecentFolder),
+            (t!("start_page.recent_files"), files, Command::OpenRecent as fn(usize) -> Command),
+            (t!("start_page.recent_folders"), &folders, Command::OpenRecentFolder),
         ] {
             if !paths.is_empty() {
                 self.recent_list(ui, title, paths, command);

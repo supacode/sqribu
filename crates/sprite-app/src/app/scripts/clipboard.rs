@@ -23,9 +23,11 @@ use super::{
     tilesets::TilesetRef,
     values::thing,
 };
+use crate::platform::IS_WEB;
 
 /// How many frames the system gets to answer. It says nothing if there is nothing.
-const PATIENCE: u32 = 5;
+/// Browsers may have to ask the user first, but always say something in the end.
+const PATIENCE: u32 = if IS_WEB { u32::MAX } else { 5 };
 
 /// A picture with all that belongs to it.
 #[derive(Clone)]

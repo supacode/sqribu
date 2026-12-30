@@ -1,6 +1,6 @@
 # Sprite
 
-A modern pixel-art editor for Windows, macOS and Linux, written in Rust.
+A modern pixel-art editor for Windows, macOS, Linux and browsers, written in Rust.
 
 Early days: several sprites in tabs, an interface you can rearrange, layers with groups and blend modes, tilemaps, animation frames with
 tags and playback, slices, RGB, grayscale and indexed color, pencil, spray, eraser, fill,
@@ -921,6 +921,7 @@ Needs [Rust](https://rustup.rs) 1.95 or newer.
 
 ```sh
 cargo xtask dist   # release build into dist/
+cargo xtask web    # version for browsers, into dist/web/
 cargo run          # quick development run
 cargo test --workspace
 ```
@@ -932,6 +933,47 @@ cargo test --workspace
 | macOS   | `dist/Sprite.app` |
 | Windows | `dist/sprite.exe` |
 | Linux   | `dist/sprite`     |
+
+`cargo xtask web` needs `rustup target add wasm32-unknown-unknown`. The first time, it
+downloads the [WASI SDK](https://github.com/WebAssembly/wasi-sdk) to compile Lua, unless
+`WASI_SDK_PATH` says where there is one. Any web server can hand out `dist/web/`, such as
+`python3 -m http.server --directory dist/web`. Browsers only let pages work with files on
+`https://` addresses and on `localhost`.
+
+## Texts and languages
+
+Every text that the app shows is in [locales/en.json](locales/en.json), in groups named after the
+source files. The code only has the keys:
+
+```rust
+t!("menus.file")                                   // a text
+t!("cels.moved_in_front", count = count)           // with {count} filled in
+const TITLE: &str = key!("console.console");       // for constants, shown with t!(TITLE)
+```
+
+`cargo test -p sprite-core text::` finds keys without a text, texts that nothing uses, and values
+that the text has no place for. A translation is a copy of the file with the same keys and the same names
+in braces. Names in files, settings and scripts are not in there, as they have to stay the same in every language.
+
+## In a browser
+
+The web version has the same menus and works with your real files. The browser asks for a
+permission when you open a folder or save for the first time.
+
+- **Chrome, Edge and other browsers based on Chromium** can open, save, rename and delete files,
+  and work with whole folders. After a reload, the start page has a button to go on with the last folder.
+- **Firefox and Safari** give pages no way to change files. There you open copies, and saving
+  and exporting download the file.
+- Settings, backups, extensions and scripts are kept in the storage of the browser for that address.
+  Clearing the data of the site deletes them.
+- Browsers have no trash. Deleted files can be brought back with Undo as long as the page and the folder are open.
+- A page can't start other programs. Instead of File → Open With there is File → Get a Copy, which
+  shows the file in another tab or downloads it. Showing files in the Finder or Explorer is not there.
+- File → Scripts → Choose Scripts Folder picks a folder with your scripts.
+- Browsers keep some shortcuts for themselves, so there are others: Alt Shift N for a new sprite, Alt W and Alt Shift W
+  to close one or all tabs, Alt Shift T to reopen one, Alt Page Up and Page Down to go through them,
+  Alt L for the timeline and Alt Q to quit. If you install the page as an app, the usual ones may work too.
+- Large exports are made while the page waits, so it does not react until they are done.
 
 ## Controls
 

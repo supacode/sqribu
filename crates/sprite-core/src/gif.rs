@@ -63,9 +63,9 @@ impl fmt::Display for GifError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::TooLarge { width, height } => {
-                write!(f, "{width}×{height} is too large for a GIF")
+                write!(f, "{}", t!("core.gif.width_height_is_too_large_for_a", width = width, height = height))
             }
-            Self::NoFrames => write!(f, "there are no frames to write"),
+            Self::NoFrames => write!(f, "{}", t!("core.gif.there_are_no_frames_to_write")),
         }
     }
 }

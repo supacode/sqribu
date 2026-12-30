@@ -17,12 +17,9 @@ pub enum PngError {
 impl fmt::Display for PngError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Decode(e) => write!(f, "not a readable PNG: {e}"),
-            Self::Encode(e) => write!(f, "could not write PNG: {e}"),
-            Self::TooLarge { width, height } => write!(
-                f,
-                "image is {width}×{height}; the limit is {MAX_SIZE}×{MAX_SIZE}"
-            ),
+            Self::Decode(e) => write!(f, "{}", t!("core.png_io.not_a_readable_png_error", error = e)),
+            Self::Encode(e) => write!(f, "{}", t!("core.png_io.could_not_write_png_error", error = e)),
+            Self::TooLarge { width, height } => write!(f, "{}", t!("core.png_io.image_is_width_height_the_limit_is", width = width, height = height, max_size = MAX_SIZE)),
         }
     }
 }

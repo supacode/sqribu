@@ -9,7 +9,7 @@ use eframe::egui::{Context, Rect, Ui};
 use egui_phosphor::regular as icon;
 
 use super::listing::Item;
-use crate::{app::App, app::theme, widgets::paint_icon};
+use crate::{app::App, app::theme, background, widgets::paint_icon};
 
 #[derive(Default)]
 pub(super) struct Looked {
@@ -32,7 +32,7 @@ impl Looked {
             let (found, looking) = channel();
             self.looking = Some(looking);
             let (ctx, paths) = (ctx.clone(), self.paths.clone());
-            std::thread::spawn(move || {
+            background::start(move || {
                 let _ = found.send(paths.iter().filter_map(|path| Item::of_file(path)).collect());
                 ctx.request_repaint();
             });

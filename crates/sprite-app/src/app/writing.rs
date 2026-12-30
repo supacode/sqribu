@@ -2,11 +2,13 @@
 //! disk or a crash leave the file that was there as it was.
 
 use std::{
-    fs::{self, File},
     io::{self, ErrorKind, Write as _},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU32, Ordering},
 };
+
+use crate::disk::fs::{self, File};
+use crate::disk;
 
 /// What a file will hold, written next to it already. If it is not used, it goes
 /// away again.
@@ -29,11 +31,16 @@ impl Part {
         // A link stays one, and what it leads to is replaced.
         let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
         let there = fs::metadata(&path).ok();
+        #[cfg(not(target_arch = "wasm32"))]
         if there.as_ref().is_some_and(|about| about.permissions().readonly()) {
-            return Err(io::Error::new(ErrorKind::PermissionDenied, "The file is write-protected."));
+            return Err(io::Error::new(ErrorKind::PermissionDenied, t!("writing.the_file_is_write_protected")));
+        }
+        if cfg!(target_arch = "wasm32") {
+            // Browsers put new contents next to the file themselves until all is written.
+            return Ok(Self { path, part: None, bytes });
         }
         let count = COUNT.fetch_add(1, Ordering::Relaxed);
-        let name = path.with_file_name(format!(".sprite-{}-{count}.part", std::process::id()));
+        let name = path.with_file_name(format!(".sprite-{}-{count}.part", disk::run_number()));
         let mut file = match File::create_new(&name) {
             Ok(file) => file,
             // Some folders take nothing new, while their files can be changed.
@@ -49,6 +56,7 @@ impl Part {
             file = with_notes(&part, file);
         }
         file.write_all(&bytes)?;
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(there) = there {
             // Not all disks know about these.
             let _ = file.set_permissions(there.permissions());
@@ -62,7 +70,12 @@ impl Part {
     /// Puts it in place. A file that is there is only replaced if that is wanted.
     pub(super) fn finish(mut self, replace: bool) -> io::Result<()> {
         if !replace {
+            #[cfg(not(target_arch = "wasm32"))]
             File::create_new(&self.path)?;
+            #[cfg(target_arch = "wasm32")]
+            if fs::metadata(&self.path).is_ok() {
+                return Err(ErrorKind::AlreadyExists.into());
+            }
         }
         let Some(part) = &self.part else {
             return fs::write(&self.path, &self.bytes);

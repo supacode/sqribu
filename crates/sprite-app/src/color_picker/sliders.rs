@@ -22,7 +22,7 @@ impl ColorPicker {
             // There may be little room for them.
             ui.spacing_mut().button_padding.x = 2.0;
             let selected = all.iter().position(|channels| *channels == self.view.channels);
-            if let Some(choice) = choices(ui, &["RGB", "HSV", "HSL", "Gray"], selected, 4.0) {
+            if let Some(choice) = choices(ui, &["RGB", "HSV", "HSL", t!("color_picker.sliders.gray")], selected, 4.0) {
                 self.view.channels = all[choice];
             }
         });
@@ -48,7 +48,7 @@ impl ColorPicker {
             Channels::Rgb => {
                 let mut rgb = [r, g, b];
                 for (i, (letter, name)) in
-                    [("R", "Red"), ("G", "Green"), ("B", "Blue")].into_iter().enumerate()
+                    [("R", t!("color_picker.sliders.red")), ("G", t!("color_picker.sliders.green")), ("B", t!("color_picker.sliders.blue"))].into_iter().enumerate()
                 {
                     let mut value = f64::from(rgb[i]);
                     let shown = |share: f64| {
@@ -64,13 +64,13 @@ impl ColorPicker {
                 color[..3].copy_from_slice(&rgb);
             }
             Channels::Hsv => {
-                if let Some(hsv) = hue_rows(ui, self.shade.hsv(), ("V", "Value"), from_hsv) {
+                if let Some(hsv) = hue_rows(ui, self.shade.hsv(), ("V", t!("color_picker.sliders.value")), from_hsv) {
                     self.set_hsv(hsv);
                     color[..3].copy_from_slice(&self.shade.rgb());
                 }
             }
             Channels::Hsl => {
-                if let Some(hsl) = hue_rows(ui, self.shade.hsl(), ("L", "Lightness"), from_hsl) {
+                if let Some(hsl) = hue_rows(ui, self.shade.hsl(), ("L", t!("color_picker.sliders.lightness")), from_hsl) {
                     self.set_hsl(hsl);
                     color[..3].copy_from_slice(&self.shade.rgb());
                 }
@@ -79,7 +79,7 @@ impl ColorPicker {
                 // As light as the color.
                 let mut value = self.shade.hsl()[2] * 255.0;
                 let gray = |share: f64| [(share * 255.0).round() as u8; 3];
-                if channel(ui, "G", "Gray", 255.0, &mut value, gray) {
+                if channel(ui, "G", t!("color_picker.sliders.gray"), 255.0, &mut value, gray) {
                     let gray = gray(value / 255.0);
                     self.set_rgb(gray);
                     color[..3].copy_from_slice(&gray);
@@ -98,7 +98,7 @@ fn hue_rows(
 ) -> Option<[f64; 3]> {
     let mut new = parts;
     let mut changed = false;
-    let rows = [("H", "Hue", 360.0, 360.0), ("S", "Saturation", 100.0, 1.0), (last.0, last.1, 100.0, 1.0)];
+    let rows = [("H", t!("color_picker.sliders.hue"), 360.0, 360.0), ("S", t!("color_picker.sliders.saturation"), 100.0, 1.0), (last.0, last.1, 100.0, 1.0)];
     for (i, (letter, name, most, whole)) in rows.into_iter().enumerate() {
         let mut value = parts[i] / whole * most;
         let shown = |share: f64| {

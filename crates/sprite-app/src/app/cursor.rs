@@ -26,10 +26,10 @@ impl Crosshair {
 
     fn name(self) -> &'static str {
         match self {
-            Self::System => "System",
-            Self::Small => "Small",
-            Self::Large => "Large",
-            Self::OnPixels => "On the pixels",
+            Self::System => t!("cursor.system"),
+            Self::Small => t!("cursor.small"),
+            Self::Large => t!("cursor.large"),
+            Self::OnPixels => t!("cursor.on_the_pixels"),
         }
     }
 }
@@ -114,12 +114,12 @@ impl App {
         for (place, choice) in Crosshair::ALL.iter().enumerate() {
             menu.choice(choice.name(), *choice == self.display.cursor.crosshair, place);
         }
-        if let Some(place) = self.choice_row(ui, "Crosshair", menu) {
+        if let Some(place) = self.choice_row(ui, t!("cursor.crosshair"), menu) {
             self.display.cursor.crosshair = Crosshair::ALL[place];
         }
         let cursor = &mut self.display.cursor;
-        switch_row(ui, &mut cursor.one_color, "One color for crosshair and edges")
-            .on_hover_text("If not, they are black and white, which can be seen everywhere");
+        switch_row(ui, &mut cursor.one_color, t!("cursor.one_color_for_crosshair_and_edges"))
+            .on_hover_text(t!("cursor.if_not_they_are_black_and_white"));
         if cursor.one_color {
             ui.scope(|ui| {
                 ui.set_max_width(width);

@@ -41,7 +41,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Picture> {
     // Files from before there were 256 colors say nothing about it.
     let is_gray = header.u16()? == 2 || version < 5;
     if !matches!((bits, planes), (1, 1..=4) | (2 | 4, 1) | (8, 1 | 3 | 4)) {
-        return Err(ImageError::Unsupported("this many bits per pixel"));
+        return Err(ImageError::Unsupported(t!("core.image_file.pcx.this_many_bits_per_pixel")));
     }
     let width = size.0 as usize;
     if length < (width * usize::from(bits)).div_ceil(8) {

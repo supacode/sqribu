@@ -155,16 +155,16 @@ impl App {
 
     /// The same for the settings.
     pub(super) fn matching_rows(&mut self, ui: &mut Ui) {
-        let names = ["Weighted RGB", "RGB", "Light", "CIEXYZ", "CIELAB"];
+        let names = [t!("converting.weighted_rgb"), "RGB", t!("converting.light"), "CIEXYZ", "CIELAB"];
         let mut menu = Menu::default();
         for (place, (matching, name)) in Matching::ALL.into_iter().zip(names).enumerate() {
             menu.choice(name, matching == self.conversion.matching().0, place);
         }
-        if let Some(place) = self.choice_row(ui, "Compare colors by", menu) {
+        if let Some(place) = self.choice_row(ui, t!("converting.compare_colors_by"), menu) {
             self.conversion.match_by(Matching::ALL[place]);
         }
-        switch_row(ui, &mut self.conversion.rough, "Compare them roughly")
-            .on_hover_text("Colors that are almost the same always get the same entry then");
+        switch_row(ui, &mut self.conversion.rough, t!("converting.compare_them_roughly"))
+            .on_hover_text(t!("converting.colors_that_are_almost_the_same_always"));
     }
 
     pub(super) fn reset_matching(&mut self) {
@@ -189,7 +189,7 @@ impl App {
 
     pub(super) fn conversion_dialog(&mut self, ui: &mut Ui, dialog: &mut ConversionDialog) -> bool {
         let enter = enter_pressed(ui.ctx());
-        ui.heading(if dialog.gray { "Convert to grayscale" } else { "Convert to indexed color" });
+        ui.heading(if dialog.gray { t!("converting.convert_to_grayscale") } else { t!("converting.convert_to_indexed_color") });
         ui.add_space(8.0);
         if dialog.gray {
             self.gray_settings(ui);
@@ -198,10 +198,10 @@ impl App {
             self.conversion_settings(ui, dialog, &patterns);
         }
         ui.add_space(8.0);
-        check_box(ui, &mut self.conversion.preview, "Show on canvas");
+        check_box(ui, &mut self.conversion.preview, t!("converting.show_on_canvas"));
         ui.add_space(12.0);
 
-        let (convert, cancel) = dialog_buttons(ui, "Convert", enter);
+        let (convert, cancel) = dialog_buttons(ui, t!("converting.convert"), enter);
         let settings = &self.conversion;
         let how = if dialog.gray { Change::Gray(settings.grays()) } else { Change::Indexed(settings.conversion()) };
         if convert {
@@ -225,21 +225,21 @@ impl App {
 
     fn gray_settings(&mut self, ui: &mut Ui) {
         let muted = theme::colors().muted;
-        ui.colored_label(muted, "Each gray is as light as");
+        ui.colored_label(muted, t!("converting.each_gray_is_as_light_as"));
         let kinds = [Gray::Luminance, Gray::Value, Gray::Lightness];
         let settings = &mut self.conversion;
         let selected = kinds.iter().position(|kind| *kind == settings.gray);
-        if let Some(choice) = choices(ui, &["Luminance", "HSV Value", "HSL Lightness"], selected, 6.0) {
+        if let Some(choice) = choices(ui, &[t!("converting.luminance"), t!("converting.hsv_value"), t!("converting.hsl_lightness")], selected, 6.0) {
             settings.gray = kinds[choice];
         }
         let note = match settings.gray {
-            Gray::Luminance => "The way people see it: green looks lighter than red, and red lighter than blue.",
-            Gray::Value => "The strongest of red, green and blue. Pure colors turn white.",
-            Gray::Lightness => "Halfway between the strongest and the weakest of red, green and blue.",
+            Gray::Luminance => t!("converting.the_way_people_see_it_green_looks"),
+            Gray::Value => t!("converting.the_strongest_of_red_green_and_blue"),
+            Gray::Lightness => t!("converting.halfway_between_the_strongest_and_the_weakest"),
         };
         ui.colored_label(muted, note);
         if self.project.doc.without_preview().has_several_palettes() {
-            ui.colored_label(muted, "All frames get the same palette.");
+            ui.colored_label(muted, t!("converting.all_frames_get_the_same_palette"));
         }
     }
 
@@ -247,23 +247,23 @@ impl App {
         let fits = dialog.fits;
         let muted = theme::colors().muted;
         let settings = &mut self.conversion;
-        check_box(ui, &mut settings.add_colors, "Add missing colors to the palette")
-            .on_hover_text("Only if there is room for all of them");
+        check_box(ui, &mut settings.add_colors, t!("converting.add_missing_colors_to_the_palette"))
+            .on_hover_text(t!("converting.only_if_there_is_room_for_all"));
         let complete = fits && settings.add_colors;
         let note = match (settings.add_colors, fits) {
-            (true, true) => "There is room for all colors, so everything keeps its look.",
-            (true, false) => "There are too many colors, so the palette stays as it is.",
-            (false, _) => "Pixels take the closest colors that the palette has.",
+            (true, true) => t!("converting.there_is_room_for_all_colors_so"),
+            (true, false) => t!("converting.there_are_too_many_colors_so_the"),
+            (false, _) => t!("converting.pixels_take_the_closest_colors_that_the"),
         };
         ui.colored_label(muted, note);
         ui.add_space(8.0);
 
         ui.add_enabled_ui(!complete, |ui| {
-            ui.colored_label(muted, "Compare colors by")
-                .on_hover_text("This is also how drawing and pasting find colors in the palette");
+            ui.colored_label(muted, t!("converting.compare_colors_by"))
+                .on_hover_text(t!("converting.this_is_also_how_drawing_and_pasting"));
             let rows = [
-                [("Weighted", Closest::Weighted), ("RGB", Closest::Rgb), ("Light", Closest::Linear)].as_slice(),
-                &[("CIEXYZ", Closest::Xyz), ("CIELAB", Closest::Lab)],
+                vec![(t!("converting.weighted"), Closest::Weighted), ("RGB", Closest::Rgb), (t!("converting.light"), Closest::Linear)],
+                vec![("CIEXYZ", Closest::Xyz), ("CIELAB", Closest::Lab)],
             ];
             for row in rows {
                 let selected = row.iter().position(|(_, kind)| *kind == settings.closest);
@@ -273,21 +273,21 @@ impl App {
                 }
             }
             let note = match settings.closest {
-                Closest::Weighted => "RGB, with green counting most and red least.",
-                Closest::Rgb => "Red, green and blue count the same.",
-                Closest::Linear => "RGB as amounts of light. Dark colors are closer together.",
-                Closest::Xyz => "Light as the eye takes it in. Bright blues count much.",
-                Closest::Lab => "The way people see differences.",
+                Closest::Weighted => t!("converting.rgb_with_green_counting_most_and_red"),
+                Closest::Rgb => t!("converting.red_green_and_blue_count_the_same"),
+                Closest::Linear => t!("converting.rgb_as_amounts_of_light_dark_colors"),
+                Closest::Xyz => t!("converting.light_as_the_eye_takes_it_in"),
+                Closest::Lab => t!("converting.the_way_people_see_differences"),
             };
             ui.colored_label(muted, note);
             ui.add_space(4.0);
-            check_box(ui, &mut settings.rough, "Treat similar colors alike")
-                .on_hover_text("Compares 5 bits of red, green and blue, and 3 of the opacity");
+            check_box(ui, &mut settings.rough, t!("converting.treat_similar_colors_alike"))
+                .on_hover_text(t!("converting.compares_5_bits_of_red_green_and"));
             ui.add_space(8.0);
-            ui.colored_label(muted, "Dithering");
+            ui.colored_label(muted, t!("converting.dithering"));
             let kinds = [Mixing::None, Mixing::Pattern, Mixing::Opposite, Mixing::Diffusion];
             let selected = kinds.iter().position(|kind| *kind == settings.mixing);
-            if let Some(choice) = choices(ui, &["None", "Pattern", "Old Pattern", "Diffusion"], selected, 6.0) {
+            if let Some(choice) = choices(ui, &[t!("converting.none"), t!("converting.pattern"), t!("converting.old_pattern"), t!("converting.diffusion")], selected, 6.0) {
                 settings.mixing = kinds[choice];
             }
             ui.add_space(4.0);
@@ -295,12 +295,12 @@ impl App {
                 Mixing::None => {}
                 Mixing::Pattern | Mixing::Opposite => {
                     if settings.mixing == Mixing::Opposite {
-                        ui.colored_label(muted, "Only colors close to halfway between two others are mixed.");
+                        ui.colored_label(muted, t!("converting.only_colors_close_to_halfway_between_two"));
                         ui.add_space(4.0);
                     }
                     let selected = DITHER_SIZES.iter().position(|size| *size == settings.size);
                     let selected = selected.filter(|_| !settings.own).or(Some(DITHER_SIZES.len()));
-                    if let Some(choice) = choices(ui, &["2 × 2", "4 × 4", "8 × 8", "Image"], selected, 6.0) {
+                    if let Some(choice) = choices(ui, &["2 × 2", "4 × 4", "8 × 8", t!("converting.image")], selected, 6.0) {
                         settings.own = choice == DITHER_SIZES.len();
                         settings.size = DITHER_SIZES.get(choice).copied().unwrap_or(settings.size);
                     }
@@ -319,7 +319,7 @@ impl App {
                 }
                 Mixing::Diffusion => {
                     let mut value = settings.amount.into();
-                    amount(ui, "Amount", &mut value, 0..=100, " %");
+                    amount(ui, t!("converting.amount"), &mut value, 0..=100, " %");
                     settings.amount = value as u8;
                 }
             }

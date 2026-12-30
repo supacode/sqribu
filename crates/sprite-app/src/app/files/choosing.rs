@@ -14,6 +14,8 @@ use super::{
     dialog_buttons, enter_pressed, free_path, name, paint_name,
     theme,
 };
+use crate::disk;
+use crate::platform::IS_WEB;
 use crate::{
     app::menu::{Entry, Menu},
     widgets::check_box,
@@ -84,7 +86,7 @@ pub(in crate::app) struct MoveFiles {
 fn count(paths: &[PathBuf]) -> String {
     match paths {
         [path] => name(path),
-        _ => format!("{} items", paths.len()),
+        _ => t!("files.choosing.paths_items", paths = paths.len()),
     }
 }
 
@@ -94,7 +96,7 @@ fn name_list(ui: &mut Ui, paths: &[PathBuf]) {
         ui.add(egui::Label::new(name(path)).truncate());
     }
     if let more @ 1.. = paths.len().saturating_sub(MOST_NAMES) {
-        ui.colored_label(theme::colors().muted, format!("and {more} more"));
+        ui.colored_label(theme::colors().muted, t!("files.choosing.and_more_more", more = more));
     }
 }
 
@@ -234,7 +236,7 @@ impl App {
     fn paste_folder(&self) -> PathBuf {
         let root = self.files.folder.clone().unwrap_or_default();
         match self.files.chosen.as_slice() {
-            [path] if path.is_dir() && !self.files.copied.contains(path) => path.clone(),
+            [path] if disk::is_dir(path) && !self.files.copied.contains(path) => path.clone(),
             [path, ..] => path.parent().map_or(root, Path::to_owned),
             [] => root,
         }
@@ -282,7 +284,7 @@ impl App {
                 }
             },
             Together::Trash => {
-                let has_folder = paths.iter().any(|path| path.is_dir());
+                let has_folder = paths.iter().any(|path| disk::is_dir(path));
                 self.dialog = Some(Dialog::Trash { paths, has_folder });
             }
         }
@@ -305,13 +307,13 @@ impl App {
         let mut add = |icon, label: &str, enabled, action| {
             menu.add(Entry::new(icon, label, enabled, FileAction::Together(action)));
         };
-        add(icon::FOLDER_OPEN, "Open", sprites, Together::Open);
-        add(icon::FOLDER_PLUS, "New Folder with Selection", true, Together::NewFolder);
-        add(icon::COPY, "Copy", true, Together::Copy);
-        add(icon::COPY, "Duplicate", true, Together::Duplicate);
-        add(icon::COPY, "Copy Paths", true, Together::CopyPaths);
-        add(icon::TEXTBOX, &format!("Rename {count} Items…"), true, Together::Rename);
-        add(icon::TRASH, &format!("Move {count} Items to Trash…"), true, Together::Trash);
+        add(icon::FOLDER_OPEN, t!("files.choosing.open"), sprites, Together::Open);
+        add(icon::FOLDER_PLUS, t!("files.choosing.new_folder_with_selection"), true, Together::NewFolder);
+        add(icon::COPY, t!("files.choosing.copy"), true, Together::Copy);
+        add(icon::COPY, t!("files.choosing.duplicate"), true, Together::Duplicate);
+        add(icon::COPY, t!("files.choosing.copy_paths"), true, Together::CopyPaths);
+        add(icon::TEXTBOX, &t!("files.choosing.rename_count_items", count = count), true, Together::Rename);
+        add(icon::TRASH, &if IS_WEB { t!("files.choosing.delete_count_items", count = count) } else { t!("files.choosing.move_count_items_to_trash", count = count) }, true, Together::Trash);
         menu
     }
 
@@ -319,15 +321,15 @@ impl App {
     pub(super) fn add_history_entries(&self, menu: &mut Menu<FileAction>) {
         let history = &self.files.history;
         for (what, icon, label, back) in [
-            ("Undo", icon::ARROW_COUNTER_CLOCKWISE, history.undo_label(), true),
-            ("Redo", icon::ARROW_CLOCKWISE, history.redo_label(), false),
+            (t!("files.choosing.undo"), icon::ARROW_COUNTER_CLOCKWISE, history.undo_label(), true),
+            (t!("files.choosing.redo"), icon::ARROW_CLOCKWISE, history.redo_label(), false),
         ] {
             let text = label.map_or_else(|| what.to_owned(), |label| format!("{what} {label}"));
             menu.add(Entry::new(icon, &text, label.is_some(), FileAction::Step { back }));
         }
         menu.separator();
         let asks = !self.moves_without_asking;
-        let entry = Entry::new("", "Ask Before Moving", true, FileAction::ToggleAsking);
+        let entry = Entry::new("", t!("files.choosing.ask_before_moving"), true, FileAction::ToggleAsking);
         menu.add(Entry { checked: Some(asks), ..entry });
     }
 
@@ -401,18 +403,18 @@ impl App {
     pub(in crate::app) fn move_files_dialog(&mut self, ui: &mut Ui, about: &mut MoveFiles) -> bool {
         let enter = enter_pressed(ui.ctx());
         let folder = name(&about.folder);
-        ui.heading(format!("Move to {folder}?"));
+        ui.heading(t!("files.choosing.move_to_folder", folder = folder));
         ui.add_space(8.0);
         name_list(ui, &about.paths);
         let taken = |path: &PathBuf| free_path(&about.folder, &name(path), "") != about.folder.join(name(path));
         if about.paths.iter().any(taken) {
             ui.add_space(4.0);
-            ui.label("Names that are taken there get a number. Nothing is replaced.");
+            ui.label(t!("files.choosing.names_that_are_taken_there_get_a"));
         }
         ui.add_space(8.0);
-        check_box(ui, &mut about.stop_asking, "Don't ask again");
+        check_box(ui, &mut about.stop_asking, t!("files.choosing.dont_ask_again"));
         ui.add_space(12.0);
-        let (moves, cancel) = dialog_buttons(ui, "Move", enter);
+        let (moves, cancel) = dialog_buttons(ui, t!("files.choosing.move"), enter);
         if moves {
             self.moves_without_asking |= about.stop_asking;
             self.move_files(&about.paths, &about.folder);
@@ -422,9 +424,9 @@ impl App {
 
     pub(in crate::app) fn rename_files_dialog(&mut self, ui: &mut Ui, about: &mut RenameSeveral) -> bool {
         let enter = enter_pressed(ui.ctx());
-        ui.heading(format!("Rename {} items", about.paths.len()));
+        ui.heading(t!("files.choosing.rename_paths_items", paths = about.paths.len()));
         ui.add_space(8.0);
-        let label = ui.colored_label(theme::colors().muted, "New name").id;
+        let label = ui.colored_label(theme::colors().muted, t!("files.choosing.new_name")).id;
         let field = egui::TextEdit::singleline(&mut about.text).char_limit(200).desired_width(f32::INFINITY);
         let field = ui.add(field).labelled_by(label);
         if !about.focused {
@@ -441,7 +443,7 @@ impl App {
                 ui.label(*e);
             }
             Ok(pairs) if pairs.is_empty() => {
-                ui.colored_label(theme::colors().muted, "Each one gets a number, and keeps its extension.");
+                ui.colored_label(theme::colors().muted, t!("files.choosing.each_one_gets_a_number_and_keeps"));
             }
             Ok(pairs) => {
                 const LINE: f32 = 20.0;
@@ -460,7 +462,7 @@ impl App {
             }
         }
         ui.add_space(12.0);
-        let (rename, cancel) = dialog_buttons(ui, "Rename", enter);
+        let (rename, cancel) = dialog_buttons(ui, t!("files.choosing.rename"), enter);
         let pairs = about.pairs.as_ref().ok().filter(|pairs| rename && !pairs.is_empty());
         if let Some(pairs) = pairs {
             self.rename_files(pairs.clone());
@@ -471,24 +473,30 @@ impl App {
 
     pub(in crate::app) fn trash_dialog(&mut self, ui: &mut Ui, paths: &[PathBuf], has_folder: bool) -> bool {
         let enter = enter_pressed(ui.ctx());
-        if paths.len() == 1 {
-            ui.heading("Move to the trash?");
-        } else {
-            ui.heading(format!("Move {} items to the trash?", paths.len()));
-        }
+        let button = if IS_WEB { t!("files.choosing.delete") } else { t!("files.choosing.move_to_trash") };
+        match (paths.len(), IS_WEB) {
+            (1, true) => ui.heading(t!("files.choosing.delete_2")),
+            (1, false) => ui.heading(t!("files.choosing.move_to_the_trash")),
+            (count, true) => ui.heading(t!("files.choosing.delete_count_items_2", count = count)),
+            (count, false) => ui.heading(t!("files.choosing.move_count_items_to_the_trash", count = count)),
+        };
         ui.add_space(8.0);
         name_list(ui, paths);
         if has_folder {
             ui.add_space(4.0);
-            ui.label("Folders go with everything in them, also files that are not listed here.");
+            ui.label(t!("files.choosing.folders_go_with_everything_in_them_also"));
         }
         let unsaved = |path: &PathBuf| self.tabs_inside(path).iter().any(|(id, _)| self.is_changed(*id));
         if paths.iter().any(unsaved) {
             ui.add_space(4.0);
-            ui.label("Sprites with unsaved changes stay open.");
+            ui.label(t!("files.choosing.sprites_with_unsaved_changes_stay_open"));
+        }
+        if IS_WEB {
+            ui.add_space(4.0);
+            ui.label(t!("files.choosing.browsers_have_no_trash_you_can_undo"));
         }
         ui.add_space(12.0);
-        let (discard, cancel) = dialog_buttons(ui, "Move to Trash", enter);
+        let (discard, cancel) = dialog_buttons(ui, button, enter);
         if discard {
             self.discard_files(paths);
         }

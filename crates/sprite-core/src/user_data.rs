@@ -162,7 +162,7 @@ impl Document {
     /// The same for the cels in a range, and those linked to them.
     pub fn change_cel_user_data(&mut self, range: &CelRange, before: &UserData, after: &UserData) {
         let layers: Vec<usize> = range.layers().filter(|layer| !self.sprite().layers[*layer].is_group()).collect();
-        self.named("Cel Properties").change_layers(&layers, None, |layer| {
+        self.named(t!("core.user_data.cel_properties")).change_layers(&layers, None, |layer| {
             for frame in range.frames() {
                 layer.cels.user_data_mut(frame).follow(before, after);
             }
@@ -174,7 +174,7 @@ impl Document {
         let mut slice = self.sprite().slices[index].clone();
         slice.set_user_data(data);
         if slice != self.sprite().slices[index] {
-            self.named("Slice Properties").edit(None, |state| state.sprite.slices[index] = slice);
+            self.named(t!("core.user_data.slice_properties")).edit(None, |state| state.sprite.slices[index] = slice);
         }
     }
 }

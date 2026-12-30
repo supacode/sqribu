@@ -53,7 +53,7 @@ pub(super) fn read_theme(text: &str) -> Result<Colors, String> {
         .collect();
     let get = |names: &[&str]| names.iter().find_map(|name| colors.iter().rfind(|(id, _)| id == name).map(|(_, color)| *color));
     let (Some(text), Some(panel)) = (get(&["text"]), get(&["window_face", "face"])) else {
-        return Err("It has no colors for texts and what is behind them.".to_owned());
+        return Err(t!("extensions.themes.it_has_no_colors_for_texts_and").to_owned());
     };
     let text = if contrast(text, panel) >= 3.0 {
         text
@@ -139,7 +139,7 @@ impl App {
         for (place, (look, chosen)) in looks.iter().enumerate() {
             list.choice(&self.look_name(*look), *chosen, place);
         }
-        if let Some(place) = self.choice_row(ui, "Theme", list) {
+        if let Some(place) = self.choice_row(ui, t!("extensions.themes.theme"), list) {
             self.use_look(looks[place].0);
         }
     }
@@ -147,8 +147,8 @@ impl App {
     /// What the look is called.
     pub(in crate::app) fn look_name(&self, look: Look) -> String {
         match look {
-            Look::Dark => "Dark".to_owned(),
-            Look::Light => "Light".to_owned(),
+            Look::Dark => t!("extensions.themes.dark").to_owned(),
+            Look::Light => t!("extensions.themes.light").to_owned(),
             Look::Given(place) => self.extensions.themes.get(place).map_or_else(String::new, |given| given.name.clone()),
         }
     }
@@ -168,7 +168,7 @@ impl App {
             let is_chosen = own && Some(&given.key) == self.extensions.theme.as_ref();
             self.check_item(&mut looks, is_chosen, Command::UseLook(Look::Given(place)));
         }
-        menu.submenu(icon::SUN, "Theme", looks);
+        menu.submenu(icon::SUN, t!("extensions.themes.theme"), looks);
     }
 }
 

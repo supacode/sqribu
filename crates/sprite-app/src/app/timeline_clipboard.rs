@@ -146,12 +146,12 @@ impl App {
             Part::Layers => self.selected_layers().len() > 1,
         };
         match (part, cut, several) {
-            (Part::Cels, false, true) => "Copy Cels",
-            (Part::Frames, false, true) => "Copy Frames",
-            (Part::Layers, false, true) => "Copy Layers",
-            (Part::Cels, true, true) => "Cut Cels",
-            (Part::Frames, true, true) => "Cut Frames",
-            (Part::Layers, true, true) => "Cut Layers",
+            (Part::Cels, false, true) => t!("timeline_clipboard.copy_cels"),
+            (Part::Frames, false, true) => t!("timeline_clipboard.copy_frames"),
+            (Part::Layers, false, true) => t!("timeline_clipboard.copy_layers"),
+            (Part::Cels, true, true) => t!("timeline_clipboard.cut_cels"),
+            (Part::Frames, true, true) => t!("timeline_clipboard.cut_frames"),
+            (Part::Layers, true, true) => t!("timeline_clipboard.cut_layers"),
             (part, cut, false) => if cut { Command::CutPart(part) } else { Command::CopyPart(part) }.label(),
         }
     }
@@ -175,6 +175,6 @@ impl App {
             inner.separator();
         }
         self.item(&mut inner, Command::Paste);
-        menu.submenu(icon::CLIPBOARD, "Copy and Paste", inner);
+        menu.submenu(icon::CLIPBOARD, t!("timeline_clipboard.copy_and_paste"), inner);
     }
 }

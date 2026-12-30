@@ -6,6 +6,7 @@ use eframe::egui::{Color32, CursorIcon, Modifiers, Painter, Pos2, Rect, Stroke, 
 use sprite_core::{Area, Clip};
 
 use super::{App, Drag, Tool, images, stem, theme};
+use crate::disk::{FileDialog, Wanted};
 
 const SIZE: f32 = 8.0;
 /// How far from the middle of a handle it can still be grabbed.
@@ -25,13 +26,8 @@ pub(super) struct ReferenceDrag {
 
 impl App {
     pub(super) fn ask_for_reference(&mut self) {
-        let picked = rfd::FileDialog::new()
-            .set_title("Add reference image")
-            .add_filter("Images and sprites", &images::extensions())
-            .pick_file();
-        if let Some(path) = picked {
-            self.add_reference(&path);
-        }
+        let dialog = FileDialog::new().set_title(t!("references.add_reference_image")).add_filter(t!("references.images_and_sprites"), &images::extensions());
+        self.ask_for_file(dialog, Wanted::File, |app, path| app.add_reference(&path));
     }
 
     /// Adds a layer with the picture in a file, ready to be put into place.
@@ -43,7 +39,7 @@ impl App {
                 self.project.doc.add_reference(&stem(path), &picture);
                 self.tool = Tool::Move;
             }
-            Err(e) => self.fail("open", path, &e),
+            Err(e) => self.fail(key!("could_not.open"), path, &e),
         }
     }
 

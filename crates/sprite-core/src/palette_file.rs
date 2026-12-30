@@ -32,10 +32,10 @@ pub enum PaletteError {
 impl fmt::Display for PaletteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unreadable(format) => write!(f, "This is not a {}.", format.name()),
-            Self::Empty => f.write_str("There are no colors in it."),
+            Self::Unreadable(format) => write!(f, "{}", t!("core.palette_file.this_is_not_a_name", name = format.name())),
+            Self::Empty => f.write_str(t!("core.palette_file.there_are_no_colors_in_it")),
             Self::TooManyColors => {
-                write!(f, "The image has more than {MAX_INDEXED} different colors.")
+                write!(f, "{}", t!("core.palette_file.the_image_has_more_than_max_indexed", max_indexed = MAX_INDEXED))
             }
         }
     }
@@ -49,10 +49,10 @@ impl PaletteFormat {
     pub fn name(self) -> &'static str {
         match self {
             Self::Gpl => "GIMP palette",
-            Self::Hex => "list of hex codes",
+            Self::Hex => t!("core.palette_file.list_of_hex_codes"),
             Self::Pal => "JASC palette",
-            Self::Act => "Adobe color table",
-            Self::Col => "Animator palette",
+            Self::Act => t!("core.palette_file.adobe_color_table"),
+            Self::Col => t!("core.palette_file.animator_palette"),
         }
     }
 

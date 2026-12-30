@@ -37,13 +37,13 @@ impl ShapeChoice {
 }
 
 /// For what is above the fields.
-pub(super) const HINT: &str = "Only how pixels are shown. Exported images have square ones";
+pub(super) const HINT: &str = key!("pixel_shapes.only_how_pixels_are_shown_exported_images");
 
 pub(super) fn shape_fields(ui: &mut Ui, choice: &mut ShapeChoice) {
     let named = ShapeChoice::NAMED.iter().position(|shape| *shape == choice.shape());
     let selected = if choice.other { ShapeChoice::NAMED.len() } else { named.unwrap_or(0) };
     let own = choice.shape();
-    let labels = ["Square", "Double-Wide", "Double-High", "Other"];
+    let labels = [t!("pixel_shapes.square"), t!("pixel_shapes.double_wide"), t!("pixel_shapes.double_high"), t!("pixel_shapes.other")];
     let chosen = picture_choices(ui, &labels, Some(selected), |place, painter, room| {
         let shape = ShapeChoice::NAMED.get(place).copied().unwrap_or(if choice.other { own } else { PixelShape::of(3, 2) });
         paint_pixels(painter, room, shape_size(shape), place == ShapeChoice::NAMED.len() && !choice.other);
@@ -57,8 +57,8 @@ pub(super) fn shape_fields(ui: &mut Ui, choice: &mut ShapeChoice) {
     if choice.other {
         ui.add_space(4.0);
         dialog_fields(ui, [
-            ("Pixel width", DragValue::new(&mut choice.width).range(1..=u8::MAX).speed(0.05)),
-            ("Pixel height", DragValue::new(&mut choice.height).range(1..=u8::MAX).speed(0.05)),
+            (t!("pixel_shapes.pixel_width"), DragValue::new(&mut choice.width).range(1..=u8::MAX).speed(0.05)),
+            (t!("pixel_shapes.pixel_height"), DragValue::new(&mut choice.height).range(1..=u8::MAX).speed(0.05)),
         ]);
     }
 }

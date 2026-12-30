@@ -375,7 +375,7 @@ impl App {
         };
         let place = UiBuilder::new().scope_id(Id::unique("between the views")).max_rect(between);
         let response = ui.scope_builder(place, |ui| ui.allocate_rect(between, Sense::click_and_drag())).inner;
-        response.widget_info(|| WidgetInfo::labeled(Role::Splitter, true, "Size of the views"));
+        response.widget_info(|| WidgetInfo::labeled(Role::Splitter, true, t!("second_view.size_of_the_views")));
         let (grip, cursor) = match second.side {
             ViewSide::Beside => (vec2(3.0, 28.0), CursorIcon::ResizeHorizontal),
             ViewSide::Below => (vec2(28.0, 3.0), CursorIcon::ResizeVertical),

@@ -14,6 +14,7 @@ use super::{
 };
 use super::choices::{Behind, Part};
 use super::repeat::{Export, NewFile, Replacing};
+use crate::disk::{self, FileDialog, Wanted};
 use crate::widgets::check_box;
 
 /// Those that can be written.
@@ -136,7 +137,7 @@ impl App {
 
     pub(in crate::app) fn still_dialog(&mut self, ui: &mut Ui, preview: &mut StillPreview) -> bool {
         let enter = enter_pressed(ui.ctx());
-        ui.heading(if preview.series { "Export frames as images" } else { "Export frame" });
+        ui.heading(if preview.series { t!("export.stills.export_frames_as_images") } else { t!("export.stills.export_frame") });
         ui.add_space(4.0);
         self.still_preview(ui, preview);
         ui.add_space(4.0);
@@ -148,27 +149,27 @@ impl App {
         self.still_fields(ui, &mut settings);
         if let [first, .., last] = &preview.names[..] {
             ui.add_space(4.0);
-            ui.colored_label(theme::colors().muted, format!("{first} to {last}"));
+            ui.colored_label(theme::colors().muted, t!("export.stills.first_to_last", first = first, last = last));
         }
         palette_note(ui, preview, settings.format);
         ui.add_space(12.0);
 
         self.project.stills = settings;
-        let (export, cancel) = dialog_buttons(ui, "Export…", enter);
+        let (export, cancel) = dialog_buttons(ui, t!("export.stills.export"), enter);
         if export && !matches!(preview.result, Some(Err(_))) {
             if preview.series {
-                let picked = rfd::FileDialog::new().set_title("Choose a Folder for the Images").pick_folder();
-                if let Some(folder) = picked {
-                    self.write_frames(&folder);
-                    return true;
-                }
+                let dialog = FileDialog::new().set_title(t!("export.stills.choose_a_folder_for_the_images"));
+                let id = self.project.id();
+                self.ask_from_dialog(dialog, Wanted::Folder, move |app, paths| {
+                    if app.project.id() == id {
+                        app.dialog = None;
+                        app.write_frames(&paths[0]);
+                    }
+                });
                 return cancel;
             }
             let format = self.project.stills.format;
-            if let Some(path) = self.ask_where("", &format!("{} image", format.name()), format.extensions()) {
-                self.write_frame(&path);
-                return true;
-            }
+            self.ask_where("", &t!("export.stills.name_image", name = format.name()), format.extensions(), Self::write_frame);
         }
         cancel
     }
@@ -178,7 +179,7 @@ impl App {
         let sprite = self.project.doc.sprite();
         let (from, to) = settings.frames.range(sprite);
         let count = sprite.frames().len();
-        let mut names = vec!["All".to_owned(), "Range".to_owned()];
+        let mut names = vec![t!("export.stills.all").to_owned(), t!("export.stills.range").to_owned()];
         names.extend(sprite.tags().iter().map(|tag| tag.name.clone()));
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let chosen = match settings.frames {
@@ -192,7 +193,7 @@ impl App {
             ui.spacing_mut().item_spacing.x = DIALOG_GAP;
             let range = matches!(settings.frames, StillFrames::Range { .. });
             let width = if range { third } else { whole };
-            if let Some(chosen) = self.list_field(ui, width, "Frames", &names, chosen) {
+            if let Some(chosen) = self.list_field(ui, width, t!("export.stills.frames"), &names, chosen) {
                 settings.frames = match chosen {
                     0 => StillFrames::All,
                     1 => StillFrames::Range { from, to },
@@ -201,14 +202,14 @@ impl App {
             } else if range {
                 // They are counted from 1.
                 let (mut first, mut last) = (from + 1, to + 1);
-                number_field(ui, third, "From frame", DragValue::new(&mut first).range(1..=last).speed(0.1));
-                number_field(ui, third, "To frame", DragValue::new(&mut last).range(first..=count).speed(0.1));
+                number_field(ui, third, t!("export.stills.from_frame"), DragValue::new(&mut first).range(1..=last).speed(0.1));
+                number_field(ui, third, t!("export.stills.to_frame"), DragValue::new(&mut last).range(first..=count).speed(0.1));
                 settings.frames = StillFrames::Range { from: first - 1, to: last - 1 };
             }
         });
         ui.add_space(4.0);
         let usual = settings.frames.usual_names(self.project.doc.sprite());
-        pattern_field(ui, whole, "Names", &mut settings.pattern, &usual).on_hover_text(MARKS);
+        pattern_field(ui, whole, t!("export.stills.names"), &mut settings.pattern, &usual).on_hover_text(t!(MARKS));
     }
 
     pub(super) fn still_names(&self, settings: &StillSettings) -> Result<Vec<String>, String> {
@@ -233,7 +234,7 @@ impl App {
             let formats: Vec<ImageFormat> = formats().collect();
             let names: Vec<&str> = formats.iter().map(|format| format.name()).collect();
             let chosen = formats.iter().position(|format| *format == settings.format).unwrap_or(0);
-            if let Some(chosen) = self.list_field(ui, column, "Format", &names, chosen) {
+            if let Some(chosen) = self.list_field(ui, column, t!("export.stills.format"), &names, chosen) {
                 settings.format = formats[chosen];
             }
             let parts = PARTS.into_iter().map(StillScale::Part);
@@ -241,14 +242,14 @@ impl App {
             let names: Vec<String> = scales.iter().map(StillScale::to_string).collect();
             let names: Vec<&str> = names.iter().map(String::as_str).collect();
             let chosen = scales.iter().position(|scale| *scale == settings.scale).unwrap_or(PARTS.len());
-            if let Some(chosen) = self.list_field(ui, column, "Size", &names, chosen) {
+            if let Some(chosen) = self.list_field(ui, column, t!("export.stills.size"), &names, chosen) {
                 settings.scale = scales[chosen];
             }
         });
         shape_box(ui, self.project.doc.sprite(), &mut settings.shape);
         self.format_fields(ui, settings.format, &mut settings.options, &mut settings.behind);
         if settings.format == ImageFormat::Css {
-            check_box(ui, &mut settings.page, "Add an HTML page").on_hover_text("Shows the image in a browser. It has the same name and ends with .html");
+            check_box(ui, &mut settings.page, t!("export.stills.add_an_html_page")).on_hover_text(t!("export.stills.shows_the_image_in_a_browser_it"));
         }
     }
 
@@ -278,8 +279,8 @@ impl App {
                 let size = format!("{width} × {height} px");
                 let caption = match names.len() {
                     0 => size,
-                    1 => format!("1 image, {size}"),
-                    count => format!("{count} images, {size}"),
+                    1 => t!("export.stills.1_image_size", size = size),
+                    count => t!("export.stills.count_images_size", count = count, size = size),
                 };
                 preview.names = names;
                 (texture, caption)
@@ -311,23 +312,23 @@ impl App {
         if let Some(format) = ImageFormat::from_extension(extension) {
             if !format.can_export() {
                 let names: Vec<&str> = formats().map(|format| format.name()).collect();
-                let error = format!("Frames can't be exported as {}. Choose one of these: {}.", format.name(), names.join(", "));
-                return self.fail("export", &path, &error);
+                let error = t!("export.stills.frames_cant_be_exported_as_name_choose", name = format.name(), names = names.join(", "));
+                return self.fail(key!("could_not.export"), &path, &error);
             }
             settings.format = format;
         } else {
             path.as_mut_os_string().push(format!(".{}", settings.format.extensions()[0]));
             // The system has only asked about the name without that.
-            if path.exists() {
-                return self.fail("export", &path, "This file is there already. Choose another name.");
+            if disk::exists(&path) {
+                return self.fail(key!("could_not.export"), &path, t!("export.stills.this_file_is_there_already_choose_another"));
             }
         }
         if let Some((page, bytes)) = settings.page(&path)
-            && page.symlink_metadata().is_ok()
-            && std::fs::read(&page).ok().is_none_or(|there| there != bytes)
+            && disk::fs::symlink_metadata(&page).is_ok()
+            && disk::fs::read(&page).ok().is_none_or(|there| there != bytes)
         {
             // The system has only asked about the CSS.
-            return self.fail("export", &page, "This file is there already. Choose another name for the CSS file.");
+            return self.fail(key!("could_not.export"), &page, t!("export.stills.this_file_is_there_already_choose_another_2"));
         }
         let frame = self.project.doc.active_frame();
         self.export_to(Export::Frame(settings, frame), &path, &HashSet::new(), false);
@@ -339,7 +340,7 @@ impl App {
         let settings = self.still_settings();
         let paths: Vec<PathBuf> = match self.still_names(&settings) {
             Ok(names) => settings.with_pages(names.iter().map(|name| folder.join(name)).collect()),
-            Err(e) => return self.fail("export to", folder, &e),
+            Err(e) => return self.fail(key!("could_not.export_to"), folder, &e),
         };
         match self.already_there(&paths) {
             Ok(there) => self.replace_or_ask(Replacing {
@@ -350,7 +351,7 @@ impl App {
                 count: paths.len(),
                 again: false,
             }),
-            Err((path, error)) => self.fail("export", &path, &error),
+            Err((path, error)) => self.fail(key!("could_not.export"), &path, &error),
         }
     }
 }
@@ -360,11 +361,11 @@ fn palette_note(ui: &mut Ui, preview: &StillPreview, format: ImageFormat) {
     if preview.loses_palette {
         ui.add_space(4.0);
         let why = match format {
-            ImageFormat::Qoi | ImageFormat::Jpeg | ImageFormat::WebP | ImageFormat::Svg => &format!("{} files have no palette.", format.name()),
-            ImageFormat::Ico => "Not all colors fit in the palette of an ICO file.",
-            ImageFormat::Bmp => "BMP files with a palette can't be transparent.",
-            _ => "Some colors are not in the palette.",
+            ImageFormat::Qoi | ImageFormat::Jpeg | ImageFormat::WebP | ImageFormat::Svg => &t!("export.stills.name_files_have_no_palette", name = format.name()),
+            ImageFormat::Ico => t!("export.stills.not_all_colors_fit_in_the_palette"),
+            ImageFormat::Bmp => t!("export.stills.bmp_files_with_a_palette_cant_be"),
+            _ => t!("export.stills.some_colors_are_not_in_the_palette"),
         };
-        ui.colored_label(theme::colors().muted, format!("{why} {}", if preview.series { "Such images have just the colors." } else { "The image has just the colors." }));
+        ui.colored_label(theme::colors().muted, format!("{why} {}", if preview.series { t!("export.stills.such_images_have_just_the_colors") } else { t!("export.stills.the_image_has_just_the_colors") }));
     }
 }

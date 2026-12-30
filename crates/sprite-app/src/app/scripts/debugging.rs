@@ -7,19 +7,20 @@
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeSet, HashMap, HashSet, VecDeque},
-    fs,
     path::{Path, PathBuf},
     rc::Rc,
-    time::{Duration, Instant, SystemTime},
+    time::Duration,
 };
 
 use mlua::{Function, Lua, Table, Thread, Value, VmState, ffi};
+use web_time::{Instant, SystemTime};
 
 use super::{
     App, HOST, Line, Run, Signals, access::number_of, error_text, host,
     inspect::{Row, Rows},
     stack::{self, Level},
 };
+use crate::disk::fs;
 
 /// How many of the functions on the stack are looked at.
 const MOST_FRAMES: usize = 100;
@@ -164,14 +165,14 @@ pub(super) fn at_line(signals: &Signals, lua: &Lua) -> mlua::Result<VmState> {
     // SAFETY: Both only look at numbers of the thread, which is the running one.
     let (takes_break, can_stop) = unsafe { (ffi::lua_status(thread.state()) == ffi::LUA_YIELD, ffi::lua_isyieldable(thread.state()) != 0) };
     if signals.stop.get() && !takes_break {
-        return Err(mlua::Error::runtime("Stopped"));
+        return Err(mlua::Error::runtime(t!("scripts.debugging.stopped")));
     }
     let Some((why, source, line)) = found else {
         return Ok(VmState::Continue);
     };
     if !can_stop {
         if watch.missed.borrow_mut().insert((source.clone(), line)) {
-            let text = format!("The debugger can't stop at {}:{line}, as the script is called by something like table.sort there.", short_name(&String::from_utf8_lossy(&source)));
+            let text = t!("scripts.debugging.the_debugger_cant_stop_at_short_name", short_name = short_name(&String::from_utf8_lossy(&source)), line = line);
             host::with(|app| {
                 app.scripts.print(text, false);
                 Ok(())
@@ -701,7 +702,7 @@ impl App {
     /// What was typed is done.
     pub(super) fn evaluated(&mut self, error: Option<&mlua::Error>) {
         if let Some(error) = error {
-            let text = if self.scripts.signals.stop.take() { "Stopped".to_owned() } else { error_text(error) };
+            let text = if self.scripts.signals.stop.take() { t!("scripts.debugging.stopped").to_owned() } else { error_text(error) };
             self.scripts.debugger.say(text, true);
         }
         self.scripts.debugger.rows = None;
@@ -778,16 +779,16 @@ impl App {
         let rows = host::lend(self, || {
             let mut rows = Rows { lua: &lua, opened: &debugger.opened, rows: Vec::new() };
             if let Some(frame) = debugger.frame() {
-                if rows.part(0, "locals", "Locals", frame.locals.is_empty()) {
+                if rows.part(0, "locals", t!("scripts.debugging.locals"), frame.locals.is_empty()) {
                     rows.all(1, "locals", frame.locals.iter().map(|variable| (variable.name.as_str(), &variable.value)));
                 }
-                if rows.part(0, "upvalues", "Upvalues", frame.shown_upvalues().next().is_none()) {
+                if rows.part(0, "upvalues", t!("scripts.debugging.upvalues"), frame.shown_upvalues().next().is_none()) {
                     rows.all(1, "upvalues", frame.shown_upvalues().map(|variable| (variable.name.as_str(), &variable.value)));
                 }
-                if rows.part(0, "globals", "Globals", false) {
+                if rows.part(0, "globals", t!("scripts.debugging.globals"), false) {
                     let globals = frame.globals(&lua);
                     rows.globals(1, "globals", &globals, |name| !debugger.known.contains(name));
-                    if rows.part(1, "globals of the app", "Of the app", false) {
+                    if rows.part(1, "globals of the app", t!("scripts.debugging.of_the_app"), false) {
                         rows.globals(2, "globals of the app", &globals, |name| debugger.known.contains(name));
                     }
                 }

@@ -7,6 +7,7 @@ use sprite_core::{
 };
 
 use super::{ASEPRITE, has_extension};
+use crate::disk;
 
 fn extension(path: &Path) -> &str {
     path.extension().and_then(|extension| extension.to_str()).unwrap_or_default()
@@ -52,7 +53,7 @@ pub(super) fn read(path: &Path, bytes: &[u8]) -> Result<Loaded, String> {
     loaded.sprite = loaded.sprite.with_whole_cels();
     // The name would allow to save over it in another format.
     if !found.can_write() && format(path).is_none_or(ImageFormat::can_write) {
-        loaded.unsupported.push("a format that is not the one in its name");
+        loaded.unsupported.push(t!("images.a_format_that_is_not_the_one"));
     }
     Ok(loaded)
 }
@@ -64,7 +65,7 @@ pub(super) fn decode_other(path: &Path, bytes: &[u8]) -> Result<(ImageFormat, Lo
 
 /// Reads what is needed for a picture of the first frame.
 pub(super) fn read_still(path: &Path) -> Result<Sprite, String> {
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let bytes = disk::fs::read(path).map_err(|e| e.to_string())?;
     if is_aseprite(&bytes) {
         return Ok(decode_aseprite(&bytes).map_err(|e| e.to_string())?.sprite);
     }
@@ -85,7 +86,7 @@ pub(super) fn fits(sprite: &Sprite, path: &Path) -> bool {
 /// The images that a sprite can be saved as, with a name for each.
 pub(super) fn formats_for(sprite: &Sprite) -> impl Iterator<Item = (String, &'static [&'static str])> {
     let formats = ImageFormat::ALL.into_iter().filter(|format| format.can_hold(sprite));
-    formats.map(|format| (format!("{} image", format.name()), format.extensions()))
+    formats.map(|format| (t!("images.name_image", name = format.name()), format.extensions()))
 }
 
 pub(super) fn encode(sprite: &Sprite, path: &Path) -> Result<Vec<u8>, String> {

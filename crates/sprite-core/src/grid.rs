@@ -99,7 +99,7 @@ impl Document {
     pub fn set_grid(&mut self, grid: Grid) {
         let grid = grid.checked();
         if grid != self.sprite().grid {
-            self.named("Grid Settings").edit(Some(Merge::Grid), |state| state.sprite.grid = grid);
+            self.named(t!("core.grid.grid_settings")).edit(Some(Merge::Grid), |state| state.sprite.grid = grid);
         }
     }
 

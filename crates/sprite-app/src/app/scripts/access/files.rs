@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use mlua::Value;
 
 use super::super::parts::error;
+use crate::disk;
 
 /// How many links may lead to others.
 const MOST_LINKS: usize = 40;
@@ -48,7 +49,7 @@ fn follow(path: &Path, to_the_end: bool) -> mlua::Result<PathBuf> {
             Some(Component::ParentDir) => drop(done.pop()),
             Some(Component::Normal(name)) => {
                 let next = done.join(name);
-                let link = if left.is_empty() && !to_the_end { None } else { std::fs::read_link(&next).ok() };
+                let link = if left.is_empty() && !to_the_end { None } else { disk::fs::read_link(&next).ok() };
                 let Some(to) = link else {
                     done = next;
                     continue;

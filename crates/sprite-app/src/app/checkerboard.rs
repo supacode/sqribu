@@ -79,7 +79,7 @@ impl App {
     /// Everything shows right away.
     pub(super) fn checkerboard_dialog(&mut self, ui: &mut Ui, dialog: &mut CheckerboardDialog) -> bool {
         let enter = enter_pressed(ui.ctx());
-        ui.heading("Checkerboard");
+        ui.heading(t!("checkerboard.checkerboard"));
         ui.add_space(8.0);
         self.checkerboard_rows(ui, dialog);
         ui.add_space(12.0);
@@ -87,7 +87,7 @@ impl App {
             ui.spacing_mut().item_spacing.x = DIALOG_GAP;
             let size = vec2((ui.available_width() - DIALOG_GAP) / 2.0, 34.0);
             self.reset_checkerboard_button(ui, dialog, size);
-            primary_button_sized(ui, "Done", size).clicked() || enter
+            primary_button_sized(ui, t!("common.done"), size).clicked() || enter
         })
         .inner
     }
@@ -99,13 +99,13 @@ impl App {
         } else {
             (&mut self.display.canvas, Board::CANVAS)
         };
-        if ui.add_enabled_ui(*board != first, |ui| ui.add_sized(size, Button::new("Reset"))).inner.clicked() {
+        if ui.add_enabled_ui(*board != first, |ui| ui.add_sized(size, Button::new(t!("checkerboard.reset")))).inner.clicked() {
             *board = first;
         }
     }
 
     pub(super) fn checkerboard_rows(&mut self, ui: &mut Ui, dialog: &mut CheckerboardDialog) {
-        if let Some(choice) = choices(ui, &["Canvas", "Preview"], Some(dialog.preview.into()), 6.0) {
+        if let Some(choice) = choices(ui, &[t!("checkerboard.canvas"), t!("checkerboard.preview")], Some(dialog.preview.into()), 6.0) {
             dialog.preview = choice == 1;
         }
         let (board, usual) = if dialog.preview {
@@ -114,15 +114,15 @@ impl App {
             (&mut self.display.canvas, theme::colors().canvas_checker)
         };
         ui.add_space(8.0);
-        amount(ui, "Cell size", &mut board.size, 1..=MAX_CELL, " px");
-        switch_row(ui, &mut board.zooms, "Zoom with the sprite")
-            .on_hover_text("The size is in pixels of the sprite then, instead of staying the same");
+        amount(ui, t!("checkerboard.cell_size"), &mut board.size, 1..=MAX_CELL, " px");
+        switch_row(ui, &mut board.zooms, t!("checkerboard.zoom_with_the_sprite"))
+            .on_hover_text(t!("checkerboard.the_size_is_in_pixels_of_the"));
         ui.add_space(8.0);
 
         let before = board.colors(usual);
         let mut colors = before;
         ui.horizontal(|ui| {
-            let named = [("First", "First color", colors[0]), ("Second", "Second color", colors[1])];
+            let named = [(t!("checkerboard.first"), t!("checkerboard.first_color"), colors[0]), (t!("checkerboard.second"), t!("checkerboard.second_color"), colors[1])];
             two_colors(ui, named, &mut dialog.second);
         });
         ui.add_space(4.0);
@@ -131,8 +131,8 @@ impl App {
             board.colors[usize::from(theme::is_light())] = Some(colors);
         }
         ui.add_space(4.0);
-        let (this, other) = if theme::is_light() { ("light", "Dark") } else { ("dark", "Light") };
-        ui.colored_label(theme::colors().muted, format!("Colors for {this} mode. {other} mode has its own."));
+        let about = if theme::is_light() { t!("checkerboard.colors_for_light_mode_dark_mode_has") } else { t!("checkerboard.colors_for_dark_mode_light_mode_has") };
+        ui.colored_label(theme::colors().muted, about);
     }
 
     pub(super) fn set_up_checkerboard(&mut self) {

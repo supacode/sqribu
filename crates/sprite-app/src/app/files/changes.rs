@@ -3,11 +3,13 @@
 
 use std::{
     cmp::Reverse,
-    fs, io,
+    io,
     path::{Path, PathBuf},
 };
 
 use super::{App, FolderColor, check_name, ending, free_path, join, name};
+use crate::disk::{self, fs};
+use crate::platform::IS_WEB;
 
 /// Most steps that can be undone.
 const MOST_STEPS: usize = 100;
@@ -60,13 +62,13 @@ impl History {
 }
 
 fn exists(path: &Path) -> bool {
-    path.symlink_metadata().is_ok()
+    disk::fs::symlink_metadata(path).is_ok()
 }
 
 /// Whether both are the same file. Where case does not matter, a name that only
 /// differs in that finds the file itself.
 fn is_same(a: &Path, b: &Path) -> bool {
-    a.parent() == b.parent() && matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+    a.parent() == b.parent() && matches!((disk::fs::canonicalize(a), disk::fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 /// Leaves out what is inside of others, which goes along with them.
@@ -85,7 +87,7 @@ fn place_in(folder: &Path, path: &Path) -> PathBuf {
 }
 
 fn copy_all(from: &Path, to: &Path) -> io::Result<()> {
-    let kind = from.symlink_metadata()?.file_type();
+    let kind = disk::fs::symlink_metadata(from)?.file_type();
     #[cfg(unix)]
     if kind.is_symlink() {
         return std::os::unix::fs::symlink(fs::read_link(from)?, to);
@@ -116,7 +118,7 @@ pub(super) fn without_ending(text: &str, paths: &[PathBuf]) -> String {
 pub(super) fn numbered(paths: &[PathBuf], text: &str) -> Result<Vec<(PathBuf, PathBuf)>, &'static str> {
     let text = without_ending(text, paths);
     if text.is_empty() {
-        return Err("A name is missing.");
+        return Err(t!("files.changes.a_name_is_missing"));
     }
     check_name(&text)?;
     // The names of those being renamed become free.
@@ -139,10 +141,10 @@ impl App {
     /// Moves or renames one thing. Whatever knows it by its path follows.
     fn relocate(&mut self, from: &Path, to: &Path) -> Result<(), String> {
         if exists(to) && !is_same(from, to) {
-            return Err(format!("There already is something with the name {}.", name(to)));
+            return Err(t!("files.changes.there_already_is_something_with_the_name", name = name(to)));
         }
         if to != from && to.starts_with(from) {
-            return Err("A folder can't be moved into itself.".to_owned());
+            return Err(t!("files.changes.a_folder_cant_be_moved_into_itself").to_owned());
         }
         let tabs = self.tabs_inside(from);
         fs::rename(from, to).map_err(|e| e.to_string())?;
@@ -173,10 +175,10 @@ impl App {
     /// Takes something out of the trash again.
     fn bring_back(&self, trashed: Option<&Path>, to: &Path) -> Result<(), String> {
         let Some(trashed) = trashed else {
-            return Err("It is in the trash of the system, and has to be put back from there.".to_owned());
+            return Err(t!("files.changes.it_is_in_the_trash_of_the").to_owned());
         };
         if exists(to) {
-            return Err(format!("There already is something with the name {}.", name(to)));
+            return Err(t!("files.changes.there_already_is_something_with_the_name", name = name(to)));
         }
         fs::rename(trashed, to).map_err(|e| e.to_string())
     }
@@ -219,7 +221,7 @@ impl App {
         for (from, to) in moves {
             if let Err(e) = self.relocate(&from, &to) {
                 self.take_back(changes);
-                self.fail("move", &from, &e);
+                self.fail(key!("could_not.move"), &from, &e);
                 return false;
             }
             changes.push(Change::Moved { from, to });
@@ -231,7 +233,7 @@ impl App {
     fn take_back(&mut self, changes: &mut Vec<Change>) {
         while let Some(mut change) = changes.pop() {
             if let Err(e) = self.apply(&mut change, true) {
-                self.message(format!("Not everything could be put back.\n\n{e}"));
+                self.message(t!("files.changes.not_everything_could_be_put_back_error", error = e));
             }
         }
         self.read_folder();
@@ -245,13 +247,13 @@ impl App {
             return;
         }
         if let Err(e) = check_name(text) {
-            return self.fail("rename", path, e);
+            return self.fail(key!("could_not.rename"), path, e);
         }
         if let Err(e) = self.relocate(path, &target) {
-            return self.fail("rename", path, &e);
+            return self.fail(key!("could_not.rename"), path, &e);
         }
         self.files.arriving = vec![target.clone()];
-        self.files.history.add("Rename", vec![Change::Moved { from: path.to_owned(), to: target }]);
+        self.files.history.add(t!("files.changes.rename"), vec![Change::Moved { from: path.to_owned(), to: target }]);
         self.read_folder();
     }
 
@@ -268,7 +270,7 @@ impl App {
             for (from, to) in level {
                 // They may have each other's names, and then have to make way first.
                 if exists(to) && !is_same(from, to) {
-                    let unique = format!(".sprite-{}-{}", std::process::id(), aside.len());
+                    let unique = format!(".sprite-{}-{}", disk::run_number(), aside.len());
                     let free = free_path(from.parent().unwrap_or(from), &unique, "");
                     aside.push((from.clone(), free.clone()));
                     last.push((free, to.clone()));
@@ -281,7 +283,7 @@ impl App {
                 return;
             }
         }
-        self.files.history.add("Rename", changes);
+        self.files.history.add(t!("files.changes.rename"), changes);
         self.changed_files(selected);
     }
 
@@ -298,7 +300,7 @@ impl App {
     pub(super) fn move_files(&mut self, paths: &[PathBuf], folder: &Path) {
         let mut changes = Vec::new();
         if self.move_into(paths, folder, &mut changes) {
-            self.files.history.add("Move", changes);
+            self.files.history.add(t!("files.changes.move"), changes);
         }
     }
 
@@ -322,13 +324,13 @@ impl App {
         let Some(parent) = paths.first().and_then(|path| path.parent()) else {
             return;
         };
-        let folder = free_path(parent, "New Folder", "");
+        let folder = free_path(parent, t!("files.changes.new_folder"), "");
         if let Err(e) = fs::create_dir(&folder) {
-            return self.fail("make", &folder, &e.to_string());
+            return self.fail(key!("could_not.make"), &folder, &e.to_string());
         }
         let mut changes = vec![Change::MadeFolder(folder.clone())];
         if self.move_into(paths, &folder, &mut changes) {
-            self.files.history.add("New Folder", changes);
+            self.files.history.add(t!("files.changes.new_folder"), changes);
             self.files.arriving.clear();
             self.name_new(folder);
         }
@@ -343,7 +345,7 @@ impl App {
             };
             let to = place_in(target, path);
             let copied = if target.starts_with(path) {
-                Err("A folder can't be copied into itself.".to_owned())
+                Err(t!("files.changes.a_folder_cant_be_copied_into_itself").to_owned())
             } else {
                 copy_all(path, &to).map_err(|e| e.to_string())
             };
@@ -355,13 +357,13 @@ impl App {
                 changes.push(Change::Added { path: to, trashed: None });
             }
             if let Err(e) = copied {
-                self.fail("copy", path, &e);
+                self.fail(key!("could_not.copy"), path, &e);
             }
         }
         if let Some(folder) = folder {
             self.reveal_inside(folder);
         }
-        self.files.history.add("Copy", changes);
+        self.files.history.add(t!("files.changes.copy"), changes);
         self.changed_files(places);
     }
 
@@ -373,12 +375,12 @@ impl App {
                     changes.push(Change::Discarded { path: path.clone(), trashed, colors });
                 }
                 Err(e) => {
-                    self.fail("discard", path, &e);
+                    self.fail(key!("could_not.discard"), path, &e);
                     break;
                 }
             }
         }
-        self.files.history.add("Move to Trash", changes);
+        self.files.history.add(if IS_WEB { t!("files.changes.delete") } else { t!("files.changes.move_to_trash") }, changes);
         self.changed_files(Vec::new());
     }
 
@@ -410,7 +412,7 @@ impl App {
                 // The others may still work.
                 Err(e) => {
                     let path = path.clone();
-                    self.fail(if back { "undo what was done to" } else { "redo what was done to" }, &path, &e);
+                    self.fail(if back { key!("could_not.undo") } else { key!("could_not.redo") }, &path, &e);
                 }
             }
         }

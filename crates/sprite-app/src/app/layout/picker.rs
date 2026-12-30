@@ -96,7 +96,7 @@ impl Layout {
         match names.as_slice() {
             [] => String::new(),
             [name] => (*name).to_owned(),
-            [first @ .., last] => format!("{} and {last}", first.join(", ")),
+            [first @ .., last] => t!("layout.picker.first_and_last", first = first.join(", "), last = last),
         }
     }
 
@@ -137,9 +137,9 @@ impl Layout {
             })
         };
         for (side, label) in [
-            (Side::Bottom, "New row along the bottom"),
-            (Side::Left, "New column on the left"),
-            (Side::Right, "New column on the right"),
+            (Side::Bottom, t!("layout.picker.new_row_along_the_bottom")),
+            (Side::Left, t!("layout.picker.new_column_on_the_left")),
+            (Side::Right, t!("layout.picker.new_column_on_the_right")),
         ] {
             if there(side) {
                 continue;
@@ -180,9 +180,9 @@ impl Layout {
                 rect.max.y = empty.top() - GAP;
                 let place = Place::Beside { tile: stack, side: Side::Bottom };
                 let label = if is_canvas {
-                    "Move below the canvas".to_owned()
+                    t!("layout.picker.move_below_the_canvas").to_owned()
                 } else {
-                    format!("Move below {names}")
+                    t!("layout.picker.move_below_names", names = names)
                 };
                 slots.push(Slot { rect: empty, kind: SlotKind::Empty { place, label } });
             }
@@ -195,7 +195,7 @@ impl Layout {
                     tabs: shown.len(),
                     own: shown.iter().position(|tab| Some(*tab) == pane),
                     place: Place::Stack { tabs: stack, index: tabs.children.len() },
-                    label: format!("Stack with {names}"),
+                    label: t!("layout.picker.stack_with_names", names = names),
                 }
             };
             slots.push(Slot { rect, kind });
@@ -213,13 +213,13 @@ impl Layout {
         ui.painter().text(
             header.center(),
             Align2::CENTER_CENTER,
-            format!("Move {}", section.title()),
+            t!("layout.picker.move_title", title = section.title()),
             theme::semibold(13.0),
             theme::colors().text,
         );
         for (step, icon, label, x) in [
-            (-1, icon::CARET_LEFT, "Move tab left", header.left()),
-            (1, icon::CARET_RIGHT, "Move tab right", header.right() - 30.0),
+            (-1, icon::CARET_LEFT, t!("layout.picker.move_tab_left"), header.left()),
+            (1, icon::CARET_RIGHT, t!("layout.picker.move_tab_right"), header.right() - 30.0),
         ] {
             let rect = Rect::from_min_size(pos2(x, header.top()), vec2(30.0, 30.0));
             let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
@@ -238,7 +238,7 @@ impl Layout {
             }
         }
 
-        if hide_button(ui, &format!("Hide {}", section.title())) {
+        if hide_button(ui, &t!("layout.picker.hide_title", title = section.title())) {
             chosen = Some(SectionAction::Hide);
             ui.close();
         }

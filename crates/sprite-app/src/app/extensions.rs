@@ -11,7 +11,6 @@ mod window;
 
 use std::{
     collections::BTreeSet,
-    fs,
     path::{Path, PathBuf},
 };
 
@@ -24,6 +23,7 @@ use super::{
     keymap::ExtraKey,
     palettes::read_palette,
 };
+use crate::disk::fs;
 use installing::Offer;
 use keys::OwnKey;
 use package::{Kind, Package, Part};
@@ -112,7 +112,7 @@ impl Extensions {
             }
             match Package::read(&folder) {
                 Ok(package) if self.place(&package.name).is_some() => {
-                    self.broken.push((name, format!("There is another one with the name {}.", package.name)));
+                    self.broken.push((name, t!("extensions.there_is_another_one_with_the_name", name = package.name)));
                 }
                 Ok(package) => {
                     let on = !self.off.contains(&package.name);
@@ -190,7 +190,7 @@ fn small(path: &Path) -> Result<PathBuf, String> {
     const MOST: u64 = 4 << 20;
     match fs::metadata(path).map_err(|e| e.to_string())?.len() {
         0..=MOST => Ok(path.to_owned()),
-        _ => Err(format!("It is larger than {} MB.", MOST >> 20)),
+        _ => Err(t!("extensions.it_is_larger_than_value_mb", value = MOST >> 20)),
     }
 }
 
@@ -234,7 +234,7 @@ impl App {
     /// Installs what was offered, in place of the version that is there. It is turned
     /// on, as that is what someone wants who installs it.
     fn install_extension(&mut self, offer: &Offer) -> Result<(), String> {
-        let folder = self.extensions.folder.clone().ok_or("There is no folder for extensions.")?;
+        let folder = self.extensions.folder.clone().ok_or(t!("extensions.there_is_no_folder_for_extensions"))?;
         let name = &offer.package.name;
         let there = self.extensions.get(name).map(|extension| extension.folder.clone());
         // It writes down what it wants to remember, which the new version finds.
@@ -267,7 +267,7 @@ impl App {
     pub(super) fn remove_extensions(&mut self) -> Vec<String> {
         let installed = self.extensions.list.iter().filter(|extension| installing::can_remove(&extension.folder));
         let names: Vec<String> = installed.map(|extension| extension.package.name.clone()).collect();
-        let removed = names.iter().map(|name| self.remove_extension(name).map_err(|e| format!("Could not remove {name}: {e}")));
+        let removed = names.iter().map(|name| self.remove_extension(name).map_err(|e| t!("extensions.could_not_remove_name_error", name = name, error = e)));
         removed.filter_map(Result::err).collect()
     }
 

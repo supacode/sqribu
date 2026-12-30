@@ -503,7 +503,7 @@ impl File {
             // Which ends with a line if there is no name.
             folder => Path::new(folder).join(&*name).to_string_lossy().into_owned(),
         };
-        let title = options.text("title")?.unwrap_or_else(|| if saves { "Save File" } else { "Open File" }.to_owned());
+        let title = options.text("title")?.unwrap_or_else(|| if saves { t!("scripts.dialogs.save_file") } else { t!("scripts.dialogs.open_file") }.to_owned());
         let types = types.iter().map(|kind| kind.trim_start_matches('.').to_owned()).collect();
         Ok(Self { title, path, types, saves, has_entry: options.flag("entry")?.is_some() })
     }

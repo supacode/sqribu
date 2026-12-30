@@ -1,4 +1,7 @@
-//! Project tasks. `cargo xtask dist` builds the app into `dist/`.
+//! Project tasks. `cargo xtask dist` builds the app into `dist/`, and `cargo xtask web`
+//! the version for browsers into `dist/web/`.
+
+mod web;
 
 use std::{
     env,
@@ -19,15 +22,21 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 fn main() -> Result {
     match env::args().nth(1).as_deref() {
         Some("dist") => dist(),
-        _ => Err("usage: cargo xtask dist".into()),
+        Some("web") => web::web(root()?, &target()?),
+        _ => Err("usage: cargo xtask dist|web".into()),
     }
 }
 
+fn root() -> Result<&'static Path> {
+    Ok(Path::new(env!("CARGO_MANIFEST_DIR")).parent().ok_or("xtask has no parent folder")?)
+}
+
+fn target() -> Result<PathBuf> {
+    Ok(root()?.join(env::var_os("CARGO_TARGET_DIR").map_or("target".into(), PathBuf::from)))
+}
+
 fn dist() -> Result {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .ok_or("xtask has no parent folder")?;
-    let target = env::var_os("CARGO_TARGET_DIR").map_or(root.join("target"), PathBuf::from);
+    let (root, target) = (root()?, target()?);
     let cargo = env::var_os("CARGO").unwrap_or("cargo".into());
     run(Command::new(cargo).current_dir(root).args([
         "build",
@@ -37,8 +46,7 @@ fn dist() -> Result {
     ]))?;
 
     let exe = env::consts::EXE_SUFFIX;
-    let binary = root
-        .join(target)
+    let binary = target
         .join("release")
         .join(format!("{CARGO_BIN}{exe}"));
     let dist = root.join("dist");

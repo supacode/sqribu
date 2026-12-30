@@ -47,7 +47,7 @@ impl Colors {
             "bayer4x4" => 4,
             "bayer8x8" => 8,
             _ => return read_pattern(Path::new(value)).map_err(|e| {
-                failure(format!("--dithering-matrix can be bayer2x2, bayer4x4, bayer8x8 or an image. {value}: {e}"))
+                failure(t!("cli.changing.dithering_matrix_can_be_bayer2x2_bayer4x4_bayer8x8", value = value, error = e))
             }),
         };
         Ok(DitherMatrix::bayer(size))
@@ -73,7 +73,7 @@ enum Mode {
 impl Job<'_> {
     pub(super) fn scale(&mut self, value: &str) -> Done {
         let factor = value.parse::<f64>().ok().filter(|factor| *factor > 0.0 && factor.is_finite());
-        let factor = factor.ok_or_else(|| Failure::Usage(format!("--scale needs a number above 0, not “{value}”.")))?;
+        let factor = factor.ok_or_else(|| Failure::Usage(t!("cli.changing.scale_needs_a_number_above_0_not", value = value)))?;
         self.all("scale")?.iter_mut().try_for_each(|open| open.resize(factor))
     }
 
@@ -81,7 +81,7 @@ impl Job<'_> {
     pub(super) fn shrink_to(&mut self, value: &str) -> Done {
         let [width, height] = numbers::<u32, 2>(Flag::ShrinkTo, value)?;
         if width.min(height) < 1 {
-            return Err(Failure::Usage("--shrink-to needs a width and height above 0.".into()));
+            return Err(Failure::Usage(t!("cli.changing.shrink_to_needs_a_width_and_height").into()));
         }
         for open in self.all("shrink-to")? {
             let sprite = open.doc.sprite();
@@ -98,11 +98,11 @@ impl Job<'_> {
     /// It is for all frames, also if they had different ones.
     pub(super) fn use_palette(&mut self, value: &str) -> Done {
         let open = self.all("palette")?.last_mut().expect("there is an open file");
-        let (mut colors, names) = read_palette(Path::new(value)).map_err(|e| failure(format!("Could not open {value}: {e}")))?;
+        let (mut colors, names) = read_palette(Path::new(value)).map_err(|e| failure(t!("cli.changing.could_not_open_value_error", value = value, error = e)))?;
         let count = colors.len();
         colors.truncate(MAX_INDEXED);
         if colors.is_empty() {
-            return Err(failure(format!("{value} has no colors.")));
+            return Err(failure(t!("cli.changing.value_has_no_colors", value = value)));
         }
         keep_places(open.doc.sprite(), &mut colors);
         let others: Vec<usize> = (1..open.doc.sprite().frames().len()).collect();
@@ -110,7 +110,7 @@ impl Job<'_> {
         open.doc.set_named_palette(&colors, &names, true);
         open.has_palette = true;
         if count > MAX_INDEXED {
-            self.note(&format!("{value} has {count} colors. The first {MAX_INDEXED} were used."));
+            self.note(&t!("cli.changing.value_has_count_colors_the_first_max", value = value, count = count, max_indexed = MAX_INDEXED));
         }
         Ok(())
     }
@@ -152,7 +152,7 @@ impl Opened {
         let side = |side: u32| (f64::from(side) * factor + 1e-6).max(1.0);
         let (width, height) = (side(sprite.width()), side(sprite.height()));
         if width.max(height) >= f64::from(MAX_SIZE + 1) {
-            return Err(self.failed(&format!("Sprites can't be larger than {MAX_SIZE} × {MAX_SIZE} pixels.")));
+            return Err(self.failed(&t!("cli.changing.sprites_cant_be_larger_than_max_size", max_size = MAX_SIZE)));
         }
         self.doc.resize_sprite(width as u32, height as u32, Scaling::Nearest).map_err(|e| self.failed(&e))
     }

@@ -4,12 +4,12 @@
 use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf, is_separator};
 
 use mlua::{Lua, MultiValue, Table, UserData, UserDataFields, UserDataMethods, Value};
-use sprite_core::brand::APP_SLUG;
 
 use super::{
     access::{Need, guard, name_in, real, real_name},
     parts::error,
 };
+use crate::disk;
 
 /// Functions with the name they have for scripts.
 type Place = (&'static str, fn() -> PathBuf);
@@ -92,7 +92,7 @@ fn joined(parts: &[Value]) -> mlua::Result<Option<String>> {
 
 /// The names of everything in a folder, in order.
 fn entries(path: &Path) -> Vec<String> {
-    let entries = std::fs::read_dir(path).into_iter().flatten().flatten();
+    let entries = disk::fs::read_dir(path).into_iter().flatten().flatten();
     let mut names: Vec<_> = entries.map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
     names.sort();
     names
@@ -111,9 +111,9 @@ impl UserData for FileSystem {
         let places: [Place; 5] = [
             ("currentPath", || std::env::current_dir().unwrap_or_default()),
             ("appPath", || std::env::current_exe().unwrap_or_default()),
-            ("tempPath", std::env::temp_dir),
+            ("tempPath", disk::temp_folder),
             ("userDocsPath", documents),
-            ("userConfigPath", || eframe::storage_dir(APP_SLUG).unwrap_or_default()),
+            ("userConfigPath", || disk::storage_folder().unwrap_or_default()),
         ];
         for (name, place) in places {
             fields.add_field_method_get(name, move |_, _| Ok(place().to_string_lossy().into_owned()));
@@ -134,11 +134,11 @@ impl UserData for FileSystem {
             methods.add_function(name, move |_, path: Value| Ok(name_in(&path)?.map(|path| part(&path))));
         }
         methods.add_function("joinPath", |_, parts: MultiValue| joined(&parts.into_vec()));
-        for (name, is) in [("isFile", Path::is_file as fn(&Path) -> bool), ("isDirectory", Path::is_dir)] {
+        for (name, is) in [("isFile", (|path| disk::is_file(path)) as fn(&Path) -> bool), ("isDirectory", |path| disk::is_dir(path))] {
             methods.add_function(name, move |_, path: Value| Ok(name_in(&path)?.is_some_and(|path| is(Path::new(&path)))));
         }
         methods.add_function("fileSize", |_, path: Value| {
-            Ok(name_in(&path)?.map(|path| std::fs::metadata(path).map_or(0, |about| about.len())))
+            Ok(name_in(&path)?.map(|path| disk::fs::metadata(path).map_or(0, |about| about.len())))
         });
         methods.add_function("listFiles", |_, path: Value| Ok(name_in(&path)?.map_or_else(Vec::new, |path| entries(Path::new(&path)))));
     }
@@ -151,32 +151,32 @@ fn given(path: &Value) -> mlua::Result<PathBuf> {
 pub(super) fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
     host.set("fs", FileSystem)?;
     let make: [Change; 2] = [
-        ("make_folder", |path| std::fs::create_dir(path)),
-        ("make_folders", |path| std::fs::create_dir_all(path)),
+        ("make_folder", |path| disk::fs::create_dir(path)),
+        ("make_folders", |path| disk::fs::create_dir_all(path)),
     ];
     for (name, make) in make {
         host.set(name, lua.create_function(move |lua, path: Value| {
             let path = given(&path)?;
-            if path.is_dir() {
+            if disk::is_dir(&path) {
                 return Ok(MultiValue::from_vec(vec![Value::Boolean(true)]));
             }
             let path = real(&path)?;
             guard(lua, Need::folder(&path), || {
                 let _ = make(&path);
-                Ok(path.is_dir())
+                Ok(disk::is_dir(path))
             })
         })?)?;
     }
     host.set("remove_folder", lua.create_function(|lua, path: Value| {
         let path = given(&path)?;
-        if !path.is_dir() {
+        if !disk::is_dir(&path) {
             // It is gone already, unless it is a file, which stays.
-            return Ok(MultiValue::from_vec(vec![Value::Boolean(!path.is_file())]));
+            return Ok(MultiValue::from_vec(vec![Value::Boolean(!disk::is_file(path))]));
         }
         let path = real_name(&path)?;
         guard(lua, Need::removing(&path), || {
-            let _ = std::fs::remove_dir(&path);
-            Ok(!path.is_dir())
+            let _ = disk::fs::remove_dir(&path);
+            Ok(!disk::is_dir(path))
         })
     })?)
 }

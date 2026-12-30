@@ -11,7 +11,9 @@ use crate::{
     document::unused_name,
 };
 
-pub(crate) const NAME: &str = "Background";
+pub(crate) fn usual_name() -> &'static str {
+    t!("core.background.background")
+}
 
 /// The color without its transparency. Nothing at all is black.
 pub(crate) fn solid([r, g, b, a]: Color) -> Color {
@@ -159,7 +161,7 @@ impl Document {
         }
         let color = self.background;
         let entry = entry.filter(|_| self.sprite().is_indexed());
-        self.named("Make Background").edit(None, |state| {
+        self.named(t!("core.background.make_background")).edit(None, |state| {
             let sprite = &mut state.sprite;
             let mut background = sprite.layers.remove(layer);
             let tileset = background.tileset();
@@ -179,7 +181,7 @@ impl Document {
                 background.cels[frame] = Arc::new(solid);
             }
             background.kind = LayerKind::Image;
-            background.name = NAME.into();
+            background.name = usual_name().into();
             background.background = true;
             (background.level, background.opacity, background.blend) = (0, 255, BlendMode::Normal);
             sprite.layers.insert(0, background);
@@ -193,13 +195,13 @@ impl Document {
         if !self.sprite().has_background() || self.sprite().is_locked(0) {
             return;
         }
-        self.named("Layer from Background").edit(None, |state| {
+        self.named(t!("core.background.layer_from_background")).edit(None, |state| {
             let layers = &state.sprite.layers;
-            let name = unused_name("Layer", 1, |name| layers.iter().any(|layer| layer.name == name));
+            let name = unused_name(t!("core.background.layer"), 1, |name| layers.iter().any(|layer| layer.name == name));
             let layer = &mut state.sprite.layers[0];
             layer.background = false;
             // Unless it has got a name of its own.
-            if layer.name == NAME {
+            if layer.name == usual_name() {
                 layer.name = name;
             }
         });

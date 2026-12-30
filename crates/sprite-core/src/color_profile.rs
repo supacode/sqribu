@@ -57,9 +57,9 @@ pub enum ProfileError {
 impl fmt::Display for ProfileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unusable(name) => write!(f, "The color profile “{name}” is damaged or of an unknown kind."),
-            Self::OnlyGrays(name) => write!(f, "The color profile “{name}” is only for grayscale sprites."),
-            Self::OtherColors(name) => write!(f, "The color profile “{name}” is not for red, green and blue."),
+            Self::Unusable(name) => f.write_str(&t!("core.color_profile.is_damaged", name = name)),
+            Self::OnlyGrays(name) => f.write_str(&t!("core.color_profile.is_only_for_grays", name = name)),
+            Self::OtherColors(name) => f.write_str(&t!("core.color_profile.is_not_for_rgb", name = name)),
         }
     }
 }

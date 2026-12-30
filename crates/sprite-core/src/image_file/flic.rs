@@ -186,7 +186,7 @@ pub(super) fn decode(bytes: &[u8], most: usize) -> Result<Sprite> {
     let (width, height) = checked(header.u16()?.into(), header.u16()?.into())?;
     // Some programs leave it out.
     if !matches!(header.u16()?, 0 | 8) {
-        return Err(ImageError::Unsupported("more than 8 bits per pixel"));
+        return Err(ImageError::Unsupported(t!("core.image_file.flic.more_than_8_bits_per_pixel")));
     }
     header.u16()?;
     let duration = match header.u32()? {
@@ -424,7 +424,7 @@ fn timing(durations: &[u16]) -> Result<(u32, Vec<u16>)> {
         count as u16
     }).collect();
     if written > u64::from(u16::MAX) {
-        return Err(ImageError::Other("The animation has too many frames for an FLC file.".into()));
+        return Err(ImageError::Other(t!("core.image_file.flic.the_animation_has_too_many_frames_for").into()));
     }
     Ok((speed as u32, counts))
 }
@@ -486,7 +486,7 @@ pub(super) fn encode(animated: &Animated<'_>) -> Result<Vec<u8>> {
     // Where the first two frames are.
     out[80..84].copy_from_slice(&(HEADER as u32).to_le_bytes());
     out[84..88].copy_from_slice(&second.unwrap_or(0).to_le_bytes());
-    let size = u32::try_from(out.len()).map_err(|_| ImageError::Other("The animation gets too large for an FLC file.".into()))?;
+    let size = u32::try_from(out.len()).map_err(|_| ImageError::Other(t!("core.image_file.flic.the_animation_gets_too_large_for_an").into()))?;
     out[..4].copy_from_slice(&size.to_le_bytes());
     Ok(out)
 }

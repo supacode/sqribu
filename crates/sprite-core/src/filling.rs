@@ -10,14 +10,14 @@ impl Document {
     /// Replaces everything that is selected, as one undo step. While placing
     /// tiles, that is with a tile.
     pub fn fill_selection(&mut self, pixel: Pixel) {
-        self.replace_cells(self.selected_cells(), pixel, "Fill Selection");
+        self.replace_cells(self.selected_cells(), pixel, t!("core.filling.fill_selection"));
     }
 
     /// The same for only the outermost cells of the selection.
     pub fn stroke_selection(&mut self, pixel: Pixel) {
         let cells = self.selected_cells();
         let edge = cells.and_then(|cells| reshaped(&cells, Reshape::Border, 1, true, self.grid()));
-        self.replace_cells(edge, pixel, "Stroke Selection");
+        self.replace_cells(edge, pixel, t!("core.filling.stroke_selection"));
     }
 
     /// The ink makes no difference here, or parts of what was there would be left.

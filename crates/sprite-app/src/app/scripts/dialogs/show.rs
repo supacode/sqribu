@@ -15,8 +15,9 @@ use super::{
     canvas::button_number,
     host, typed, written,
 };
+use crate::disk::{self, FileDialog, Wanted};
 use crate::{
-    app::{App, enter_pressed, menu::Menu},
+    app::{App, asking::{answer_for, ask_for_field}, enter_pressed, menu::Menu},
     shown::sprite_color,
     theme,
     widgets::{check_box, checker, hex_code, icon_button, paint_icon, primary_button_sized, radio_button, slider, with_math},
@@ -425,7 +426,7 @@ fn title_bar(ui: &mut Ui, window: &mut Window, rect: Rect, id: Id, told: &mut To
     let left = bar.left_center() + vec2(arrange::PADDING, 1.0);
     painter.text(left, egui::Align2::LEFT_CENTER, &window.title, title_font(), theme::colors().text);
     let mut corner = ui.new_child(UiBuilder::new().id_salt("close").max_rect(close));
-    told.closes |= icon_button(&mut corner, icon::X, "Close dialog", "", true).clicked();
+    told.closes |= icon_button(&mut corner, icon::X, t!("scripts.dialogs.show.close_dialog"), "", true).clicked();
 }
 
 /// Has the edges at the right and at the bottom change the size.
@@ -496,7 +497,7 @@ fn tab_button(ui: &mut Ui, window: &mut Window, index: usize, place: usize, rect
         let y = if at_bottom { rect.top() + 1.0 } else { rect.bottom() - 1.0 };
         painter.hline(rect.x_range(), y, Stroke::new(2.0, theme::colors().accent));
     }
-    let label = [&tab.text, &tab.id].into_iter().find(|text| !text.is_empty()).map_or("Tab", String::as_str);
+    let label = [&tab.text, &tab.id].into_iter().find(|text| !text.is_empty()).map_or(t!("scripts.dialogs.show.tab"), String::as_str);
     response.widget_info(|| WidgetInfo::selected(Role::Tab, enabled, is_chosen, label));
     if !response.clicked() {
         return;
@@ -596,16 +597,20 @@ fn file_field(ui: &mut Ui, file: &mut File, id: Id, size: Vec2, name: &str, name
     let chosen = if file.has_entry {
         let field = TextEdit::singleline(&mut file.path).id(id).char_limit(MOST_LETTERS);
         changed = named(ui.add_sized(vec2(size.x - 38.0, size.y), field)).changed();
-        icon_button(ui, icon::FOLDER_OPEN, "Choose a file", "", true).clicked()
+        icon_button(ui, icon::FOLDER_OPEN, t!("scripts.dialogs.show.choose_a_file"), "", true).clicked()
     } else {
-        let text = if file.name().is_empty() { "Select File" } else { file.name() }.to_owned();
+        let text = if file.name().is_empty() { t!("scripts.dialogs.show.select_file") } else { file.name() }.to_owned();
         let button = ui.add_sized(size, Button::new(&text).truncate());
         paint_icon(ui.painter(), button.rect.with_max_x(button.rect.left() + 28.0), icon::FILE, 14.0, theme::colors().muted);
         let label = format!("{name}, {text}");
         button.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), &label));
         button.on_hover_text(&file.path).clicked()
     };
-    if chosen && let Some(path) = file.ask() {
+    if chosen {
+        file.ask(ui.ctx(), id);
+    }
+    if let Some(path) = answer_for(ui.ctx(), id) {
+        let path = path.to_string_lossy().into_owned();
         changed |= path != file.path;
         file.path = path;
     }
@@ -614,19 +619,18 @@ fn file_field(ui: &mut Ui, file: &mut File, id: Id, size: Vec2, name: &str, name
 
 impl File {
     /// Has the user choose a file.
-    fn ask(&self) -> Option<String> {
-        let mut dialog = rfd::FileDialog::new().set_title(&self.title);
+    fn ask(&self, ctx: &Context, field: Id) {
+        let mut dialog = FileDialog::new().set_title(&self.title);
         if !self.types.is_empty() {
             dialog = dialog.add_filter(self.types.join(", "), &self.types);
         }
-        let folder = std::path::Path::new(&self.path).parent().filter(|folder| folder.is_dir());
+        let folder = std::path::Path::new(&self.path).parent().filter(|folder| disk::is_dir(&folder));
         if let Some(folder) = folder {
             dialog = dialog.set_directory(folder);
         }
         if self.saves && !self.name().is_empty() {
             dialog = dialog.set_file_name(self.name());
         }
-        let path = if self.saves { dialog.save_file() } else { dialog.pick_file() };
-        path.map(|path| path.to_string_lossy().into_owned())
+        ask_for_field(ctx, field, dialog, if self.saves { Wanted::Save } else { Wanted::File });
     }
 }

@@ -42,7 +42,7 @@ impl ColorPicker {
 
         let id = ui.scope_id().with("wheel");
         let response = ui.interact(rect, id, Sense::click_and_drag());
-        name(&response, "Hue and saturation");
+        name(&response, t!("color_picker.wheel.hue_and_saturation"));
         let picked = response.interact_pointer_pos();
         if let Some(pos) = picked {
             let [hue, _, value] = self.shade.hsv();
@@ -109,7 +109,7 @@ impl ColorPicker {
     pub(super) fn brightness_strip(&mut self, ui: &mut Ui) -> bool {
         let [hue, saturation, value] = self.shade.hsv();
         let width = ui.available_width();
-        let (response, share) = strip_picks(ui, "Brightness", width, |share| {
+        let (response, share) = strip_picks(ui, t!("color_picker.wheel.brightness"), width, |share| {
             from_hsv([hue, saturation, share])
         });
         if let Some(value) = share {
