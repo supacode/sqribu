@@ -2419,7 +2419,7 @@ impl App {
             Command::SwapColors => std::mem::swap(&mut self.primary, &mut self.secondary),
             Command::CopyHex([r, g, b, _]) => ctx.copy_text(format!("#{r:02X}{g:02X}{b:02X}")),
             Command::AddToPalette(color) => {
-                self.project.doc.add_palette_color(color);
+                self.add_to_palette(color);
             }
             Command::UsePaletteColor { index, secondary } => {
                 self.use_palette_color(index, secondary);

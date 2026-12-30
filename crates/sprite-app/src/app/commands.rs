@@ -1501,7 +1501,9 @@ impl App {
             Command::CropToSelection => doc.can_crop(),
             // Both need any artwork at all.
             Command::Trim | Command::TrimToGrid | Command::PaletteFromSprite => doc.can_trim(),
-            Command::AddToPalette(_) => doc.can_add_palette_color(),
+            Command::AddToPalette(color) => {
+                doc.can_add_palette_color() && !doc.sprite().palette().contains(&color)
+            }
             Command::NameColor(place) => place.is_some() || self.chosen_colors().len() == 1,
             Command::EditPaletteColor(index) => !sprite.is_transparent_index(index),
             Command::DeletePaletteColor(index) => doc.can_remove_palette_color(index),

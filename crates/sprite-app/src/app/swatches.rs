@@ -69,9 +69,11 @@ impl App {
 
     pub(super) fn palette_buttons(&mut self, ui: &mut egui::Ui) {
         let ink = *self.edited_ink();
-        let free = self.project.doc.can_add_palette_color();
-        if icon_button(ui, icon::PLUS, "Add color to palette", "", free).clicked() {
-            self.edited_ink().index = self.project.doc.add_palette_color(ink.color);
+        let there = self.project.doc.sprite().palette().contains(&ink.color);
+        let hint = if there { "It is there already. To get more colors, drag the handle after the last one" } else { "" };
+        let can = self.can_run(Command::AddToPalette(ink.color));
+        if icon_button(ui, icon::PLUS, "Add color to palette", hint, can).clicked() {
+            self.edited_ink().index = self.add_to_palette(ink.color);
         }
         let label = "Edit palette colors: the picker changes the selected one";
         let on = self.editing_palette;
@@ -85,6 +87,22 @@ impl App {
         if trash_button(ui, label, self.can_run(Command::DeleteColors)) {
             self.delete_colors();
         }
+    }
+
+    /// Puts it at the end, selected and in view.
+    pub(super) fn add_to_palette(&mut self, color: Color) -> Option<usize> {
+        let place = self.project.doc.add_palette_color(color)?;
+        self.only_select(place);
+        self.swatches.shown = Some(place);
+        Some(place)
+    }
+
+    /// As a click does. The keys are for it then.
+    fn only_select(&mut self, place: usize) {
+        self.select_swatches([place]);
+        self.swatches.picks.anchor = Some(place);
+        self.swatches.picks.has_keys = true;
+        self.swatches.clicked = true;
     }
 
     pub(super) fn remove_palette_color(&mut self, index: usize) {
@@ -136,6 +154,10 @@ impl App {
                     if response.clicked() {
                         clicked = Some(position);
                     }
+                    if self.swatches.shown == Some(position) {
+                        response.scroll_to_me(None);
+                        self.swatches.shown = None;
+                    }
                     self.swatches.picks.follow_drag(ui, &response, position, selected);
                     if self.right_click_menus {
                         self.context_menu(&response, |app, menu| {
@@ -163,6 +185,10 @@ impl App {
         if let Some((before, copy)) = self.swatches.picks.follow_carried(ui, &grid, "color", room) {
             self.place_colors(before, copy);
         }
+        let sizes = self.project.doc.palette_sizes();
+        if let Some(count) = self.swatches.picks.follow_handle(ui, &grid, sizes) {
+            self.resize_palette(count);
+        }
     }
 
     // Selecting several.
@@ -176,6 +202,7 @@ impl App {
         let palette = self.project.doc.sprite().palette();
         self.swatches.picks.selected = places.into_iter().filter(|place| *place < palette.len()).collect();
         self.swatches.known = palette.to_vec();
+        self.swatches.clicked = false;
     }
 
     pub(super) fn deselect_swatches(&mut self) {
@@ -183,11 +210,13 @@ impl App {
         self.swatches.picks.deselect();
     }
 
-    /// Without other keys, a click is for the color to draw with. `ring` is the
-    /// one it was before.
+    /// Without other keys, a click is for the color to draw with, and selects only
+    /// that. `ring` is the one it was before.
     fn click_swatch(&mut self, place: usize, ring: Option<usize>, modifiers: egui::Modifiers) {
+        self.swatches.clicked = false;
         if self.swatches.picks.click(place, ring, modifiers) {
             self.use_palette_color(place, false);
+            self.only_select(place);
         }
     }
 
@@ -245,12 +274,16 @@ impl App {
         if !asked && !self.swatches.picks.has_keys {
             return false;
         }
+        let colors = text.map(colors_from_text).unwrap_or_default();
+        if !asked && self.swatches.clicked && colors.is_empty() {
+            // One is only chosen to draw with, so this is for the artwork.
+            return false;
+        }
         let after = match self.paste_command() {
             Command::PasteColors { after } => after,
             _ if self.swatches.picks.has_keys => None,
             _ => return false,
         };
-        let colors = text.map(colors_from_text).unwrap_or_default();
         if colors.is_empty() {
             self.message("There are no colors on the clipboard. They can be copied as hex codes, such as #FF8040.".into());
         } else if self.can_run(Command::PasteColors { after }) {
@@ -275,12 +308,19 @@ impl App {
             self.swatches.known = palette.to_vec();
         }
         self.swatches.picks.follow_keys(ctx, popup_open || self.dialog.is_some());
+        if self.swatches.clicked && !self.swatches.picks.has_keys {
+            // The ring shows what is drawn with.
+            self.select_swatches([]);
+        }
     }
 
     /// Whether a command would do anything for the selected colors, if it is for
     /// them.
     pub(super) fn can_run_on_swatches(&self, command: Command) -> Option<bool> {
         if !self.swatches.picks.has_keys {
+            return None;
+        }
+        if self.swatches.clicked && matches!(command, Command::Paste | Command::SelectAll | Command::Deselect) {
             return None;
         }
         Some(match command {
@@ -301,7 +341,8 @@ impl App {
             Some(false) => return true,
             None => {
                 // Any other one is about the sprite, and so is what comes after it.
-                self.swatches.picks.has_keys &= matches!(command, Command::Undo | Command::Redo);
+                // Only what is on the clipboard tells what pasting is about.
+                self.swatches.picks.has_keys &= matches!(command, Command::Undo | Command::Redo | Command::Paste);
                 return false;
             }
         }
@@ -347,10 +388,25 @@ impl App {
         self.deselect_swatches();
     }
 
-    /// Has the drawing colors refer to the same entries as before.
+    /// Has the drawing colors refer to the same entries as before. If one is gone,
+    /// the next one takes its place, or the last one.
     fn follow_colors(&mut self, moved: &Rearranged) {
+        let sprite = self.project.doc.sprite();
         for ink in [&mut self.primary, &mut self.secondary] {
-            ink.index = ink.index.and_then(|index| *moved.places.get(index)?);
+            let Some((index, place)) = ink.index.and_then(|index| Some((index, *moved.places.get(index)?))) else {
+                ink.index = None;
+                continue;
+            };
+            ink.index = place;
+            // It may have become another color since it was chosen.
+            if place.is_none() && self.swatches.known.get(index) == Some(&ink.color) {
+                let (before, after) = moved.places.split_at(index);
+                let next = after.iter().flatten().next().or(before.iter().flatten().next_back()).copied();
+                if let Some((next, color)) = next.and_then(|next| Some((next, *sprite.palette().get(next)?))) {
+                    let color = if sprite.is_transparent_index(next) { TRANSPARENT } else { color };
+                    *ink = Ink { color, index: Some(next) };
+                }
+            }
         }
     }
 
@@ -411,4 +467,8 @@ pub(super) struct Swatches {
     picks: Picks,
     /// The palette that they were selected in.
     known: Vec<Color>,
+    /// Whether the only one was clicked to draw with, not to select several.
+    clicked: bool,
+    /// One to scroll to.
+    shown: Option<usize>,
 }
