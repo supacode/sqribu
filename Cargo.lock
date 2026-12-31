@@ -3456,7 +3456,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "sprite-app"
+name = "sqb-app"
 version = "0.1.1"
 dependencies = [
  "eframe",
@@ -3477,7 +3477,7 @@ dependencies = [
  "serde",
  "sha2",
  "skrifa",
- "sprite-core",
+ "sqb-core",
  "tungstenite",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -3487,7 +3487,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "sprite-core"
+name = "sqb-core"
 version = "0.1.1"
 dependencies = [
  "flate2",
@@ -4807,7 +4807,7 @@ name = "xtask"
 version = "0.1.1"
 dependencies = [
  "sha2",
- "sprite-core",
+ "sqb-core",
  "wasm-bindgen-cli-support",
 ]
 

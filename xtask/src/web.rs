@@ -8,7 +8,7 @@ use std::{
 };
 
 use sha2::{Digest as _, Sha256};
-use sprite_core::{Image, brand::{APP_NAME, WEB_ADDRESS}, decode_png, encode_png, t};
+use sqb_core::{Image, brand::{APP_NAME, WEB_ADDRESS}, decode_png, encode_png, t};
 use wasm_bindgen_cli_support::Bindgen;
 
 use super::{CARGO_BIN, Result, run};
@@ -39,7 +39,7 @@ pub fn web(root: &Path, target: &Path) -> Result {
     let cargo = env::var_os("CARGO").unwrap_or("cargo".into());
     let build = run(Command::new(cargo)
         .current_dir(root)
-        .args(["build", "--release", "--package", "sprite-app", "--target", TARGET, "--target-dir"])
+        .args(["build", "--release", "--package", "sqb-app", "--target", TARGET, "--target-dir"])
         .arg(&target)
         // It would also take away what tells which instructions are used.
         .args(["--config", "profile.release.strip=false"])
@@ -69,10 +69,10 @@ pub fn web(root: &Path, target: &Path) -> Result {
         .remove_name_section(true)
         .remove_producers_section(true)
         .generate(output.join("pkg"))?;
-    page(&root.join("crates/sprite-app/web"), &output)?;
+    page(&root.join("crates/sqb-app/web"), &output)?;
 
     fs::write(output.join("manifest.webmanifest"), manifest())?;
-    let icon = decode_png(&fs::read(root.join("crates/sprite-app/assets/icon.png"))?)?;
+    let icon = decode_png(&fs::read(root.join("crates/sqb-app/assets/icon.png"))?)?;
     let sized = |size| encode_png(&shrunk(&icon, size));
     for size in [180, 192, 512] {
         fs::write(output.join(format!("icon-{size}.png")), sized(size)?)?;

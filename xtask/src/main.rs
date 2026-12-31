@@ -11,7 +11,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-use sprite_core::brand::{APP_NAME, APP_SLUG, BUNDLE_ID};
+use sqb_core::brand::{APP_NAME, APP_SLUG, BUNDLE_ID};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
@@ -42,7 +42,7 @@ fn dist() -> Result {
         "build",
         "--release",
         "--package",
-        "sprite-app",
+        "sqb-app",
     ]))?;
 
     let exe = env::consts::EXE_SUFFIX;
@@ -74,7 +74,7 @@ fn bundle_macos(root: &Path, binary: &Path, dist: &Path) -> Result<PathBuf> {
     fs::copy(binary, contents.join("MacOS").join(APP_SLUG))?;
     fs::write(contents.join("Info.plist"), info_plist())?;
     make_icns(
-        &root.join("crates/sprite-app/assets/icon.png"),
+        &root.join("crates/sqb-app/assets/icon.png"),
         &binary.with_file_name("icon.iconset"),
         &contents.join("Resources/icon.icns"),
     )?;

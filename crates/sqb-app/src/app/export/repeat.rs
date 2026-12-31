@@ -1,0 +1,277 @@
+//! Writing exports, and doing the last one of a sprite again without a dialog.
+
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
+
+use eframe::egui::Ui;
+use sqb_core::{Color, StillFrames};
+
+use super::{App, Dialog, GifSettings, SheetSettings, stills::StillSettings, theme, writing::Ending};
+use crate::disk;
+use crate::{app::{outside::Known, work::{self, Task}}, widgets::primary_button};
+
+/// What to export, with all that was chosen for it.
+#[derive(Clone)]
+pub(in crate::app) enum Export {
+    Gif(GifSettings, Option<Color>),
+    /// Also of tiles.
+    Sheet(SheetSettings),
+    Frame(StillSettings, usize),
+    Frames(StillSettings),
+    Slice { slice: usize, frame: usize },
+}
+
+/// What was exported last, to do it again.
+pub(in crate::app) struct LastExport {
+    export: Export,
+    /// A file, or a folder for several frames.
+    place: PathBuf,
+    /// What it is about can be somewhere else by now.
+    names: Names,
+    files: Vec<(PathBuf, Known)>,
+}
+
+impl LastExport {
+    pub(in crate::app) fn place(&self) -> &Path {
+        &self.place
+    }
+}
+
+/// Those of what an export is about, as far as it has them.
+#[derive(Default)]
+struct Names {
+    layer: Option<String>,
+    tag: Option<String>,
+    tileset: Option<String>,
+    slice: Option<String>,
+}
+
+/// Files that would be replaced, and what to go on with.
+pub(in crate::app) struct Replacing {
+    pub(super) export: Export,
+    pub(super) place: PathBuf,
+    /// All that are there already.
+    pub(super) there: HashSet<PathBuf>,
+    /// How many of them to ask about.
+    pub(super) asked: usize,
+    /// Of so many files.
+    pub(super) count: usize,
+    pub(super) again: bool,
+}
+
+/// Where a file goes, and what will be in it.
+pub(super) type NewFile = (PathBuf, Vec<u8>);
+/// A file that could not be written, and why.
+pub(super) type Failure = (PathBuf, String);
+
+impl Export {
+    fn layer(&mut self) -> Option<&mut usize> {
+        match self {
+            Self::Gif(settings, _) => settings.layer.as_mut(),
+            Self::Sheet(settings) => settings.options.layer.as_mut(),
+            Self::Frame(settings, _) | Self::Frames(settings) => settings.layer.as_mut(),
+            Self::Slice { .. } => None,
+        }
+    }
+
+    fn tag(&mut self) -> Option<&mut usize> {
+        match self {
+            Self::Gif(settings, _) => settings.tag.as_mut(),
+            Self::Sheet(settings) => settings.options.tag.as_mut(),
+            Self::Frames(StillSettings { frames: StillFrames::Tag(tag), .. }) => Some(tag),
+            _ => None,
+        }
+    }
+
+    fn tileset(&mut self) -> Option<&mut usize> {
+        if let Self::Sheet(settings) = self { settings.tileset.as_mut() } else { None }
+    }
+
+    fn slice(&mut self) -> Option<&mut usize> {
+        match self {
+            Self::Slice { slice, .. } => Some(slice),
+            Self::Gif(settings, _) => settings.part.slice(),
+            Self::Sheet(settings) => settings.part.slice(),
+            Self::Frame(settings, _) | Self::Frames(settings) => settings.part.slice(),
+        }
+    }
+
+    /// The last frame that it needs, if it is about certain ones.
+    fn last_frame(&self) -> usize {
+        match self {
+            Self::Frame(_, frame) | Self::Slice { frame, .. } => *frame,
+            Self::Frames(StillSettings { frames: StillFrames::Range { to, .. }, .. }) => *to,
+            _ => 0,
+        }
+    }
+}
+
+/// Where something is now that had this place and name.
+fn found(names: &[&str], place: usize, name: &str) -> Option<usize> {
+    if names.get(place) == Some(&name) { Some(place) } else { names.iter().position(|known| *known == name) }
+}
+
+impl App {
+    /// Exports, and remembers it for the next time. This goes on in the background
+    /// if it takes long.
+    pub(in crate::app) fn export_to(&mut self, mut export: Export, place: &Path, there: &HashSet<PathBuf>, again: bool) {
+        let (work, size) = match self.prepare(&export, there, again) {
+            Ok(prepared) => prepared,
+            Err(error) => return self.fail(key!("could_not.export"), place, &error),
+        };
+        let names = self.names_in(&mut export);
+        let (id, target) = (self.project.id(), place.to_owned());
+        self.work(Task {
+            doing: work::EXPORTING,
+            place: place.to_owned(),
+            size,
+            run: Box::new(move |progress| {
+                let ending = work.run(&target, progress);
+                Box::new(move |app| match ending {
+                    Ending::Done { files, note } => {
+                        if let Some((path, _)) = files.first() {
+                            app.wrote(path);
+                        }
+                        if let Some(project) = app.project_with(id) {
+                            project.last_export = Some(LastExport { export, place: target, names, files });
+                        }
+                        if let Some(note) = note {
+                            app.message(note);
+                        }
+                    }
+                    Ending::Failed((path, error)) => {
+                        app.wrote(&path);
+                        app.fail(key!("could_not.export"), &path, &error);
+                    }
+                    Ending::Stopped { written: 0, .. } => {}
+                    Ending::Stopped { written, count } => {
+                        app.wrote(&target.join("image"));
+                        app.message(t!("export.repeat.stopped_early", written = written, count = count));
+                    }
+                })
+            }),
+        });
+    }
+
+    fn names_in(&self, export: &mut Export) -> Names {
+        let sprite = self.project.doc.sprite();
+        Names {
+            layer: export.layer().map(|layer| sprite.layers()[*layer].name.clone()),
+            tag: export.tag().map(|tag| sprite.tags()[*tag].name.clone()),
+            tileset: export.tileset().map(|tileset| sprite.tilesets()[*tileset].name.clone()),
+            slice: export.slice().map(|slice| sprite.slices()[*slice].name.clone()),
+        }
+    }
+
+    /// Finds what the last export was about, or says what is missing.
+    fn export_again(&self, last: &LastExport) -> Result<Export, String> {
+        let sprite = self.project.doc.sprite();
+        let mut export = last.export.clone();
+        let layers: Vec<&str> = sprite.layers().iter().map(|layer| layer.name.as_str()).collect();
+        let tags: Vec<&str> = sprite.tags().iter().map(|tag| tag.name.as_str()).collect();
+        let tilesets: Vec<&str> = sprite.tilesets().iter().map(|set| set.name.as_str()).collect();
+        let slices: Vec<&str> = sprite.slices().iter().map(|slice| slice.name.as_str()).collect();
+        let update = |place: Option<&mut usize>, name: &Option<String>, all: &[&str], lost: &'static str| {
+            if let (Some(place), Some(name)) = (place, name) {
+                *place = found(all, *place, name).ok_or_else(|| t!(lost, name = name))?;
+            }
+            Ok::<_, String>(())
+        };
+        update(export.layer(), &last.names.layer, &layers, key!("export.repeat.lost_layer"))?;
+        update(export.tag(), &last.names.tag, &tags, key!("export.repeat.lost_tag"))?;
+        update(export.tileset(), &last.names.tileset, &tilesets, key!("export.repeat.lost_tileset"))?;
+        update(export.slice(), &last.names.slice, &slices, key!("export.repeat.lost_slice"))?;
+        if export.last_frame() >= sprite.frames().len() {
+            return Err(t!("export.repeat.lost_frames").into());
+        }
+        Ok(export)
+    }
+
+    fn places_of(&self, export: &Export, place: &Path) -> Result<Vec<PathBuf>, String> {
+        Ok(match export {
+            Export::Frames(settings) => {
+                settings.with_pages(self.still_names(settings)?.into_iter().map(|name| place.join(name)).collect())
+            }
+            Export::Frame(settings, _) => settings.with_pages(vec![place.to_owned()]),
+            Export::Sheet(settings) if settings.data.is_some() => {
+                vec![place.to_owned(), place.with_extension(super::JSON)]
+            }
+            _ => vec![place.to_owned()],
+        })
+    }
+
+    /// Exports to the same files as last time. Those that something else has
+    /// changed since then are only replaced after asking.
+    pub(in crate::app) fn repeat_export(&mut self) {
+        let Some(last) = &self.project.last_export else {
+            return;
+        };
+        let place = last.place.clone();
+        let known = |path: &Path| last.files.iter().any(|(file, known)| file == path && known.is_in(path));
+        let checked = self.export_again(last).and_then(|export| {
+            let paths = self.places_of(&export, &place)?;
+            Ok((export, paths))
+        });
+        match checked {
+            Ok((export, paths)) => match self.already_there(&paths) {
+                Ok(there) => {
+                    let asked = there.iter().filter(|path| !known(path)).count();
+                    let about = Replacing { export, place, there, asked, count: paths.len(), again: true };
+                    self.replace_or_ask(about);
+                }
+                Err((path, error)) => self.fail(key!("could_not.export"), &path, &error),
+            },
+            Err(error) => self.message(error),
+        }
+    }
+
+    /// Which of the files are there. Folders and open files can't be replaced.
+    pub(super) fn already_there(&self, paths: &[PathBuf]) -> Result<HashSet<PathBuf>, Failure> {
+        let mut there = HashSet::new();
+        // A link counts even if it leads nowhere.
+        for path in paths.iter().filter(|path| disk::fs::symlink_metadata(path).is_ok()) {
+            if disk::is_dir(path) {
+                return Err((path.clone(), t!("export.repeat.is_a_folder").into()));
+            }
+            if self.tab_of(path).is_some() {
+                return Err((path.clone(), t!("export.repeat.file_is_open").into()));
+            }
+            there.insert(path.clone());
+        }
+        Ok(there)
+    }
+
+    pub(super) fn replace_or_ask(&mut self, about: Replacing) {
+        if about.asked == 0 || !self.options.asks_to_replace {
+            self.export_to(about.export, &about.place, &about.there, about.again);
+        } else {
+            self.dialog = Some(Dialog::Replace(Box::new(about)));
+        }
+    }
+
+    pub(in crate::app) fn replace_dialog(&mut self, ui: &mut Ui, about: &Replacing) -> bool {
+        let Replacing { asked, count, .. } = *about;
+        ui.heading(if asked == 1 { t!("export.repeat.replace.title_one") } else { t!("export.repeat.replace.title_many") });
+        ui.add_space(8.0);
+        ui.label(match (about.again, asked, count) {
+            (true, 1, 1) => t!("export.repeat.changed.only").to_owned(),
+            (true, 1, _) => t!("export.repeat.one_changed", count = count),
+            (true, ..) => t!("export.repeat.some_changed", asked = asked, count = count),
+            (false, 1, 1) => t!("export.repeat.exists.only").to_owned(),
+            (false, 1, _) => t!("export.repeat.one_exists", count = count),
+            (false, ..) => t!("export.repeat.some_exist", asked = asked, count = count),
+        });
+        ui.colored_label(theme::colors().muted, about.place.display().to_string());
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            if primary_button(ui, t!("export.repeat.replace")).clicked() {
+                self.export_to(about.export.clone(), &about.place, &about.there, about.again);
+                return true;
+            }
+            ui.button(t!("common.cancel")).clicked()
+        })
+        .inner
+    }
+}
