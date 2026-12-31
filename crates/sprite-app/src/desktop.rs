@@ -3,7 +3,7 @@
 use std::{io, path::PathBuf, process::ExitCode};
 
 use eframe::egui;
-use sprite_app::{App, SMALLEST, cli};
+use sprite_app::{App, SMALLEST, cli, move_earlier_storage};
 use sprite_core::brand::{APP_NAME, APP_SLUG};
 
 pub fn main() -> ExitCode {
@@ -42,6 +42,9 @@ fn find_console() {
 fn find_console() {}
 
 fn show_window(files: Vec<PathBuf>) -> eframe::Result {
+    if let Err(e) = move_earlier_storage() {
+        eprintln!("{APP_SLUG}: {e}");
+    }
     let mut viewport = egui::ViewportBuilder::default()
         .with_app_id(APP_SLUG)
         .with_inner_size([1240.0, 800.0])

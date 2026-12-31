@@ -40,7 +40,7 @@ impl Part {
             return Ok(Self { path, part: None, bytes });
         }
         let count = COUNT.fetch_add(1, Ordering::Relaxed);
-        let name = path.with_file_name(format!(".sprite-{}-{count}.part", disk::run_number()));
+        let name = path.with_file_name(format!(".sqribu-{}-{count}.part", disk::run_number()));
         let mut file = match File::create_new(&name) {
             Ok(file) => file,
             // Some folders take nothing new, while their files can be changed.

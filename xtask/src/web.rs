@@ -61,7 +61,7 @@ pub fn web(root: &Path, target: &Path) -> Result {
     // Next to the scripts of the page, which it looks for in `../js`.
     Bindgen::new()
         .input_path(target.join(TARGET).join("release").join(format!("{CARGO_BIN}.wasm")))
-        .out_name("sprite")
+        .out_name("sqribu")
         .web(true)?
         // Otherwise the script does not know where the program is.
         .omit_default_module_path(false)

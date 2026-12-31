@@ -6,7 +6,7 @@ use std::{
 };
 
 fn sprite(folder: &Path, arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_sprite")).current_dir(folder).args(arguments).output().unwrap()
+    Command::new(env!("CARGO_BIN_EXE_sqribu")).current_dir(folder).args(arguments).output().unwrap()
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -43,7 +43,7 @@ fn saving_from_the_folder_it_is_started_in() {
 
     let failed = sprite(&folder.0, &["-b", "nothing.png", "--save-as", "a.png"]);
     assert_eq!(failed.status.code(), Some(1));
-    assert!(text(&failed.stderr).starts_with("sprite: Could not open nothing.png: "));
+    assert!(text(&failed.stderr).starts_with("sqribu: Could not open nothing.png: "));
     assert!(!folder.0.join("a.png").exists());
 }
 
@@ -64,10 +64,10 @@ fn help_version_and_mistakes() {
     let help = sprite(&here, &["--help"]);
     assert!(help.status.success() && text(&help.stdout).contains("--version"));
     let version = sprite(&here, &["--version"]);
-    assert_eq!(text(&version.stdout), format!("Sprite {}\n", env!("CARGO_PKG_VERSION")));
+    assert_eq!(text(&version.stdout), format!("Sqribu {}\n", env!("CARGO_PKG_VERSION")));
     let mistake = sprite(&here, &["--nonsense"]);
     assert_eq!((mistake.status.code(), text(&mistake.stdout).as_str()), (Some(2), ""));
-    assert!(text(&mistake.stderr).starts_with("sprite: There is no option --nonsense."));
+    assert!(text(&mistake.stderr).starts_with("sqribu: There is no option --nonsense."));
 }
 
 #[test]
@@ -83,7 +83,7 @@ fn scripts_have_streams_and_exit_codes() {
     assert_eq!((failed.status.code(), text(&failed.stdout).as_str()), (Some(1), "1\n"));
     assert_eq!(text(&failed.stderr), "bad.lua:2: attempt to index a nil value (global 'nothing')\n");
 
-    let mut shell = Command::new(env!("CARGO_BIN_EXE_sprite"))
+    let mut shell = Command::new(env!("CARGO_BIN_EXE_sqribu"))
         .args(["-b", "--shell"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

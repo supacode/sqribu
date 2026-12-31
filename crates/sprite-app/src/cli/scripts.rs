@@ -141,7 +141,7 @@ mod tests {
         // Lua leaves out the start of long paths.
         assert!(next == Next::Exit(1) && out == "1\n" && err.ends_with("bad.lua:2: no\n"), "{err}");
         assert!(!folder.path("b.png").exists());
-        assert!(folder.fails("--script @none.lua").starts_with("sprite: Could not run @none.lua: "));
+        assert!(folder.fails("--script @none.lua").starts_with("sqribu: Could not run @none.lua: "));
 
         for (text, code) in [("return 3", 3), ("return 0", 0), ("return 'a'", 0), ("return 256", 1), ("return -1", 1)] {
             write(&folder, "code.lua", text);

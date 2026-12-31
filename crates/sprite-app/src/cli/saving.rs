@@ -320,7 +320,7 @@ mod tests {
         folder.add_image("b1.png", (4, 4), RED);
         folder.add_image("b2.png", (4, 4), RED);
         let error = folder.fails("@a.png --scale 2 --save-as {path}/{name}");
-        assert_eq!(error, "sprite: @a.png is one of the opened files. Choose another name, or allow it with --overwrite.\n");
+        assert_eq!(error, "sqribu: @a.png is one of the opened files. Choose another name, or allow it with --overwrite.\n");
         assert!(folder.fails("@b1.png --scale 2 --save-as @b.png --save-as {fullname}").contains("@b1.png is one"));
         assert_eq!((folder.size("a.png"), folder.size("b1.png")), ((4, 4), (4, 4)));
         // By its exact name, or by the option.
@@ -505,6 +505,6 @@ Would print the data of the sheet
 
         // What had no effect is mentioned.
         let (_, _, err) = folder.run("-b -v @walk.aseprite --ignore-empty");
-        assert_eq!(err, "Opened @walk.aseprite: 8 × 8, frames: 3\nsprite: --ignore-empty changed nothing, as it has to come before what it is for.\n");
+        assert_eq!(err, "Opened @walk.aseprite: 8 × 8, frames: 3\nsqribu: --ignore-empty changed nothing, as it has to come before what it is for.\n");
     }
 }

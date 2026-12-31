@@ -9,7 +9,7 @@ publish.workspace = true
 name = "sprite_app"
 
 [[bin]]
-name = "sprite"
+name = "sqribu"
 path = "src/main.rs"
 
 [dependencies]
