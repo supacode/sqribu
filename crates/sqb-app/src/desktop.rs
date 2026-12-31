@@ -1,10 +1,10 @@
 //! The app as a program with a window of the system.
 
-use std::{io, path::PathBuf, process::ExitCode};
+use std::{io, panic, path::PathBuf, process::ExitCode, sync::Mutex};
 
 use eframe::egui;
 use sqb_app::{App, SMALLEST, cli, move_earlier_storage};
-use sqb_core::brand::{APP_NAME, APP_SLUG};
+use sqb_core::{brand::{APP_NAME, APP_SLUG}, t};
 
 pub fn main() -> ExitCode {
     find_console();
@@ -13,13 +13,41 @@ pub fn main() -> ExitCode {
         cli::Next::Exit(code) => return code.into(),
         cli::Next::Window(files) => files,
     };
-    match show_window(files) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
+    remember_crashes();
+    match panic::catch_unwind(|| show_window(files)) {
+        Ok(Ok(())) => return ExitCode::SUCCESS,
+        Ok(Err(e)) => {
             eprintln!("{APP_SLUG}: {e}");
-            ExitCode::FAILURE
+            say(t!("desktop.not_started.title"), &t!("desktop.not_started.text", error = e));
+        }
+        // That has been printed already.
+        Err(_) => {
+            let error = CRASH.lock().map(|crash| crash.clone()).unwrap_or_default();
+            say(t!("web.crashed.title"), &format!("{}\n\n{error}", t!("web.crashed.text")));
         }
     }
+    ExitCode::FAILURE
+}
+
+/// What the main thread has crashed with, and where.
+static CRASH: Mutex<String> = Mutex::new(String::new());
+
+fn remember_crashes() {
+    let earlier = panic::take_hook();
+    panic::set_hook(Box::new(move |about| {
+        earlier(about);
+        if std::thread::current().name() == Some("main")
+            && let Ok(mut crash) = CRASH.lock()
+        {
+            *crash = about.to_string();
+        }
+    }));
+}
+
+/// Shows why there is no window, or none any more. Most people start the app without a
+/// console, where nothing would seem to happen otherwise.
+fn say(title: &str, text: &str) {
+    rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title(title).set_description(text).show();
 }
 
 /// Programs without a console window of their own have to ask for the one they
