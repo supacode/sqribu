@@ -104,6 +104,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+
       - uses: actions/download-artifact@v8
         with:
           path: packages
@@ -114,7 +116,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
+          # What is new, if it was written down. GitHub adds the list of changes.
+          notes="$PWD/.github/release-notes/$VERSION.md"
+          test -f "$notes" || notes=/dev/null
           cd packages
           sha256sum sqribu-* > SHA256SUMS
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Sqribu $VERSION" --generate-notes sqribu-* SHA256SUMS
+            --title "Sqribu $VERSION" --notes-file "$notes" --generate-notes sqribu-* SHA256SUMS
