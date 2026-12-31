@@ -774,9 +774,13 @@ pub struct App {
     extensions: extensions::Extensions,
     /// What the user has answered, to be done before the next picture.
     answers: Vec<asking::Answer>,
-    /// What the last visit has left, until that can be opened again.
-    #[cfg(target_arch = "wasm32")]
+    /// What the last run has left, until that is opened again.
     left: Option<files::Session>,
+    /// Whether the app was started to open a file, so that the last folder stays closed.
+    #[cfg(not(target_arch = "wasm32"))]
+    has_given: bool,
+    /// Whether the Files section would be there if the last folder was open.
+    files_wait: bool,
     /// The one that was chosen, instead of the app's own.
     #[cfg(target_arch = "wasm32")]
     scripts_folder: Option<PathBuf>,
@@ -909,8 +913,10 @@ impl App {
             script_files: Default::default(),
             extensions: Default::default(),
             answers: Vec::new(),
-            #[cfg(target_arch = "wasm32")]
             left: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            has_given: false,
+            files_wait: false,
             #[cfg(target_arch = "wasm32")]
             scripts_folder: None,
             quitting: false,
@@ -1050,7 +1056,11 @@ impl App {
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(session) = eframe::get_value(storage, FOLDER_KEY) {
-            self.restore_folder(session);
+            if self.has_given {
+                self.leave_folder(session);
+            } else {
+                self.restore_folder(session);
+            }
         }
         // The browser has to be asked for them first.
         #[cfg(target_arch = "wasm32")]
@@ -3166,7 +3176,7 @@ impl eframe::App for App {
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         self.save_preferences();
-        eframe::set_value(storage, LAYOUT_KEY, &self.layout);
+        eframe::set_value(storage, LAYOUT_KEY, &self.layout_to_keep());
         eframe::set_value(storage, LAYOUTS_KEY, &self.layouts);
         eframe::set_value(storage, SLICE_ART_KEY, &self.move_slice_art);
         eframe::set_value(storage, LIGHT_KEY, &theme::light_mode());

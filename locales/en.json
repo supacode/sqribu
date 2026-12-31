@@ -2163,7 +2163,7 @@
   "stabilizer.strength": "Strength",
   "stabilizer.title": "Stabilizer",
   "start_page.continue": "Continue in {name}",
-  "start_page.continue.hint": "Opens the folder and the tabs of your last visit",
+  "start_page.continue.hint": "Opens your last folder with its tabs",
   "start_page.new_sprite": "New Sprite…",
   "start_page.open_file": "Open File…",
   "start_page.open_folder": "Open Folder…",

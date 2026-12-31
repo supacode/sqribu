@@ -213,13 +213,13 @@ pub(super) struct Session {
     views: Vec<(PathBuf, Views)>,
 }
 
-#[cfg(target_arch = "wasm32")]
 impl Session {
     pub(super) fn folder(&self) -> Option<&Path> {
         self.folder.as_deref()
     }
 
     /// All that is needed to go on.
+    #[cfg(target_arch = "wasm32")]
     pub(super) fn paths(&self) -> Vec<PathBuf> {
         self.folder.iter().chain(&self.tabs).cloned().collect()
     }
@@ -341,6 +341,8 @@ impl App {
             ..Files::default()
         };
         self.layout.set_open(Section::Files, false);
+        // Nor does the one from before come back in the next run.
+        (self.left, self.files_wait) = (None, false);
     }
 
     /// Reads the folder again. The list stays as it is until that is done.
@@ -419,11 +421,7 @@ impl App {
     pub(super) fn session(&self) -> Session {
         // Without a folder, the app starts empty.
         let Some(folder) = self.files.folder.clone() else {
-            #[cfg(target_arch = "wasm32")]
-            if let Some(left) = &self.left {
-                return left.clone();
-            }
-            return Session::default();
+            return self.left.clone().unwrap_or_default();
         };
         let tabs = (0..self.project_count()).filter_map(|i| self.project_at(i).path.clone());
         let views = (0..self.project_count()).filter_map(|i| {
@@ -468,6 +466,60 @@ impl App {
         if let Some(tab) = session.active.and_then(|path| self.tab_of(&path)) {
             self.select_project(tab);
         }
+    }
+
+    /// Says what the app was started with. For a file to work on, the folder of the last
+    /// run stays closed. Has to come before [`App::restore`].
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn expect(&mut self, given: &[PathBuf]) {
+        self.has_given = given.iter().any(|path| super::dropping::is_to_edit(path));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn leave_folder(&mut self, session: Session) {
+        if session.folder().is_some_and(disk::is_dir) {
+            self.files_wait = self.layout.is_open(Section::Files);
+            self.layout.set_open(Section::Files, false);
+            self.left = Some(session);
+        }
+    }
+
+    /// The folder of the last run, as long as it waits to be opened again.
+    pub(super) fn left_folder(&self) -> Option<&Path> {
+        self.left.as_ref().filter(|_| self.files.folder().is_none())?.folder()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn open_left(&mut self) {
+        // The sections can't change while they are being shown.
+        self.answers.push(Box::new(Self::take_up));
+        self.ctx.request_repaint();
+    }
+
+    /// Goes on with what the last run has left.
+    pub(super) fn take_up(&mut self) {
+        let Some(left) = self.left.take_if(|left| left.folder().is_some_and(disk::is_dir)) else {
+            return;
+        };
+        if self.files.folder().is_none() {
+            // Opening the tabs changes the order.
+            let recent = self.recent.clone();
+            self.restore_folder(left);
+            self.recent = recent;
+            if self.files_wait {
+                self.layout.set_open(Section::Files, true);
+            }
+        }
+        self.files_wait = false;
+    }
+
+    /// The layout for the next run, which has the folder again.
+    pub(super) fn layout_to_keep(&self) -> super::layout::Layout {
+        let mut layout = self.layout.clone();
+        if self.files_wait && self.left_folder().is_some() {
+            layout.set_open(Section::Files, true);
+        }
+        layout
     }
 
     pub(super) fn run_on_file(&mut self, action: FileAction) {

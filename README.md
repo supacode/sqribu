@@ -250,6 +250,7 @@ layer properties show it, and copies of layers get their own.
 
 File → Open Folder (`Cmd+Shift+O`) lists the sprites, images and palettes of a project in the Files section, with
 small pictures. Any folder will do, and nothing is added to it. The folder and its tabs come back in the next run.
+If you start Sqribu to open a file, the folder stays closed. **Continue in** on the start page brings it back then, and so does the next run.
 
 - **Look at files** with a click. The name is in italics then, and the next one takes its place. It stays once you
   change it, double-click it or its tab, or drag the tab. A click on a palette uses its colors in the open sprite.
