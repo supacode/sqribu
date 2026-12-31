@@ -2,7 +2,7 @@
 
 import { find } from "./dom.js";
 
-const SEEN = "sprite-privacy-seen";
+const SEEN = "sqb-privacy-seen";
 
 const wasSeen = () => {
   try {
