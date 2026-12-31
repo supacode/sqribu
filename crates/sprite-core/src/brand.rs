@@ -12,3 +12,6 @@ pub const APP_SLUG: &str = "sqribu";
 
 /// Reverse-DNS identifier for the macOS bundle.
 pub const BUNDLE_ID: &str = "dev.sqribu.app";
+
+/// Where the version for browsers is, for the preview of links to it. Ends with a slash.
+pub const WEB_ADDRESS: &str = "https://sqribu.netlify.app/";
