@@ -17,7 +17,7 @@ use crate::platform::is_mac;
 /// What the user has changed: the shortcuts of commands, by the names that these
 /// have in the code. Names that are not known, such as those of other versions,
 /// stay.
-type Changes = BTreeMap<String, Vec<String>>;
+pub(super) type Changes = BTreeMap<String, Vec<String>>;
 
 pub(super) struct Keymap {
     /// Every command that has shortcuts, in the order of the list.

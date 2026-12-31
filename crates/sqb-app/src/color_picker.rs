@@ -18,6 +18,7 @@ use sqb_core::Color;
 pub use parts::Part;
 use shade::{Shade, from_hsv};
 pub use view::Selector;
+pub use view::View as PickerView;
 use view::{Mode, View};
 
 use crate::{

@@ -613,7 +613,7 @@ fn the_layout_is_kept_between_runs() {
     }
 
     // Something unreadable is as good as nothing.
-    storage.0.values_mut().for_each(|value| *value = "(tree:())".into());
+    storage.0.insert("preferences".into(), "(version:1,values:{\"layout\":(tree:())})".into());
     let mut third = harness();
     third.state_mut().as_mut().unwrap().restore(&storage);
     third.run();
@@ -9982,9 +9982,10 @@ fn the_interface_can_have_another_font() {
     // One that is no longer there makes way for the usual one.
     let mut storage = Memory::default();
     eframe::App::save(first.state_mut().as_mut().unwrap(), &mut storage);
-    let font = storage.0.get_mut("interface font").unwrap();
-    assert_eq!(font, "(family:\"Inter\",size:120)");
-    *font = font.replace("Inter", "No Such Font");
+    let settings = storage.0.get_mut("preferences").unwrap();
+    let font = "\"interface_font\":(family:\"Inter\",size:120)";
+    assert!(settings.contains(font), "{settings}");
+    *settings = settings.replace(font, &font.replace("Inter", "No Such Font"));
     let mut second = harness();
     second.state_mut().as_mut().unwrap().restore(&storage);
     second.run();
@@ -12867,7 +12868,7 @@ fn dragging_files_to_a_folder() {
 
     let mut settings = Settings::default();
     eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut settings);
-    assert_eq!(eframe::get_value::<bool>(&settings, "move files without asking"), Some(true));
+    assert!(settings.0["preferences"].contains("moves_files_without_asking\":true"), "{}", settings.0["preferences"]);
     std::fs::remove_dir_all(&folder).unwrap();
 }
 

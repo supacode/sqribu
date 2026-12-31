@@ -6,7 +6,7 @@
 //! ours that call into Lua would be in the way of that, so those are written in Lua
 //! themselves, in `prelude.lua`.
 
-mod access;
+pub(super) mod access;
 mod app_object;
 mod app_parts;
 mod brushes;
