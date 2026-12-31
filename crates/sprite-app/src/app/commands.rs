@@ -344,6 +344,9 @@ pub(super) enum Command {
     ToggleLightMode,
     UseLook(Look),
     Shortcuts,
+    UserGuide,
+    ReleaseNotes,
+    About,
     /// Asks which one, by its name.
     RunByName,
     Settings,
@@ -986,6 +989,9 @@ impl Command {
             Self::ToggleLightMode => t!("commands.light_mode"),
             Self::UseLook(_) => t!("commands.use_theme"),
             Self::Shortcuts => t!("commands.keyboard_shortcuts"),
+            Self::UserGuide => t!("commands.user_guide"),
+            Self::ReleaseNotes => t!("commands.release_notes"),
+            Self::About => t!("commands.about"),
         }
     }
 
@@ -1231,6 +1237,9 @@ impl Command {
             Self::MirrorLayout => icon::ARROWS_LEFT_RIGHT,
             Self::ToggleLightMode | Self::UseLook(_) => icon::SUN,
             Self::Shortcuts => icon::KEYBOARD,
+            Self::UserGuide => icon::BOOK_OPEN,
+            Self::ReleaseNotes => icon::NEWSPAPER,
+            Self::About => icon::INFO,
         }
     }
 

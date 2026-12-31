@@ -31,6 +31,8 @@ use super::{
 const QUIT: isize = -1;
 /// The same for the settings.
 const SETTINGS: isize = -2;
+/// And for what is about the app.
+const ABOUT: isize = -3;
 /// The numbers of the entries of each menu in the bar start at a multiple of it.
 const PER_MENU: usize = 1000;
 /// Context menus have numbers of their own.
@@ -148,13 +150,8 @@ impl SystemMenu {
         let bar: Retained<Bar> = unsafe { msg_send![Bar::alloc(mtm), init] };
 
         let first = submenu(&bar, APP_NAME, mtm);
-        first.addItem(&system_item(
-            &t!("system_menu.about", app_name = APP_NAME),
-            sel!(orderFrontStandardAboutPanel:),
-            "",
-            "info.circle",
-            mtm,
-        ));
+        let about = OwnItem::new(&t!("system_menu.about", app_name = APP_NAME), "info.circle", ABOUT, &target);
+        first.addItem(&about.item);
         first.addItem(&NSMenuItem::separatorItem(mtm));
         let settings = OwnItem::new(t!("system_menu.settings"), "gear", SETTINGS, &target);
         first.addItem(&settings.item);
@@ -235,6 +232,9 @@ impl SystemMenu {
             }
             if tag == SETTINGS {
                 return Some(Choice::Command(Command::Settings));
+            }
+            if tag == ABOUT {
+                return Some(Choice::Command(Command::About));
             }
             let tag = usize::try_from(tag).ok()?;
             if tag >= CONTEXT {
@@ -553,6 +553,9 @@ fn symbol(icon: &str) -> &'static str {
         icon::LAYOUT => "rectangle.3.group",
         icon::SUN => "sun.max",
         icon::KEYBOARD => "keyboard",
+        icon::BOOK_OPEN => "book",
+        icon::NEWSPAPER => "newspaper",
+        icon::INFO => "info.circle",
         icon::PAINT_BRUSH => "paintbrush",
         icon::BOUNDING_BOX | icon::CROP => "crop",
         icon::SWATCHES => "swatchpalette",

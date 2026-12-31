@@ -1,3 +1,4 @@
+mod about;
 mod asking;
 mod backups;
 pub(crate) mod batch;
@@ -523,6 +524,7 @@ enum Dialog {
     /// The showing sprite's file was changed by something else.
     Outside(Outside),
     Shortcuts(ShortcutsDialog),
+    About(Box<about::AboutDialog>),
     Extensions(Box<extensions::ExtensionsDialog>),
     Settings(Box<SettingsDialog>),
     RunCommand(run_command::CommandSearch),
@@ -2722,6 +2724,9 @@ impl App {
             Command::ToggleLightMode => self.use_look(if theme::is_light() { Look::Dark } else { Look::Light }),
             Command::UseLook(look) => self.use_look(look),
             Command::Shortcuts => self.dialog = Some(Dialog::Shortcuts(self.open_shortcuts())),
+            Command::UserGuide => self.open_user_guide(),
+            Command::ReleaseNotes => self.open_release_notes(),
+            Command::About => self.dialog = Some(Dialog::About(Box::default())),
             Command::RunByName => self.search_commands(),
             Command::Settings => self.dialog = Some(Dialog::Settings(Box::default())),
             Command::RecoverWork => self.offer_recovery(),
@@ -3036,6 +3041,7 @@ impl App {
                     Dialog::Unsaved(pending) => self.unsaved_dialog(ui, *pending),
                     Dialog::Outside(about) => self.outside_dialog(ui, *about),
                     Dialog::Shortcuts(dialog) => self.shortcuts_dialog(ui, dialog),
+                    Dialog::About(about) => self.about_dialog(ui, about),
                     Dialog::Extensions(about) => self.extensions_dialog(ui, about),
                     Dialog::Settings(about) => self.settings_dialog(ui, about),
                     Dialog::RunCommand(search) => self.run_command_dialog(ui, search),

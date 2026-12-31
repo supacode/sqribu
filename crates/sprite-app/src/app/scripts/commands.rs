@@ -41,7 +41,7 @@ use Does::{Calls, Is, Missing, Shows, ShowsBy};
 
 /// By their names, in order.
 const COMMANDS: &[(&str, Does)] = &[
-    ("About", Missing),
+    ("About", Shows(Command::About)),
     ("AddColor", Calls(changing::add_color)),
     ("AdvancedMode", Shows(Command::ToggleOnlyCanvas)),
     ("Apply", Calls(changing::apply)),

@@ -760,6 +760,9 @@ says so and asks first. "All commands" also lists those without a shortcut, and 
 have a dot, and can be reset. Import and Export use a text file with a line such as `Undo = Cmd+Z` for each command, where Cmd is Ctrl on
 Windows and Linux. Keys to hold, such as `Space` and `Alt`, stay as they are.
 
+**Help** also opens this guide and the release notes in the browser. About Sqribu, which is in the Sqribu menu on macOS, has the version,
+to copy it when you report a problem.
+
 **Mouse wheel.** All of these can be changed in Settings → Mouse, for example to the layer, its opacity, the tool, the ink, or the hue
 of the left color. Two fingers on a trackpad pan as long as no key is held.
 

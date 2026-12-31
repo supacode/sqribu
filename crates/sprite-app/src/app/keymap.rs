@@ -111,6 +111,7 @@ const MORE: &[(&str, &[Command])] = &[
     ),
     (key!("menus.palette"), &[Command::ToggleKeepArtwork, Command::RemapArtwork, Command::SeparatePalette, Command::JoinPalette]),
     (key!("menus.view"), &[Command::ToggleFullScreen, Command::ToggleLightMode]),
+    (key!("menus.help"), &[Command::About]),
 ];
 
 /// Whether a command is about one certain thing in the sprite or a list, which
