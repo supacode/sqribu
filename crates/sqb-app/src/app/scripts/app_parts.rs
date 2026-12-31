@@ -65,7 +65,7 @@ pub(super) fn fields<F: UserDataFields<AppObject>>(fields: &mut F) {
     fields.add_field_method_get("fgTile", |_, _| host::with(|app| Ok(packed(app.project.tile))));
     fields.add_field_method_set("fgTile", |_, _, tile: Value| {
         host::with(|app| {
-            app.project.tile = unpacked(&tile);
+            app.use_tile(unpacked(&tile));
             Ok(())
         })
     });

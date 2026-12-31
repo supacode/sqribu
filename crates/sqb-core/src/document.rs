@@ -406,7 +406,7 @@ impl Document {
     }
 
     /// What to draw at the image of a position. Tiles have to be turned over.
-    fn mirrored(&self, mirror: Mirror, pixel: Pixel) -> Pixel {
+    pub(crate) fn mirrored(&self, mirror: Mirror, pixel: Pixel) -> Pixel {
         if !self.places_tiles() {
             return pixel;
         }
@@ -2362,6 +2362,7 @@ mod tests {
         assert!((0..sprite.tilesets.len()).all(|i| sprite.tilesets[i].tiles[0].is_blank()));
         for set in &sprite.tilesets {
             assert!(set.notes.iter().all(|(tile, data)| *tile < set.tiles.len() && !data.is_empty()));
+            assert!(set.shelf.iter().all(|(_, tile)| tile.index != 0 && usize::from(tile.index) < set.tiles.len()));
         }
 
         let loaded = crate::decode_aseprite(&crate::encode_aseprite(sprite)).unwrap();
@@ -2602,7 +2603,13 @@ mod tests {
                 20 => {
                     if let Some(tileset) = doc.active_tileset() {
                         let which = [random(5), random(9)];
-                        match random(4) {
+                        match random(5) {
+                            4 => {
+                                let mut shelf = doc.sprite().tilesets[tileset].shelf.clone();
+                                let swap_axes = random(2) == 0;
+                                shelf.set((random(4) as i32, random(4) as i32), Tile { index: random(6) as u16, swap_axes, ..Tile::EMPTY });
+                                doc.set_shelf(tileset, shelf);
+                            }
                             3 => {
                                 let data = UserData { text: random(99).to_string(), ..UserData::default() };
                                 doc.change_tile_user_data(tileset, &which, &UserData::default(), &data);

@@ -174,7 +174,7 @@ impl State {
 
         // Tiles that nothing uses any more make room for what they turned into.
         sprite.layers[*layer].cels[*frame] = Arc::new(cel.clone());
-        let mut uses = if automatic { sprite.tile_uses(base.tileset) } else { Vec::new() };
+        let mut uses = if automatic { sprite.kept_tiles(base.tileset) } else { Vec::new() };
         let set = &mut sprite.tilesets[base.tileset];
         for (new, cell, origin) in cells {
             let (picture, origin) = (&added[new], usize::from(origin.index));
@@ -194,7 +194,7 @@ impl State {
         }
         sprite.layers[*layer].cels[*frame] = Arc::new(cel);
         if automatic {
-            let uses = sprite.tile_uses(base.tileset);
+            let uses = sprite.kept_tiles(base.tileset);
             let gone: Vec<_> = origins.into_iter().filter(|tile| *tile != 0 && uses[*tile] == 0).collect();
             sprite.drop_tiles(base.tileset, &gone);
         }
@@ -212,6 +212,15 @@ impl Sprite {
             if let Some(uses) = uses.get_mut(usize::from(Tile::from_pixel(*pixel).index)) {
                 *uses += 1;
             }
+        }
+        uses
+    }
+
+    /// The same with the places on the shelf, for which tiles have to stay.
+    fn kept_tiles(&self, tileset: usize) -> Vec<usize> {
+        let mut uses = self.tile_uses(tileset);
+        for (_, tile) in self.tilesets[tileset].shelf.iter() {
+            uses[usize::from(tile.index)] += 1;
         }
         uses
     }
@@ -249,7 +258,7 @@ impl Sprite {
             index == 1 || places[index - 1] != 0
         });
         // Never of the empty one, as that stays.
-        self.tilesets[tileset].move_tile_user_data(|tile| Some(places[tile]).filter(|place| tile == 0 || *place != 0));
+        self.tilesets[tileset].follow_tiles(|tile| Some(places[tile]).filter(|place| tile == 0 || *place != 0));
         self.map_tiles(tileset, |tile| places[tile]);
     }
 }

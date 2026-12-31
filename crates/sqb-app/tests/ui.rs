@@ -1907,6 +1907,157 @@ fn tiles_on_the_clipboard() {
     assert!(app(&harness).document().selection().is_some());
 }
 
+/// The tile of a cell of the tilemap: number and flips.
+fn placed(harness: &Harness<'_, Option<App>>, x: i32, y: i32) -> (u16, bool, bool) {
+    let tile = app(harness).document().active_cel().get(x, y).map(sqb_core::Tile::from_pixel).unwrap_or_default();
+    (tile.index, tile.flip_x, tile.flip_y)
+}
+
+/// The numbers of the tiles on the shelf, with where they are.
+fn on_shelf(harness: &Harness<'_, Option<App>>) -> Vec<((i32, i32), u16)> {
+    app(harness).document().sprite().tilesets()[0].shelf().iter().map(|(at, tile)| (at, tile.index)).collect()
+}
+
+fn shelf_at(harness: &Harness<'_, Option<App>>, x: i32, y: i32) -> Pos2 {
+    app(harness).shelf_place(x, y).center()
+}
+
+/// With tiles 1 and 2 at 0,0 and 1,0 of the shelf, and tile 5 at 0,1.
+fn with_shelf(harness: &mut Harness<'static, Option<App>>) {
+    tiles_to_arrange(harness, 5);
+    click(harness, "Shelf");
+    for (number, place) in [(1, (0, 0)), (2, (1, 0)), (5, (0, 1))] {
+        let from = harness.get_by_label(&format!("Tile {number}")).rect().center();
+        let to = shelf_at(harness, place.0, place.1);
+        drag_to(harness, from, to);
+    }
+    assert_eq!(on_shelf(harness), [((0, 0), 1), ((1, 0), 2), ((0, 1), 5)]);
+}
+
+#[test]
+fn several_tiles_are_placed_from_the_shelf() {
+    let mut harness = harness();
+    with_shelf(&mut harness);
+    // Dragging over some draws with them.
+    let (from, to) = (shelf_at(&harness, -1, -1), shelf_at(&harness, 1, 1));
+    drag_to(&mut harness, from, to);
+    assert_eq!(app(&harness).stamp_size(), Some((2, 2)));
+    assert_eq!(app(&harness).selected_on_shelf(), [(0, 0), (0, 1), (1, 0)]);
+    shot(&mut harness, "shelf.png");
+    let before = app(&harness).document().sprite().flatten(0);
+    stroke(&mut harness, (17, 17), (17, 17));
+    let placed_now = |harness: &Harness<'_, Option<App>>| {
+        let all: Vec<_> = (0..4).flat_map(|y| (0..4).map(move |x| (x, y))).collect();
+        all.into_iter().map(|(x, y)| placed(harness, x, y).0).collect::<Vec<_>>()
+    };
+    let now = placed_now(&harness);
+    let start = now.iter().skip(5).position(|index| *index == 1).unwrap() + 5;
+    // The hole leaves what is there.
+    assert_eq!((now[start + 1], now[start + 4]), (2, 5), "{now:?}");
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(app(&harness).document().sprite().flatten(0), before);
+
+    // A single one, by clicking it.
+    let pos = shelf_at(&harness, 1, 0);
+    drag_to(&mut harness, pos, pos);
+    assert_eq!((app(&harness).stamp_size(), app(&harness).selected_on_shelf()), (None, vec![(1, 0)]));
+    stroke(&mut harness, (25, 25), (25, 25));
+    assert_eq!(placed(&harness, 3, 3).0, 2);
+}
+
+#[test]
+fn arranging_the_shelf() {
+    let mut harness = harness();
+    with_shelf(&mut harness);
+    let pos = shelf_at(&harness, 1, 0);
+    drag_to(&mut harness, pos, pos);
+    // Moving, copying and undoing.
+    let (from, to) = (shelf_at(&harness, 1, 0), shelf_at(&harness, 1, 1));
+    drag_to(&mut harness, from, to);
+    assert_eq!(on_shelf(&harness), [((0, 0), 1), ((0, 1), 5), ((1, 1), 2)]);
+    let (from, to) = (shelf_at(&harness, 1, 1), shelf_at(&harness, 1, 0));
+    drag_colors(&mut harness, from, to, Modifiers::ALT);
+    assert_eq!(on_shelf(&harness), [((0, 0), 1), ((1, 0), 2), ((0, 1), 5), ((1, 1), 2)]);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(on_shelf(&harness), [((0, 0), 1), ((1, 0), 2), ((0, 1), 5)]);
+
+    // The keys are for what is selected there.
+    let pos = shelf_at(&harness, 0, 0);
+    drag_to(&mut harness, pos, pos);
+    press(&mut harness, Modifiers::SHIFT, Key::H);
+    let shelf = app(&harness).document().sprite().tilesets()[0].shelf().clone();
+    assert!(shelf.get(0, 0).unwrap().flip_x);
+    harness.event(Event::Copy);
+    harness.run();
+    let pos = shelf_at(&harness, 2, 1);
+    harness.event(Event::PointerMoved(pos));
+    harness.event(Event::Paste(String::new()));
+    harness.run();
+    let shelf = app(&harness).document().sprite().tilesets()[0].shelf().clone();
+    assert_eq!(shelf.get(2, 1), shelf.get(0, 0));
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert_eq!(on_shelf(&harness), [((0, 0), 1), ((1, 0), 2), ((0, 1), 5)]);
+    assert_eq!(tile_colors(&harness).len(), 5);
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    assert_eq!(app(&harness).stamp_size(), Some((2, 2)));
+
+    // From its menu, where that was opened.
+    let pos = shelf_at(&harness, 2, 0);
+    right_click(&mut harness, pos);
+    shot(&mut harness, "shelf-menu.png");
+    entry(&mut harness, "Put Current Tiles Here");
+    assert_eq!(on_shelf(&harness).len(), 6);
+    assert_eq!(app(&harness).selected_on_shelf(), [(2, 0), (2, 1), (3, 0)]);
+
+    // It follows tiles that are deleted from the list.
+    click_tile(&mut harness, 1, Modifiers::COMMAND);
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert_eq!(on_shelf(&harness), [((1, 0), 1), ((3, 0), 1), ((0, 1), 4), ((2, 1), 4)]);
+}
+
+#[test]
+fn several_tiles_are_dragged_to_the_shelf_as_they_are_in_the_list() {
+    let mut harness = harness();
+    tiles_to_arrange(&mut harness, 5);
+    click(&mut harness, "Shelf");
+    click_tile(&mut harness, 2, Modifiers::COMMAND);
+    click_tile(&mut harness, 3, Modifiers::COMMAND);
+    let (from, to) = (harness.get_by_label("Tile 2").rect().center(), shelf_at(&harness, 0, 0));
+    drag_to(&mut harness, from, to);
+    assert_eq!(on_shelf(&harness), [((0, 0), 2), ((1, 0), 3)]);
+    // The list is as it was.
+    assert_eq!(tile_colors(&harness).len(), 5);
+    assert_eq!(app(&harness).stamp_size(), Some((2, 1)));
+    // Whether it shows is kept for the next time.
+    let mut storage = Memory::default();
+    eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut storage);
+    let mut second = self::harness();
+    second.state_mut().as_mut().unwrap().restore(&storage);
+    second.run();
+    tiles_to_arrange(&mut second, 1);
+    second.get_by_role_and_label(Role::Group, "Shelf");
+}
+
+#[test]
+fn tiles_of_the_artwork_are_placed_together() {
+    let mut harness = harness();
+    tiles_to_arrange(&mut harness, 5);
+    // Dragging over them, from the middle of one to the middle of another.
+    press(&mut harness, Modifiers::COMMAND, Key::B);
+    let (from, to) = (at(&harness, 3, 3), at(&harness, 12, 12));
+    drag_to(&mut harness, from, to);
+    assert!(app(&harness).document().places_tiles());
+    assert_eq!(app(&harness).stamp_size(), Some((2, 2)));
+    press(&mut harness, Modifiers::SHIFT, Key::H);
+    stroke(&mut harness, (25, 25), (25, 25));
+    let mirrored: Vec<_> = (0..4).flat_map(|y| (0..4).map(move |x| (x, y))).filter(|(x, y)| placed(&harness, *x, *y).1).collect();
+    assert_eq!(mirrored.len(), 3, "{mirrored:?}");
+    // Choosing one in the list goes back to a single one.
+    click_tile(&mut harness, 4, Modifiers::NONE);
+    assert_eq!(app(&harness).stamp_size(), None);
+}
+
 #[test]
 fn duplicating_and_deleting_tilesets() {
     let mut harness = harness();

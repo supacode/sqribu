@@ -277,10 +277,12 @@ fn label_at_pointer(ui: &Ui, pos: Pos2, text: String) {
 /// Goes on to what is not in view while something is dragged to them.
 fn scroll_at_ends(ui: &egui::Ui, grid: &Grid, pos: Pos2) {
     const END: f32 = 16.0;
+    /// Ends are not at whole points, which is no reason to scroll on forever.
+    const ROUNDING: f32 = 0.5;
     let clip = ui.clip_rect();
     let near = |edge: f32| clip.x_range().contains(pos.x) && (pos.y - edge).abs() < END;
-    let above = near(clip.top()) && grid.corner.y < clip.top();
-    let below = near(clip.bottom()) && grid.rect(grid.count - 1).bottom() > clip.bottom();
+    let above = near(clip.top()) && grid.corner.y < clip.top() - ROUNDING;
+    let below = near(clip.bottom()) && grid.rect(grid.count - 1).bottom() > clip.bottom() + ROUNDING;
     let scroll = f32::from(above) - f32::from(below);
     if scroll != 0.0 {
         let speed = 400.0 * ui.input(|i| i.stable_dt.min(0.1));

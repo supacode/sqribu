@@ -20,6 +20,8 @@ pub struct BrushImage {
     shape: Selection,
     /// Where it was taken from.
     source: (i32, i32),
+    /// Whether the colors are tiles, as a tilemap has them.
+    of_tiles: bool,
     /// The painted pixels in rows, and the lines around the shape. Both are
     /// needed again and again.
     rows: Vec<Bounds>,
@@ -59,7 +61,17 @@ impl BrushImage {
             indexed,
             shape,
             source,
+            of_tiles: false,
         }
+    }
+
+    /// The same for placing tiles instead of colors.
+    pub(crate) fn with_tiles(cells: Image, shape: Selection, source: (i32, i32)) -> Self {
+        Self { of_tiles: true, ..Self::with_indices(cells, None, shape, source) }
+    }
+
+    pub fn is_of_tiles(&self) -> bool {
+        self.of_tiles
     }
 
     pub fn colors(&self) -> &Image {
@@ -115,14 +127,15 @@ impl BrushImage {
 
     pub fn transformed(&self, transform: Transform) -> Self {
         let old = self.size();
-        let turn = |image: &Image| transform.image(image, false);
+        let turn = |image: &Image| transform.image(image, self.of_tiles);
         let colors = turn(&self.colors);
         let shape = Selection::from_fn(whole(&colors), |x, y| {
             let (x, y) = transform.source((x, y), old);
             self.shape.contains(x, y)
         });
         let shape = shape.unwrap_or_else(|| self.shape.clone());
-        Self::with_indices(colors, self.indexed.as_ref().map(turn), shape, self.source)
+        let turned = Self::with_indices(colors, self.indexed.as_ref().map(turn), shape, self.source);
+        Self { of_tiles: self.of_tiles, ..turned }
     }
 
     /// The top left corner when it is at a position.
@@ -207,8 +220,8 @@ impl Painting {
 }
 
 impl Document {
-    /// Uses a picture instead of the brush from now on, except for tiles.
-    /// Filling something uses repetitions of it.
+    /// Uses a picture instead of the brush from now on, either for pixels or for
+    /// tiles. Filling something uses repetitions of it.
     pub fn set_image_brush(&mut self, brush: Option<ImageBrush>) {
         if self.image_brush != brush {
             self.image_brush = brush;
@@ -217,7 +230,7 @@ impl Document {
     }
 
     pub(crate) fn picture(&self) -> Option<&ImageBrush> {
-        self.image_brush.as_ref().filter(|_| !self.places_tiles())
+        self.image_brush.as_ref().filter(|brush| brush.image.of_tiles == self.places_tiles())
     }
 
     /// A brush of what is selected on the active layer.
@@ -252,17 +265,18 @@ impl Document {
         ))
     }
 
-    /// Makes an area of the active layer transparent, as one undo step.
+    /// Makes an area of the active layer transparent, or clears its tiles, as one undo
+    /// step.
     pub fn erase(&mut self, area: &Selection) {
         self.commit();
-        let (ink, tiles) = (self.ink().clone(), self.tile_mode);
+        let (ink, tiles) = (self.ink().clone(), self.places_tiles());
         self.set_ink(Ink::Copy);
-        self.tile_mode = false;
-        for (x, y) in area.pixels() {
+        // While tiles are placed, it is whole ones that go.
+        let cells = if tiles { self.cells_in(area) } else { area.pixels().collect() };
+        for (x, y) in cells {
             self.write(x, y, TRANSPARENT);
         }
         self.commit();
-        self.tile_mode = tiles;
         self.set_ink(ink);
     }
 
@@ -277,7 +291,10 @@ impl Document {
             self.remember_before();
             let image = &brush.image;
             Box::new(Painting {
-                pixels: fit(&image.colors, image.indexed.as_ref(), self.sprite(), Some(self.active_layer())),
+                pixels: match image.of_tiles {
+                    true => image.colors.clone(),
+                    false => fit(&image.colors, image.indexed.as_ref(), self.sprite(), Some(self.active_layer())),
+                },
                 brush,
                 start: None,
                 last: None,
@@ -311,7 +328,7 @@ impl Document {
                     let to = doc.wrap(mirror.position(from));
                     if doc.sprite().contains(to.0, to.1) {
                         let source = if plain { (x, y) } else { painting.repeated(doc.wrap(from)) };
-                        doc.put(painting, to, source, pixel, plain);
+                        doc.put(painting, (to, mirror), source, pixel, plain);
                     }
                 }
             }
@@ -327,7 +344,7 @@ impl Document {
                     for y in part.y..part.y + part.height {
                         for x in part.x..part.x + part.width {
                             let source = painting.repeated(doc.wrap(back.position((x, y))));
-                            doc.put(painting, (x, y), source, pixel, false);
+                            doc.put(painting, ((x, y), mirror), source, pixel, false);
                         }
                     }
                 }
@@ -341,17 +358,17 @@ impl Document {
         self.paint(|doc, painting| {
             for (x, y) in cells.pixels() {
                 let source = painting.repeated(doc.wrap(back.position((x, y))));
-                doc.put(painting, (x, y), source, pixel, false);
+                doc.put(painting, ((x, y), mirror), source, pixel, false);
             }
         });
     }
 
-    /// Draws one pixel of the picture. `on_top` of what the stroke has drawn
+    /// Draws one pixel of the picture, for one of its images. `on_top` of what the stroke has drawn
     /// already, or of what was there before.
     fn put(
         &mut self,
         painting: &Painting,
-        (x, y): (i32, i32),
+        ((x, y), mirror): ((i32, i32), Mirror),
         (u, v): (i32, i32),
         pixel: Pixel,
         on_top: bool,
@@ -364,8 +381,8 @@ impl Document {
         let uses_color = self.ink().uses_color();
         if *own_colors && uses_color {
             let own = painting.pixels.get(u, v).unwrap_or(TRANSPARENT);
-            if own[3] != 0 || *self.ink() == Ink::Copy {
-                self.write_over(x, y, own, on_top);
+            if own[3] != 0 || (*self.ink() == Ink::Copy && !image.of_tiles) {
+                self.write_over(x, y, self.mirrored(mirror, own), on_top);
             }
             return;
         }

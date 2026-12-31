@@ -6,8 +6,9 @@
 use std::{borrow::Cow, collections::HashMap, sync::Arc};
 
 use crate::{
-    Bounds, Color, ColorMode, ColorNames, ColorProfile, Document, Image, Pixel, ProfileConversion, Selection, Sprite, TRANSPARENT, Tile, Transform,
+    Bounds, BrushImage, Color, ColorMode, ColorNames, ColorProfile, Document, Image, Pixel, ProfileConversion, Selection, Sprite, TRANSPARENT, Tile, Transform,
     document::{Merge, Tiled},
+    tile_matching::TileFinder,
 };
 
 /// Colours as pixels for a sprite. If they had entries in a palette, those are
@@ -61,6 +62,39 @@ pub(crate) struct TileClip {
 }
 
 impl Clip {
+    /// Tiles of a tileset, with the picture of them.
+    pub(crate) fn of_tiles(sprite: &Sprite, tileset: usize, pixels: Image, stamp: &BrushImage) -> Option<Self> {
+        let set = sprite.tilesets().get(tileset)?;
+        let tile_size = (set.tile_width() as i32, set.tile_height() as i32);
+        let looks = stamp.tiles().map(|(_, tile)| (tile.index, sprite.tile_image(tileset, tile.index.into())));
+        let tiles = TileClip { cells: stamp.shape().clone(), content: stamp.colors().clone(), tile_size, looks: looks.collect() };
+        Some(Self { selection: stamp.shape().scaled(tile_size), tiles: Some(tiles), ..Self::from_pixels(sprite, pixels) })
+    }
+
+    /// The tiles that were copied, if a tileset has them. Otherwise those that look like
+    /// parts of the picture.
+    pub fn stamp_for(&self, sprite: &Sprite, tileset: usize) -> Option<BrushImage> {
+        let Some(tiles) = self.tiles.as_ref().filter(|tiles| tiles.fits(sprite, tileset)) else {
+            return self.similar_tiles(sprite, tileset);
+        };
+        let (width, height) = (tiles.content.width() as i32, tiles.content.height() as i32);
+        let places = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+        BrushImage::of_tiles(places.filter_map(|(x, y)| Some(((x, y), Tile::from_pixel(tiles.content.get(x, y)?)))))
+    }
+
+    fn similar_tiles(&self, sprite: &Sprite, tileset: usize) -> Option<BrushImage> {
+        let set = &sprite.tilesets()[tileset];
+        let (width, height) = (set.tile_width() as i32, set.tile_height() as i32);
+        let (pixels, known) = (self.pixels_for(sprite, None), TileFinder::new(set));
+        let (columns, rows) = (pixels.width() as i32 / width, pixels.height() as i32 / height);
+        let places = (0..rows).flat_map(|y| (0..columns).map(move |x| (x, y)));
+        BrushImage::of_tiles(places.filter_map(|(x, y)| {
+            let bounds = Bounds { x: x * width, y: y * height, width, height };
+            let picture = Image::from_fn(bounds, |x, y| pixels.get(x, y).filter(|pixel| pixel[3] != 0).unwrap_or(TRANSPARENT));
+            Some(((x, y), known.find(set, &picture)?))
+        }))
+    }
+
     /// Something from outside, that has no place in the sprite.
     pub fn from_image(colors: Image) -> Self {
         let size = (colors.width() as i32 - 1, colors.height() as i32 - 1);

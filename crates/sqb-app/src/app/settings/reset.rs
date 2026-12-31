@@ -156,5 +156,7 @@ impl App {
         self.picking = Default::default();
         self.pick_source = Default::default();
         self.tileset_mode = Default::default();
+        self.shows_shelf = false;
+        self.stamp_pattern = super::super::stamps::USUAL_PATTERN;
     }
 }

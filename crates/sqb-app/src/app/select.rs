@@ -529,7 +529,8 @@ impl App {
             self.timeline_clipboard.forget_copied();
         }
         let for_tiles = self.tile_picks.picks.has_keys;
-        if !self.can_run(command) || command == Command::Paste && !for_tiles && self.paste_part() {
+        let for_shelf = self.can_run_on_shelf(Command::Paste) == Some(true);
+        if !self.can_run(command) || command == Command::Paste && !for_tiles && !for_shelf && self.paste_part() {
             return;
         }
         if let Some(image) = image.filter(|_| !known) {
@@ -554,6 +555,10 @@ impl App {
         }
         if command == Command::PasteTiles || (command == Command::Paste && for_tiles) {
             return self.paste_tiles();
+        }
+        if command == Command::Paste && self.can_run_on_shelf(command) == Some(true) {
+            let clip = clip.clone();
+            return self.paste_on_shelf(&clip);
         }
         self.project.playback = None;
         if command == Command::PasteAsReference {

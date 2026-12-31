@@ -39,7 +39,7 @@ impl Sprite {
         }
         let added = (0..entries.len()).filter(|new| entries[*new].1.is_none()).collect();
         self.tilesets[tileset].tiles = entries.into_iter().map(|(tile, _)| tile).collect();
-        self.tilesets[tileset].move_tile_user_data(|tile| places[tile]);
+        self.tilesets[tileset].follow_tiles(|tile| places[tile]);
         self.map_tiles(tileset, |tile| places[tile].unwrap_or(0));
         Rearranged { places, added }
     }
