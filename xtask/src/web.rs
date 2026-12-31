@@ -8,7 +8,7 @@ use std::{
 };
 
 use sha2::{Digest as _, Sha256};
-use sprite_core::{Image, brand::APP_NAME, decode_png, encode_png, t};
+use sprite_core::{Image, brand::{APP_NAME, WEB_ADDRESS}, decode_png, encode_png, t};
 use wasm_bindgen_cli_support::Bindgen;
 
 use super::{CARGO_BIN, Result, run};
@@ -100,11 +100,12 @@ fn page(from: &Path, to: &Path) -> Result {
     modules.sort();
     // Otherwise the browser only finds out about them one after the other.
     let links: Vec<_> = modules.iter().map(|name| format!("<link rel=\"modulepreload\" href=\"./{name}\">")).collect();
-    let mut html = fs::read_to_string(from.join("index.html"))?.replace("{modules}", &links.join("\n"));
+    let mut html = fs::read_to_string(from.join("index.html"))?.replace("{modules}", &links.join("\n")).replace("{address}", WEB_ADDRESS);
     for key in ["web.page.name", "web.page.description", "web.page.loading", "web.page.not_loaded", "web.page.needs_script"] {
         html = html.replace(&format!("{{{key}}}"), t!(key));
     }
     fs::write(to.join("index.html"), html)?;
+    fs::copy(from.join("preview.png"), to.join("preview.png"))?;
     Ok(())
 }
 

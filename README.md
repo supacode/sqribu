@@ -6,6 +6,8 @@
 
 **A modern pixel-art editor for Windows, macOS, Linux and the browser, written in Rust.**
 
+**[Try it in your browser](https://sqribu.netlify.app/)**
+
 [Get started](#get-started) · [User guide](#user-guide) · [Shortcuts](#keyboard-and-mouse) · [Command line](#command-line) · [Scripting](#scripting) · [Development](#development)
 
 <img src=".github/images/editor-light.png" alt="The Sqribu editor with an animated scene: the files of a game project, palette and color on the left, canvas and timeline in the middle, layers and preview on the right">
@@ -60,7 +62,10 @@ Aseprite, and the same app runs on the desktop, in a browser tab and on the comm
 
 ## Get started
 
-Sqribu is built from source. You need [Rust](https://rustup.rs) 1.95 or newer.
+The quickest way is the [version for browsers](https://sqribu.netlify.app/), with nothing to install.
+[Sqribu in a browser](#sqribu-in-a-browser) says what is different there.
+
+For the desktop, Sqribu is built from source. You need [Rust](https://rustup.rs) 1.95 or newer.
 
 ```sh
 cargo run          # try it right away
