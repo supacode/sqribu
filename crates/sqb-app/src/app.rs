@@ -601,6 +601,8 @@ pub struct App {
     /// Whether right-clicking the canvas and the palette opens menus. Otherwise
     /// it is for the second color, as dragging always is.
     right_click_menus: bool,
+    /// Whether it has been said that other programs show clipped layers whole.
+    knows_clipping: bool,
     right_button: RightButton,
     borrowed: Option<Borrowed>,
     /// The position on the sprite that the canvas menu is about.
@@ -781,6 +783,7 @@ impl App {
             opening: None,
             picked: None,
             right_click_menus: true,
+            knows_clipping: false,
             right_button: RightButton::default(),
             borrowed: None,
             menu_at: (0.0, 0.0),
@@ -2385,6 +2388,13 @@ impl App {
             Command::ToggleLayerContinuous => {
                 let continuous = self.layers_are(|layer| layer.continuous);
                 self.project.doc.set_layers_continuous(&layers, !continuous);
+            }
+            Command::ToggleLayerClipped => {
+                let clipped = self.layers_are(|layer| layer.is_clipped());
+                self.project.doc.set_layers_clipped(&layers, !clipped);
+                if !clipped && !std::mem::replace(&mut self.knows_clipping, true) {
+                    self.message(t!("layers.clipped_hint").into());
+                }
             }
             Command::ToggleLayerLocked => {
                 let locked = self.layers_are(|layer| layer.locked);

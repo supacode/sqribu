@@ -9,14 +9,27 @@ use crate::{
 
 impl Sprite {
     /// Only some layers, without anything around them. What is chosen shows,
-    /// whether it does now or not. Tilemaps become plain layers.
+    /// whether it does now or not. Tilemaps become plain layers. What is clipped to
+    /// something else is cut to its shape, unless that goes for all of them.
     fn part(&self, tops: &[usize]) -> Self {
         let mut part = self.clone();
+        let whole = self.common_base(tops).is_some();
+        let mut all = tops.to_vec();
         for top in tops {
             part.layers[*top].visible = true;
+            match self.base_of(*top) {
+                Some(base) if !whole => {
+                    part.layers[base].visible = true;
+                    if !tops.contains(&base) && !all.contains(&base) {
+                        part.layers[base].only_shape = true;
+                        all.push(base);
+                    }
+                }
+                _ => part.layers[*top].clipped = false,
+            }
         }
-        raise(&mut part, tops, 0);
-        let within = self.with_contents(tops);
+        raise(&mut part, &all, 0);
+        let within = self.with_contents(&all);
         let mut chosen = within.iter();
         part.layers.retain(|_| chosen.next() == Some(&true));
         let size = (self.width, self.height);
@@ -112,6 +125,7 @@ impl Sprite {
         let mut known: HashMap<(usize, Vec<(usize, i16)>), usize> = HashMap::new();
         for frame in (0..self.frames.len()).filter(|frame| wanted(*frame)) {
             let drawn = shown.iter().map(|layer| &self.layers[*layer]);
+            let own = || shown.iter().filter(|layer| !self.layers[**layer].only_shape);
             // Nothing looks the same in all frames.
             let is_empty = |cels: &Cels| cels[frame].is_blank() && cels.user_data(frame).is_empty();
             let look = |layer: &Layer| {
@@ -120,7 +134,7 @@ impl Sprite {
             };
             let look: Vec<_> = drawn.map(look).collect();
             // In front of others as far as all of them are.
-            let mut z_indexes = look.iter().map(|(_, z_index)| *z_index);
+            let mut z_indexes = own().map(|layer| self.layers[*layer].cels.z_index(frame));
             let first = z_indexes.next().unwrap_or(0);
             let z_index = if z_indexes.all(|z_index| z_index == first) { first } else { 0 };
             // The same looks different with another palette.
@@ -130,7 +144,7 @@ impl Sprite {
             } else {
                 cels.set(frame, Arc::new(self.merged(frame, &shown)), 255);
                 // That of the lowest one that has any.
-                let mut data = shown.iter().map(|layer| self.layers[*layer].cels.user_data(frame));
+                let mut data = own().map(|layer| self.layers[*layer].cels.user_data(frame));
                 if let Some(data) = data.find(|data| !data.is_empty()) {
                     cels.user_data_mut(frame).clone_from(data);
                 }
@@ -157,7 +171,14 @@ impl Document {
         if let [layer] = tops[..]
             && !sprite.layers[layer].is_group()
         {
-            tops.insert(0, sprite.layer_below(layer)?);
+            let below = sprite.layer_below(layer)?;
+            let alone = sprite.base_of(layer).is_none();
+            tops.insert(0, sprite.base_of(below).filter(|_| alone).unwrap_or(below));
+        }
+        // Whole stacks, unless it is all about one of them.
+        let stack = |layer: &usize| sprite.base_of(*layer).unwrap_or(*layer);
+        if tops.iter().any(|top| stack(top) != stack(&tops[0])) {
+            tops = sprite.with_clipped(&tops);
         }
         let within = sprite.with_contents(&tops);
         let open = (0..within.len())
@@ -184,7 +205,8 @@ impl Document {
         let mut part = sprite.part(&tops);
         let applies = !lowest.is_group() || sprite.blend_groups;
         // It can still act on what is below all of them.
-        let start = part.layers.iter().position(|layer| layer.level == 0).unwrap_or(0);
+        let start = part.layers.iter().position(|layer| layer.level == 0 && !layer.only_shape).unwrap_or(0);
+        let clipped = sprite.common_base(&tops).is_some();
         part.layers[start].blend = BlendMode::Normal;
         let merged = Layer {
             kind: LayerKind::Image,
@@ -194,11 +216,18 @@ impl Document {
             opacity: 255,
             blend: if applies { lowest.blend } else { BlendMode::Normal },
             collapsed: false,
+            clipped,
             cels: part.merged_cels(|_| true),
             ..lowest.clone()
         };
         let gone = sprite.with_contents(&tops);
-        let place = if merged.background { 0 } else { topmost };
+        // Not in the middle of a stack that it has not come from.
+        let base = sprite.base_of(topmost).filter(|base| !clipped && !gone[*base]);
+        let place = match base {
+            _ if merged.background => 0,
+            Some(_) => sprite.top_of_stack(topmost) + 1,
+            None => topmost,
+        };
         self.replace_layers(&gone, place, merged);
     }
 
@@ -310,6 +339,9 @@ impl Document {
 
         let topmost = sprite.outermost(layers).last().copied().unwrap_or(0);
         let mut new = new_layer(sprite, LayerKind::Image, t!("names.layer"), sprite.layers[topmost].level);
+        // It would not show in the middle of a stack if it was cut out of the base.
+        new.clipped = sprite.common_base(&sprite.outermost(layers)).is_some();
+        let place = 1 + if new.clipped { topmost } else { sprite.top_of_stack(topmost) };
         if let [source] = sources[..] {
             // Exactly the same pixels, that look the same for the same reasons.
             let mut part = sprite.part(&[source]);
@@ -351,7 +383,7 @@ impl Document {
             for (layer, cels) in changed {
                 state.sprite.layers[layer].cels = cels;
             }
-            state.layer = topmost + 1;
+            state.layer = place;
             state.sprite.layers.insert(state.layer, new);
         });
     }

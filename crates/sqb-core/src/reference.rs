@@ -177,7 +177,7 @@ impl Sprite {
         for (layer, shown) in sprite.layers.iter_mut().zip(shown) {
             layer.visible &= *shown || layer.is_group();
         }
-        sprite
+        sprite.with_shapes_of(self, false)
     }
 
     /// Changes reference pictures along with where they are. Shared ones stay

@@ -93,7 +93,8 @@ fn with_layers(sprite: &Sprite, settings: &Settings) -> Result<Sprite, String> {
         let holds_some = sprite.contents(layer).any(|inside| shown[inside]);
         result.show_layer(layer, shown[layer] || holds_some);
     }
-    Ok(result)
+    // Clipped ones are cut the way they are with all layers.
+    Ok(result.with_shapes_of(sprite, true))
 }
 
 /// The part of a sprite that the options leave.

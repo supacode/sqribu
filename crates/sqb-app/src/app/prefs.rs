@@ -101,6 +101,8 @@ prefs! {
     light_mode: bool = "light mode",
     /// Whether right-clicking the canvas and the palette opens menus.
     right_click_menus: bool = "right-click menus",
+    /// Whether it has been said that other programs show clipped layers whole.
+    knows_clipping: bool,
     onion: Onion = "onion skin",
     timeline: TimelineSettings = "timeline",
     /// What the move tool goes for.
@@ -155,6 +157,7 @@ impl App {
             layouts: self.layouts.clone(),
             light_mode: theme::light_mode(),
             right_click_menus: self.right_click_menus,
+            knows_clipping: self.knows_clipping,
             onion: self.onion.clone(),
             timeline: self.timeline_settings.clone(),
             move_target: self.move_target,
@@ -199,7 +202,7 @@ impl App {
     fn use_prefs(&mut self, prefs: Prefs) {
         // Without `..`, so that none is forgotten.
         let Prefs {
-            layout, layouts, light_mode, right_click_menus, onion, timeline, move_target, playback, preview, dimming, grid, display, picker, text,
+            layout, layouts, light_mode, right_click_menus, knows_clipping, onion, timeline, move_target, playback, preview, dimming, grid, display, picker, text,
             conversion, new_sprite, palettes, default_palette, swatch_size, tileset_mode, tile_shelf, slices_with_artwork, keeps_artwork, shades,
             brushes, selection, folder_colors, moves_files_without_asking, backups, undo, options, colors, start_page, shortcuts, theme,
             extensions_off, interface_font, interface_size, wheel, value_drags, trusted_scripts, right_button,
@@ -211,6 +214,7 @@ impl App {
         self.layouts = layouts.updated();
         theme::set_light(&self.ctx, light_mode);
         self.right_click_menus = right_click_menus;
+        self.knows_clipping = knows_clipping;
         self.onion = onion;
         self.timeline_settings = timeline;
         self.move_target = move_target;

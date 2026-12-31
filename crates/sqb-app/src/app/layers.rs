@@ -20,6 +20,8 @@ const BELOW: f32 = 110.0;
 const INDENT: f32 = 12.0;
 /// Deeper layers stop moving further in.
 const MAX_INDENT: u16 = 6;
+/// How much further in clipped layers are, with an arrow in front of them.
+const CLIPPED: f32 = 16.0;
 
 /// A layer name being edited.
 pub(super) struct Rename {
@@ -205,6 +207,7 @@ impl App {
         let (kind, collapsed, level) = (layer.kind, layer.collapsed, layer.level);
         let showing = self.project.doc.sprite().is_visible(index);
         let is_background = self.project.doc.sprite().is_background(index);
+        let clipped = self.project.doc.sprite().base_of(index).is_some();
         let (own_color, note) = (layer.user_data.color, layer.user_data.text.clone());
         let label_color = self.project.doc.sprite().label_color(index);
         let chosen = self.selected_layers();
@@ -269,6 +272,9 @@ impl App {
         text.min.x += 34.0 + f32::from(level.min(MAX_INDENT)) * INDENT;
         text.max.x -= 34.0;
         let color = if showing { theme::colors().text } else { theme::colors().muted };
+        if clipped {
+            paint_clipped(ui, &mut text, 13.0);
+        }
         match kind {
             LayerKind::Image if is_background => {
                 let place = button(text.left() + 7.0);
@@ -369,14 +375,17 @@ impl App {
         };
         let sprite = self.project.doc.sprite();
         let several = self.selected_layers().len() > 1;
-        let layers = sprite.without_background(&self.selected_layers());
-        if layers.is_empty() {
+        let chosen = sprite.outermost(&sprite.without_background(&self.selected_layers()));
+        if chosen.is_empty() {
             return;
         }
-        let moving = sprite.with_contents(&layers);
+        // What is clipped to them comes along, above what is under the pointer.
+        let layers = self.project.doc.layers_to_move(&chosen);
+        let (moving, held) = (sprite.with_contents(&layers), sprite.with_contents(&chosen));
         let mut others = self.layer_rows();
+        let along = others.iter().filter(|row| moving[**row] && !held[**row]).count();
         others.retain(|row| !moving[*row]);
-        let row = (((pos.y - top) / ROW).max(0.0) as usize).min(others.len());
+        let row = (((pos.y - top) / ROW).max(0.0) as usize).saturating_sub(along).min(others.len());
         let to = others.get(row).map_or(0, |below| {
             let gone = moving[..*below].iter().filter(|moving| **moving).count();
             below + 1 - gone
@@ -397,9 +406,18 @@ impl App {
         let level = (wanted.max(0.0) as u16).min(deepest);
         let moved = self.project.doc.move_layers(&layers, to, level);
         if several {
-            self.keep_layers(moved);
+            let moved = layers.iter().zip(moved).filter(|(layer, _)| chosen.contains(layer));
+            self.keep_layers(moved.map(|(_, place)| place).collect());
         }
     }
+}
+
+/// The arrow in front of a layer that is clipped to the one below.
+pub(super) fn paint_clipped(ui: &Ui, text: &mut Rect, size: f32) {
+    let place = Rect::from_center_size(pos2(text.left() + 6.0, text.center().y), Vec2::splat(size));
+    let painter = ui.painter().with_clip_rect(text.intersect(ui.clip_rect()));
+    paint_icon(&painter, place, icon::ARROW_ELBOW_LEFT_DOWN, size, theme::colors().muted);
+    text.min.x += CLIPPED;
 }
 
 /// Returns the opacity if it has been changed.

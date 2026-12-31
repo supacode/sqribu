@@ -19,6 +19,7 @@ mod cel_boxes;
 mod cel_picture;
 mod cels;
 mod clip;
+mod clipping;
 mod color_mode;
 mod color_names;
 mod color_profile;

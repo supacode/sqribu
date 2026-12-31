@@ -13,6 +13,9 @@ impl Sprite {
         let mut sprite = self.clone();
         for index in self.parents(layer).chain([layer]) {
             sprite.layers[index].visible = true;
+            if let Some(base) = self.base_of(index) {
+                sprite.layers[base].visible = true;
+            }
         }
         sprite.only_layer(layer)
     }

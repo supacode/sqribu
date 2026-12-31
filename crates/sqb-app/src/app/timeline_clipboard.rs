@@ -78,7 +78,7 @@ impl App {
             Part::Cels if cut => doc.can_change_cels(&cels),
             Part::Cels => cels.layers().any(|layer| !doc.sprite().layers()[layer].is_group()),
             Part::Frames => !cut || doc.can_remove_frames(&self.selected_frames()),
-            Part::Layers => !cut || doc.can_remove_layers(&self.selected_layers()),
+            Part::Layers => !cut || doc.can_remove_layers(&doc.sprite().with_clipped(&self.selected_layers())),
         }
     }
 
@@ -105,7 +105,11 @@ impl App {
             match part {
                 Part::Cels => self.project.doc.clear_cels(&self.selected_cels()),
                 Part::Frames => self.delete_frames(),
-                Part::Layers => self.project.doc.remove_layers(&self.selected_layers()),
+                Part::Layers => {
+                    // What is clipped to them has been copied too.
+                    let layers = self.project.doc.sprite().with_clipped(&self.selected_layers());
+                    self.project.doc.remove_layers(&layers);
+                }
             }
         }
     }

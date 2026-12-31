@@ -55,6 +55,11 @@ pub struct Layer {
     pub continuous: bool,
     /// See [`Sprite::is_background`].
     pub(crate) background: bool,
+    /// See [`Self::is_clipped`].
+    pub(crate) clipped: bool,
+    /// Whether it is only there for the shape of those that are clipped to it. Never
+    /// in a document, only in sprites that something is drawn from.
+    pub(crate) only_shape: bool,
     pub user_data: UserData,
     /// See [`Sprite::has_layer_ids`].
     pub(crate) id: Option<Uuid>,
@@ -172,6 +177,8 @@ impl Sprite {
                 cels: Cels::new(Arc::new(image), 1),
                 continuous: false,
                 background: false,
+                clipped: false,
+                only_shape: false,
                 user_data: UserData::default(),
                 id: None,
                 key: Key::new(),
@@ -237,6 +244,7 @@ impl Sprite {
         self.frames.len() == 1
             && layer.kind == LayerKind::Image
             && !layer.background
+            && !layer.clipped
             && layer.user_data.is_empty()
             && layer.visible
             && layer.opacity == 255
@@ -273,9 +281,11 @@ impl Sprite {
         })
     }
 
-    /// Whether neither the layer nor a group around it is hidden.
+    /// Whether neither the layer nor a group around it is hidden, or what one of them
+    /// is clipped to.
     pub fn is_visible(&self, layer: usize) -> bool {
-        self.layers[layer].visible && self.parents(layer).all(|i| self.layers[i].visible)
+        let shows = |layer: usize| self.layers[layer].visible && self.base_of(layer).is_none_or(|base| self.layers[base].visible);
+        shows(layer) && self.parents(layer).all(shows)
     }
 
     /// Whether the layer or a group around it is locked.
@@ -287,12 +297,12 @@ impl Sprite {
     fn visibility(&self) -> Vec<bool> {
         let mut hidden_level = None;
         let mut visible = vec![false; self.layers.len()];
-        for (layer, visible) in self.layers.iter().zip(&mut visible).rev() {
+        for (index, (layer, visible)) in self.layers.iter().zip(&mut visible).enumerate().rev() {
             if hidden_level.is_some_and(|hidden| layer.level > hidden) {
                 continue;
             }
-            hidden_level = (!layer.visible).then_some(layer.level);
-            *visible = layer.visible;
+            *visible = layer.visible && self.base_of(index).is_none_or(|base| self.layers[base].visible);
+            hidden_level = (!*visible).then_some(layer.level);
         }
         visible
     }
@@ -309,35 +319,51 @@ impl Sprite {
     /// of the layers, except for cels with a z-index. It is added to the
     /// position of the layer among all of them, groups included. Where that
     /// gives the same, the higher z-index is in front. Groups that are merged on
-    /// their own keep their contents together.
+    /// their own keep their contents together, and so do stacks of clipped layers.
     pub fn drawing_order(&self, frame: usize) -> Vec<usize> {
-        if self.layers.iter().all(|layer| layer.z_index(frame) == 0) {
+        if !self.has_clipping() && self.layers.iter().all(|layer| layer.z_index(frame) == 0) {
             return (0..self.layers.len()).collect();
         }
-        if self.blend_groups {
-            let mut order = Vec::with_capacity(self.layers.len());
-            self.order_contents(frame, 0..self.layers.len(), &mut order);
-            return order;
-        }
-        let mut order = self.groups_first();
-        self.apply_z_indexes(frame, &mut order);
+        let mut order = Vec::with_capacity(self.layers.len());
+        self.drawing_tree(frame).iter().for_each(|node| node.list(&mut order));
         order
     }
 
+    /// The same with what belongs together. Groups without anything inside are
+    /// empty, or have their contents next to them.
+    pub(crate) fn drawing_tree(&self, frame: usize) -> Vec<Node> {
+        if self.blend_groups {
+            return self.siblings(frame, 0..self.layers.len());
+        }
+        let clipping = self.has_clipping();
+        if !clipping && self.layers.iter().all(|layer| layer.z_index(frame) == 0) {
+            return (0..self.layers.len()).map(Node::new).collect();
+        }
+        // In or part of a stack, other than as its base.
+        let is_base: Vec<bool> = (0..self.layers.len()).map(|layer| clipping && !self.clipped_to(layer).is_empty()).collect();
+        let within = |layer: usize| {
+            clipping && (self.base_of(layer).is_some() || self.parents(layer).any(|i| is_base[i] || self.base_of(i).is_some()))
+        };
+        let all = self.groups_first().into_iter().enumerate();
+        let order = self.by_z_index(frame, all.filter(|(_, layer)| !within(*layer)).collect());
+        order.into_iter().map(|layer| if is_base[layer] { self.node(frame, layer) } else { Node::new(layer) }).collect()
+    }
+
     /// Sorts layers by their positions with the z-index added.
-    fn apply_z_indexes(&self, frame: usize, layers: &mut Vec<usize>) {
-        let mut keys: Vec<_> = std::iter::zip(0_i64.., layers.iter())
+    fn by_z_index(&self, frame: usize, layers: Vec<(usize, usize)>) -> Vec<usize> {
+        let mut keys: Vec<_> = layers
+            .into_iter()
             .map(|(position, layer)| {
-                let z_index = i64::from(self.layers[*layer].z_index(frame));
-                (position + z_index, z_index, *layer)
+                let z_index = i64::from(self.layers[layer].z_index(frame));
+                (position as i64 + z_index, z_index, layer)
             })
             .collect();
         keys.sort_unstable();
-        *layers = keys.into_iter().map(|(_, _, layer)| layer).collect();
+        keys.into_iter().map(|(_, _, layer)| layer).collect()
     }
 
-    /// The layers in a range, each group right after what is in it.
-    fn order_contents(&self, frame: usize, range: Range<usize>, order: &mut Vec<usize>) {
+    /// The layers right in a range, each with all that belongs to it.
+    fn siblings(&self, frame: usize, range: Range<usize>) -> Vec<Node> {
         let mut siblings = Vec::new();
         let mut end = range.end;
         while end > range.start {
@@ -345,11 +371,15 @@ impl Sprite {
             end = self.contents(end - 1).start;
         }
         siblings.reverse();
-        self.apply_z_indexes(frame, &mut siblings);
-        for layer in siblings {
-            self.order_contents(frame, self.contents(layer), order);
-            order.push(layer);
-        }
+        let on_their_own = siblings.into_iter().enumerate().filter(|(_, layer)| self.base_of(*layer).is_none());
+        self.by_z_index(frame, on_their_own.collect()).into_iter().map(|layer| self.node(frame, layer)).collect()
+    }
+
+    fn node(&self, frame: usize, layer: usize) -> Node {
+        let inside = |layer: usize| self.siblings(frame, self.contents(layer));
+        let clipped = self.by_z_index(frame, self.clipped_to(layer).into_iter().enumerate().collect());
+        let clipped = clipped.into_iter().map(|layer| Node { layer, inside: inside(layer), clipped: Vec::new() });
+        Node { layer, inside: inside(layer), clipped: clipped.collect() }
     }
 
     // Looking at the picture.
@@ -395,12 +425,12 @@ impl Sprite {
         (self.is_indexed() && pixel[3] != 0).then_some(pixel[0].into())
     }
 
-    /// The topmost visible layer that has something at a pixel.
+    /// The topmost visible layer that has something at a pixel, unless it is clipped away.
     pub fn layer_at(&self, frame: usize, x: i32, y: i32) -> Option<usize> {
         let visible = self.visibility();
         self.drawing_order(frame).into_iter().rev().find(|layer| {
             let drawn = visible[*layer] && self.layers[*layer].is_artwork();
-            drawn && self.has_artwork_at(*layer, frame, x, y)
+            drawn && self.has_artwork_at(*layer, frame, x, y) && !self.is_clipped_away(*layer, frame, x, y)
         })
     }
 
@@ -457,77 +487,143 @@ impl Sprite {
         above_background: Option<&Image>,
         trial: Option<&Trial>,
     ) -> Image {
-        // The picture so far, then one for each group being put together.
-        // They stay `None` until something gets drawn.
-        let mut pictures: Vec<Option<Vec<Color>>> = vec![None];
-        let empty = || vec![TRANSPARENT; xs.len() * ys.len()];
+        let canvas = Sampling { sprite: self, frame, xs, ys, above_background, trial, visible: self.visibility(), palette: self.palette_of(frame) };
+        // It stays `None` until something gets drawn.
+        let mut picture = None;
+        for node in self.drawing_tree(frame) {
+            canvas.draw(&node, &mut picture);
+        }
+        let pixels = picture.unwrap_or_else(|| canvas.empty());
+        Image::from_pixels(xs.len() as u32, ys.len() as u32, pixels)
+    }
+}
 
-        let (visible, palette) = (self.visibility(), self.palette_of(frame));
-        for index in self.drawing_order(frame) {
-            let (layer, visible) = (&self.layers[index], visible[index]);
-            let level = if self.blend_groups {
-                usize::from(layer.level)
+/// A layer with what is drawn together with it.
+pub(crate) struct Node {
+    layer: usize,
+    /// Of a group that is put together on its own.
+    inside: Vec<Node>,
+    /// To this layer, from bottom to top.
+    clipped: Vec<Node>,
+}
+
+impl Node {
+    fn new(layer: usize) -> Self {
+        Self { layer, inside: Vec::new(), clipped: Vec::new() }
+    }
+
+    fn list(&self, order: &mut Vec<usize>) {
+        self.inside.iter().for_each(|node| node.list(order));
+        order.push(self.layer);
+        self.clipped.iter().for_each(|node| node.list(order));
+    }
+}
+
+/// What the pixels are for, where the given columns and rows meet.
+struct Sampling<'a> {
+    sprite: &'a Sprite,
+    frame: usize,
+    xs: &'a [u32],
+    ys: &'a [u32],
+    above_background: Option<&'a Image>,
+    trial: Option<&'a Trial>,
+    visible: Vec<bool>,
+    palette: &'a [Color],
+}
+
+impl Sampling<'_> {
+    fn empty(&self) -> Vec<Color> {
+        vec![TRANSPARENT; self.xs.len() * self.ys.len()]
+    }
+
+    /// Draws a layer with all that belongs to it onto a picture.
+    fn draw(&self, node: &Node, picture: &mut Option<Vec<Color>>) {
+        let layer = &self.sprite.layers[node.layer];
+        let (opacity, mode) = if !layer.is_group() {
+            (scale_u8(layer.opacity, layer.cels.opacity(self.frame)), self.sprite.blend_of(node.layer))
+        } else if self.sprite.blend_groups {
+            (layer.opacity, self.sprite.blend_of(node.layer))
+        } else {
+            (255, BlendMode::Normal)
+        };
+        if node.clipped.is_empty() && !layer.only_shape {
+            return self.draw_alone(node, picture, opacity, mode);
+        }
+        if !self.visible[node.layer] {
+            return;
+        }
+        let mut stack = None;
+        self.draw_alone(node, &mut stack, 255, BlendMode::Normal);
+        let Some(mut pixels) = stack else {
+            return;
+        };
+        // As if the base had no holes, until all is on it.
+        let shape: Vec<u8> = pixels.iter().map(|pixel| pixel[3]).collect();
+        for pixel in &mut pixels {
+            *pixel = if layer.only_shape || pixel[3] == 0 { TRANSPARENT } else { [pixel[0], pixel[1], pixel[2], 255] };
+        }
+        let mut stack = Some(pixels);
+        node.clipped.iter().for_each(|node| self.draw(node, &mut stack));
+        let target = picture.get_or_insert_with(|| self.empty());
+        for (target, (source, alpha)) in target.iter_mut().zip(stack.into_iter().flatten().zip(shape)) {
+            *target = blend(*target, [source[0], source[1], source[2], scale_u8(source[3], alpha)], opacity, mode);
+        }
+    }
+
+    /// The same without what is clipped to it.
+    fn draw_alone(&self, node: &Node, picture: &mut Option<Vec<Color>>, opacity: u8, mode: BlendMode) {
+        let Self { sprite, frame, xs, ys, .. } = *self;
+        let layer = &sprite.layers[node.layer];
+        if layer.is_group() {
+            let mut content = None;
+            node.inside.iter().for_each(|node| self.draw(node, &mut content));
+            if let Some(content) = content {
+                let target = picture.get_or_insert_with(|| self.empty());
+                for (target, source) in target.iter_mut().zip(content) {
+                    *target = blend(*target, source, opacity, mode);
+                }
+            }
+            return;
+        }
+        let cel = &layer.cels[frame];
+        let trial = self.trial.filter(|trial| trial.is_on(node.layer));
+        if !self.visible[node.layer] || (cel.is_blank() && trial.is_none()) || layer.is_reference() {
+            return;
+        }
+        let target = picture.get_or_insert_with(|| self.empty());
+        let draw = |target: &mut Color, pixel: Pixel| {
+            if pixel[3] != 0 {
+                *target = blend(*target, sprite.resolve_in(self.palette, pixel), opacity, mode);
+            }
+        };
+        for (y, target) in ys.iter().zip(target.chunks_exact_mut(xs.len())) {
+            if let Some(trial) = trial {
+                for (x, target) in xs.iter().zip(target) {
+                    draw(target, trial.pixel(sprite, frame, *x as i32, *y as i32));
+                }
+            } else if let Some(tileset) = layer.tileset() {
+                let tileset = &sprite.tilesets[tileset];
+                let (width, height) = (tileset.tile_width, tileset.tile_height);
+                let start = (y / height * cel.width()) as usize;
+                let row = &cel.pixels()[start..start + cel.width() as usize];
+                for (x, target) in xs.iter().zip(target) {
+                    let tile = Tile::from_pixel(row[(x / width) as usize]);
+                    draw(target, tileset.pixel(tile, x % width, y % height));
+                }
             } else {
-                0
-            };
-            if layer.is_group() {
-                // Its contents came just before it.
-                if pictures.len() == level + 2
-                    && let Some(content) = pictures.pop().flatten()
-                {
-                    let target = pictures[level].get_or_insert_with(empty);
-                    for (target, source) in target.iter_mut().zip(content) {
-                        *target = blend(*target, source, layer.opacity, self.blend_of(index));
-                    }
-                }
-                continue;
-            }
-            let cel = &layer.cels[frame];
-            let trial = trial.filter(|trial| trial.is_on(index));
-            if !visible || (cel.is_blank() && trial.is_none()) || layer.is_reference() {
-                continue;
-            }
-            if pictures.len() <= level {
-                pictures.resize_with(level + 1, || None);
-            }
-            let target = pictures[level].get_or_insert_with(empty);
-            let (opacity, mode) = (scale_u8(layer.opacity, layer.cels.opacity(frame)), self.blend_of(index));
-            let draw = |target: &mut Color, pixel: Pixel| {
-                if pixel[3] != 0 {
-                    *target = blend(*target, self.resolve_in(palette, pixel), opacity, mode);
-                }
-            };
-            for (y, target) in ys.iter().zip(target.chunks_exact_mut(xs.len())) {
-                if let Some(trial) = trial {
-                    for (x, target) in xs.iter().zip(target) {
-                        draw(target, trial.pixel(self, frame, *x as i32, *y as i32));
-                    }
-                } else if let Some(tileset) = layer.tileset() {
-                    let tileset = &self.tilesets[tileset];
-                    let (width, height) = (tileset.tile_width, tileset.tile_height);
-                    let start = (y / height * cel.width()) as usize;
-                    let row = &cel.pixels()[start..start + cel.width() as usize];
-                    for (x, target) in xs.iter().zip(target) {
-                        let tile = Tile::from_pixel(row[(x / width) as usize]);
-                        draw(target, tileset.pixel(tile, x % width, y % height));
-                    }
-                } else {
-                    let start = *y as usize * self.width as usize;
-                    let row = &cel.pixels()[start..start + self.width as usize];
-                    for (x, target) in xs.iter().zip(target) {
-                        draw(target, row[*x as usize]);
-                    }
-                }
-            }
-            if let Some(picture) = above_background.filter(|_| layer.background) {
-                let pixels = ys.iter().flat_map(|y| xs.iter().map(move |x| (*x as i32, *y as i32)));
-                for (target, (x, y)) in target.iter_mut().zip(pixels) {
-                    let color = picture.get(x, y).unwrap_or(TRANSPARENT);
-                    *target = blend(*target, color, 255, BlendMode::Normal);
+                let start = *y as usize * sprite.width as usize;
+                let row = &cel.pixels()[start..start + sprite.width as usize];
+                for (x, target) in xs.iter().zip(target) {
+                    draw(target, row[*x as usize]);
                 }
             }
         }
-        let pixels = pictures.swap_remove(0).unwrap_or_else(empty);
-        Image::from_pixels(xs.len() as u32, ys.len() as u32, pixels)
+        if let Some(picture) = self.above_background.filter(|_| layer.background) {
+            let pixels = ys.iter().flat_map(|y| xs.iter().map(move |x| (*x as i32, *y as i32)));
+            for (target, (x, y)) in target.iter_mut().zip(pixels) {
+                let color = picture.get(x, y).unwrap_or(TRANSPARENT);
+                *target = blend(*target, color, 255, BlendMode::Normal);
+            }
+        }
     }
 }

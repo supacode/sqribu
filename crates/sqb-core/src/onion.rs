@@ -90,14 +90,18 @@ impl Sprite {
         for (i, other) in sprite.layers.iter_mut().enumerate() {
             other.visible &= shown.contains(&i) || parents.contains(&i);
         }
-        sprite
+        sprite.with_shapes_of(self, false)
     }
 
     /// The frames around `frame`, merged into one picture. `None` if there are
     /// none. The background is left out, as nothing would shine through it.
     pub fn onion_skin(&self, frame: usize, skin: &OnionSkin) -> Option<Image> {
         let mut sprite = self.clone();
-        sprite.layers[0].visible &= !self.has_background();
+        if self.has_background() {
+            // It has no holes, so nothing changes for what is clipped to it.
+            self.clipped_to(0).into_iter().for_each(|layer| sprite.layers[layer].clipped = false);
+            sprite.layers[0].visible = false;
+        }
         let mut picture: Option<Vec<Color>> = None;
         // The closest ones go on top.
         for (other, distance, before) in skin.around(frame, self.frames().len()) {

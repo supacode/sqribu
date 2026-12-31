@@ -902,10 +902,12 @@ impl Document {
         };
         if existing.is_none() {
             let new = self.state.sprite.new_tileset(new);
+            let stacks = self.state.sprite.stacks();
             self.named(t!("undo.new_tilemap")).edit(None, |state| state.sprite.tilesets.push(new));
             // Adding the layer belongs to the same undo step.
             Self::insert(&mut self.state, kind, t!("names.tilemap"));
             self.state.sprite.settle_keys();
+            self.state.sprite.settle_stacks(&stacks);
             self.state.sprite.settle_layer_ids();
         } else {
             self.add(kind, t!("names.tilemap"));
@@ -965,8 +967,11 @@ impl Document {
         }
         self.named(t!("undo.ungroup")).edit(None, |state| {
             let sprite = &mut state.sprite;
+            let (level, clipped) = (sprite.layers[state.layer].level, sprite.layers[state.layer].clipped);
             for i in sprite.contents(state.layer) {
                 sprite.layers[i].level -= 1;
+                // What was clipped as one stays clipped.
+                sprite.layers[i].clipped |= clipped && sprite.layers[i].level == level && !sprite.layers[i].is_reference();
             }
             sprite.layers.remove(state.layer);
             state.layer = state.layer.saturating_sub(1);
@@ -1249,11 +1254,14 @@ impl Document {
         } else {
             let known = self.state.sprite.background_images();
             let holes = self.state.sprite.images_with_holes();
+            // Moving layers takes care of it itself.
+            let stacks = if merge == Some(Merge::LayerOrder) { Default::default() } else { self.state.sprite.stacks() };
             change(&mut self.state);
             self.state.sprite.settle_palettes(self.state.frame);
             self.state.sprite.settle_background(self.background, &known);
             self.state.sprite.settle_solid_index(&holes);
             self.state.sprite.settle_keys();
+            self.state.sprite.settle_stacks(&stacks);
             self.state.sprite.settle_layer_ids();
         }
         if merge.is_none() {
@@ -1585,6 +1593,8 @@ pub(crate) fn new_layer(sprite: &Sprite, kind: LayerKind, name: &str, level: u16
         cels: Cels::new(Arc::new(Image::new(width, height)), sprite.frames.len()),
         continuous: false,
         background: false,
+        clipped: false,
+        only_shape: false,
         user_data: UserData::default(),
         // Those that need one get it at the end of the edit.
         id: None,
