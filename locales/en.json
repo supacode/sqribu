@@ -747,6 +747,8 @@
   "debugger.stopped_here": "Stopped here: {shown}",
   "debugger.title": "Debugger",
   "debugger.variables": "Variables",
+  "desktop.not_started.text": "The window could not be opened. This is often because of the graphics driver, so an update of it may help.\n\n{error}",
+  "desktop.not_started.title": "Sqribu could not start",
   "dimming.opacity": "Opacity of the others",
   "dimming.settings": "Dimming settings",
   "dimming.title": "Dim other layers",
