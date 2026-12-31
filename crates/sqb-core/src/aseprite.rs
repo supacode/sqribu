@@ -946,6 +946,9 @@ fn unpack(data: &[u8], count: usize, size: usize, zlib: bool) -> Result<Vec<u8>>
 // Writing.
 
 pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
+    if sprite.has_shapes() {
+        return encode_aseprite(&sprite.without_shapes());
+    }
     if sprite.has_shelves() || sprite.has_clipping() {
         let mut sprite = sprite.clone();
         sprite.shelves_as_data();

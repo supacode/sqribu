@@ -2255,6 +2255,7 @@ impl App {
             Command::SaveAs => {
                 self.save(None);
             }
+            Command::SaveWithClippingApplied => self.ask_where_to_save_applied(),
             Command::Undo if self.project.corners.is_some() => self.remove_corner(),
             Command::Undo => self.project.doc.undo(),
             Command::Redo => self.project.doc.redo(),
@@ -2776,6 +2777,44 @@ impl App {
             }
         });
         saved.get()
+    }
+
+    /// Asks where to save a copy that looks the same in programs that do not know
+    /// about clipped layers. The sprite stays as it is, and so does its file.
+    fn ask_where_to_save_applied(&mut self) {
+        self.project.doc.commit();
+        let sprite = self.project.doc.sprite().with_clipping_applied();
+        let name = t!("app.clipping_applied_name", stem = stem(Path::new(&self.project.file_name())));
+        let mut dialog = FileDialog::new()
+            .set_title(t!("app.save_clipping_applied"))
+            .set_file_name(format!("{name}.aseprite"))
+            .add_filter(t!("app.aseprite_file"), ASEPRITE);
+        let own = self.project.path.as_deref().and_then(Path::parent);
+        if let Some(folder) = own.or(self.files.folder()) {
+            dialog = dialog.set_directory(folder);
+        }
+        self.ask_for_file(dialog, Wanted::Save, move |app, path| {
+            app.write_copy(&sprite, &path);
+        });
+    }
+
+    /// Writes a sprite to a file that no tab is about.
+    pub fn write_copy(&mut self, sprite: &sqb_core::Sprite, path: &Path) -> bool {
+        if self.tab_of(path).is_some() {
+            self.fail(key!("could_not.save"), path, t!("files.already_open"));
+            return false;
+        }
+        let bytes = images::encode(sprite, path);
+        match bytes.and_then(|bytes| writing::replace(path, bytes).map_err(|e| e.to_string())) {
+            Ok(()) => {
+                self.wrote(path);
+                true
+            }
+            Err(e) => {
+                self.fail(key!("could_not.save"), path, &e);
+                false
+            }
+        }
     }
 
     /// Writes the sprite to a file, which is its own from then on.

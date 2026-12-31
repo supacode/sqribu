@@ -239,7 +239,11 @@ impl Job<'_> {
     fn write(&mut self, output: &Output) -> Done {
         let Output { path, target, sprite, frames } = output;
         let failed = |error: String| failure(t!("cli.saving.not_saved", path = path.display(), error = error));
-        let bytes = target.encode(&sprite.with_frames(frames)).map_err(failed)?;
+        let mut chosen = sprite.with_frames(frames);
+        if self.settings.apply_clipping && matches!(target, Target::Sprite) {
+            chosen = chosen.with_clipping_applied();
+        }
+        let bytes = target.encode(&chosen).map_err(failed)?;
         let frames = if frames.len() > 1 { t!("cli.saving.frame_count", frames = frames.len()) } else { String::new() };
         self.put(path, &bytes, &format!("{} × {}{frames}", sprite.width(), sprite.height()))
     }

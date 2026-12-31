@@ -2,9 +2,12 @@
 //! their base, and together they are a stack. Only the order of the layers says
 //! which base a layer has, so that nothing can refer to one that is gone.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
-use crate::{Document, ExtensionData, Layer, Properties, Sprite, Value, document::{Edit, Merge}};
+use crate::{
+    BlendMode, Document, ExtensionData, Image, Layer, LayerKind, Properties, Sprite, TRANSPARENT, Value,
+    canvas::picture_of, document::{Edit, Merge},
+};
 
 /// Whose properties ours are in files. Files have it, so it stays even if the app
 /// gets another name.
@@ -45,8 +48,14 @@ impl Layer {
 }
 
 impl Sprite {
-    pub(crate) fn has_clipping(&self) -> bool {
+    /// Whether any layer is clipped.
+    pub fn has_clipping(&self) -> bool {
         self.layers.iter().any(|layer| layer.clipped)
+    }
+
+    /// Whether there are layers that are only there for their shape.
+    pub(crate) fn has_shapes(&self) -> bool {
+        self.layers.iter().any(|layer| layer.only_shape)
     }
 
     /// For files, which have it among the properties of the layers.
@@ -216,6 +225,289 @@ impl Sprite {
             }
         }
     }
+}
+
+/// For programs that do not know about clipping.
+impl Sprite {
+    /// The same picture without any clipped layers. They are cut to the shape of their
+    /// base where that looks exactly the same, and merged into it otherwise. What is
+    /// hidden stays there, cut as well.
+    #[must_use]
+    pub fn with_clipping_applied(&self) -> Self {
+        self.with_applied(|_| true)
+    }
+
+    /// The same, but only for bases that are just there for their shape. Those are
+    /// hidden, as files can't have them.
+    pub(crate) fn without_shapes(&self) -> Self {
+        let mut plain = self.with_applied(|base| base.only_shape);
+        for layer in plain.layers.iter_mut().filter(|layer| layer.only_shape) {
+            (layer.visible, layer.only_shape) = (false, false);
+        }
+        plain
+    }
+
+    fn with_applied(&self, wanted: impl Fn(&Layer) -> bool) -> Self {
+        let apply = |cuts: bool| {
+            let mut plain = self.clone();
+            // Those without a base show whole, and are no base either until then.
+            for layer in (0..plain.layers.len()).rev() {
+                plain.layers[layer].clipped &= plain.base_of(layer).is_some();
+            }
+            let next = |plain: &Self| {
+                let bases = (0..plain.layers.len()).filter(|base| wanted(&plain.layers[*base]) && !plain.clipped_to(*base).is_empty());
+                // Outer ones first, so that what is merged still has the order inside.
+                bases.min_by_key(|base| plain.layers[*base].level)
+            };
+            while let Some(base) = next(&plain) {
+                plain.apply_stack(base, cuts);
+            }
+            let in_order = plain.order_like(self);
+            (plain, in_order)
+        };
+        // Single layers find a place between groups where several do not.
+        let (plain, in_order) = apply(true);
+        if in_order { plain } else { apply(false).0 }
+    }
+
+    /// Turns a stack into layers that are not clipped.
+    fn apply_stack(&mut self, base: usize, cuts: bool) {
+        let clipped = self.clipped_to(base);
+        let shown: Vec<usize> = clipped.iter().copied().filter(|layer| self.layers[*layer].visible).collect();
+        let is_shape = self.layers[base].only_shape;
+        let (shapes, solid) = self.shapes_of(base);
+        let whole = self.keeps_look_ungrouped(base);
+        let exact = cuts
+            && solid
+            && whole
+            && self.is_plain(base)
+            && shown.iter().all(|layer| self.keeps_look_ungrouped(*layer))
+            // Without the base they would mix with what is below the stack.
+            && !(is_shape && shown.len() > 1);
+        // Even with nothing on it, a group that is a base is put together on its own.
+        let needed = !shown.is_empty() || (!whole && !is_shape);
+        let merged = (!exact && needed).then(|| self.merged_stack(base, &shown));
+
+        let base_shows = self.layers[base].visible;
+        for layer in clipped {
+            self.layers[layer].clipped = false;
+            if merged.is_some() && shown.contains(&layer) {
+                continue;
+            }
+            self.layers[layer].visible &= base_shows;
+            if is_shape && shown.contains(&layer) {
+                self.layers[layer].blend = BlendMode::Normal;
+            }
+            self.cut_to(layer, &shapes);
+        }
+        // A base that is only a shape stays, so this is about the others.
+        let tops = if is_shape { shown } else { [vec![base], shown].concat() };
+        if is_shape {
+            (self.layers[base].visible, self.layers[base].only_shape) = (false, false);
+        }
+        if let Some(merged) = merged {
+            let gone = self.with_contents(&tops);
+            let place = gone[..tops[0]].iter().filter(|gone| !**gone).count();
+            self.drop_layers(&gone);
+            self.layers.insert(place, merged);
+        }
+    }
+
+    /// What a base covers on each frame, and whether all of that is solid. Its own
+    /// opacity does not count.
+    fn shapes_of(&self, base: usize) -> (Vec<Arc<Image>>, bool) {
+        let mut part = self.part(&[base]);
+        part.show_plainly();
+        let frames = 0..self.frames.len();
+        let solid = frames.clone().all(|frame| part.flatten(frame).pixels().iter().all(|pixel| matches!(pixel[3], 0 | 255)));
+        let cels = part.merged_cels(|_| true);
+        let shape = |frame: usize| {
+            let covers = |pixel| self.resolve_in(self.palette_of(frame), pixel)[3] != 0;
+            Arc::new(cels[frame].map(|pixel| if covers(pixel) { pixel } else { TRANSPARENT }))
+        };
+        (frames.map(shape).collect(), solid)
+    }
+
+    /// Has the lowest layer that is in no group be there as it is.
+    fn show_plainly(&mut self) {
+        let Some(layer) = self.layers.iter_mut().find(|layer| layer.level == 0) else {
+            return;
+        };
+        (layer.opacity, layer.blend, layer.only_shape) = (255, BlendMode::Normal, false);
+        (0..self.frames.len()).for_each(|frame| layer.cels.set_opacity(frame, 255));
+    }
+
+    /// Whether a layer is drawn onto others as it is.
+    fn is_plain(&self, layer: usize) -> bool {
+        let own = &self.layers[layer];
+        if own.is_group() && !self.blend_groups {
+            return true;
+        }
+        let is_full = |frame: usize| own.is_group() || own.cels.opacity(frame) == 255;
+        own.opacity == 255 && self.blend_of(layer) == BlendMode::Normal && (0..self.frames.len()).all(is_full)
+    }
+
+    /// Groups in a stack are put together on their own, but elsewhere only if the sprite
+    /// says so. This is whether that makes no difference for one.
+    fn keeps_look_ungrouped(&self, group: usize) -> bool {
+        if !self.layers[group].is_group() || self.blend_groups {
+            return true;
+        }
+        let shows = |layer: &usize| {
+            let mut around = self.parents(*layer).take_while(|parent| *parent < group);
+            self.layers[*layer].is_artwork() && self.layers[*layer].visible && around.all(|parent| self.layers[parent].visible)
+        };
+        let shown: Vec<usize> = self.contents(group).filter(shows).collect();
+        if let [only] = shown[..] {
+            return self.blend_of(only) == BlendMode::Normal;
+        }
+        shown.into_iter().all(|layer| self.is_plain(layer) && self.shapes_of(layer).1)
+    }
+
+    /// Removes what a layer, or group, has outside of the shapes. Tilemaps become plain
+    /// layers if they lose anything.
+    fn cut_to(&mut self, top: usize, shapes: &[Arc<Image>]) {
+        let size = (self.width, self.height);
+        for layer in self.contents(top).start..=top {
+            if !self.layers[layer].is_artwork() {
+                continue;
+            }
+            let tileset = self.layers[layer].tileset();
+            let mut cels = self.layers[layer].cels.clone();
+            let mut changed = false;
+            cels.map_frames(|frame, image| {
+                let whole = match tileset {
+                    Some(tileset) => Arc::new(picture_of(&self.tilesets[tileset], image, size).without_outside()),
+                    None => Arc::clone(image),
+                };
+                let Some(cut) = cut(&whole, &shapes[frame]) else {
+                    return whole;
+                };
+                changed = true;
+                Arc::new(cut)
+            });
+            if changed {
+                self.layers[layer].cels = cels;
+                if let Some(tileset) = tileset {
+                    self.layers[layer].kind = LayerKind::Image;
+                    self.drop_tilesets(vec![tileset]);
+                }
+            }
+        }
+    }
+
+    /// One layer instead of a base and some that are clipped to it. It has the
+    /// opacity and the blend mode of the base.
+    fn merged_stack(&self, base: usize, clipped: &[usize]) -> Layer {
+        let is_shape = self.layers[base].only_shape;
+        // Hidden ones count for the order that the others are drawn in.
+        let tops = [vec![base], self.clipped_to(base)].concat();
+        let mut part = self.part(&tops);
+        for (layer, top) in part.layers.iter_mut().filter(|layer| layer.level == 0).zip(&tops) {
+            layer.visible = *top == base || clipped.contains(top);
+        }
+        part.show_plainly();
+        if let Some(root) = part.layers.iter_mut().find(|layer| layer.level == 0) {
+            root.only_shape = is_shape;
+        }
+        let mut cels = part.merged_cels(|_| true);
+
+        let lowest = &self.layers[base];
+        for frame in 0..self.frames.len() {
+            cels.set_z_index(frame, lowest.cels.z_index(frame));
+            if !lowest.is_group() {
+                cels.set_opacity(frame, lowest.cels.opacity(frame));
+            }
+        }
+        let applies = !lowest.is_group() || self.blend_groups;
+        Layer {
+            kind: LayerKind::Image,
+            visible: lowest.visible,
+            opacity: if applies { lowest.opacity } else { 255 },
+            blend: if applies { lowest.blend } else { BlendMode::Normal },
+            collapsed: false,
+            clipped: false,
+            only_shape: false,
+            cels,
+            ..self.layers[if is_shape { clipped[0] } else { base }].clone()
+        }
+    }
+
+    /// Changes z-indexes so that the layers are drawn in the same order as those of
+    /// another sprite that this was made from. That can fail, as groups have none.
+    fn order_like(&mut self, original: &Self) -> bool {
+        // Stacks that are left have an order of their own.
+        if self.has_clipping() {
+            return true;
+        }
+        let scopes: Vec<Vec<usize>> = if self.blend_groups {
+            let mut scopes: HashMap<Option<usize>, Vec<usize>> = HashMap::new();
+            for layer in 0..self.layers.len() {
+                scopes.entry(self.parents(layer).next()).or_default().push(layer);
+            }
+            scopes.into_values().collect()
+        } else {
+            vec![self.groups_first()]
+        };
+        let mut fits = true;
+        for frame in 0..self.frames.len() {
+            if original.layers.iter().all(|layer| layer.z_index(frame) == 0) {
+                continue;
+            }
+            let order = original.drawing_order(frame);
+            let places: HashMap<u64, usize> =
+                order.into_iter().enumerate().map(|(place, layer)| (original.layers[layer].key.number(), place)).collect();
+            for scope in &scopes {
+                fits &= self.order_scope(frame, scope, &places);
+            }
+        }
+        fits
+    }
+
+    /// The same for layers whose positions count together.
+    fn order_scope(&mut self, frame: usize, scope: &[usize], places: &HashMap<u64, usize>) -> bool {
+        // What decides about the order: the position with the z-index added, then that alone.
+        let key = |position: usize, z_index: i64, layer: usize| (position as i64 + z_index, z_index, layer);
+        let is_drawn = |layer: usize| self.layers[layer].is_artwork() || (self.layers[layer].is_group() && self.blend_groups);
+        let mut now: Vec<(usize, usize)> = scope.iter().copied().enumerate().filter(|(_, layer)| is_drawn(*layer)).collect();
+        let mut wanted = now.clone();
+        now.sort_by_key(|(position, layer)| key(*position, self.layers[*layer].z_index(frame).into(), *layer));
+        wanted.sort_by_key(|(_, layer)| places.get(&self.layers[*layer].key.number()));
+        if now == wanted {
+            return true;
+        }
+        let mut last = (-(scope.len() as i64) - 1, i64::MAX, 0);
+        for (index, (position, layer)) in wanted.iter().copied().enumerate() {
+            let own = key(position, 0, layer);
+            let is_group = self.layers[layer].is_group();
+            let is_next = last < own && wanted[index + 1..].iter().all(|(other, _)| *other > position);
+            let next = if is_group || is_next {
+                own
+            } else {
+                // As far behind as it goes, to leave room for the others.
+                let same = key(position, last.0 - position as i64, layer);
+                if same > last { same } else { key(position, last.0 + 1 - position as i64, layer) }
+            };
+            let Some(z_index) = i16::try_from(next.1).ok().filter(|_| next > last) else {
+                return false;
+            };
+            self.layers[layer].cels.set_z_index(frame, z_index);
+            last = next;
+        }
+        true
+    }
+}
+
+/// An image without what it has outside of a shape. `None` if that is nothing.
+fn cut(image: &Image, shape: &Image) -> Option<Image> {
+    let (bounds, content) = image.whole()?;
+    let is_inside = |x: i32, y: i32| shape.get_anywhere(x, y).is_some_and(|pixel| pixel[3] != 0);
+    let inside = Image::from_fn(bounds, |x, y| match is_inside(x, y) {
+        true => content.get(x - bounds.x, y - bounds.y).unwrap_or(TRANSPARENT),
+        false => TRANSPARENT,
+    });
+    let size = (image.width(), image.height());
+    (inside.painted_anywhere() < content.painted_anywhere()).then(|| Image::placed(size, (bounds.x, bounds.y), &inside))
 }
 
 impl Document {
@@ -759,5 +1051,155 @@ mod tests {
             let part = time(200, &|| doc.sprite().flatten_region(0, region));
             println!("clipped: {clipped}, whole: {whole:?}, 64 x 64: {part:?}");
         }
+    }
+
+    /// The picture of every frame.
+    fn all_frames(sprite: &Sprite) -> Vec<Image> {
+        (0..sprite.frames().len()).map(|frame| sprite.flatten(frame).without_outside()).collect()
+    }
+
+    /// The names of the layers with their pixels, after making sure that it looks the
+    /// same in a file without anything of ours.
+    fn applied(sprite: &Sprite) -> Vec<(String, Vec<Color>)> {
+        let plain = sprite.with_clipping_applied();
+        assert!(!plain.has_clipping());
+        let mut opened = reopened(&plain);
+        opened.layers.iter_mut().for_each(|layer| layer.user_data.extensions = ExtensionData::default());
+        assert_eq!(all_frames(&opened), all_frames(sprite));
+        let layers = plain.layers.iter().filter(|layer| layer.is_artwork());
+        layers.map(|layer| (layer.name.clone(), layer.cel(0).pixels().to_vec())).collect()
+    }
+
+    #[test]
+    fn applying_cuts_where_that_is_exact() {
+        let mut doc = sample();
+        doc.set_layer_blend(1, BlendMode::Multiply);
+        doc.set_layer_opacity(1, 90);
+        let layers = applied(doc.sprite());
+        let expected = [("A", [RED, RED, NONE, NONE]), ("B", [NONE, BLUE, NONE, NONE]), ("C", [NONE; 4])];
+        assert_eq!(layers, expected.map(|(name, pixels)| (name.to_owned(), pixels.to_vec())));
+        let plain = doc.sprite().with_clipping_applied();
+        assert_eq!((plain.layers[1].blend, plain.layers[1].opacity), (BlendMode::Multiply, 90));
+        // Hidden ones stay, and those of a hidden base are hidden.
+        doc.toggle_layer_visible(1);
+        assert_eq!(applied(doc.sprite()).len(), 3);
+        doc.toggle_layer_visible(1);
+        doc.toggle_layer_visible(0);
+        assert_eq!(applied(doc.sprite()).len(), 3);
+        assert!(doc.sprite().with_clipping_applied().layers.iter().all(|layer| !layer.visible));
+        // Without clipping nothing changes.
+        doc.set_layers_clipped(&[1, 2], false);
+        assert_eq!(doc.sprite().with_clipping_applied(), *doc.sprite());
+    }
+
+    #[test]
+    fn applying_merges_the_rest() {
+        let mut doc = sample();
+        doc.set_layer_opacity(0, 100);
+        doc.toggle_layer_visible(2);
+        let names = |doc: &Document| applied(doc.sprite()).into_iter().map(|(name, _)| name).collect::<Vec<_>>();
+        assert_eq!(names(&doc), ["A", "C"]);
+        assert_eq!(doc.sprite().with_clipping_applied().layers[0].opacity, 100);
+        doc.set_layer_opacity(0, 255);
+        doc.set_layer_blend(0, BlendMode::Screen);
+        assert_eq!(names(&doc), ["A", "C"]);
+        doc.set_layer_blend(0, BlendMode::Normal);
+        assert_eq!(names(&doc), ["A", "B", "C"]);
+        doc.select_layer(0);
+        paint(&mut doc, 0..=0, [200, 40, 30, 60]);
+        doc.clear();
+        paint(&mut doc, 0..=1, [200, 40, 30, 60]);
+        assert_eq!(names(&doc), ["A", "C"]);
+    }
+
+    #[test]
+    fn applying_keeps_tilemaps_that_lose_nothing() {
+        for (last, stays) in [(1, true), (3, false)] {
+            let mut doc = Document::new(4, 1);
+            paint(&mut doc, 0..=1, RED);
+            doc.add_tilemap(None, 1, 1);
+            (0..=last).for_each(|x| doc.stamp(x, 0, 1, BLUE));
+            doc.commit();
+            let tilemap = doc.active_layer();
+            doc.set_layers_clipped(&[tilemap], true);
+            applied(doc.sprite());
+            let plain = doc.sprite().with_clipping_applied();
+            assert_eq!((plain.layers[tilemap].tileset().is_some(), plain.tilesets.len()), (stays, usize::from(stays)));
+        }
+    }
+
+    #[test]
+    fn layers_on_their_own_stay_cut_in_files() {
+        let mut doc = sample();
+        doc.set_layer_blend(1, BlendMode::Multiply);
+        for opacity in [255, 100] {
+            doc.set_layer_opacity(0, opacity);
+            let alone = doc.sprite().only_layer(1);
+            let opened = reopened(&alone);
+            assert_eq!(opened.flatten(0).pixels(), alone.flatten(0).pixels());
+            assert_eq!(opened.flatten(0).pixels()[0], NONE);
+        }
+    }
+
+    /// Many small sprites with everything that matters, always the same ones.
+    #[test]
+    fn applying_never_changes_the_picture() {
+        let mut seed = 7_u64;
+        let mut random = |below: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) % below
+        };
+        let mut cut = 0;
+        for round in 0..3000 {
+            let mut doc = Document::new(4, 1);
+            doc.add_frame(false);
+            let count = 3 + random(5) as usize;
+            for _ in 1..count {
+                doc.add_layer_on_top(false).unwrap();
+            }
+            let has_order = random(2) == 0;
+            let has_faint = random(3) == 0;
+            let sprite = &mut doc.state.sprite;
+            sprite.blend_groups = random(2) == 0;
+            for layer in &mut sprite.layers {
+                for frame in 0..2 {
+                    let mut pixel = || match random(if has_faint { 4 } else { 3 }) {
+                        0 => NONE,
+                        3 => [random(256) as u8, 90, random(256) as u8, 1 + random(254) as u8],
+                        _ => [random(256) as u8, 40, random(256) as u8, 255],
+                    };
+                    let image = Image::from_pixels(4, 1, vec![pixel(), pixel(), pixel(), pixel()]);
+                    layer.cels.set(frame, Arc::new(image), if random(12) == 0 { 120 } else { 255 });
+                    if has_order && random(3) == 0 {
+                        layer.cels.set_z_index(frame, random(7) as i16 - 3);
+                    }
+                }
+                layer.visible = random(9) != 0;
+                layer.opacity = if random(8) == 0 { 130 } else { 255 };
+                layer.blend = if random(6) == 0 { BlendMode::Multiply } else { BlendMode::Normal };
+            }
+            for _ in 0..random(3) {
+                let first = random(doc.sprite().layers.len() as u64) as usize;
+                doc.group_layers(&[first, (first + 1).min(doc.sprite().layers.len() - 1)]);
+            }
+            for layer in 0..doc.sprite().layers.len() {
+                let on = random(2) == 0;
+                let layer = &mut doc.state.sprite.layers[layer];
+                layer.clipped = on;
+                if layer.is_group() && random(3) == 0 {
+                    (layer.opacity, layer.blend) = (200, BlendMode::Multiply);
+                }
+            }
+            let sprite = doc.sprite();
+            let plain = sprite.with_clipping_applied();
+            assert!(!plain.has_clipping());
+            let opened = reopened(&plain);
+            assert_eq!(all_frames(&opened), all_frames(sprite), "{round}: {} {:?}", tree(&doc), sprite.blend_groups);
+            let alone = sprite.only_layer(random(sprite.layers.len() as u64) as usize);
+            assert_eq!(all_frames(&reopened(&alone)), all_frames(&alone), "{round}: {} {:?}", tree(&doc), sprite.blend_groups);
+            cut += usize::from(plain.layers.len() == sprite.layers.len() && sprite.has_clipping());
+        }
+        // Most should not need merging.
+        assert!(cut > 1000, "{cut}");
     }
 }

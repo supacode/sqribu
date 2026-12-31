@@ -10,6 +10,7 @@ pub(super) enum Flag {
     Preview,
     Verbose,
     SaveAs,
+    ApplyClipping,
     FilenameFormat,
     IgnoreEmpty,
     OneFrame,
@@ -109,6 +110,7 @@ pub(super) const OPTIONS: &[Description] = &[
         key!("cli.options.save_as"))),
     option(Flag::FilenameFormat, "filename-format", "<pattern>",
         key!("cli.options.filename_format")),
+    option(Flag::ApplyClipping, "apply-clipping", "", key!("cli.options.apply_clipping")),
     option(Flag::IgnoreEmpty, "ignore-empty", "", key!("cli.options.ignore_empty")),
     option(Flag::Crop, "crop", "<x>,<y>,<width>,<height>", key!("cli.options.crop")),
     option(Flag::Trim, "trim", "", key!("cli.options.trim")),
@@ -174,7 +176,7 @@ impl Flag {
             Self::Layer | Self::IgnoreLayer | Self::Tag | Self::FrameRange | Self::PlaySubtags | Self::Slice
         );
         let splits = matches!(self, Self::SplitLayers | Self::SplitTags | Self::SplitSlices);
-        chooses || splits || matches!(self, Self::Crop) || self.is_for_all_saving()
+        chooses || splits || matches!(self, Self::Crop | Self::ApplyClipping) || self.is_for_all_saving()
     }
 
     /// Whether a sheet goes by it too, no matter where it is.

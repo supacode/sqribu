@@ -36,6 +36,8 @@ pub(super) struct Opened {
 pub(super) struct Settings {
     pub(super) pattern: Option<String>,
     pub(super) ignore_empty: bool,
+    /// Files that keep the layers have none that are clipped.
+    pub(super) apply_clipping: bool,
     pub(super) one_frame: bool,
     pub(super) overwrite: bool,
     pub(super) crop: Option<Bounds>,
@@ -157,6 +159,7 @@ impl<'a> Job<'a> {
             Flag::Trim => settings.trim = true,
             Flag::TrimSprite => settings.trim_sprite = true,
             Flag::TrimByGrid => (settings.trim, settings.trim_by_grid) = (true, true),
+            Flag::ApplyClipping => settings.apply_clipping = true,
             Flag::IgnoreEmpty => settings.ignore_empty = true,
             Flag::OneFrame => settings.one_frame = true,
             Flag::Overwrite => settings.overwrite = true,
