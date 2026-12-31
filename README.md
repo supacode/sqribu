@@ -568,6 +568,9 @@ changes the tiles themselves. The arrow next to it, or "Tileset" in the Layer me
   shows it. Drag tiles there from the list, click one to place it, or drag over several to place them together. Drag what is selected
   to move it, with `Alt` to copy it. Copying, pasting, deleting and turning over work there too. Scroll to move and pinch to zoom.
   The shelf is saved in `.aseprite` files, for each tileset, and follows its tiles when the list is rearranged.
+
+<img src=".github/images/tile-shelf.png" alt="A house of six tiles that is laid out and selected on the shelf, above the list of tiles, to be placed on the canvas as a whole">
+
 - **Tile numbers**: View → Show on Canvas → Tile Numbers has the tiles say which ones they are, and how they are flipped: X, Y, or
   D for diagonally. `Shift+H` and `Shift+V` flip the tile to place.
 - **Links to other files**: a tileset can be a link to one in another `.aseprite` file. The link is kept, but the other file
