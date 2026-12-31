@@ -1,0 +1,120 @@
+# Releases the version in Cargo.toml once it is on the main branch, and tags it. Pushes that
+# leave the version as it is release nothing. Started by hand, it only tries the builds.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One after the other, so that the same version is not released twice.
+concurrency: release
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+      new: ${{ steps.read.outputs.new }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the version
+        id: read
+        run: |
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          test -n "$version"
+          tag=$(git ls-remote --tags origin "refs/tags/v$version")
+          new=$([ -z "$tag" ] && echo true || echo false)
+          echo "Version $version, new: $new"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.name }}
+    needs: version
+    if: needs.version.outputs.new == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-apple-silicon, runner: macos-15 }
+          - { name: macos-intel, runner: macos-15-intel }
+          - { name: windows-x64, runner: windows-2025 }
+          # An older one, as programs only run where the C library is at least as new.
+          - { name: linux-x64, runner: ubuntu-22.04 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      # So that it runs without the Visual C++ package.
+      - name: Include the C library
+        if: runner.os == 'Windows'
+        run: echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: cargo xtask dist
+
+      - name: Start it
+        run: |
+          case "$RUNNER_OS" in
+            macOS) program=dist/Sqribu.app/Contents/MacOS/sqribu ;;
+            Windows) program=dist/sqribu.exe ;;
+            Linux) program=dist/sqribu ;;
+          esac
+          answer=$("$program" --version | tr -d '\r')
+          echo "$answer"
+          test "$answer" = "Sqribu $VERSION"
+
+      - name: Pack
+        run: |
+          mkdir packages
+          package="$PWD/packages/sqribu-$VERSION-${{ matrix.name }}"
+          cd dist
+          case "$RUNNER_OS" in
+            macOS) ditto -c -k --keepParent Sqribu.app "$package.zip" ;;
+            Windows) 7z a "$(cygpath -w "$package.zip")" sqribu.exe ;;
+            Linux) tar -czf "$package.tar.gz" sqribu ;;
+          esac
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: packages/*
+          if-no-files-found: error
+
+  release:
+    if: needs.version.outputs.new == 'true' && github.event_name == 'push'
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: packages
+          merge-multiple: true
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          cd packages
+          sha256sum sqribu-* > SHA256SUMS
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Sqribu $VERSION" --generate-notes sqribu-* SHA256SUMS

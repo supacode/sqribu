@@ -65,7 +65,21 @@ Aseprite, and the same app runs on the desktop, in a browser tab and on the comm
 The quickest way is the [version for browsers](https://sqribu.netlify.app/), with nothing to install.
 [Sqribu in a browser](#sqribu-in-a-browser) says what is different there.
 
-For the desktop, Sqribu is built from source. You need [Rust](https://rustup.rs) 1.95 or newer.
+For the desktop, download it from the [releases](https://github.com/supacode/sqribu/releases):
+
+| System | File |
+| --- | --- |
+| macOS with Apple silicon | `sqribu-…-macos-apple-silicon.zip` |
+| macOS with Intel | `sqribu-…-macos-intel.zip` |
+| Windows | `sqribu-…-windows-x64.zip` |
+| Linux | `sqribu-…-linux-x64.tar.gz` |
+
+The downloads are not signed by a known developer, so macOS and Windows warn about them. On macOS, open the app once, then allow it in
+System Settings → Privacy & Security. On Windows, choose **More info** and **Run anyway**.
+
+### Building it yourself
+
+You need [Rust](https://rustup.rs) 1.95 or newer.
 
 ```sh
 cargo run          # try it right away
@@ -1226,6 +1240,9 @@ is one. Any web server can hand out `dist/web/`. Browsers only let pages work wi
 cargo run                # development build
 cargo test --workspace   # all tests
 ```
+
+**Releases** are made by [GitHub Actions](.github/workflows/release.yml). Change the version in [Cargo.toml](Cargo.toml), build once so that
+`Cargo.lock` has it too, and push both to `main`. Once the app is built for all systems, the version is tagged and released.
 
 | Path | What is there |
 | --- | --- |
