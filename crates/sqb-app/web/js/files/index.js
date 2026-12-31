@@ -1,6 +1,7 @@
 // Files and folders of the browser, for Rust: those that the user has chosen, which stay
 // where they are, and a private place for what belongs to the app itself.
 
+import { moveFolder } from "./earlier.js";
 import { findLocks } from "./locks.js";
 import { listed } from "./looking.js";
 import { remembered } from "./memory.js";
@@ -32,7 +33,10 @@ export const start = async () => {
   // Older versions of Safari have no way to write from here.
   if (!("createWritable" in FileSystemFileHandle.prototype)) return [];
   try {
-    const own = await (await navigator.storage.getDirectory()).getDirectoryHandle("sprite", { create: true });
+    const root = await navigator.storage.getDirectory();
+    const own = await root.getDirectoryHandle("sqb", { create: true });
+    // What could not be copied is tried again the next time.
+    await moveFolder(root, own).catch((error) => console.warn("Earlier files are not there yet:", error));
     roots.set(OWN, own);
     return await listed(OWN, own);
   } catch (error) {

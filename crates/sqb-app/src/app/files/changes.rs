@@ -436,7 +436,7 @@ mod tests {
 
     /// An app with a folder open that has some files, and its own trash.
     fn sample(test: &str) -> (App, PathBuf) {
-        let folder = std::env::temp_dir().join(format!("sprite-changes-{test}-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("sqb-changes-{test}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(folder.join("enemies/bosses")).unwrap();
         for file in ["a.png", "b.png", "c.gpl", "enemies/a.png", "enemies/bosses/x.png"] {
@@ -445,7 +445,7 @@ mod tests {
         let mut app = App::new(&Context::default());
         app.open_folder(folder.clone());
         app.files.discard = |path| {
-            let trash = std::env::temp_dir().join(format!("sprite-changes-trash-{}", std::process::id()));
+            let trash = std::env::temp_dir().join(format!("sqb-changes-trash-{}", std::process::id()));
             fs::create_dir_all(&trash)?;
             let place = place_in(&trash, path);
             fs::rename(path, &place)?;
@@ -575,7 +575,7 @@ mod tests {
         assert!(app.folder_colors.of(&enemies.join("bosses"), &folder).is_some());
 
         // The real one, as far as it tells where things are.
-        if cfg!(target_os = "macos") && std::env::var_os("SPRITE_REAL_TRASH").is_some() {
+        if cfg!(target_os = "macos") && std::env::var_os("SQB_REAL_TRASH").is_some() {
             app.files.discard = super::super::trash::discard;
             app.discard_files(&[folder.join("b.png")]);
             check_undo(&mut app, &folder, &before);
@@ -588,6 +588,6 @@ mod tests {
         assert!(app.dialog.take().is_some());
         assert_eq!(outermost(&[enemies.join("bosses"), enemies.clone(), folder.join("a.png")]).len(), 2);
         fs::remove_dir_all(&folder).unwrap();
-        let _ = fs::remove_dir_all(std::env::temp_dir().join(format!("sprite-changes-trash-{}", std::process::id())));
+        let _ = fs::remove_dir_all(std::env::temp_dir().join(format!("sqb-changes-trash-{}", std::process::id())));
     }
 }

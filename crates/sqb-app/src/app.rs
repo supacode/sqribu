@@ -3475,7 +3475,7 @@ mod tests {
                 let end = if bar.contains(&rect.center().y) { 860.0 - theme::GUTTER - GAP } else { 852.0 };
                 assert!(rect.right() <= end + 0.5, "{tool:?} {rect}");
             }
-            if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+            if let Some(folder) = std::env::var_os("SQB_SCREENSHOTS") {
                 let image = harness.render().unwrap();
                 let name = format!("slim-{}.png", tool.name());
                 image.save(Path::new(&folder).join(name)).unwrap();

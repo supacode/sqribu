@@ -274,7 +274,7 @@ mod tests {
         // Nor for what may be a program itself.
         assert!(labels(&app.open_with_menu(Some(Path::new("/a/hero.exe")), Command::OpenWith), true).is_empty());
 
-        let folder = std::env::temp_dir().join(format!("sprite-open-with-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("sqb-open-with-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let file = folder.join("two words.aseprite");
         std::fs::write(&file, sqb_core::encode_aseprite(&sqb_core::Sprite::new(4, 4))).unwrap();
@@ -298,6 +298,6 @@ mod tests {
     #[test]
     fn nothing_starts_before_it_is_asked_for() {
         let app = App::new(&Context::default());
-        assert!((app.other_apps.start)(process::Command::new("sprite-test-nothing")).is_err());
+        assert!((app.other_apps.start)(process::Command::new("sqb-test-nothing")).is_err());
     }
 }

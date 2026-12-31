@@ -29,14 +29,14 @@ pub(super) fn discard(path: &Path) -> io::Result<Option<PathBuf>> {
     const SCRIPT: &str = "$ErrorActionPreference = 'Stop'; \
         Add-Type -AssemblyName Microsoft.VisualBasic; \
         $files = [Microsoft.VisualBasic.FileIO.FileSystem]; \
-        $path = $env:SPRITE_DISCARD; \
+        $path = $env:SQB_DISCARD; \
         if (Test-Path -LiteralPath $path -PathType Container) \
         { $files::DeleteDirectory($path, 'OnlyErrorDialogs', 'SendToRecycleBin') } \
         else { $files::DeleteFile($path, 'OnlyErrorDialogs', 'SendToRecycleBin') }";
     let mut command = std::process::Command::new("powershell");
     command.args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT]);
     // Not in the script, where the name could mean something.
-    command.env("SPRITE_DISCARD", path).creation_flags(CREATE_NO_WINDOW);
+    command.env("SQB_DISCARD", path).creation_flags(CREATE_NO_WINDOW);
     finish(command).map(|()| None)
 }
 

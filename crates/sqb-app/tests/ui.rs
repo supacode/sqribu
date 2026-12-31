@@ -535,7 +535,7 @@ fn layouts_have_names_and_can_be_mirrored() {
     menu(&mut harness, "View", "Layouts");
     assert!(harness.query_by_label_contains("Other way").is_none());
     assert!(harness.get_by_label_contains("Delete Layout").accesskit_node().is_disabled());
-    if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+    if let Some(folder) = std::env::var_os("SQB_SCREENSHOTS") {
         harness.render().unwrap().save(std::path::Path::new(&folder).join("layouts.png")).unwrap();
     }
 }
@@ -1014,7 +1014,7 @@ fn frames_and_playback() {
 
 #[test]
 fn files_keep_layers_and_frames() {
-    let folder = std::env::temp_dir().join(format!("sprite-test-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("sqb-test-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let mut harness = harness();
     stroke(&mut harness, (3, 3), (9, 9));
@@ -1059,7 +1059,7 @@ fn files_keep_layers_and_frames() {
 #[test]
 fn images_of_other_formats() {
     use sqb_core::{GifOptions, ImageFormat, decode_image, encode_gif};
-    let folder = std::env::temp_dir().join(format!("sprite-images-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("sqb-images-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let mut harness = harness();
     let app_mut = |harness: &mut Harness<'static, Option<App>>, run: &dyn Fn(&mut App)| {
@@ -1452,7 +1452,7 @@ fn the_background_has_no_holes() {
 
 /// A sprite with a background, a reference and some artwork, and two frames.
 fn with_reference() -> Harness<'static, Option<App>> {
-    let file = std::env::temp_dir().join(format!("sprite-reference-{:?}.png", std::thread::current().id()));
+    let file = std::env::temp_dir().join(format!("sqb-reference-{:?}.png", std::thread::current().id()));
     let bounds = (64, 32);
     let pixels = (0..bounds.0 * bounds.1).map(|i| {
         let (x, y) = (i % bounds.0, i / bounds.0);
@@ -2259,7 +2259,7 @@ fn sprites_have_a_color_profile() {
     press(&mut harness, Modifiers::COMMAND, Key::P);
     assert!(!enabled(&harness, "Assign") && !enabled(&harness, "Convert"));
     pick(&mut harness, "Display P3");
-    if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+    if let Some(folder) = std::env::var_os("SQB_SCREENSHOTS") {
         harness.render().unwrap().save(std::path::Path::new(&folder).join("color-profile.png")).unwrap();
     }
     click(&mut harness, "Convert");
@@ -2319,7 +2319,7 @@ fn colors_show_the_way_their_profile_says() {
     click(&mut harness, "Colors");
     choose(&mut harness, "Window");
     entry_of_dialog(&mut harness, "Display P3");
-    if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+    if let Some(folder) = std::env::var_os("SQB_SCREENSHOTS") {
         let folder = std::path::Path::new(&folder);
         harness.render().unwrap().save(folder.join("color-settings.png")).unwrap();
     }
@@ -2340,7 +2340,7 @@ fn colors_show_the_way_their_profile_says() {
 #[test]
 fn files_go_by_the_color_settings() {
     use sqb_core::{ColorProfile, Image, Sprite};
-    let folder = std::env::temp_dir().join(format!("sprite-color-settings-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("sqb-color-settings-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let red = [255, 0, 0, 255];
     let mut wide = Sprite::from_image(Image::from_pixels(1, 1, vec![red]));
@@ -2386,7 +2386,7 @@ fn files_go_by_the_color_settings() {
     set(&mut harness, "Files without one", "Ask");
     open(&mut harness, &tagged);
     harness.get_by_label_contains("wide.png has the color profile “Display P3”");
-    if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+    if let Some(folder) = std::env::var_os("SQB_SCREENSHOTS") {
         let folder = std::path::Path::new(&folder);
         harness.render().unwrap().save(folder.join("color-question.png")).unwrap();
     }
@@ -3746,7 +3746,7 @@ fn drawing_goes_by_the_chosen_way_to_compare_colors() {
 
 #[test]
 fn patterns_from_images_mix_colors() {
-    let folder = std::env::temp_dir().join(format!("sprite-ui-dither-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("sqb-ui-dither-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let write = |name: &str, grays: &[u8]| {
         let pixels = grays.iter().map(|value| [*value, *value, *value, 255]).collect();
@@ -4260,7 +4260,7 @@ fn palette_colors_have_names() {
     assert!(harness.query_by_label(&label).is_none());
 
     // Files have it, and so have presets.
-    let folder = std::env::temp_dir().join(format!("sprite-ui-color-names-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("sqb-ui-color-names-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let path = folder.join("named.gpl");
     harness.state_mut().as_mut().unwrap().save_palette(path.clone());
@@ -6114,7 +6114,7 @@ fn expanding_and_selecting_again() {
 
 #[test]
 fn selections_can_be_saved_and_loaded() {
-    let folder = std::env::temp_dir().join(format!("sprite-masks-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("sqb-masks-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let mut harness = harness();
     menu(&mut harness, "Edit", "Modify Selection");
@@ -8013,7 +8013,7 @@ fn extensions_are_installed_turned_off_and_removed() {
 
     let mut harness = harness();
     let save = |harness: &mut Harness<'_, Option<App>>, name: &str| {
-        if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+        if let Some(folder) = std::env::var_os("SQB_SCREENSHOTS") {
             harness.render().unwrap().save(std::path::Path::new(&folder).join(name)).unwrap();
         }
     };
@@ -8050,7 +8050,7 @@ fn extensions_are_installed_turned_off_and_removed() {
     menu(&mut harness, "File", "Scripts");
     entry(&mut harness, "Extensions…");
     assert!(!used(&harness));
-    if std::env::var_os("SPRITE_SCREENSHOTS").is_some() {
+    if std::env::var_os("SQB_SCREENSHOTS").is_some() {
         click(&mut harness, "Done");
         menu(&mut harness, "View", "Light Mode");
         menu(&mut harness, "File", "Scripts");
@@ -8092,7 +8092,7 @@ fn extensions_bring_palettes_patterns_and_shortcuts() {
     click(&mut harness, "Done");
 
     let save = |harness: &mut Harness<'_, Option<App>>, name: &str| {
-        if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+        if let Some(folder) = std::env::var_os("SQB_SCREENSHOTS") {
             harness.render().unwrap().save(std::path::Path::new(&folder).join(name)).unwrap();
         }
     };
@@ -8140,7 +8140,7 @@ fn themes_of_extensions_are_chosen_like_light_mode() {
     let file = extension(&folder, "dusk.aseprite-extension", package, &[("theme.xml", dusk), ("paper/theme.xml", paper)]);
     let mut harness = harness();
     let save = |harness: &mut Harness<'_, Option<App>>, name: &str| {
-        if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+        if let Some(folder) = std::env::var_os("SQB_SCREENSHOTS") {
             harness.render().unwrap().save(std::path::Path::new(&folder).join(name)).unwrap();
         }
     };
@@ -8213,7 +8213,7 @@ fn scripts_of_extensions_add_commands_to_menus() {
     let bad = extension(&folder, "bad.aseprite-extension", r#"{ "name": "bad", "contributes": { "scripts": "./main.lua" } }"#, &[("main.lua", b"function init() error('no') end")]);
     let mut harness = harness();
     let save = |harness: &mut Harness<'_, Option<App>>, name: &str| {
-        if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+        if let Some(folder) = std::env::var_os("SQB_SCREENSHOTS") {
             harness.render().unwrap().save(std::path::Path::new(&folder).join(name)).unwrap();
         }
     };
@@ -8262,7 +8262,7 @@ fn scripts_of_extensions_add_commands_to_menus() {
 fn scripts_print_to_the_console() {
     let mut harness = harness();
     let save = |harness: &mut Harness<'_, Option<App>>, name: &str| {
-        if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+        if let Some(folder) = std::env::var_os("SQB_SCREENSHOTS") {
             harness.render().unwrap().save(std::path::Path::new(&folder).join(name)).unwrap();
         }
     };
@@ -8324,7 +8324,7 @@ fn scripts_print_to_the_console() {
     press(&mut harness, Modifiers::NONE, Key::Enter);
     assert!(harness.query_by_label("Find a command").is_none());
     harness.get_by_label("Clear Console");
-    if std::env::var_os("SPRITE_SCREENSHOTS").is_some() {
+    if std::env::var_os("SQB_SCREENSHOTS").is_some() {
         menu(&mut harness, "View", "Light Mode");
         save(&mut harness, "console-light.png");
     }
@@ -8332,7 +8332,7 @@ fn scripts_print_to_the_console() {
 
 #[test]
 fn scripts_stop_for_the_debugger() {
-    let folder = std::env::temp_dir().join(format!("sprite-debugger-window-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("sqb-debugger-window-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
     let text = "-- Draws a line of dots.\nlocal colors = { Color(255, 0, 0), Color(0, 0, 255), name = \"two\" }\n\nlocal function dot(image, index)\n  local x = index * 2\n  local color = colors[index % 2 + 1]\n  image:drawPixel(x, 4, color)\n  return x\nend\n\nlocal sprite, last = app.sprite, 0\nfor index = 1, 9 do\n  last = dot(app.image, index)\nend\nprint(last)\n";
@@ -8340,7 +8340,7 @@ fn scripts_stop_for_the_debugger() {
     std::fs::write(folder.join("other.lua"), "error('This one fails')").unwrap();
     let mut harness = harness();
     let save = |harness: &mut Harness<'_, Option<App>>, name: &str| {
-        if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+        if let Some(folder) = std::env::var_os("SQB_SCREENSHOTS") {
             harness.render().unwrap().save(std::path::Path::new(&folder).join(name)).unwrap();
         }
     };
@@ -8401,7 +8401,7 @@ fn scripts_stop_for_the_debugger() {
     harness.get_by_label("Error: other.lua:1: This one fails");
     click(&mut harness, "Close Console");
     save(&mut harness, "debugger-error.png");
-    if std::env::var_os("SPRITE_SCREENSHOTS").is_some() {
+    if std::env::var_os("SQB_SCREENSHOTS").is_some() {
         menu(&mut harness, "View", "Light Mode");
         save(&mut harness, "debugger-error-light.png");
         menu(&mut harness, "View", "Light Mode");
@@ -8430,7 +8430,7 @@ fn scripts_stop_for_the_debugger() {
     click(&mut harness, "Continue");
     click(&mut harness, "Press");
     harness.get_by_label("Stopped at a breakpoint, script:3");
-    if std::env::var_os("SPRITE_SCREENSHOTS").is_some() {
+    if std::env::var_os("SQB_SCREENSHOTS").is_some() {
         menu(&mut harness, "View", "Light Mode");
         save(&mut harness, "debugger-light.png");
     }
@@ -8477,7 +8477,7 @@ fn screenshots_of_the_window() {
     assert_eq!(tabs(&harness), ["Untitled.aseprite"]);
 
     menu(&mut harness, "File", "Screenshot");
-    if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+    if let Some(folder) = std::env::var_os("SQB_SCREENSHOTS") {
         harness.render().unwrap().save(std::path::Path::new(&folder).join("screenshot-menu.png")).unwrap();
     }
     entry(&mut harness, "Open Screenshot as Sprite");
@@ -9237,7 +9237,7 @@ fn own_presets_are_kept_between_runs() {
 
 #[test]
 fn palettes_in_files() {
-    let folder = std::env::temp_dir().join(format!("sprite-palettes-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("sqb-palettes-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let mut harness = harness();
     let before = palette(&harness);
@@ -9712,7 +9712,7 @@ struct Folder(std::path::PathBuf);
 
 impl Folder {
     fn new(name: &str) -> Self {
-        let folder = std::env::temp_dir().join(format!("sprite-{name}-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("sqb-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         Self(folder)
     }
@@ -9865,7 +9865,7 @@ fn dialogs_fit_in_small_windows() {
     harness.run();
     let done = harness.get_by_role_and_label(Role::Button, "Done").rect();
     assert!(done.bottom() < height(&harness), "{done}");
-    if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+    if let Some(folder) = std::env::var_os("SQB_SCREENSHOTS") {
         harness.render().unwrap().save(std::path::Path::new(&folder).join("dialog-small.png")).unwrap();
     }
     click(&mut harness, "Done");
@@ -10115,7 +10115,7 @@ fn run_lua(harness: &mut Harness<'_, Option<App>>, source: &str) {
 
 /// Saves a picture in dark and light mode, if those are wanted.
 fn picture_of_dialog(harness: &mut Harness<'_, Option<App>>, name: &str) {
-    let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") else {
+    let Some(folder) = std::env::var_os("SQB_SCREENSHOTS") else {
         return;
     };
     for mode in ["dark", "light"] {
@@ -10227,7 +10227,7 @@ fn scripts_ask_before_they_use_files() {
     harness.get_by_label(&script.to_string_lossy());
     harness.get_by_label("wants to write to this file:");
     harness.get_by_label(&file.to_string_lossy());
-    if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+    if let Some(folder) = std::env::var_os("SQB_SCREENSHOTS") {
         harness.render().unwrap().save(std::path::Path::new(&folder).join("script-asks-dark.png")).unwrap();
     }
     // No key allows it by accident, and Escape stops the script.
@@ -10246,7 +10246,7 @@ fn scripts_ask_before_they_use_files() {
     menu(&mut harness, "View", "Light Mode");
     run(&mut harness);
     click(&mut harness, "Trust this script with everything");
-    if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+    if let Some(folder) = std::env::var_os("SQB_SCREENSHOTS") {
         harness.render().unwrap().save(std::path::Path::new(&folder).join("script-asks-light.png")).unwrap();
     }
     assert!(harness.get_by_label("Always let it write files").accesskit_node().is_disabled());
@@ -10262,7 +10262,7 @@ fn scripts_ask_before_they_use_files() {
     assert!(!asks(&second));
     menu(&mut second, "File", "Settings…");
     second.get_by_label("1 trusted script");
-    if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+    if let Some(folder) = std::env::var_os("SQB_SCREENSHOTS") {
         second.render().unwrap().save(std::path::Path::new(&folder).join("script-trust.png")).unwrap();
     }
     click(&mut second, "Ask Again");
@@ -10278,7 +10278,7 @@ fn scripts_ask_before_they_use_the_clipboard() {
     harness.state_mut().as_mut().unwrap().run_lua("app.clipboard.text = 'from a script'");
     harness.run();
     harness.get_by_label("wants to change what is on the clipboard.");
-    if let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") {
+    if let Some(folder) = std::env::var_os("SQB_SCREENSHOTS") {
         harness.render().unwrap().save(std::path::Path::new(&folder).join("script-asks-clipboard.png")).unwrap();
     }
     harness.get_by_role_and_label(Role::Button, "Allow").click();
@@ -10498,7 +10498,7 @@ fn scripts_draw_on_a_canvas() {
     press(&mut harness, Modifiers::NONE, Key::G);
     harness.run();
     assert_eq!(app(&harness).tool(), Tool::Fill);
-    let drawn = if std::env::var_os("SPRITE_SCREENSHOTS").is_some() { 5 } else { 3 };
+    let drawn = if std::env::var_os("SQB_SCREENSHOTS").is_some() { 5 } else { 3 };
     run_lua(
         &mut harness,
         &format!(
@@ -10728,7 +10728,7 @@ fn hold_and_drag(harness: &mut Harness<'_, Option<App>>, modifiers: Modifiers, b
 #[test]
 fn dragging_with_keys_changes_values() {
     let mut harness = harness();
-    let pictures = std::env::var_os("SPRITE_SCREENSHOTS");
+    let pictures = std::env::var_os("SQB_SCREENSHOTS");
     let picture = |harness: &mut Harness<'_, Option<App>>, name: &str| {
         if let Some(folder) = &pictures {
             harness.render().unwrap().save(std::path::Path::new(folder).join(name)).unwrap();
@@ -11472,10 +11472,10 @@ fn importing_a_sprite_sheet() {
 }
 
 /// Saves pictures of the interface into a folder, for looking at by eye:
-/// `SPRITE_SCREENSHOTS=shots cargo test --test ui screenshots`
+/// `SQB_SCREENSHOTS=shots cargo test --test ui screenshots`
 #[test]
 fn screenshots() {
-    let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") else {
+    let Some(folder) = std::env::var_os("SQB_SCREENSHOTS") else {
         return;
     };
     let folder = std::path::PathBuf::from(folder);
@@ -12085,7 +12085,7 @@ fn screenshots() {
 /// The same for backgrounds and references.
 #[test]
 fn reference_screenshots() {
-    let Some(folder) = std::env::var_os("SPRITE_SCREENSHOTS") else {
+    let Some(folder) = std::env::var_os("SQB_SCREENSHOTS") else {
         return;
     };
     let folder = std::path::PathBuf::from(folder);
@@ -12159,7 +12159,7 @@ fn reference_screenshots() {
 
 /// A folder with a few sprites and a palette in it.
 fn art_folder(test: &str) -> std::path::PathBuf {
-    let folder = std::env::temp_dir().join(format!("sprite-{test}-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("sqb-{test}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(folder.join("enemies")).unwrap();
     let mut sprite = sqb_core::Sprite::new(16, 16);
@@ -12339,7 +12339,7 @@ fn all_folders_collapse_at_once() {
     click_file(&mut harness, "enemies");
     click_file(&mut harness, "bosses");
     assert!(files(&harness).contains(&"dragon.aseprite".to_owned()));
-    if let Some(shots) = std::env::var_os("SPRITE_SCREENSHOTS") {
+    if let Some(shots) = std::env::var_os("SQB_SCREENSHOTS") {
         harness.render().unwrap().save(std::path::Path::new(&shots).join("files-open.png")).unwrap();
     }
     click(&mut harness, "Collapse all folders");
@@ -12395,7 +12395,7 @@ fn folders_can_have_colors() {
     let choose = |harness: &mut Harness<'_, Option<App>>, name: &str, color: &str| {
         right_click_file(harness, name);
         entry(harness, "Folder Color");
-        if let (Some(shots), "Blue") = (std::env::var_os("SPRITE_SCREENSHOTS"), color) {
+        if let (Some(shots), "Blue") = (std::env::var_os("SQB_SCREENSHOTS"), color) {
             harness.render().unwrap().save(std::path::Path::new(&shots).join("folder-color-menu.png")).unwrap();
         }
         click(harness, color);
@@ -12411,7 +12411,7 @@ fn folders_can_have_colors() {
     let blue = behind(&mut harness, "dragon.aseprite");
     assert!(blue[2] > red[2]);
     assert_eq!(behind(&mut harness, "bat.aseprite"), red);
-    if let Some(shots) = std::env::var_os("SPRITE_SCREENSHOTS") {
+    if let Some(shots) = std::env::var_os("SQB_SCREENSHOTS") {
         let shots = std::path::Path::new(&shots);
         harness.render().unwrap().save(shots.join("folder-colors.png")).unwrap();
         menu(&mut harness, "View", "Light Mode");
@@ -12580,7 +12580,7 @@ fn chosen(harness: &Harness<'_, Option<App>>) -> Vec<String> {
 }
 
 fn shot(harness: &mut Harness<'_, Option<App>>, name: &str) {
-    if let Some(shots) = std::env::var_os("SPRITE_SCREENSHOTS") {
+    if let Some(shots) = std::env::var_os("SQB_SCREENSHOTS") {
         harness.render().unwrap().save(std::path::Path::new(&shots).join(name)).unwrap();
     }
 }

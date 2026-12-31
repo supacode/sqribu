@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     fn profiles_come_from_files() {
-        let folder = std::env::temp_dir().join(format!("sprite-color-profile-choice-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("sqb-color-profile-choice-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let mut choice = ProfileChoice::of(&ColorProfile::Srgb);
         assert_eq!(choice.chosen(), &ColorProfile::Srgb);

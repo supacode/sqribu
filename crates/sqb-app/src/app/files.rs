@@ -1140,7 +1140,7 @@ mod tests {
     use super::*;
 
     fn folder(test: &str) -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("sprite-{test}-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("sqb-{test}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(folder.join("enemies")).unwrap();
         for file in ["hero.aseprite", "enemies/bat.aseprite", "enemies/slime.aseprite"] {

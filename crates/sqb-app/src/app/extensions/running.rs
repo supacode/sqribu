@@ -448,7 +448,7 @@ mod tests {
 
     /// An app with extensions that each have one script, and the folder they are in.
     fn with(test: &str, scripts: &[(&str, &str)]) -> (App, PathBuf) {
-        let folder = std::env::temp_dir().join(format!("sprite-running-{test}-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("sqb-running-{test}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
         for (name, script) in scripts {
             let folder = folder.join(name);

@@ -230,7 +230,7 @@ mod tests {
     use sqb_core::write_zip;
 
     fn folder(test: &str) -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("sprite-installing-{test}-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("sqb-installing-{test}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(&folder).unwrap();
         folder

@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn stopped_and_failed_exports_leave_files_alone() {
-        let folder = std::env::temp_dir().join(format!("sprite-stopped-exports-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("sqb-stopped-exports-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let mut app = App::new(&Context::default());
         app.project.doc.add_frame(false);
@@ -225,7 +225,7 @@ mod tests {
 
     #[test]
     fn slices_and_sheets_keep_the_color_profile() {
-        let folder = std::env::temp_dir().join(format!("sprite-profile-exports-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("sqb-profile-exports-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let mut app = App::new(&Context::default());
         let profile = sqb_core::ColorProfile::well_known().remove(0);

@@ -328,7 +328,7 @@ mod tests {
 
     #[test]
     fn large_files_open_in_the_background() {
-        let folder = std::env::temp_dir().join(format!("sprite-large-files-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("sqb-large-files-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let file = folder.join("large.aseprite");
         // What comes after the frames does not matter.
