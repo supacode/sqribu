@@ -957,8 +957,10 @@ fn layers(part: &SheetPart<'_>) -> Vec<String> {
     let single = part.layer.map(|layer| sprite.layer_shown_alone(layer));
     let sprite = single.as_ref().unwrap_or(sprite);
     let mut listed: Vec<usize> = Vec::new();
+    // Bases that are only there for their shape are not in the picture.
+    let is_shape = |layer: usize| std::iter::once(layer).chain(sprite.parents(layer)).any(|layer| sprite.layers[layer].only_shape);
     for layer in (0..sprite.layers.len())
-        .filter(|layer| sprite.is_visible(*layer) && !sprite.layers[*layer].is_reference()) {
+        .filter(|layer| sprite.is_visible(*layer) && !sprite.layers[*layer].is_reference() && !is_shape(*layer)) {
         let mut chain: Vec<usize> = sprite.parents(layer).collect();
         chain.reverse();
         chain.push(layer);
@@ -977,6 +979,10 @@ fn layers(part: &SheetPart<'_>) -> Vec<String> {
         if !layer.is_group() {
             fields.push(format!("\"opacity\": {}", layer.opacity));
             fields.push(format!("\"blendMode\": \"{}\"", blend_name(layer.blend)));
+        }
+        // To the closest one before it in the same group that is not.
+        if sprite.base_of(index).is_some_and(|base| !is_shape(base)) {
+            fields.push("\"clipped\": true".to_owned());
         }
         fields.extend(user_data(&layer.user_data));
         if !layer.is_group() {
@@ -1400,6 +1406,31 @@ mod tests {
         }
         let data = sheet.data(doc.sprite(), &options, SheetData::Array, NAMES);
         assert!(data.starts_with("{ \"frames\": [\n   {\n    \"filename\": \"hero 0.aseprite\",\n"));
+    }
+
+    #[test]
+    fn data_says_which_layers_are_clipped() {
+        let mut doc = Document::new(2, 1);
+        doc.line((0, 0), (1, 0), 1, RED);
+        for name in ["Shade", "Top"] {
+            doc.add_layer();
+            doc.rename_layer(doc.active_layer(), name);
+            doc.line((0, 0), (1, 0), 1, RED);
+        }
+        doc.commit();
+        doc.rename_layer(0, "Body");
+        let data = |doc: &Document, layer| {
+            let options = SheetOptions { layer, ..Default::default() };
+            doc.sprite().sheet(&options).unwrap().data(doc.sprite(), &options, SheetData::Hash, NAMES)
+        };
+        assert!(!data(&doc, None).contains("clipped"));
+        doc.set_layers_clipped(&[1], true);
+        let all = data(&doc, None);
+        assert!(all.contains(r#"{ "name": "Shade", "opacity": 255, "blendMode": "normal", "clipped": true }"#), "{all}");
+        assert_eq!(all.matches("clipped").count(), 1);
+        // On its own it is just cut, and the base is not in the picture.
+        let alone = data(&doc, Some(1));
+        assert!(alone.contains("Shade") && !alone.contains("Body") && !alone.contains("clipped"), "{alone}");
     }
 
     #[test]

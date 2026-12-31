@@ -29,7 +29,7 @@ const PARTS: &[(&str, &[&str])] = &[
     ("Grid", &["origin", "tileSize"]),
     ("Image", &["width", "height", "colorMode"]),
     ("ImageSpec", &["width", "height", "colorMode", "transparentColor"]),
-    ("Layer", &["name", "isVisible", "isEditable", "isGroup", "isTilemap", "opacity", "blendMode", "stackIndex", "parent", "color", "data"]),
+    ("Layer", &["name", "isVisible", "isEditable", "isGroup", "isTilemap", "opacity", "blendMode", "clipped", "stackIndex", "parent", "color", "data"]),
     ("Point", &["x", "y"]),
     ("Range", &["type", "isEmpty"]),
     ("Rectangle", &["x", "y", "width", "height"]),
