@@ -679,6 +679,7 @@ a slice, which may be somewhere else on each frame.
 
 **Sprite sheets** are a strip, in rows or columns, or packed tightly, with borders, spacing, trimming, also by whole cells of the
 grid, extruded edges and merged duplicates. JSON data in the format of Aseprite can go next to the image, with tags, layers and slices.
+Layers that are clipped to the one below have `"clipped": true`.
 Its names follow patterns such as `{title}_{tag}`. It replaces an existing file only if that is sheet data too.
 
 **Series** are named by a pattern such as `{title}_{tag}_{frame01}`. If some of the files are there already, Sqribu says how many and
@@ -1075,7 +1076,7 @@ Allow it once, always let this script do that, or trust it with everything; or s
 | `app.sprite`, `app.layer`, `app.frame`, `app.cel`, `app.image`, `app.tag` | The active ones, which can be set to others. `app.tag` is the innermost tag at the active frame |
 | `app.fgColor`, `app.bgColor`, `app.fgTile` | What is drawn with |
 | `app.sprites`, `app.open("hero.png")`, `Sprite(32, 32)` | All open sprites, one from a file, a new one. They can be resized, cropped, flattened, saved and closed |
-| `sprite.layers`, `sprite.frames`, `sprite.cels` | Can be added, moved, changed and deleted, with groups, tilemaps, blend modes and durations. A cel has a place, an opacity and an image, which may be smaller than the sprite |
+| `sprite.layers`, `sprite.frames`, `sprite.cels` | Can be added, moved, changed and deleted, with groups, tilemaps, blend modes and durations. `layer.clipped` is whether it only shows on the one below. A cel has a place, an opacity and an image, which may be smaller than the sprite |
 | `Image`, `ImageSpec`, `ColorSpace` | Single pixels to read and set. Images can be drawn into each other, resized, flipped and saved |
 | `Color`, `app.pixelColor` | Red, green and blue, hue and saturation, a gray or a palette entry, and one turned into the other. The second is for the plain numbers in images |
 | `sprite.palettes`, `sprite:setPalette`, `sprite:loadPalette` | One for each frame where the palette changes. The functions exchange the first |

@@ -192,7 +192,8 @@ impl UserData for LayerRef {
             })
         });
 
-        let checks: [(&str, Check); 11] = [
+        let checks: [(&str, Check); 12] = [
+            ("clipped", |sprite, layer| sprite.layers()[layer].is_clipped()),
             ("isImage", |sprite, layer| !sprite.layers()[layer].is_group()),
             ("isGroup", |sprite, layer| sprite.layers()[layer].is_group()),
             ("isTilemap", |sprite, layer| sprite.layers()[layer].tileset().is_some()),
@@ -217,6 +218,14 @@ impl UserData for LayerRef {
         ] {
             fields.add_field_method_set(name, move |_, this, on: Value| this.set_flag(flag, is_true(&on) != turned));
         }
+
+        // Nothing happens without a layer below that it could be clipped to.
+        fields.add_field_method_set("clipped", |_, this, on: Value| {
+            this.change(|doc, layer| {
+                doc.set_layers_clipped(&[layer], is_true(&on));
+                Ok(())
+            })
+        });
 
         fields.add_field_method_get("tileset", |lua, this| {
             let tileset = this.look(|sprite, layer| {
@@ -279,6 +288,17 @@ mod tests {
         let expected = "the parent of a layer cannot be the layer itself\nthe given parent is not a layer group or sprite\n\
                         the parent of a layer cannot be inside of it\nparent cannot be nil\nyou cannot move layers between sprites\nlayer not found";
         assert_eq!(run(&mut app, wrong).replace("test:3: ", "").replace("test:4: ", ""), expected);
+    }
+
+    #[test]
+    fn layers_are_clipped() {
+        let (_, text) = ran(
+            "local s = Sprite(4, 4) local a = app.layer local b = s:newLayer() local steps = s.undoHistory.undoSteps
+             b.clipped = true b.clipped = true a.clipped = true print(a.clipped, b.clipped, s.undoHistory.undoSteps - steps)
+             app.undo() print(b.clipped) app.redo() b.clipped = false print(b.clipped)
+             b.clipped = true s:deleteLayer(a) print(b.clipped)",
+        );
+        assert_eq!(text, "false\ttrue\t1\nfalse\nfalse\nfalse");
     }
 
     #[test]
