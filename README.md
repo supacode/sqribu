@@ -195,8 +195,8 @@ one of them, Sqribu asks. They can have different sizes, and any format that ope
 PNG, BMP or TGA. BMP can't have transparent pixels then, and QOI has no palette, so saving asks for another
 file in those cases. PNG files with nothing but grays open as grayscale sprites, and are saved the same way.
 
-**Photoshop files** open with their layers, groups, opacity, blend modes, hidden layers and slices, in RGB,
-grayscale or with a palette. Masks are applied. If there is something else in them, such as layer effects or
+**Photoshop files** open with their layers, groups, opacity, blend modes, clipping masks, hidden layers and slices,
+in RGB, grayscale or with a palette. Masks are applied. If there is something else in them, such as layer effects or
 adjustment layers, Sqribu says what is missing. CMYK and Lab files can't be opened.
 
 **Files are protected.** Files with features that Sqribu does not have yet, such as tilemaps off the tile grid or
