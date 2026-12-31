@@ -65,6 +65,7 @@ mod pixel_shapes;
 #[cfg(target_arch = "wasm32")]
 mod places;
 mod playback;
+mod prefs;
 mod projects;
 mod recent;
 mod right_button;
@@ -216,58 +217,8 @@ const BUTTONS_START: f32 = if cfg!(target_os = "macos") { 18.0 } else { 0.0 };
 const ASEPRITE: &[&str] = &["aseprite", "ase"];
 const PNG: &[&str] = &["png"];
 
-/// Where the arrangement of the sections is kept between runs.
-const LAYOUT_KEY: &str = "sections";
-/// The same for those with a name.
-const LAYOUTS_KEY: &str = "layouts";
-/// Whether light mode is on.
-const LIGHT_KEY: &str = "light mode";
-/// Whether right-clicking the canvas and the palette opens menus.
-const RIGHT_CLICK_KEY: &str = "right-click menus";
-const ONION_KEY: &str = "onion skin";
-const TIMELINE_KEY: &str = "timeline";
-const MOVE_TARGET_KEY: &str = "what the move tool goes for";
-/// Older versions only had this for it.
-const AUTO_SELECT_KEY: &str = "auto-select layer";
-const PLAYBACK_KEY: &str = "playback";
-const VIEWER_KEY: &str = "preview";
-const DIMMING_KEY: &str = "dim other layers";
-const GRID_KEY: &str = "grid";
-const DISPLAY_KEY: &str = "display";
-const PICKER_KEY: &str = "color picker";
-/// The palettes that the user has kept.
-const PRESETS_KEY: &str = "palette presets";
-const DEFAULT_PALETTE_KEY: &str = "default palette";
-const SWATCH_SIZE_KEY: &str = "swatch size";
-const TILESET_MODE_KEY: &str = "tileset mode";
-const SHELF_KEY: &str = "tile shelf";
-const SLICE_ART_KEY: &str = "slices with artwork";
-const KEEPS_ARTWORK_KEY: &str = "keep artwork when moving colors";
-/// The lists of colors for shading that the user has kept.
-const SHADES_KEY: &str = "shades";
-const BRUSHES_KEY: &str = "brushes";
-const SELECTION_KEY: &str = "moving what is selected";
 /// What was opened last.
 const RECENT_KEY: &str = "recent";
-const FOLDER_COLORS_KEY: &str = "folder colors";
-const MOVING_KEY: &str = "move files without asking";
-const TEXT_KEY: &str = "text";
-const CONVERSION_KEY: &str = "conversion";
-const NEW_KEY: &str = "new sprite";
-const BACKUPS_KEY: &str = "backups";
-const UNDO_KEY: &str = "undo";
-const OPTIONS_KEY: &str = "options";
-const COLORS_KEY: &str = "color profiles";
-const START_PAGE_KEY: &str = "start page";
-const SHORTCUTS_KEY: &str = "shortcuts";
-const THEME_KEY: &str = "theme";
-const EXTENSIONS_KEY: &str = "extensions turned off";
-const WHEEL_KEY: &str = "mouse wheel";
-const SCALE_KEY: &str = "interface size";
-const FONT_KEY: &str = "interface font";
-const RIGHT_BUTTON_KEY: &str = "right mouse button";
-const VALUE_DRAGS_KEY: &str = "value drags";
-const SCRIPT_ACCESS_KEY: &str = "trusted scripts";
 /// The open folder and its tabs.
 const FOLDER_KEY: &str = "folder";
 #[cfg(target_arch = "wasm32")]
@@ -935,137 +886,7 @@ impl App {
 
     /// Brings back what [`eframe::App::save`] has kept.
     pub fn restore(&mut self, storage: &dyn eframe::Storage) {
-        let layout: Option<Layout> = eframe::get_value(storage, LAYOUT_KEY);
-        if let Some(layout) = layout.map(Layout::updated).filter(Layout::is_complete) {
-            self.layout = layout;
-        }
-        if let Some(layouts) = eframe::get_value::<Layouts>(storage, LAYOUTS_KEY) {
-            self.layouts = layouts.updated();
-        }
-        if let Some(light) = eframe::get_value(storage, LIGHT_KEY) {
-            theme::set_light(&self.ctx, light);
-        }
-        if let Some(menus) = eframe::get_value(storage, RIGHT_CLICK_KEY) {
-            self.right_click_menus = menus;
-        }
-        if let Some(onion) = eframe::get_value(storage, ONION_KEY) {
-            self.onion = onion;
-        }
-        if let Some(settings) = eframe::get_value(storage, TIMELINE_KEY) {
-            self.timeline_settings = settings;
-        }
-        if let Some(target) = eframe::get_value(storage, MOVE_TARGET_KEY) {
-            self.move_target = target;
-        } else if eframe::get_value(storage, AUTO_SELECT_KEY) == Some(true) {
-            self.move_target = MoveTarget::ClickedLayer;
-        }
-        if let Some(playback) = eframe::get_value(storage, PLAYBACK_KEY) {
-            self.playback = playback;
-        }
-        if let Some(viewer) = eframe::get_value(storage, VIEWER_KEY) {
-            self.viewer = viewer;
-        }
-        if let Some(dimming) = eframe::get_value(storage, DIMMING_KEY) {
-            self.dimming = dimming;
-        }
-        if let Some(grid) = eframe::get_value(storage, GRID_KEY) {
-            self.grid_view = grid;
-        }
-        if let Some(display) = eframe::get_value(storage, DISPLAY_KEY) {
-            self.display = display;
-        }
-        if let Some(view) = eframe::get_value(storage, PICKER_KEY) {
-            self.picker.view = view;
-        }
-        if let Some(settings) = eframe::get_value(storage, TEXT_KEY) {
-            self.text.settings = settings;
-        }
-        if let Some(settings) = eframe::get_value(storage, CONVERSION_KEY) {
-            self.conversion = settings;
-        }
-        if let Some(settings) = eframe::get_value(storage, NEW_KEY) {
-            self.new_sprite = settings;
-        }
-        if let Some(presets) = eframe::get_value(storage, PRESETS_KEY) {
-            self.presets = presets;
-        }
-        if let Some(palette) = eframe::get_value(storage, DEFAULT_PALETTE_KEY) {
-            self.default_palette = palette;
-            self.start_with_default_palette();
-        }
-        if let Some(size) = eframe::get_value(storage, SWATCH_SIZE_KEY) {
-            self.swatch_size = size;
-        }
-        if let Some(moves) = eframe::get_value(storage, SLICE_ART_KEY) {
-            self.move_slice_art = moves;
-        }
-        if let Some(mode) = eframe::get_value(storage, TILESET_MODE_KEY) {
-            self.tileset_mode = TilesetMode::ALL.get::<usize>(mode).copied().unwrap_or_default();
-        }
-        if let Some(shows) = eframe::get_value(storage, SHELF_KEY) {
-            self.shows_shelf = shows;
-        }
-        if let Some(keeps) = eframe::get_value(storage, KEEPS_ARTWORK_KEY) {
-            self.keeps_artwork = keeps;
-        }
-        if let Some(shades) = eframe::get_value(storage, SHADES_KEY) {
-            self.ink.saved = shades;
-        }
-        if let Some(settings) = eframe::get_value(storage, SELECTION_KEY) {
-            self.selection_settings = settings;
-        }
-        if let Some(brushes) = eframe::get_value(storage, BRUSHES_KEY) {
-            self.brushes.saved = brushes;
-        }
-        if let Some(colors) = eframe::get_value(storage, FOLDER_COLORS_KEY) {
-            self.folder_colors = colors;
-        }
-        if let Some(moves) = eframe::get_value(storage, MOVING_KEY) {
-            self.moves_without_asking = moves;
-        }
-        if let Some(settings) = eframe::get_value(storage, BACKUPS_KEY) {
-            self.backups.settings = settings;
-        }
-        if let Some(settings) = eframe::get_value(storage, UNDO_KEY) {
-            self.undo_settings = settings;
-        }
-        if let Some(options) = eframe::get_value(storage, OPTIONS_KEY) {
-            self.options = options;
-        }
-        if let Some(settings) = eframe::get_value(storage, COLORS_KEY) {
-            self.use_color_settings(settings);
-        }
-        if let Some(on) = eframe::get_value(storage, START_PAGE_KEY) {
-            self.start_page.on = on;
-        }
-        if let Some(changes) = eframe::get_value(storage, SHORTCUTS_KEY) {
-            self.restore_shortcuts(changes);
-        }
-        if let Some(theme) = eframe::get_value(storage, THEME_KEY) {
-            self.extensions.theme = theme;
-        }
-        if let Some(off) = eframe::get_value(storage, EXTENSIONS_KEY) {
-            self.extensions.off = off;
-        }
-        if let Some(font) = eframe::get_value(storage, FONT_KEY) {
-            self.interface_font = font;
-            self.follow_font();
-        }
-        if let Some(scale) = eframe::get_value(storage, SCALE_KEY) {
-            self.scale = scale;
-        }
-        if let Some(wheel) = eframe::get_value(storage, WHEEL_KEY) {
-            self.wheel = wheel;
-        }
-        if let Some(drags) = eframe::get_value(storage, VALUE_DRAGS_KEY) {
-            self.value_drags = drags;
-        }
-        if let Some(trusted) = eframe::get_value(storage, SCRIPT_ACCESS_KEY) {
-            self.scripts.access.trusted = trusted;
-        }
-        if let Some(button) = eframe::get_value(storage, RIGHT_BUTTON_KEY) {
-            self.right_button = button;
-        }
+        self.load_prefs(storage);
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(session) = eframe::get_value(storage, FOLDER_KEY) {
             if self.has_given {
@@ -3194,49 +3015,8 @@ impl eframe::App for App {
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         self.save_preferences();
-        eframe::set_value(storage, LAYOUT_KEY, &self.layout_to_keep());
-        eframe::set_value(storage, LAYOUTS_KEY, &self.layouts);
-        eframe::set_value(storage, SLICE_ART_KEY, &self.move_slice_art);
-        eframe::set_value(storage, LIGHT_KEY, &theme::light_mode());
-        eframe::set_value(storage, THEME_KEY, &self.extensions.theme);
-        eframe::set_value(storage, RIGHT_CLICK_KEY, &self.right_click_menus);
-        eframe::set_value(storage, ONION_KEY, &self.onion);
-        eframe::set_value(storage, TIMELINE_KEY, &self.timeline_settings);
-        eframe::set_value(storage, MOVE_TARGET_KEY, &self.move_target);
-        eframe::set_value(storage, PLAYBACK_KEY, &self.playback);
-        eframe::set_value(storage, VIEWER_KEY, &self.viewer);
-        eframe::set_value(storage, DIMMING_KEY, &self.dimming);
-        eframe::set_value(storage, GRID_KEY, &self.grid_view);
-        eframe::set_value(storage, DISPLAY_KEY, &self.display);
-        eframe::set_value(storage, PICKER_KEY, &self.picker.view);
-        eframe::set_value(storage, TEXT_KEY, &self.text.settings);
-        eframe::set_value(storage, CONVERSION_KEY, &self.conversion);
-        eframe::set_value(storage, NEW_KEY, &self.new_sprite);
-        eframe::set_value(storage, PRESETS_KEY, &self.presets);
-        eframe::set_value(storage, DEFAULT_PALETTE_KEY, &self.default_palette);
-        eframe::set_value(storage, SWATCH_SIZE_KEY, &self.swatch_size);
-        eframe::set_value(storage, TILESET_MODE_KEY, &tilesets::mode_number(self.tileset_mode));
-        eframe::set_value(storage, SHELF_KEY, &self.shows_shelf);
-        eframe::set_value(storage, KEEPS_ARTWORK_KEY, &self.keeps_artwork);
-        eframe::set_value(storage, SHADES_KEY, &self.ink.saved);
-        eframe::set_value(storage, BRUSHES_KEY, &self.brushes.saved);
-        eframe::set_value(storage, SELECTION_KEY, &self.selection_settings);
+        self.keep_prefs(storage);
         eframe::set_value(storage, RECENT_KEY, &self.recent);
-        eframe::set_value(storage, FOLDER_COLORS_KEY, &self.folder_colors);
-        eframe::set_value(storage, MOVING_KEY, &self.moves_without_asking);
-        eframe::set_value(storage, BACKUPS_KEY, &self.backups.settings);
-        eframe::set_value(storage, UNDO_KEY, &self.undo_settings);
-        eframe::set_value(storage, OPTIONS_KEY, &self.options);
-        eframe::set_value(storage, COLORS_KEY, &self.colors);
-        eframe::set_value(storage, START_PAGE_KEY, &self.start_page.on);
-        eframe::set_value(storage, SHORTCUTS_KEY, self.changed_shortcuts());
-        eframe::set_value(storage, EXTENSIONS_KEY, &self.extensions.off);
-        eframe::set_value(storage, SCALE_KEY, &self.scale);
-        eframe::set_value(storage, FONT_KEY, &self.interface_font);
-        eframe::set_value(storage, WHEEL_KEY, &self.wheel);
-        eframe::set_value(storage, VALUE_DRAGS_KEY, &self.value_drags);
-        eframe::set_value(storage, SCRIPT_ACCESS_KEY, &self.scripts.access.trusted);
-        eframe::set_value(storage, RIGHT_BUTTON_KEY, &self.right_button);
         eframe::set_value(storage, FOLDER_KEY, &self.session());
         #[cfg(target_arch = "wasm32")]
         eframe::set_value(storage, SCRIPTS_FOLDER_KEY, &self.scripts_folder);

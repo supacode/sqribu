@@ -10,7 +10,7 @@ use super::{App, theme};
 use crate::widgets::{icon_button, switch_row};
 
 /// For all sprites, and kept between runs.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct SelectionSettings {
     /// Whether what is empty covers what is below, too.

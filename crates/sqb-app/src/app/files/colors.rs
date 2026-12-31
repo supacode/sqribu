@@ -62,7 +62,7 @@ impl FolderColor {
 }
 
 /// The folders that were given a color. What is inside of them has it too.
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub(in crate::app) struct FolderColors(HashMap<PathBuf, FolderColor>);
 
 impl FolderColors {
