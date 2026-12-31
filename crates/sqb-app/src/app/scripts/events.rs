@@ -711,7 +711,7 @@ mod tests {
              app.command.GotoPreviousLayer()
              app.command.GotoPreviousLayer()",
         );
-        let folder = std::env::temp_dir().join(format!("sprite-events-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("sqb-events-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let path = folder.join("one.aseprite");
         run(&mut app, &format!("app.command.SaveFileAs{{ ui=false, filename=[[{}]] }}", path.display()));

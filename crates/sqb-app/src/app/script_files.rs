@@ -246,7 +246,7 @@ mod tests {
 
     #[test]
     fn the_menu_has_the_scripts_of_the_folder() {
-        let folder = std::env::temp_dir().join(format!("sprite-script-files-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("sqb-script-files-{}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
         for inside in ["Shapes/Round", "empty", ".hidden"] {
             fs::create_dir_all(folder.join(inside)).unwrap();

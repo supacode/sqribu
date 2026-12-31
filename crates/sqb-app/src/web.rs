@@ -60,7 +60,7 @@ pub fn start() {
     spawn_local(async {
         disk::start().await;
         let document = web_sys::window().and_then(|window| window.document());
-        let canvas = document.and_then(|document| document.get_element_by_id("sprite")?.dyn_into().ok());
+        let canvas = document.and_then(|document| document.get_element_by_id("sqribu")?.dyn_into().ok());
         let canvas = canvas.expect("the page has a canvas");
         js_use_keys();
         let runner = eframe::WebRunner::new();

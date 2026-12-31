@@ -318,7 +318,7 @@ pub(super) mod tests {
 
     impl Place {
         pub(in crate::app) fn new(name: &str) -> Self {
-            let folder = std::env::temp_dir().join(format!("sprite-backups-{name}-{}", std::process::id()));
+            let folder = std::env::temp_dir().join(format!("sqb-backups-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&folder);
             fs::create_dir_all(&folder).unwrap();
             Self(folder)

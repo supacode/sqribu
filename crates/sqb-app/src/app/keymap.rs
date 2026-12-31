@@ -584,7 +584,7 @@ mod tests {
 
     #[test]
     fn files_with_shortcuts() {
-        let path = std::env::temp_dir().join(format!("sprite-shortcuts-{}.txt", std::process::id()));
+        let path = std::env::temp_dir().join(format!("sqb-shortcuts-{}.txt", std::process::id()));
         let mut first = app();
         first.set_shortcuts(Command::Undo, &[]);
         first.set_shortcuts(Command::Trim, &[K, KeyboardShortcut::new(Modifiers::ALT, Key::F12)]);

@@ -992,10 +992,10 @@ pub(super) mod tests {
     }
 
     /// Runs every script in a folder that checks something with `assert`:
-    /// `SPRITE_SCRIPTS=folder cargo test -p sqb-app scripts_in_a_folder -- --nocapture`
+    /// `SQB_SCRIPTS=folder cargo test -p sqb-app scripts_in_a_folder -- --nocapture`
     #[test]
     fn scripts_in_a_folder() {
-        let Some(folder) = std::env::var_os("SPRITE_SCRIPTS") else {
+        let Some(folder) = std::env::var_os("SQB_SCRIPTS") else {
             return;
         };
         // They find their files from the folder around theirs.

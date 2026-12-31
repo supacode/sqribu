@@ -71,7 +71,7 @@ mod tests {
 
     #[test]
     fn only_files_that_are_there_have_pictures() {
-        let folder = std::env::temp_dir().join(format!("sprite-looked-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("sqb-looked-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let names = ["hero.aseprite", "gone.aseprite", "notes.txt"];
         let paths = names.map(|name| folder.join(name));

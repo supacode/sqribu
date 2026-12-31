@@ -187,7 +187,7 @@ mod tests {
     }
 
     fn opened(test: &str) -> (App, PathBuf) {
-        let name = format!("sprite-outside-{test}-{}.aseprite", std::process::id());
+        let name = format!("sqb-outside-{test}-{}.aseprite", std::process::id());
         let path = std::env::temp_dir().join(name);
         write(&path, 8);
         let mut app = App::new(&Context::default());

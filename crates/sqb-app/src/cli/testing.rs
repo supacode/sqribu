@@ -28,7 +28,7 @@ impl Drop for Folder {
 
 impl Folder {
     pub(super) fn new(name: &str) -> Self {
-        let folder = std::env::temp_dir().join(format!("sprite-cli-{name}-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("sqb-cli-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(&folder).unwrap();
         Self(folder)

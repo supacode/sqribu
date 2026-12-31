@@ -126,7 +126,7 @@ mod tests {
 
     impl Folder {
         fn new(name: &str) -> Self {
-            let folder = std::env::temp_dir().join(format!("sprite-writing-{name}-{}", std::process::id()));
+            let folder = std::env::temp_dir().join(format!("sqb-writing-{name}-{}", std::process::id()));
             fs::create_dir_all(&folder).unwrap();
             Self(fs::canonicalize(folder).unwrap())
         }

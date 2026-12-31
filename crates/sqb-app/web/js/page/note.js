@@ -11,7 +11,7 @@ export const showNote = (title, text, button) => {
   again.onclick = () => location.reload();
   again.hidden = false;
   find("#note").hidden = false;
-  find("#sprite").style.visibility = "hidden";
+  find("#sqribu").style.visibility = "hidden";
   find("#privacy").hidden = true;
 };
 

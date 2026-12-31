@@ -248,7 +248,7 @@ mod tests {
 
     #[test]
     fn lists_only_what_is_of_use() {
-        let folder = std::env::temp_dir().join(format!("sprite-listing-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("sqb-listing-{}", std::process::id()));
         for inner in ["enemies/bats", "code/src", "new", ".git"] {
             fs::create_dir_all(folder.join(inner)).unwrap();
         }

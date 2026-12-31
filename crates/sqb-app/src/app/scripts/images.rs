@@ -779,7 +779,7 @@ mod tests {
 
     #[test]
     fn images_go_to_files_and_back() {
-        let folder = std::env::temp_dir().join(format!("sprite-script-images-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("sqb-script-images-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let folder_text = folder.to_string_lossy().replace('\\', "/");
         let (_, text) = ran(&format!(

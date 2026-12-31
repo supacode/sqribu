@@ -123,7 +123,7 @@ mod tests {
 
     #[test]
     fn screenshots_are_written_as_png() {
-        let folder = std::env::temp_dir().join(format!("sprite-screenshot-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("sqb-screenshot-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let mut app = App::new(&Context::default());
         let mut taken = ColorImage::filled([3, 2], Color32::RED);

@@ -1247,7 +1247,7 @@ look(1.5, 'more')";
 
     #[test]
     fn each_script_is_debugged_where_it_runs() {
-        let folder = std::env::temp_dir().join(format!("sprite-debugging-luas-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("sqb-debugging-luas-{}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(&folder).unwrap();
         let write = |name: &str, text: &str| {
@@ -1324,7 +1324,7 @@ look(1.5, 'more')";
 
     #[test]
     fn files_can_change_while_a_script_has_stopped() {
-        let folder = std::env::temp_dir().join(format!("sprite-debugging-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("sqb-debugging-{}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(&folder).unwrap();
         let path = folder.join("one.lua");

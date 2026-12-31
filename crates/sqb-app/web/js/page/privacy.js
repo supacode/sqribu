@@ -31,7 +31,7 @@ export const showPrivacy = (title, text, label) => {
     keepSeen();
     card.hidden = true;
     // The app only gets keys while it has the focus.
-    find("#sprite").focus();
+    find("#sqribu").focus();
   };
   card.hidden = false;
 };
