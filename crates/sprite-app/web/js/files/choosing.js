@@ -26,13 +26,21 @@ const askWithField = (wanted, filters) =>
     field.click();
   });
 
-/** The kinds of files, starting with the one that the name has. */
+/** Whether the windows of the browser take it. They refuse to open because of any other. */
+const isAllowed = (ending) => /^\.[a-z\d+.]{0,14}[a-z\d+]$/i.test(ending);
+
+/**
+ * The kinds of files, starting with the one that the name has. What is not allowed can
+ * still be chosen among all files.
+ */
 const typesFor = (filters, name) => {
   const own = `.${name.split(".").pop()?.toLowerCase()}`;
   const fits = (filter) => Number(withDots(filter).includes(own));
   return filters
     .toSorted((a, b) => fits(b) - fits(a))
-    .map((filter) => ({ description: filter.name, accept: { "application/octet-stream": withDots(filter) } }));
+    .map((filter) => ({ kind: filter.name, endings: withDots(filter).filter(isAllowed) }))
+    .filter(({ endings }) => endings.length > 0)
+    .map(({ kind, endings }) => ({ description: kind, accept: { "application/octet-stream": endings } }));
 };
 
 /** The windows of the browser, or `undefined` if it has none for that. */
