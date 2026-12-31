@@ -22,10 +22,10 @@ Aseprite, and the same app runs on the desktop, in a browser tab and on the comm
 
 ## Highlights
 
-- **Draw**: pixel-perfect strokes, custom brushes, inks, shading, dithered gradients, symmetry, tiled mode and a stabilizer.
+- **Draw**: pixel-perfect strokes, a brush size you change by dragging, custom brushes, inks, shading, dithered gradients, symmetry with diagonals, tiled mode and a stabilizer.
 - **Animate**: a timeline with cels, linked cels, tags, onion skin and a live preview.
 - **Work on whole projects**: a file explorer with thumbnails, a filter, and renaming, moving and undo for files.
-- **Organize**: groups, 19 blend modes, tilemaps with automatic tiles, slices with 9-slice centers and pivots, reference layers.
+- **Organize**: groups with their own opacity and blend mode, 19 blend modes, tilemaps with automatic tiles, slices with 9-slice centers and pivots, reference layers.
 - **Control color**: RGB, grayscale and indexed sprites, 37 palette presets, palettes per frame, color profiles.
 - **Bring files along**: `.aseprite`, layered Photoshop files, PNG, GIF, WebP and [more](#files-and-formats).
 - **Ship**: sprite sheets with JSON data, GIF, WebP, SVG, CSS and icons, from a dialog or a build script.
@@ -519,7 +519,7 @@ keys are for [cels, frames and layers](#copying-cels-frames-and-layers).
 
 - **New layers**: `Shift+N`, or `Shift+T` for a tilemap. `Cmd+J` copies what is selected to a new layer, and `Cmd+Shift+J` cuts it out.
 - **Groups**: `Cmd+G` puts the active layer into a new group. Drag layers in and out. Moving sideways while dragging chooses the
-  group where there is a choice.
+  group where there is a choice. A group has an opacity and a blend mode too, which act on everything in it together.
 - **Several layers**: `Shift`-click or `Cmd`-click them. They move, copy, group, merge, hide, lock and delete together, and share
   changes to opacity and blend mode. The move tool and effects act on all of them, unless other layers are in between.
 - **Merge**: `Alt+E` merges a layer with the one below, all selected layers, or what is in a group. The result keeps the blend mode
