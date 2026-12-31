@@ -17,6 +17,7 @@ use super::{
     commands::TRANSFORMS,
     freehand::Freehand,
     inks::Kind,
+    stamps::paint_tiles,
     theme,
 };
 use crate::{shown::sprite_color, widgets::{check_box, checker, choices, icon_button, toggle_button}};
@@ -234,10 +235,7 @@ mod stored {
 impl App {
     /// The picture that the tool draws with, if it does.
     pub(super) fn custom_brush(&self) -> Option<&CustomBrush> {
-        let paints = !self.tool.selects()
-            && !self.tool.views()
-            && !matches!(self.tool, Tool::Eyedropper | Tool::Slice | Tool::Gradient | Tool::Move | Tool::Text);
-        let used = self.brushes.on && paints && !self.project.doc.places_tiles();
+        let used = self.brushes.on && self.draws_with_pictures() && !self.project.doc.places_tiles();
         self.brushes.custom.as_ref().filter(|_| used)
     }
 
@@ -308,7 +306,11 @@ impl App {
 
     pub(super) fn use_brush(&mut self, brush: Brush) {
         self.brush = brush;
-        self.brushes.on = false;
+        if self.project.doc.places_tiles() {
+            self.project.stamp = None;
+        } else {
+            self.brushes.on = false;
+        }
     }
 
     /// The picture that is drawn with by the tools that can, and what it leaves behind.
@@ -325,7 +327,7 @@ impl App {
     /// Whether the brush shows its own colors with a button.
     pub(super) fn has_own_colors(&self, secondary: bool) -> bool {
         let own = !self.brushes.recolored && !secondary && self.tool != Tool::Eraser && !self.tool.mixes();
-        own && self.custom_brush().is_some()
+        own && self.custom_brush().is_some() || self.drawn_stamp().is_some() && !secondary && self.tool != Tool::Eraser
     }
 
     /// Has the document draw with the brush. The button counts until the next
@@ -342,6 +344,7 @@ impl App {
             pattern: self.brushes.pattern,
             own_colors,
         });
+        let custom = custom.or_else(|| self.stamp_brush(own_colors));
         self.project.doc.set_brush(self.brush);
         self.project.doc.set_brush_angle(self.brush_look().1);
         // Another tool may be chosen during a stroke, which goes on.
@@ -367,6 +370,9 @@ impl App {
 
     /// Returns whether there is a new brush.
     fn take_brush(&mut self, selection: &Selection) -> bool {
+        if self.project.doc.places_tiles() {
+            return self.take_stamp(selection);
+        }
         let image = match self.project.doc.take_brush(selection) {
             Ok(image) => Arc::new(image),
             Err(error) => {
@@ -374,9 +380,6 @@ impl App {
                 return false;
             }
         };
-        if self.project.doc.places_tiles() {
-            self.project.doc.set_tile_mode(false);
-        }
         self.brushes.custom = Some(CustomBrush::new(image));
         self.brushes.on = true;
         self.brushes.recolored = false;
@@ -390,9 +393,9 @@ impl App {
     }
 
     /// Takes a tool that can use it, unless the current one does.
-    fn draw_with_brush(&mut self) {
+    pub(super) fn draw_with_brush(&mut self) {
         let fills = matches!(self.tool, Tool::Fill) || self.tool.is_filled();
-        if !self.uses_brush() && !(fills && self.brushes.on) {
+        if !self.uses_brush() && !(fills && (self.brushes.on || self.project.doc.places_tiles())) {
             self.tool = Tool::Pencil;
         }
     }
@@ -405,7 +408,7 @@ impl App {
             width: sprite.width() as i32,
             height: sprite.height() as i32,
         };
-        Selection::rect(Bounds::around(from, to).intersection(whole))
+        Selection::rect(self.whole_cells(Bounds::around(from, to)).intersection(whole))
     }
 
     /// Ends marking what to make a brush of. The right button cuts it out.
@@ -540,9 +543,14 @@ impl App {
     /// while that is used.
     pub(super) fn brush_button(&mut self, ui: &mut Ui) {
         let custom = self.custom_brush().map(|custom| Arc::clone(&custom.sized));
+        let stamp = self.drawn_stamp().cloned();
         // The picture goes in its place.
-        let icon = if custom.is_some() { "" } else { icon::PAINT_BRUSH };
-        let button = toggle_button(ui, icon, t!("brushes.brushes"), "", custom.is_some(), true);
+        let used = custom.is_some() || stamp.is_some();
+        let icon = if used { "" } else { icon::PAINT_BRUSH };
+        let button = toggle_button(ui, icon, t!("brushes.brushes"), "", used, true);
+        if let (Some(image), Some(size)) = (stamp, self.tile_size()) {
+            paint_tiles(ui.painter(), &self.project.atlas, button.rect.shrink(6.0), size, &image);
+        }
         if let Some(image) = custom {
             paint_image(ui.painter(), button.rect.shrink(6.0), &image);
         }
@@ -565,7 +573,7 @@ impl App {
             ui.close();
         }
         if self.project.doc.places_tiles() {
-            ui.colored_label(muted, t!("brushes.pixels_only"));
+            return self.stamp_settings(ui);
         }
         if self.brushes.custom.is_none() {
             ui.colored_label(muted, t!("brushes.new_from_sprite.hint"));
@@ -587,6 +595,39 @@ impl App {
         }
     }
 
+    /// The same for several tiles.
+    fn stamp_settings(&mut self, ui: &mut Ui) {
+        let muted = theme::colors().muted;
+        let Some((width, height)) = self.stamp_size() else {
+            ui.colored_label(muted, t!("stamps.new.hint"));
+            return;
+        };
+        let mut on = true;
+        check_box(ui, &mut on, t!("stamps.draw_with", width = width, height = height).as_str());
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for transform in TRANSFORMS {
+                let command = Command::TransformBrush(transform);
+                let hint = self.hint(ui.ctx(), command);
+                if icon_button(ui, command.icon(), command.label(), &hint, self.can_turn_tiles(command)).clicked() {
+                    self.turn_tiles(command);
+                }
+            }
+        });
+        ui.colored_label(muted, t!("brushes.pattern"));
+        self.stamp_pattern = Self::pattern_choice(ui, self.stamp_pattern);
+        if !on {
+            self.project.stamp = None;
+        }
+    }
+
+    fn pattern_choice(ui: &mut Ui, now: Pattern) -> Pattern {
+        let selected = PATTERNS.iter().position(|(pattern, ..)| *pattern == now);
+        let choice = choices(ui, &PATTERNS.map(|(_, name, _)| t!(name)), selected, 6.0).or(selected);
+        ui.colored_label(theme::colors().muted, choice.map_or("", |i| t!(PATTERNS[i].2)));
+        choice.map_or(now, |choice| PATTERNS[choice].0)
+    }
+
     fn picture_settings(&mut self, ui: &mut Ui) {
         let muted = theme::colors().muted;
         ui.horizontal(|ui| {
@@ -605,11 +646,7 @@ impl App {
             self.brushes.recolored = choice == 1;
         }
         ui.colored_label(muted, t!("brushes.pattern"));
-        let selected = PATTERNS.iter().position(|(pattern, ..)| *pattern == self.brushes.pattern);
-        if let Some(choice) = choices(ui, &PATTERNS.map(|(_, name, _)| t!(name)), selected, 6.0) {
-            self.brushes.pattern = PATTERNS[choice].0;
-        }
-        ui.colored_label(muted, selected.map_or("", |i| t!(PATTERNS[i].2)));
+        self.brushes.pattern = Self::pattern_choice(ui, self.brushes.pattern);
     }
 
     fn saved_brushes(&mut self, ui: &mut Ui) {

@@ -76,6 +76,7 @@ impl Parts {
             parts.own += tileset.name.len() + tileset.external_file().map_or(0, str::len);
             parts.user_data(&tileset.user_data);
             parts.notes(&tileset.notes);
+            tileset.shelf.share(&mut parts);
         }
         parts.list(&sprite.tags);
         for tag in &sprite.tags {

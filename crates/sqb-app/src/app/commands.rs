@@ -287,6 +287,11 @@ pub(super) enum Command {
     FlipTileX,
     FlipTileY,
     SwapTileAxes,
+    ToggleShelf,
+    /// Lays out what is placed at the moment.
+    PutOnShelf,
+    /// Shows all of it.
+    FitShelf,
     CutTiles,
     CopyTiles,
     /// After what is selected, or at the end.
@@ -943,6 +948,9 @@ impl Command {
             Self::FlipTileX => t!("commands.flip_tile_horizontally"),
             Self::FlipTileY => t!("commands.flip_tile_vertically"),
             Self::SwapTileAxes => t!("commands.swap_tile_rows_and_columns"),
+            Self::ToggleShelf => t!("commands.tile_shelf"),
+            Self::PutOnShelf => t!("commands.put_on_shelf"),
+            Self::FitShelf => t!("commands.fit_shelf"),
             Self::CutTiles => t!("commands.cut_tiles"),
             Self::CopyTiles => t!("commands.copy_tiles"),
             Self::PasteTiles => t!("commands.paste_tiles"),
@@ -1193,6 +1201,9 @@ impl Command {
             Self::FlipTileX => icon::FLIP_HORIZONTAL,
             Self::FlipTileY => icon::FLIP_VERTICAL,
             Self::SwapTileAxes => icon::SWAP,
+            Self::ToggleShelf => icon::SQUARES_FOUR,
+            Self::PutOnShelf => icon::STAMP,
+            Self::FitShelf => icon::CORNERS_OUT,
             Self::TilesetMode(mode) => tilesets::mode_icon(mode),
             Self::TilesetProperties | Self::TileProperties => icon::SLIDERS_HORIZONTAL,
             Self::DuplicateTileset => icon::COPY_SIMPLE,
@@ -1413,7 +1424,7 @@ impl App {
             };
         }
         // Before a tile is placed, that is what can be flipped.
-        if self.project.doc.places_tiles() && !self.tool.selects() {
+        if self.shelf_has_keys() || self.project.doc.places_tiles() && !self.tool.selects() {
             match command {
                 Command::Transform(Transform::FlipX) => return Command::FlipTileX,
                 Command::Transform(Transform::FlipY) => return Command::FlipTileY,
@@ -1503,6 +1514,7 @@ impl App {
             Command::Transform(transform) => doc.can_transform(transform),
             Command::TurnBrush { .. } => self.uses_brush() && self.can_turn_brush(),
             Command::UseBrush(place) => self.has_saved_brush(place),
+            Command::TransformBrush(_) if doc.places_tiles() => self.can_turn_tiles(command),
             Command::TransformBrush(_) => self.custom_brush().is_some(),
             Command::Effect(_) => doc.can_adjust(None),
             Command::CropToSelection => doc.can_crop(),
@@ -1571,7 +1583,10 @@ impl App {
                 self.selected_slice_keys().iter().any(|(_, key)| key.frame != doc.active_frame())
             }
             Command::ExportSlice => self.selected_slices().len() == 1 && self.slice_region().is_some(),
-            Command::FlipTileX | Command::FlipTileY => self.current_tile() != Tile::EMPTY,
+            Command::FlipTileX | Command::FlipTileY | Command::SwapTileAxes => self.can_turn_tiles(command),
+            Command::ToggleShelf => doc.active_tileset().is_some(),
+            Command::PutOnShelf => self.shows_shelf && (self.stamp().is_some() || self.current_tile() != Tile::EMPTY),
+            Command::FitShelf => self.shows_shelf && doc.active_tileset().is_some(),
             Command::CutTiles | Command::CopyTiles | Command::DeleteTiles | Command::TileProperties => !self.chosen_tiles().is_empty(),
             Command::PasteTiles => self.has_room_for_tiles(),
             Command::SelectTiles { .. } => doc.active_tileset().is_some_and(|i| sprite.tilesets()[i].tiles().len() > 1),
@@ -1579,13 +1594,6 @@ impl App {
             Command::DuplicateTileset => doc.active_tileset().is_some() && !sprite.is_locked(doc.active_layer()),
             Command::DeleteTileset => doc.active_tileset().is_some_and(|tileset| doc.can_remove_tileset(tileset)),
             Command::Tilesets => !sprite.tilesets().is_empty(),
-            Command::SwapTileAxes => {
-                let square = doc.active_tileset().is_some_and(|i| {
-                    let tileset = &sprite.tilesets()[i];
-                    tileset.tile_width() == tileset.tile_height()
-                });
-                square && self.current_tile() != Tile::EMPTY
-            }
             _ => true,
         }
     }

@@ -13,7 +13,7 @@ use crate::{
     BlendMode, Bounds, CelRange, Color, Document, Image, MAX_TILES, Pixel, Selection, Sprite, TRANSPARENT, Tile, Transform,
     blend::blend,
     document::{Merge, State}, memory::Parts,
-    placement::Placed, tile_drawing::TileBase, tile_matching::TileFinder, tile_notes::TileNotes, wrapping,
+    placement::Placed, shelf::Shelf, tile_drawing::TileBase, tile_matching::TileFinder, tile_notes::TileNotes, wrapping,
 };
 
 /// What was lifted or pasted, and the picture without it.
@@ -28,7 +28,7 @@ pub(crate) struct Floating {
     /// Where it comes from, if it was scaled or turned.
     pub(crate) placed: Option<Placed>,
     /// The former tiles of tilesets that get others from this, with their notes.
-    tilesets: Vec<(usize, Vec<Arc<Image>>, TileNotes)>,
+    tilesets: Vec<(usize, Vec<Arc<Image>>, TileNotes, Shelf)>,
     /// How a single tilemap was before, with everything in its place, if its pixels
     /// are being changed.
     base: Option<Arc<TileBase>>,
@@ -138,15 +138,16 @@ impl Floating {
 impl Floating {
     /// Adds what is in it to the parts of an undo step.
     pub(crate) fn share(self: &Arc<Self>, parts: &mut Parts) {
-        let tiles: usize = self.tilesets.iter().map(|(_, tiles, _)| size_of_val(&tiles[..])).sum();
+        let tiles: usize = self.tilesets.iter().map(|(_, tiles, ..)| size_of_val(&tiles[..])).sum();
         parts.share(self, size_of_val(&self.parts[..]) + size_of_val(&self.cels[..]) + tiles);
         for part in &self.parts {
             parts.image(&part.content);
             parts.image(&part.cel);
         }
-        for (_, tiles, notes) in &self.tilesets {
+        for (_, tiles, notes, shelf) in &self.tilesets {
             tiles.iter().for_each(|tile| parts.image(tile));
             parts.notes(notes);
+            shelf.share(parts);
         }
         self.base.iter().for_each(|base| base.share(parts));
         self.placed.iter().for_each(|placed| placed.share(parts));
@@ -196,10 +197,11 @@ impl State {
             self.sprite.layers[part.layer].cels[part.frame] = Arc::clone(&part.cel);
         }
         if live {
-            for (tileset, tiles, notes) in &floating.tilesets {
+            for (tileset, tiles, notes, shelf) in &floating.tilesets {
                 let set = &mut self.sprite.tilesets[*tileset];
                 set.tiles.clone_from(tiles);
                 set.notes.clone_from(notes);
+                set.shelf.clone_from(shelf);
             }
         }
     }
@@ -455,7 +457,7 @@ impl Document {
         tilesets.dedup();
         let tilesets = tilesets.into_iter().map(|index| {
             let set = &state.sprite.tilesets[index];
-            (index, set.tiles.clone(), Arc::clone(&set.notes))
+            (index, set.tiles.clone(), Arc::clone(&set.notes), set.shelf.clone())
         });
         let below = |part: Part| Part {
             cel: Arc::clone(&state.sprite.layers[part.layer].cels[part.frame]),

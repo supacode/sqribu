@@ -561,6 +561,13 @@ changes the tiles themselves. The arrow next to it, or "Tileset" in the Layer me
 - **Edit the list**: select tiles like the colors of the palette. `Cmd+X`, `Cmd+C` and `Cmd+V` work with them, also between
   tilesets and sprites, and `Delete` removes them. A picture from elsewhere is cut into tiles. Drag them to another place, or with
   `Alt` to copy them, and the artwork looks the same after that. "Select Unused Tiles" finds those that no tilemap has.
+- **Several tiles at once**: `Cmd+B` takes the selected tiles of the artwork as a brush, or lets you drag over some. Every tool that can draw
+  with a picture places them together, repeated while you drag. Empty places in it leave what is there. `Shift+H`, `Shift+V` and,
+  for square tiles, `Shift+R` turn them over. The right mouse button cuts them out while dragging over them.
+- **The shelf** is a place above the list to lay out tiles in any way, such as the parts of a house or a cliff. The button with four squares
+  shows it. Drag tiles there from the list, click one to place it, or drag over several to place them together. Drag what is selected
+  to move it, with `Alt` to copy it. Copying, pasting, deleting and turning over work there too. Scroll to move and pinch to zoom.
+  The shelf is saved in `.aseprite` files, for each tileset, and follows its tiles when the list is rearranged.
 - **Tile numbers**: View → Show on Canvas → Tile Numbers has the tiles say which ones they are, and how they are flipped: X, Y, or
   D for diagonally. `Shift+H` and `Shift+V` flip the tile to place.
 - **Links to other files**: a tileset can be a link to one in another `.aseprite` file. The link is kept, but the other file
@@ -822,7 +829,7 @@ These are the shortcuts Sqribu starts with. On Windows and Linux, use `Ctrl` for
 | Turn a square or line brush | `Alt+[` and `Alt+]` |
 | New brush from the sprite | `Cmd+B` |
 | Use a saved brush | `Alt+1` to `Alt+9` |
-| Flip / turn your own brush | `Shift+H`, `Shift+V` / `Shift+R` |
+| Flip / turn your own brush, or tiles to place | `Shift+H`, `Shift+V` / `Shift+R` |
 | Select several colors or tiles | `Shift`-click, `Cmd`-click or drag |
 | Move / copy colors or tiles | Drag selected ones / with `Alt` |
 

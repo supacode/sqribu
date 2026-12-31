@@ -909,6 +909,7 @@ impl Loader {
         if !external::Links::of(&self.sprite).are(&self.external_files) {
             self.sprite.external_files = ExternalFiles::new(self.external_files);
         }
+        self.sprite.tilesets.iter_mut().for_each(Tileset::find_shelf);
         Loaded {
             has_profile: self.has_profile,
             sprite: self.sprite,
@@ -942,6 +943,13 @@ fn unpack(data: &[u8], count: usize, size: usize, zlib: bool) -> Result<Vec<u8>>
 // Writing.
 
 pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
+    if sprite.has_shelves() {
+        return encode(&sprite.with_shelves_as_data());
+    }
+    encode(sprite)
+}
+
+fn encode(sprite: &Sprite) -> Vec<u8> {
     let mut out = vec![0; 4];
     put16(&mut out, FILE_MAGIC);
     put16(&mut out, sprite.frames.len() as u16);

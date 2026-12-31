@@ -7,7 +7,7 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 use sqb_core::{MAX_TILE_SIZE, NewTileset, Sprite, Tile, TileFlips};
 
-use super::{App, Command, dialog_buttons, enter_pressed, size_fields, theme, menu::Menu, picks::{CarriedNames, Grid}, tilesets};
+use super::{App, Command, dialog_buttons, enter_pressed, size_fields, theme, menu::Menu, picks::{CarriedNames, Grid}, stamps, tilesets};
 use crate::{canvas::pixel_size, shown, widgets::{checker, choices, color32, icon_button, toggle_button, trash_button}};
 
 const CARRIED: CarriedNames = CarriedNames {
@@ -70,7 +70,7 @@ impl Atlas {
         }
     }
 
-    fn paint(&self, painter: &Painter, rect: Rect, tile: Tile) {
+    pub(super) fn paint(&self, painter: &Painter, rect: Rect, tile: Tile) {
         let index = usize::from(tile.index);
         let Some(texture) = self.texture.as_ref().filter(|_| index < self.count) else {
             return;
@@ -134,6 +134,9 @@ impl App {
         };
         let menu = icon_button(ui, icon::GRID_FOUR, t!("tiles.tileset_menu"), "", true);
         self.button_menu(&menu, Self::tileset_menu);
+        if toggle_button(ui, icon::SQUARES_FOUR, t!("shelf.title"), t!("shelf.title.hint"), self.shows_shelf, true).clicked() {
+            self.toggle_shelf();
+        }
         ui.add_space(6.0);
         let name = &self.project.doc.sprite().tilesets()[tileset].name;
         let name = egui::RichText::new(name).color(theme::colors().muted);
@@ -167,18 +170,22 @@ impl App {
             ui.spacing_mut().item_spacing.x = 4.0;
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(52.0), Sense::hover());
             checker(ui.painter(), rect, 6.5);
-            self.project.atlas.paint(ui.painter(), fit(rect, size), current);
+            let several = self.stamp().cloned();
+            match &several {
+                Some(image) => stamps::paint_tiles(ui.painter(), &self.project.atlas, rect.shrink(2.0), size, image),
+                None => self.project.atlas.paint(ui.painter(), fit(rect, size), current),
+            }
             ui.add_space(4.0);
-            let tile = &mut self.project.tile;
-            for (icon, label, flag, enabled) in [
-                (icon::FLIP_HORIZONTAL, t!("tiles.flip_tile_horizontally"), &mut tile.flip_x, true),
-                (icon::FLIP_VERTICAL, t!("tiles.flip_tile_vertically"), &mut tile.flip_y, true),
-                (icon::SWAP, t!("tiles.swap_rows_and_columns"), &mut tile.swap_axes, square),
+            // Would leave holes in tiles that are not square.
+            self.project.tile.swap_axes &= square;
+            let tile = if several.is_some() { Tile::EMPTY } else { self.project.tile };
+            for (icon, label, on, enabled, command) in [
+                (icon::FLIP_HORIZONTAL, t!("tiles.flip_tile_horizontally"), tile.flip_x, true, Command::FlipTileX),
+                (icon::FLIP_VERTICAL, t!("tiles.flip_tile_vertically"), tile.flip_y, true, Command::FlipTileY),
+                (icon::SWAP, t!("tiles.swap_rows_and_columns"), tile.swap_axes, square, Command::SwapTileAxes),
             ] {
-                // Would leave holes in tiles that are not square.
-                *flag &= enabled;
-                if toggle_button(ui, icon, label, "", *flag, enabled).clicked() {
-                    *flag = !*flag;
+                if toggle_button(ui, icon, label, "", on, enabled).clicked() {
+                    self.turn_tiles(command);
                 }
             }
         });
@@ -187,6 +194,12 @@ impl App {
         let columns = ((width / 48.0) as usize).max(COLUMNS);
         let side = (width - (columns - 1) as f32 * GAP) / columns as f32;
         ui.spacing_mut().item_spacing = Vec2::splat(GAP);
+        if self.shows_shelf {
+            // At least one row of the list stays in sight.
+            let height = ui.available_height();
+            let list = (height * 0.36).clamp(side + GAP, 3.0 * (side + GAP));
+            self.shelf_area(ui, (height - list - GAP).max(40.0).round(), size, columns);
+        }
         // Tile 0 is the empty one; the eraser does its job.
         let rows = (count - 1).div_ceil(columns);
         egui::ScrollArea::vertical()
@@ -209,7 +222,9 @@ impl App {
                     self.click_tile(place, None, egui::Modifiers::NONE);
                 }
                 let room = self.has_room_for_tiles();
-                if let Some((place, copy)) = self.tile_picks.picks.follow_carried(ui, &grid, &CARRIED, room) {
+                if !self.is_over_shelf(ui)
+                    && let Some((place, copy)) = self.tile_picks.picks.follow_carried(ui, &grid, &CARRIED, room)
+                {
                     self.place_tiles(place + 1, copy);
                 }
             });
@@ -217,7 +232,7 @@ impl App {
 
     fn tile_button(&mut self, ui: &mut Ui, index: u16, side: f32, size: Vec2) {
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click_and_drag());
-        let selected = self.project.tile.index == index;
+        let selected = self.project.tile.index == index && self.stamp().is_none();
         checker(ui.painter(), rect, side / 6.0);
         let tile = Tile {
             index,
@@ -239,7 +254,7 @@ impl App {
         self.tile_picks.picks.follow_drag(ui, &response, place, selected);
         if response.secondary_clicked() && !chosen {
             self.tile_picks.picks.deselect();
-            self.project.tile.index = index;
+            self.use_tile(Tile { index, ..self.project.tile });
         }
         if chosen && self.tile_picks.picks.selected.len() > 1 {
             self.context_menu(&response, Self::tiles_menu);
@@ -334,6 +349,6 @@ impl App {
 }
 
 /// The largest rectangle of the given proportions inside `rect`.
-fn fit(rect: Rect, size: Vec2) -> Rect {
+pub(super) fn fit(rect: Rect, size: Vec2) -> Rect {
     Rect::from_center_size(rect.center(), size * (rect.size() / size).min_elem())
 }

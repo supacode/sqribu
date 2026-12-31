@@ -81,6 +81,7 @@ mod select;
 mod selection_numbers;
 mod selection_settings;
 mod settings;
+mod shelf;
 mod shapes;
 mod shortcuts;
 mod slice_picks;
@@ -89,6 +90,7 @@ mod slices;
 mod spray;
 mod sprite_properties;
 mod stabilizer;
+mod stamps;
 mod start_page;
 mod status;
 mod swatches;
@@ -120,7 +122,7 @@ use eframe::egui::{
 };
 use egui_phosphor::regular as icon;
 use sqb_core::{
-    Bounds, Brush, Channels, Clip, Color, ColorMode, ColorNames, Combine, Dab, Document, Effect, FillOptions, Loaded, MAX_BRUSH, MAX_INDEXED, Paint, PickSource, Picking, Pixel, Reshape, Selection, Shape, TRANSPARENT, Tag, Tile, TileFlips, TilesetMode, brand::APP_NAME,
+    Bounds, Brush, Channels, Clip, Color, ColorMode, ColorNames, Combine, Dab, Document, Effect, FillOptions, Loaded, MAX_BRUSH, MAX_INDEXED, Paint, Pattern, PickSource, Picking, Pixel, Reshape, Selection, Shape, TRANSPARENT, Tag, Tile, TileFlips, TilesetMode, brand::APP_NAME,
 };
 
 use crate::disk::{self, FileDialog, Wanted};
@@ -238,6 +240,7 @@ const PRESETS_KEY: &str = "palette presets";
 const DEFAULT_PALETTE_KEY: &str = "default palette";
 const SWATCH_SIZE_KEY: &str = "swatch size";
 const TILESET_MODE_KEY: &str = "tileset mode";
+const SHELF_KEY: &str = "tile shelf";
 const SLICE_ART_KEY: &str = "slices with artwork";
 const KEEPS_ARTWORK_KEY: &str = "keep artwork when moving colors";
 /// The lists of colors for shading that the user has kept.
@@ -746,6 +749,10 @@ pub struct App {
     swatch_size: SwatchSize,
     /// What drawing on a tilemap does to its tiles.
     tileset_mode: TilesetMode,
+    /// Whether there is a shelf above the tiles of a tileset.
+    shows_shelf: bool,
+    /// What several tiles leave behind when a stroke goes on.
+    stamp_pattern: Pattern,
     /// Whether indexed artwork looks the same after moving colors, rather than
     /// keeping its positions in the palette.
     keeps_artwork: bool,
@@ -892,6 +899,8 @@ impl App {
             tile_picks: TilePicks::default(),
             swatch_size: SwatchSize::default(),
             tileset_mode: TilesetMode::default(),
+            shows_shelf: false,
+            stamp_pattern: stamps::USUAL_PATTERN,
             keeps_artwork: true,
             dialog: None,
             backups: Backups::default(),
@@ -992,6 +1001,9 @@ impl App {
         }
         if let Some(mode) = eframe::get_value(storage, TILESET_MODE_KEY) {
             self.tileset_mode = TilesetMode::ALL.get::<usize>(mode).copied().unwrap_or_default();
+        }
+        if let Some(shows) = eframe::get_value(storage, SHELF_KEY) {
+            self.shows_shelf = shows;
         }
         if let Some(keeps) = eframe::get_value(storage, KEEPS_ARTWORK_KEY) {
             self.keeps_artwork = keeps;
@@ -1528,7 +1540,7 @@ impl App {
         if self.uses_brush() {
             self.brush_size_field(ui);
             ui.add_space(GAP);
-        } else if self.custom_brush().is_some() {
+        } else if self.custom_brush().is_some() || self.drawn_stamp().is_some() {
             self.brush_button(ui);
             ui.add_space(GAP);
         }
@@ -1553,7 +1565,7 @@ impl App {
     fn fill_options(&mut self, ui: &mut egui::Ui) {
         self.ink_button(ui);
         // It fills with repetitions of a picture.
-        if self.custom_brush().is_some() {
+        if self.custom_brush().is_some() || self.drawn_stamp().is_some() {
             self.brush_button(ui);
         }
         ui.spacing_mut().item_spacing.x = 8.0;
@@ -1586,13 +1598,17 @@ impl App {
             (Brush::Line, icon::LINE_SEGMENT, t!("tools.line_brush")),
         ] {
             ui.spacing_mut().item_spacing.x = 2.0;
-            if toggle_button(ui, icon, label, "", self.brush == brush && self.custom_brush().is_none(), true).clicked() {
+            if toggle_button(ui, icon, label, "", self.brush == brush && self.custom_brush().is_none() && self.drawn_stamp().is_none(), true).clicked() {
                 self.use_brush(brush);
             }
         }
         self.brush_button(ui);
         ui.add_space(4.0);
         ui.spacing_mut().item_spacing.x = 8.0;
+        // Several tiles are as large as they are.
+        if self.drawn_stamp().is_some() {
+            return;
+        }
         let label = ui.colored_label(theme::colors().muted, t!("tools.size")).id;
         let hint = t!("tools.size.hint", smaller = self.hint(ui.ctx(), Command::SmallerBrush), larger = self.hint(ui.ctx(), Command::LargerBrush));
         let mut width = self.brush_width();
@@ -2331,7 +2347,7 @@ impl App {
         if self.project.doc.places_tiles() {
             let tile = sprite.tile_at(layer, frame, at.0.floor() as i32, at.1.floor() as i32);
             if let Some(tile) = tile.filter(|tile| *tile != Tile::EMPTY) {
-                self.project.tile = tile;
+                self.use_tile(tile);
             }
             return;
         }
@@ -2478,6 +2494,7 @@ impl App {
             Command::TurnBrush { clockwise } => self.turn_brush(clockwise),
             Command::NewBrush => self.new_brush(),
             Command::UseBrush(place) => self.use_saved_brush(place),
+            Command::TransformBrush(_) if self.project.doc.places_tiles() => self.turn_tiles(command),
             Command::TransformBrush(transform) => self.transform_brush(transform),
             Command::Pick { secondary } => self.pick(self.menu_at, secondary),
             Command::SwapColors => std::mem::swap(&mut self.primary, &mut self.secondary),
@@ -2673,9 +2690,10 @@ impl App {
             Command::SliceProperties => self.edit_slice_user_data(),
             Command::SpriteProperties => self.edit_sprite_properties(),
             Command::DeleteSlice => self.delete_slice(),
-            Command::FlipTileX => self.project.tile.flip_x ^= true,
-            Command::FlipTileY => self.project.tile.flip_y ^= true,
-            Command::SwapTileAxes => self.project.tile.swap_axes ^= true,
+            Command::FlipTileX | Command::FlipTileY | Command::SwapTileAxes => self.turn_tiles(command),
+            Command::ToggleShelf => self.toggle_shelf(),
+            Command::PutOnShelf => self.put_down_on_shelf(),
+            Command::FitShelf => self.fit_shelf(),
             Command::CutTiles => self.cut_tiles(),
             Command::CopyTiles => self.copy_tiles(),
             Command::PasteTiles => self.request_paste_for(command),
@@ -3198,6 +3216,7 @@ impl eframe::App for App {
         eframe::set_value(storage, DEFAULT_PALETTE_KEY, &self.default_palette);
         eframe::set_value(storage, SWATCH_SIZE_KEY, &self.swatch_size);
         eframe::set_value(storage, TILESET_MODE_KEY, &tilesets::mode_number(self.tileset_mode));
+        eframe::set_value(storage, SHELF_KEY, &self.shows_shelf);
         eframe::set_value(storage, KEEPS_ARTWORK_KEY, &self.keeps_artwork);
         eframe::set_value(storage, SHADES_KEY, &self.ink.saved);
         eframe::set_value(storage, BRUSHES_KEY, &self.brushes.saved);

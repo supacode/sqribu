@@ -27,8 +27,10 @@ impl Tileset {
         }
     }
 
-    /// Takes them along to where the tiles are now, or nowhere.
-    pub(crate) fn move_tile_user_data(&mut self, place: impl Fn(usize) -> Option<usize>) {
+    /// Takes them, and what is on the shelf, along to where the tiles are now, or
+    /// nowhere.
+    pub(crate) fn follow_tiles(&mut self, place: impl Fn(usize) -> Option<usize>) {
+        self.shelf.follow(&place);
         if !self.notes.is_empty() {
             let old = std::mem::take(Arc::make_mut(&mut self.notes));
             let moved = old.into_iter().filter_map(|(index, data)| Some((place(index)?, data)));

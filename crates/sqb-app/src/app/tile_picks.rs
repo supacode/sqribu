@@ -67,7 +67,7 @@ impl App {
 
     pub(super) fn click_tile(&mut self, place: usize, ring: Option<usize>, modifiers: Modifiers) {
         if self.tile_picks.picks.click(place, ring, modifiers) {
-            self.project.tile.index = place as u16 + 1;
+            self.use_tile(Tile { index: place as u16 + 1, ..self.project.tile });
             self.project.doc.set_tile_mode(true);
         }
     }
@@ -143,6 +143,7 @@ impl App {
 
     /// Has the tile to place be the same one as before, or the one in front of it.
     fn follow_tiles(&mut self, moved: &Rearranged) {
+        self.follow_stamp(|index| moved.places.get(index).copied().flatten());
         let now = usize::from(self.project.tile.index);
         if now >= moved.places.len() {
             return;
@@ -151,15 +152,25 @@ impl App {
         self.project.tile.index = place.unwrap_or(0).max(1) as u16;
     }
 
+    /// The tileset and the tiles as they were when they were last looked at.
+    fn known_tiles(&self) -> Option<(usize, &[Arc<Image>])> {
+        self.tile_picks.known.as_ref().map(|(tileset, tiles)| (*tileset, tiles.as_slice()))
+    }
+
     /// The keys are for the selected tiles until something else is clicked.
     pub(super) fn follow_tile_keys(&mut self, ctx: &egui::Context, popup_open: bool) {
         let now = self.active_tiles();
-        let known = self.tile_picks.known.as_ref().map(|(tileset, tiles)| (*tileset, tiles.as_slice()));
+        let known = self.known_tiles();
         let (other, moved) = match (known, now) {
             (None, None) => (false, false),
             (Some((a, old)), Some((b, new))) if a == b => (false, old.len() != new.len() || are_moved(old, new)),
             _ => (true, true),
         };
+        if let (true, false, Some((_, old)), Some((_, new))) = (moved, other, known, now) {
+            let place = place_of(old, new);
+            self.follow_stamp(place);
+        }
+        let (known, now) = (self.known_tiles(), self.active_tiles());
         if moved || known.is_some_and(|(_, old)| now.is_some_and(|(_, new)| !is_same(old, new))) {
             self.tile_picks.known = now.map(|(tileset, tiles)| (tileset, tiles.to_vec()));
         }
@@ -170,11 +181,15 @@ impl App {
             self.tile_picks.picks.anchor = None;
         }
         self.tile_picks.picks.follow_keys(ctx, popup_open || self.dialog.is_some());
+        self.follow_shelf_keys(popup_open || self.dialog.is_some());
     }
 
     /// Whether a command would do anything for the selected tiles, if it is for
     /// them.
     pub(super) fn can_run_on_tiles(&self, command: Command) -> Option<bool> {
+        if let Some(can) = self.can_run_on_shelf(command) {
+            return Some(can);
+        }
         let picks = &self.tile_picks.picks;
         if !picks.has_keys {
             return None;
@@ -192,6 +207,9 @@ impl App {
 
     /// Runs a command for the selected tiles if they have the keys.
     pub(super) fn run_for_tiles(&mut self, command: Command) -> bool {
+        if self.run_for_shelf(command) {
+            return true;
+        }
         match self.can_run_on_tiles(command) {
             Some(true) => {}
             Some(false) => return true,
@@ -242,6 +260,25 @@ impl App {
         self.tiles_menu(&mut inside);
         menu.submenu(icon::SELECTION, t!("tile_picks.selected_tiles"), inside);
     }
+}
+
+/// Where tiles are now that may have moved. Pictures that several have in common say
+/// nothing about it, so those stay where they are, and so do those that were drawn on.
+fn place_of(old: &[Arc<Image>], new: &[Arc<Image>]) -> impl Fn(usize) -> Option<usize> + use<> {
+    let mut places = std::collections::HashMap::new();
+    for (index, tile) in new.iter().enumerate() {
+        places.entry(Arc::as_ptr(tile)).or_insert(index);
+    }
+    let before: std::collections::HashSet<_> = old.iter().map(Arc::as_ptr).collect();
+    let there = |(index, tile): (usize, &Arc<Image>)| match new.get(index) {
+        Some(now) if Arc::ptr_eq(tile, now) => Some(index),
+        now => {
+            let drawn_on = now.filter(|now| !before.contains(&Arc::as_ptr(now))).map(|_| index);
+            places.get(&Arc::as_ptr(tile)).copied().or(drawn_on)
+        }
+    };
+    let places: Vec<_> = old.iter().enumerate().map(there).collect();
+    move |index| places.get(index).copied().flatten()
 }
 
 fn is_same(old: &[Arc<Image>], new: &[Arc<Image>]) -> bool {

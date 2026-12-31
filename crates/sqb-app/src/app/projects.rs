@@ -83,6 +83,9 @@ pub(super) struct Project {
     pub(super) thumbnails: Thumbnails,
     /// The tile that gets placed on tilemaps.
     pub(super) tile: Tile,
+    /// Several that get placed together, instead of that one.
+    pub(super) stamp: Option<super::stamps::Stamp>,
+    pub(super) shelf: super::shelf::ShelfView,
     pub(super) atlas: Atlas,
     pub(super) outline: Outline,
     pub(super) edges: Option<ArtworkEdges>,
@@ -140,6 +143,8 @@ impl Project {
             cel_pictures: Default::default(),
             thumbnails: Thumbnails::default(),
             tile: Tile::EMPTY,
+            stamp: None,
+            shelf: Default::default(),
             atlas: Atlas::default(),
             outline: Outline::default(),
             edges: None,

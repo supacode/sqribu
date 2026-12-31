@@ -296,7 +296,7 @@ impl App {
             // The first one is empty.
             let at = usize::from(self.current_tile().index).checked_sub(1);
             if let Some(next) = next(at, count.saturating_sub(1)) {
-                self.project.tile = Tile { index: next as u16 + 1, ..self.current_tile() };
+                self.use_tile(Tile { index: next as u16 + 1, ..self.current_tile() });
             }
             return;
         }

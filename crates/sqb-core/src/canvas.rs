@@ -461,12 +461,14 @@ impl Sprite {
             let (tile_width, tile_height) = tile_size(set).0;
             let tiles = set.tiles.iter();
             let tiles = tiles.map(|tile| Arc::new(picture(tile, (tile_width, tile_height))));
-            Tileset {
+            let mut new = Tileset {
                 tile_width,
                 tile_height,
                 tiles: tiles.collect(),
                 ..set.clone()
-            }
+            };
+            new.shelf.settle(new.tiles.len(), tile_width == tile_height);
+            new
         });
         let mut new = self.rebuilt(
             size,
@@ -511,12 +513,14 @@ impl Sprite {
                 return set.clone();
             }
             let tiles = set.tiles.iter().map(|tile| Arc::new(transform.image(tile, false)));
-            Tileset {
+            let mut new = Tileset {
                 tile_width: set.tile_height,
                 tile_height: set.tile_width,
                 tiles: tiles.collect(),
                 ..set.clone()
-            }
+            };
+            new.shelf.turn_flips();
+            new
         });
         let mut new = self.rebuilt(
             size,
