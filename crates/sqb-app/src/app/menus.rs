@@ -104,6 +104,9 @@ impl App {
         menu.separator();
         self.item(menu, Command::Save);
         self.item(menu, Command::SaveAs);
+        if self.can_run(Command::SaveWithClippingApplied) {
+            self.item(menu, Command::SaveWithClippingApplied);
+        }
         menu.separator();
         // The menu with the other sections is as long as small windows allow.
         self.history_item(menu);

@@ -1013,6 +1013,43 @@ fn frames_and_playback() {
 }
 
 #[test]
+fn copies_with_clipping_applied_leave_the_sprite_alone() {
+    const LABEL: &str = "Save a Copy with Clipping Applied…";
+    let folder = std::env::temp_dir().join(format!("sqb-test-applied-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let (own, other) = (folder.join("own.aseprite"), folder.join("other.aseprite"));
+    let mut harness = harness();
+    stroke(&mut harness, (4, 6), (9, 6));
+    click(&mut harness, "New layer");
+    stroke(&mut harness, (8, 6), (14, 6));
+    assert!(harness.state_mut().as_mut().unwrap().save(Some(own.clone())));
+    // Only there if it is of any use.
+    click(&mut harness, "File");
+    assert!(harness.query_by_label(LABEL).is_none());
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press(&mut harness, Modifiers::COMMAND | Modifiers::ALT, Key::G);
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    click(&mut harness, "File");
+    assert!(harness.query_by_label(LABEL).is_some());
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+
+    let before = std::fs::read(&own).unwrap();
+    let app = harness.state_mut().as_mut().unwrap();
+    let plain = app.document().sprite().with_clipping_applied();
+    // Never over the file of an open sprite, not even its own.
+    assert!(!app.write_copy(&plain, &own));
+    assert_eq!(std::fs::read(&own).unwrap(), before);
+    assert!(app.write_copy(&plain, &other));
+    assert!(app.document().is_modified() && app.document().sprite().has_clipping());
+    let copy = sqb_core::decode_aseprite(&std::fs::read(&other).unwrap()).unwrap().sprite;
+    assert!(!copy.has_clipping());
+    assert_eq!(copy.flatten(0), app.document().sprite().flatten(0));
+    harness.run();
+    assert_eq!(tabs(&harness), ["own.aseprite"]);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
 fn files_keep_layers_and_frames() {
     let folder = std::env::temp_dir().join(format!("sqb-test-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();

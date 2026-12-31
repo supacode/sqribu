@@ -524,6 +524,8 @@ keys are for [cels, frames and layers](#copying-cels-frames-and-layers).
   such as shading that never goes over the edge. Several can be clipped to the same one, which can also be a group or a tilemap. Nothing
   is erased, so the same again brings all of it back. The opacity and blend mode of the layer below act on all of them together, and
   they come along when it is moved or copied. It is saved in the file, but other programs show these layers whole.
+  For those there is "Save a Copy with Clipping Applied" in the File menu: layers are cut to the shape below them, or merged into it where
+  only that looks the same. The open sprite stays as it is.
 - **Several layers**: `Shift`-click or `Cmd`-click them. They move, copy, group, merge, hide, lock and delete together, and share
   changes to opacity and blend mode. The move tool and effects act on all of them, unless other layers are in between.
 - **Merge**: `Alt+E` merges a layer with the one below, all selected layers, or what is in a group. The result keeps the blend mode
@@ -983,7 +985,7 @@ file also has to come before it, except for the options about slices.
 | Choose | `--layer`, `--ignore-layer`, `--tag`, `--frame-range`, `--play-subtags`, `--slice`, `--split-layers`, `--split-tags`, `--split-slices` |
 | Choose, for sheets | `--split-grid`, `--export-tileset` |
 | Change | `--scale`, `--shrink-to`, `--palette`, `--color-mode`, `--dithering-algorithm`, `--dithering-matrix` |
-| Save | `--save-as`, `--filename-format`, `--crop`, `--trim`, `--trim-sprite`, `--trim-by-grid`, `--ignore-empty`, `--overwrite` |
+| Save | `--save-as`, `--filename-format`, `--apply-clipping`, `--crop`, `--trim`, `--trim-sprite`, `--trim-by-grid`, `--ignore-empty`, `--overwrite` |
 | Sheet | `--sheet`, `--data`, `--format`, `--sheet-type`, `--sheet-pack`, `--sheet-width`, `--sheet-height`, `--sheet-columns`, `--sheet-rows`, `--border-padding`, `--shape-padding`, `--inner-padding`, `--extrude`, `--merge-duplicates`, `--power-of-two-size`, `--tagname-format` |
 | List | `--list-layers`, `--list-layer-hierarchy`, `--list-tags`, `--list-slices` |
 | Script | `--script`, `--script-param`, `--shell` |
@@ -1000,6 +1002,7 @@ file also has to come before it, except for the options about slices.
 - **Images with numbers** are opened as one animation, unless `--oneframe` comes before them.
 - **Changing**: `--scale` and `--shrink-to` resize all files that are open by then, `--color-mode` converts them, and `--palette` is for the last one. `--crop` and `--trim` cut off
   what is saved, but do not change the open sprite.
+- **Clipped layers**: `--apply-clipping` cuts them in saved `.aseprite` files, for programs that would show them whole. Images never need it.
 - **Lists** before the files print names, one in each line. For a sheet, they are in its data. Without `--data`, that is printed.
 - **Scripts** run on the files before them, the last of which is `app.sprite`. What they change is there for the options after them.
   `--script-param name=value` before one is `app.params.name` in it. The exit code is what the script returns. `--shell` runs

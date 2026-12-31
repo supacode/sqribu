@@ -11,7 +11,7 @@ impl Sprite {
     /// Only some layers, without anything around them. What is chosen shows,
     /// whether it does now or not. Tilemaps become plain layers. What is clipped to
     /// something else is cut to its shape, unless that goes for all of them.
-    fn part(&self, tops: &[usize]) -> Self {
+    pub(crate) fn part(&self, tops: &[usize]) -> Self {
         let mut part = self.clone();
         let whole = self.common_base(tops).is_some();
         let mut all = tops.to_vec();
@@ -118,7 +118,7 @@ impl Sprite {
     }
 
     /// The same for all frames that are `wanted`, linked where nothing differs.
-    fn merged_cels(&self, wanted: impl Fn(usize) -> bool) -> Cels {
+    pub(crate) fn merged_cels(&self, wanted: impl Fn(usize) -> bool) -> Cels {
         let shown = self.shown_layers();
         let blank = Arc::new(Image::new(self.width, self.height));
         let mut cels = Cels::new(blank, self.frames.len());

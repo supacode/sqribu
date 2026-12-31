@@ -118,4 +118,13 @@ fn clipped_layers_are_cut_on_their_own() {
         let image = sqb_core::decode_png(&std::fs::read(folder.0.join("out.png")).unwrap()).unwrap();
         assert_eq!(image.pixels(), expected, "{choice:?}");
     }
+    // Files with layers keep it, unless they should be for other programs.
+    for (option, clipped, second) in [(&[][..], true, [clear, blue, blue, blue]), (&["--apply-clipping"], false, [clear, blue, clear, clear])] {
+        let arguments = [&["-b", "a.aseprite"], option, &["--save-as", "out.aseprite"]].concat();
+        let done = sprite(&folder.0, &arguments);
+        assert!(done.status.success() && done.stderr.is_empty(), "{done:?}");
+        let saved = sqb_core::decode_aseprite(&std::fs::read(folder.0.join("out.aseprite")).unwrap()).unwrap().sprite;
+        assert_eq!((saved.has_clipping(), saved.layers()[1].cel(0).pixels()), (clipped, &second[..]));
+        assert_eq!(saved.flatten(0).pixels(), [red, blue, clear, clear]);
+    }
 }

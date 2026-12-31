@@ -41,6 +41,8 @@ pub(super) enum Command {
     ImportSheet,
     Save,
     SaveAs,
+    /// See [`Sprite::with_clipping_applied`](sqb_core::Sprite::with_clipping_applied).
+    SaveWithClippingApplied,
     ExportFrame,
     /// As a series of images.
     ExportFrames,
@@ -699,6 +701,7 @@ impl Command {
             Self::ImportSheet => t!("commands.import_sprite_sheet"),
             Self::Save => t!("commands.save"),
             Self::SaveAs => t!("commands.save_as"),
+            Self::SaveWithClippingApplied => t!("commands.save_with_clipping_applied"),
             Self::ExportFrame => t!("commands.export_frame"),
             Self::ExportFrames => t!("commands.export_frames_as_images"),
             Self::ExportGif => t!("commands.export_animation"),
@@ -1021,6 +1024,7 @@ impl Command {
             Self::ImportSheet => icon::GRID_FOUR,
             Self::Save => icon::FLOPPY_DISK,
             Self::SaveAs => icon::FLOPPY_DISK_BACK,
+            Self::SaveWithClippingApplied => icon::ARROW_ELBOW_LEFT_DOWN,
             Self::ExportFrame | Self::ExportSlice => icon::FILE_IMAGE,
             Self::ExportFrames => icon::IMAGES,
             Self::ExportGif => icon::GIF,
@@ -1555,6 +1559,7 @@ impl App {
             Command::Ungroup => doc.can_ungroup(),
             Command::DeleteLayer => doc.can_remove_layers(&self.selected_layers()),
             Command::ToggleLayerContinuous => self.layers_are(|layer| !layer.is_group()),
+            Command::SaveWithClippingApplied => sprite.has_clipping(),
             Command::ToggleLayerClipped => self.selected_layers().into_iter().any(|layer| sprite.can_clip(layer)),
             Command::DuplicateCels { .. } => doc.can_duplicate_cels(&self.selected_cels()),
             Command::LinkCels => doc.can_link_cels(&self.selected_cels()),
