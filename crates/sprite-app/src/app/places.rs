@@ -1,7 +1,7 @@
 //! The places of browsers that the app works with: files and folders from earlier
 //! visits, which may need a permission again, and changes that did not work.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::{App, files::Session};
 use crate::disk;
@@ -32,34 +32,17 @@ impl App {
         });
         if let Some(left) = &self.left {
             disk::wake(&left.paths(), false, |app| {
-                if app.left.as_ref().and_then(Session::folder).is_some_and(|folder| disk::is_dir(folder)) {
+                if app.left.as_ref().and_then(Session::folder).is_some_and(disk::is_dir) {
                     app.take_up();
                 }
             });
         }
     }
 
-    /// The folder of the last visit, as long as it waits to be opened again.
-    pub(super) fn left_folder(&self) -> Option<&Path> {
-        self.left.as_ref().filter(|_| self.files.folder().is_none())?.folder()
-    }
-
     /// Opens what the last visit has left, after asking the user for it.
     pub(super) fn open_left(&mut self) {
         if let Some(left) = &self.left {
             disk::wake(&left.paths(), true, Self::take_up);
-        }
-    }
-
-    fn take_up(&mut self) {
-        let Some(left) = self.left.take_if(|left| left.folder().is_some_and(|folder| disk::is_dir(folder))) else {
-            return;
-        };
-        if self.files.folder().is_none() {
-            // Opening the tabs changes the order.
-            let recent = self.recent.clone();
-            self.restore_folder(left);
-            self.recent = recent;
         }
     }
 

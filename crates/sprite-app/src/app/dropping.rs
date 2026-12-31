@@ -9,6 +9,13 @@ use super::{App, Dialog, extensions::is_extension, has_extension, theme};
 use crate::disk;
 use crate::platform::IS_WEB;
 
+/// Whether opening it gives a sprite, and not a folder, a palette or an extension.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn is_to_edit(path: &std::path::Path) -> bool {
+    let palettes = PaletteFormat::ALL.map(PaletteFormat::extension);
+    disk::is_file(path) && !is_extension(path) && !has_extension(path, &palettes)
+}
+
 impl App {
     /// Whether files that are dropped now would be opened. Dialogs come first.
     fn takes_drops(&self) -> bool {

@@ -12823,6 +12823,62 @@ fn the_folder_and_its_tabs_come_back() {
 }
 
 #[test]
+fn the_folder_waits_when_the_app_is_started_for_a_file() {
+    let (folder, elsewhere) = (art_folder("waiting"), art_folder("waiting-elsewhere"));
+    let given = elsewhere.join("hero.aseprite");
+    let mut first = harness();
+    open_folder(&mut first, &folder);
+    double_click_file(&mut first, "hero.aseprite");
+    let save = |harness: &mut Harness<'_, Option<App>>| {
+        let mut settings = Settings::default();
+        eframe::App::save(harness.state_mut().as_mut().unwrap(), &mut settings);
+        settings
+    };
+    let start = |settings: &Settings, given: &[std::path::PathBuf]| {
+        let mut harness = harness();
+        let app = harness.state_mut().as_mut().unwrap();
+        app.expect(given);
+        app.restore(settings);
+        app.use_start_page();
+        app.open_given(given.to_vec());
+        harness.run();
+        harness
+    };
+    let filter = |harness: &Harness<'_, Option<App>>| harness.query_by_label("Filter files").is_some();
+    let settings = save(&mut first);
+    assert!(filter(&first));
+
+    // Only the file is there. Closing it offers the folder, and does not open it.
+    let mut second = start(&settings, std::slice::from_ref(&given));
+    assert_eq!(app(&second).folder(), None);
+    assert!(tabs(&second) == ["hero.aseprite"] && !filter(&second));
+    let kept = save(&mut second);
+    press(&mut second, Modifiers::COMMAND, Key::W);
+    assert!(app(&second).shows_start_page() && app(&second).folder().is_none());
+    second.get_by_label_contains("Continue in").click();
+    second.run();
+    assert_eq!(app(&second).folder(), Some(folder.as_path()));
+    assert!(tabs(&second) == ["hero.aseprite"] && filter(&second));
+
+    // The next run has it again, however the one in between ended.
+    let third = start(&kept, &[]);
+    assert_eq!(app(&third).folder(), Some(folder.as_path()));
+    assert!(tabs(&third) == ["hero.aseprite"] && filter(&third));
+
+    // A palette is for what was there, and a folder takes its place.
+    let palette = start(&settings, &[elsewhere.join("dusk.hex")]);
+    assert_eq!(app(&palette).folder(), Some(folder.as_path()));
+    let mut other = start(&settings, &[given, elsewhere.clone()]);
+    assert_eq!(app(&other).folder(), Some(elsewhere.as_path()));
+    menu(&mut other, "File", "Close Folder");
+    let last = save(&mut other);
+    assert_eq!(app(&start(&last, &[])).folder(), None);
+    for folder in [folder, elsewhere] {
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+}
+
+#[test]
 fn closed_tabs_know_what_became_of_their_files() {
     let folder = art_folder("closed");
     let mut harness = harness();

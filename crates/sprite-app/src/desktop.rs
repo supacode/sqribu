@@ -83,6 +83,7 @@ fn show_window(files: Vec<PathBuf>) -> eframe::Result {
         options,
         Box::new(|cc| {
             let mut app = App::new(&cc.egui_ctx);
+            app.expect(&files);
             if let Some(storage) = cc.storage {
                 app.restore(storage);
             }

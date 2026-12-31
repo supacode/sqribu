@@ -109,7 +109,6 @@ impl App {
                     chosen = Some(command);
                 }
             }
-            #[cfg(target_arch = "wasm32")]
             if let Some(name) = self.left_folder().map(files::name)
                 && ui.add(Button::new(t!("start_page.continue", name = name)).min_size(size)).on_hover_text(t!("start_page.continue.hint")).clicked()
             {
