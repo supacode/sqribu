@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/sprite-core", "crates/sprite-app", "xtask"]
-default-members = ["crates/sprite-app"]
+members = ["crates/sqb-core", "crates/sqb-app", "xtask"]
+default-members = ["crates/sqb-app"]
 
 [workspace.package]
 version = "0.1.1"
@@ -19,5 +19,5 @@ codegen-units = 1
 opt-level = "z"
 strip = true
 
-[profile.release.package.sprite-core]
+[profile.release.package.sqb-core]
 opt-level = 3

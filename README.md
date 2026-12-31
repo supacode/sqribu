@@ -1250,14 +1250,14 @@ cargo test --workspace   # all tests
 
 | Path | What is there |
 | --- | --- |
-| [crates/sprite-core](crates/sprite-core) | The sprite model, undo history and file formats, without any user interface |
-| [crates/sprite-app](crates/sprite-app) | The app, built on [egui](https://github.com/emilk/egui), with the command line and scripting. Colors, fonts and sizes are in [theme.rs](crates/sprite-app/src/theme.rs) |
-| [crates/sprite-app/web](crates/sprite-app/web) | The web page around the app, in small JavaScript modules without a build of their own |
+| [crates/sqb-core](crates/sqb-core) | The sprite model, undo history and file formats, without any user interface |
+| [crates/sqb-app](crates/sqb-app) | The app, built on [egui](https://github.com/emilk/egui), with the command line and scripting. Colors, fonts and sizes are in [theme.rs](crates/sqb-app/src/theme.rs) |
+| [crates/sqb-app/web](crates/sqb-app/web) | The web page around the app, in small JavaScript modules without a build of their own |
 | [locales](locales) | All texts |
 | [xtask](xtask) | Build tasks |
 
-The interface tests in [ui.rs](crates/sprite-app/tests/ui.rs) drive the real interface without a window. To rename the app, change
-[brand.rs](crates/sprite-core/src/brand.rs), the texts and this file.
+The interface tests in [ui.rs](crates/sqb-app/tests/ui.rs) drive the real interface without a window. To rename the app, change
+[brand.rs](crates/sqb-core/src/brand.rs), the texts and this file.
 
 ### Texts and languages
 
@@ -1271,14 +1271,14 @@ t!("cels.moved_in_front.many", count = count)      // with {count} filled in
 const TITLE: &str = key!("console.title");         // for constants, shown with t!(TITLE)
 ```
 
-`cargo test -p sprite-core text::` finds keys without a text, texts that nothing uses, and values that the text has no place for.
+`cargo test -p sqb-core text::` finds keys without a text, texts that nothing uses, and values that the text has no place for.
 
 A translation is a copy of the file with the same keys and the same names in braces. The app only has English so far. Names in files,
 settings and scripts are not in there, as they have to stay the same in every language.
 
 # Credits
 
-- **Font**: [Inter](https://rsms.me/inter/), under the [OFL](crates/sprite-app/assets/fonts/Inter-OFL.txt)
+- **Font**: [Inter](https://rsms.me/inter/), under the [OFL](crates/sqb-app/assets/fonts/Inter-OFL.txt)
 - **Icons**: [Phosphor](https://phosphoricons.com) (MIT)
 - **Palette presets**: Joseph White (PICO-8), Richard "DawnBringer" Fhager, ENDESGA Studios, Adigun Polack, Arne Niklas Jansson, Zughy, and
   Ethan Schoonover (Solarized, MIT)
