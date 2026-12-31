@@ -81,6 +81,14 @@ impl App {
                 self.item(menu, Command::RunByName);
                 self.item(menu, Command::Shortcuts);
                 self.added_items(menu, Place::Help);
+                menu.separator();
+                self.item(menu, Command::UserGuide);
+                self.item(menu, Command::ReleaseNotes);
+                // macOS has it in the menu of the app.
+                if !self.has_system_menus() {
+                    menu.separator();
+                    self.item(menu, Command::About);
+                }
             })),
         ]
     }

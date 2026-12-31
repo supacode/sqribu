@@ -15,3 +15,6 @@ pub const BUNDLE_ID: &str = "dev.sqribu.app";
 
 /// Where the version for browsers is, for the preview of links to it. Ends with a slash.
 pub const WEB_ADDRESS: &str = "https://sqribu.netlify.app/";
+
+/// Where the source, the user guide and the releases are.
+pub const REPOSITORY: &str = "https://github.com/supacode/sqribu";

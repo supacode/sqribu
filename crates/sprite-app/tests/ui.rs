@@ -13113,3 +13113,42 @@ fn changes_by_other_programs_are_noticed() {
     assert_eq!(saved.sprite.width(), 28);
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+#[test]
+fn help_has_pages_on_the_web_and_what_the_app_is() {
+    let opened = |harness: &Harness<'_, Option<App>>| {
+        harness.output().platform_output.commands.iter().find_map(|command| match command {
+            OutputCommand::OpenUrl(page) => Some((page.url.clone(), page.new_tab)),
+            _ => None,
+        })
+    };
+    let mut harness = harness();
+    for (item, page) in [
+        ("User Guide", "https://github.com/supacode/sqribu#user-guide"),
+        ("Release Notes", "https://github.com/supacode/sqribu/releases"),
+    ] {
+        harness.get_by_label("Help").click();
+        harness.run();
+        harness.get_by_label_contains(item).click();
+        let mut found = None;
+        for _ in 0..5 {
+            harness.step();
+            found = found.or_else(|| opened(&harness));
+        }
+        // In the tab of the app, the work would be gone.
+        assert_eq!(found, Some((page.to_owned(), true)));
+    }
+
+    menu(&mut harness, "Help", "About Sqribu");
+    let version = format!("Version {}", env!("CARGO_PKG_VERSION"));
+    harness.get_by_label_contains(&version);
+    harness.get_by_label("Copy version").click();
+    let mut text = None;
+    for _ in 0..5 {
+        harness.step();
+        text = text.or_else(|| copied(&harness));
+    }
+    assert!(text.is_some_and(|text| text.starts_with(&format!("Sqribu {version} for "))));
+    click(&mut harness, "Done");
+    assert!(harness.query_by_label("Copy version").is_none());
+}
