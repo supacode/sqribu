@@ -293,6 +293,7 @@ impl App {
         }
         let from = image.source();
         self.put_on_shelf(&image, shelf, (from.0 + by.0, from.1 + by.1));
+        self.draw_from_shelf();
     }
 
     /// Turns what is selected there over, in its place. Returns whether anything is.
