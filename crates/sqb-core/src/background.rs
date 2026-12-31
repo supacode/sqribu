@@ -182,7 +182,7 @@ impl Document {
             }
             background.kind = LayerKind::Image;
             background.name = usual_name().into();
-            background.background = true;
+            (background.background, background.clipped) = (true, false);
             (background.level, background.opacity, background.blend) = (0, 255, BlendMode::Normal);
             sprite.layers.insert(0, background);
             sprite.drop_tilesets(tileset.into_iter().collect());

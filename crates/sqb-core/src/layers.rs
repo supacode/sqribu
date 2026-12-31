@@ -38,9 +38,25 @@ impl Sprite {
 
     /// The sprite with only the `lit` layers as they are, and the others at a part
     /// of their opacity. Groups are left alone, as it is their contents that fade.
+    /// A base fades everything clipped to it, so it stays if one of those is lit.
     pub fn faded(&self, lit: &[bool], opacity: u8) -> Self {
         let mut sprite = self.clone();
-        for (layer, _) in sprite.layers.iter_mut().zip(lit).filter(|(layer, lit)| !**lit && !layer.is_group()) {
+        let mut lit = lit.to_vec();
+        for base in 0..self.layers.len() {
+            let clipped = self.clipped_to(base);
+            if clipped.is_empty() {
+                continue;
+            }
+            let (start, all) = (self.contents(base).start, self.with_contents(&clipped));
+            let any = (0..all.len()).any(|layer| all[layer] && lit[layer]);
+            if any {
+                lit[start..=base].fill(true);
+            } else if !lit[start..=base].contains(&true) {
+                // Not twice.
+                std::iter::zip(&mut lit, all).for_each(|(lit, clipped)| *lit |= clipped);
+            }
+        }
+        for (layer, _) in sprite.layers.iter_mut().zip(lit).filter(|(layer, lit)| !*lit && !layer.is_group()) {
             layer.opacity = scale_u8(layer.opacity, opacity);
         }
         sprite
@@ -83,10 +99,12 @@ impl Document {
     /// Puts layers into a new group where the topmost of them is, and selects
     /// that. The background cannot be in one.
     pub fn group_layers(&mut self, layers: &[usize]) {
-        let tops = self.sprite().outermost(&self.sprite().without_background(layers));
+        let tops = self.sprite().with_clipped(&self.sprite().without_background(layers));
         let Some(topmost) = tops.last().copied() else {
             return;
         };
+        // What is all clipped to the same layer stays so as a group.
+        let clipped = self.sprite().common_base(&tops).is_some();
         if self.sprite().layers.len() >= MAX_LAYERS {
             return;
         }
@@ -94,7 +112,9 @@ impl Document {
         self.named(t!("undo.group_layers")).edit(None, |state| {
             let sprite = &mut state.sprite;
             let level = sprite.layers[topmost].level;
-            let group = new_layer(sprite, LayerKind::Group, t!("names.group"), level);
+            let mut group = new_layer(sprite, LayerKind::Group, t!("names.group"), level);
+            group.clipped = clipped;
+            tops.iter().for_each(|top| sprite.layers[*top].clipped &= !clipped);
             raise(sprite, &tops, level + 1);
             let below = within[..topmost].iter().filter(|within| !**within).count();
             let (inside, mut others) = split(std::mem::take(&mut sprite.layers), &within);
@@ -113,42 +133,60 @@ impl Document {
     }
 
     pub fn can_duplicate_layers(&self, layers: &[usize]) -> bool {
-        let count = self.sprite().with_contents(layers).iter().filter(|within| **within).count();
+        let sprite = self.sprite();
+        let count = sprite.with_contents(&sprite.with_clipped(layers)).iter().filter(|within| **within).count();
         self.sprite().layers.len() + count <= MAX_LAYERS
     }
 
-    /// Puts a copy of each layer above it. Returns the copies, one of which is
-    /// active.
+    /// Puts a copy of each layer above it. What is clipped to it comes along, and the
+    /// copies go above all of that. Returns those of the given layers, one of which is active.
     pub fn duplicate_layers(&mut self, layers: &[usize]) -> Vec<usize> {
-        let tops = self.sprite().outermost(layers);
+        let sprite = self.sprite();
+        let tops = sprite.outermost(layers);
         if tops.is_empty() || !self.can_duplicate_layers(&tops) {
             return Vec::new();
         }
+        // Each with what goes along, and the layer that the copies go above.
+        let mut blocks: Vec<(usize, Vec<usize>)> = Vec::new();
+        for top in &tops {
+            if sprite.base_of(*top).is_some_and(|base| tops.contains(&base)) {
+                continue;
+            }
+            let along = sprite.clipped_to(*top);
+            let above = along.last().copied().unwrap_or(*top);
+            blocks.push((above, std::iter::once(*top).chain(along).collect()));
+        }
+        blocks.sort_unstable();
         let mut copies = Vec::new();
         self.named(t!("undo.duplicate_layer")).edit(None, |state| {
-            let mut active = None;
-            for original in tops {
-                // As far up as there are copies below.
-                let added = copies.last().map_or(0, |(_, added)| *added);
-                let layer = original + added;
-                let start = state.sprite.contents(layer).start;
-                let layers = &mut state.sprite.layers;
-                let mut copy = layers[start..=layer].to_vec();
-                copy.iter_mut().for_each(|layer| layer.id = None);
-                if let Some(top) = copy.last_mut() {
-                    top.background = false;
-                    top.name = copy_name(&top.name, |name| layers.iter().any(|l| l.name == name));
+            let (mut added, mut active) = (0, None);
+            for (above, block) in blocks {
+                let mut next = above + added + 1;
+                for original in block {
+                    // As far up as there are copies below. Those of its own block are above it.
+                    let layer = original + added;
+                    let start = state.sprite.contents(layer).start;
+                    let layers = &mut state.sprite.layers;
+                    let mut copy = layers[start..=layer].to_vec();
+                    copy.iter_mut().for_each(|layer| layer.id = None);
+                    if let Some(top) = copy.last_mut() {
+                        top.background = false;
+                        top.name = copy_name(&top.name, |name| layers.iter().any(|l| l.name == name));
+                    }
+                    let count = copy.len();
+                    layers.splice(next..next, copy);
+                    next += count;
+                    copies.push((original, next - 1));
+                    if original == state.layer {
+                        active = Some(next - 1);
+                    }
                 }
-                let count = copy.len();
-                layers.splice(layer + 1..layer + 1, copy);
-                copies.push((layer + count, added + count));
-                if original == state.layer {
-                    active = Some(layer + count);
-                }
+                added = next - above - 1;
             }
-            state.layer = active.or(copies.last().map(|(copy, _)| *copy)).unwrap_or(state.layer);
+            copies.retain(|(original, _)| tops.contains(original));
+            state.layer = active.or(copies.last().map(|(_, copy)| *copy)).unwrap_or(state.layer);
         });
-        copies.into_iter().map(|(copy, _)| copy).collect()
+        copies.into_iter().map(|(_, copy)| copy).collect()
     }
 
     pub fn duplicate_layer(&mut self) {
@@ -178,11 +216,17 @@ impl Document {
     /// Moves layers next to each other, so that `to` other layers are below
     /// them. `level` says how many groups they should be in, as far as there is
     /// a choice at that position. Returns where they are now. The background is
-    /// left out, and nothing goes below it.
+    /// left out, and nothing goes below it. What is clipped to them comes along, and in
+    /// the middle of other clipped layers they are clipped too.
     pub fn move_layers(&mut self, layers: &[usize], to: usize, level: u16) -> Vec<usize> {
         let sprite = self.sprite();
-        let tops = sprite.outermost(&sprite.without_background(layers));
+        let given = sprite.outermost(&sprite.without_background(layers));
+        let tops = self.layers_to_move(&given);
         let within = sprite.with_contents(&tops);
+        // Without those that nobody has counted on.
+        let known = sprite.with_contents(&given);
+        let along = (0..within.len()).filter(|layer| !known[*layer]).take(to).filter(|layer| within[*layer]).count();
+        let to = to - along;
         let others: Vec<&Layer> = std::iter::zip(&sprite.layers, &within)
             .filter_map(|(layer, within)| (!within).then_some(layer))
             .collect();
@@ -198,12 +242,17 @@ impl Document {
             count += usize::from(*within);
             place.push((to + count).saturating_sub(1));
         }
-        let moved: Vec<usize> = tops.iter().map(|top| place[*top]).collect();
+        let moved: Vec<usize> = given.iter().map(|top| place[*top]).collect();
         let stay = (0..within.len()).all(|layer| !within[layer] || place[layer] == layer);
         if tops.is_empty() || (stay && tops.iter().all(|top| sprite.layers[*top].level == level)) {
             return moved;
         }
+        let clipped = self.clipped_before_drag();
+        let last = place.iter().zip(&within).filter_map(|(place, within)| within.then_some(*place)).max().unwrap_or(0);
         self.named(t!("undo.move_layer")).edit(Some(Merge::LayerOrder), |state| {
+            for layer in &mut state.sprite.layers {
+                layer.clipped = clipped.get(&layer.key.number()).copied().unwrap_or(layer.clipped);
+            }
             raise(&mut state.sprite, &tops, level);
             let (inside, mut others) = split(std::mem::take(&mut state.sprite.layers), &within);
             others.splice(to..to, inside);
@@ -212,6 +261,8 @@ impl Document {
                 true => place[state.layer],
                 false => moved.last().copied().unwrap_or(0),
             };
+            let tops: Vec<usize> = tops.iter().map(|top| place[*top]).collect();
+            state.sprite.join_stack(&tops, last);
         });
         moved
     }
@@ -304,6 +355,11 @@ impl Document {
         for top in sprite.outermost(layers) {
             shown[top] = true;
             sprite.parents(top).for_each(|parent| shown[parent] = true);
+            // There would be nothing to see without what it is clipped to.
+            for base in std::iter::once(top).chain(sprite.parents(top)).filter_map(|layer| sprite.base_of(layer)) {
+                shown[base] = true;
+                sprite.contents(base).for_each(|inside| shown[inside] = sprite.layers[inside].visible);
+            }
         }
         shown
     }

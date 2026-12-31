@@ -7,7 +7,7 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 use sqb_core::CelRange;
 
-use super::{App, Reorder, theme, timeline_clipboard::Part, user_data::paint_label};
+use super::{App, Reorder, layers::paint_clipped, theme, timeline_clipboard::Part, user_data::paint_label};
 use crate::widgets::{color32, small_icon};
 
 const ROW: f32 = 24.0;
@@ -276,6 +276,9 @@ impl App {
         let mut text = rect;
         text.min.x += 8.0 + f32::from(level.min(MAX_INDENT)) * INDENT;
         text.max.x -= 26.0;
+        if self.project.doc.sprite().base_of(index).is_some() {
+            paint_clipped(ui, &mut text, 12.0);
+        }
         let mut anywhere = response.clone();
         if !is_group && (continuous || response.contains_pointer()) {
             let place = Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(22.0));

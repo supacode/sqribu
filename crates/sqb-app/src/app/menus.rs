@@ -588,6 +588,9 @@ impl App {
             let continuous = self.layers_are(|layer| layer.continuous);
             self.check_item(menu, continuous, Command::ToggleLayerContinuous);
         }
+        if self.can_run(Command::ToggleLayerClipped) {
+            self.check_item(menu, self.layers_are(|layer| layer.is_clipped()), Command::ToggleLayerClipped);
+        }
         menu.separator();
         self.item_as(menu, or(t!("menus.group_layers"), t!("menus.group_layer")), Command::Group);
         if layer.is_group() && !several {

@@ -25,7 +25,7 @@ Aseprite, and the same app runs on the desktop, in a browser tab and on the comm
 - **Draw**: pixel-perfect strokes, a brush size you change by dragging, custom brushes, inks, shading, dithered gradients, symmetry with diagonals, tiled mode and a stabilizer.
 - **Animate**: a timeline with cels, linked cels, tags, onion skin and a live preview.
 - **Work on whole projects**: a file explorer with thumbnails, a filter, and renaming, moving and undo for files.
-- **Organize**: groups with their own opacity and blend mode, 19 blend modes, tilemaps with automatic tiles, slices with 9-slice centers and pivots, reference layers.
+- **Organize**: clipping masks, groups with their own opacity and blend mode, 19 blend modes, tilemaps with automatic tiles, slices with 9-slice centers and pivots, reference layers.
 - **Control color**: RGB, grayscale and indexed sprites, 37 palette presets, palettes per frame, color profiles.
 - **Bring files along**: `.aseprite`, layered Photoshop files, PNG, GIF, WebP and [more](#files-and-formats).
 - **Ship**: sprite sheets with JSON data, GIF, WebP, SVG, CSS and icons, from a dialog or a build script.
@@ -520,6 +520,10 @@ keys are for [cels, frames and layers](#copying-cels-frames-and-layers).
 - **New layers**: `Shift+N`, or `Shift+T` for a tilemap. `Cmd+J` copies what is selected to a new layer, and `Cmd+Shift+J` cuts it out.
 - **Groups**: `Cmd+G` puts the active layer into a new group. Drag layers in and out. Moving sideways while dragging chooses the
   group where there is a choice. A group has an opacity and a blend mode too, which act on everything in it together.
+- **Clipping**: `Cmd+Alt+G`, or "Clip to Layer Below" in the menu of a layer, has it show only where the layer below has something,
+  such as shading that never goes over the edge. Several can be clipped to the same one, which can also be a group or a tilemap. Nothing
+  is erased, so the same again brings all of it back. The opacity and blend mode of the layer below act on all of them together, and
+  they come along when it is moved or copied. It is saved in the file, but other programs show these layers whole.
 - **Several layers**: `Shift`-click or `Cmd`-click them. They move, copy, group, merge, hide, lock and delete together, and share
   changes to opacity and blend mode. The move tool and effects act on all of them, unless other layers are in between.
 - **Merge**: `Alt+E` merges a layer with the one below, all selected layers, or what is in a group. The result keeps the blend mode
@@ -883,6 +887,7 @@ These are the shortcuts Sqribu starts with. On Windows and Linux, use `Ctrl` for
 | Cut the selection to a new layer | `Cmd+Shift+J` |
 | Merge down, or merge selected layers | `Alt+E` |
 | Group / ungroup | `Cmd+G` / `Cmd+Shift+G` |
+| Clip to the layer below, or release | `Cmd+Alt+G` |
 | Show or hide / lock | `Shift+X` / `Shift+L` |
 | Show only this layer | `Alt+X`, or `Alt`-click its eye |
 | Dim the other layers | `Shift+F7` |

@@ -93,3 +93,29 @@ fn scripts_have_streams_and_exit_codes() {
     let done = shell.wait_with_output().unwrap();
     assert!(done.status.success() && text(&done.stdout).ends_with("\n42\n"), "{done:?}");
 }
+
+#[test]
+fn clipped_layers_are_cut_on_their_own() {
+    let folder = Folder::new("clipped");
+    let mut doc = sqb_core::Document::new(4, 1);
+    let (red, blue, clear) = ([200, 40, 30, 255], [30, 40, 200, 255], sqb_core::TRANSPARENT);
+    doc.line((0, 0), (1, 0), 1, red);
+    doc.commit();
+    doc.add_layer();
+    doc.rename_layer(1, "shade");
+    doc.line((1, 0), (3, 0), 1, blue);
+    doc.commit();
+    doc.set_layers_clipped(&[1], true);
+    std::fs::write(folder.0.join("a.aseprite"), sqb_core::encode_aseprite(doc.sprite())).unwrap();
+    for (choice, expected) in [
+        (&[][..], [red, blue, clear, clear]),
+        (&["--layer", "shade"], [clear, blue, clear, clear]),
+        (&["--ignore-layer", "shade"], [red, red, clear, clear]),
+    ] {
+        let arguments = [&["-b"], choice, &["a.aseprite", "--save-as", "out.png"]].concat();
+        let done = sprite(&folder.0, &arguments);
+        assert!(done.status.success(), "{done:?}");
+        let image = sqb_core::decode_png(&std::fs::read(folder.0.join("out.png")).unwrap()).unwrap();
+        assert_eq!(image.pixels(), expected, "{choice:?}");
+    }
+}

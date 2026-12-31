@@ -1319,6 +1319,69 @@ fn groups_in_the_layer_list() {
 }
 
 #[test]
+fn layers_are_clipped_to_the_one_below() {
+    let mut harness = harness();
+    let shown = |harness: &Harness<'_, Option<App>>, x| app(harness).document().sprite().color_at(0, x, 6);
+    let clipped = |harness: &Harness<'_, Option<App>>| -> Vec<bool> {
+        app(harness).document().sprite().layers().iter().map(|layer| layer.is_clipped()).collect()
+    };
+    let color = Some(app(&harness).primary());
+    let shortcut = Modifiers::COMMAND | Modifiers::ALT;
+    stroke(&mut harness, (4, 6), (9, 6));
+    // There is nothing below the first one.
+    press(&mut harness, shortcut, Key::G);
+    assert_eq!(clipped(&harness), [false]);
+
+    click(&mut harness, "New layer");
+    stroke(&mut harness, (8, 6), (14, 6));
+    assert_eq!(shown(&harness, 12), color);
+    press(&mut harness, shortcut, Key::G);
+    // Said only the first time.
+    assert!(harness.query_by_label_contains("Clipped layers only show").is_some());
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    assert!(harness.query_by_label_contains("Clipped layers only show").is_none());
+    assert_eq!((clipped(&harness), shown(&harness, 8), shown(&harness, 12)), (vec![false, true], color, Some(TRANSPARENT)));
+    press(&mut harness, shortcut, Key::G);
+    assert_eq!((clipped(&harness), shown(&harness, 12)), (vec![false; 2], color));
+    right_click_on(&mut harness, "Layer 2");
+    entry(&mut harness, "Clip to Layer Below");
+    assert!(harness.query_by_label_contains("Clipped layers only show").is_none());
+    assert_eq!(clipped(&harness), [false, true]);
+
+    click(&mut harness, "New layer");
+    if let Some(folder) = std::env::var_os("SQB_SCREENSHOTS") {
+        harness.render().unwrap().save(std::path::Path::new(&folder).join("clipped-layers.png")).unwrap();
+    }
+    // Holding a base without moving it leaves everything where it is.
+    let pos = harness.get_by_label("Layer 1").rect().center();
+    button(&mut harness, pos, true);
+    for y in [8.0, 0.0] {
+        harness.event(Event::PointerMoved(pos + Vec2::new(0.0, y)));
+        harness.run();
+    }
+    button(&mut harness, pos, false);
+    assert_eq!(layer_names(&harness), ["Layer 1", "Layer 2", "Layer 3"]);
+    // Going up, it takes along what is clipped to it.
+    drag(&mut harness, "Layer 1", "Layer 2");
+    assert_eq!(layer_names(&harness), ["Layer 3", "Layer 1", "Layer 2"]);
+    assert_eq!((clipped(&harness), app(&harness).selected_layers()), (vec![false, false, true], vec![1]));
+    // Through the stack and out again, then only into it.
+    drag(&mut harness, "Layer 3", "Layer 2");
+    assert_eq!((layer_names(&harness).join(" ").as_str(), clipped(&harness)), ("Layer 1 Layer 2 Layer 3", vec![false, true, false]));
+    drag(&mut harness, "Layer 3", "Layer 2");
+    assert_eq!((layer_names(&harness).join(" ").as_str(), clipped(&harness)), ("Layer 1 Layer 3 Layer 2", vec![false, true, true]));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(clipped(&harness), [false, true, false]);
+
+    // Cutting and pasting the base brings all of it back, once.
+    click(&mut harness, "Layer 1");
+    clipboard(&mut harness, Event::Cut);
+    assert_eq!(layer_names(&harness), ["Layer 3"]);
+    clipboard(&mut harness, Event::Paste("text".into()));
+    assert_eq!((layer_names(&harness).join(" ").as_str(), clipped(&harness)), ("Layer 3 Layer 1 Layer 2", vec![false, false, true]));
+}
+
+#[test]
 fn several_layers_at_once() {
     let mut harness = harness();
     for _ in 0..4 {

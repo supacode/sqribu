@@ -48,9 +48,9 @@ impl Excerpt {
         any.then(|| Self { sprite: sprite.clone(), part: Part::Frames(frames.to_vec()) })
     }
 
-    /// With everything that is in them. `frame` is the one that shows.
+    /// With everything that is in them or clipped to them. `frame` is the one that shows.
     pub fn of_layers(sprite: &Sprite, layers: &[usize], frame: usize) -> Option<Self> {
-        let layers = sprite.outermost(layers);
+        let layers = sprite.with_clipped(layers);
         (!layers.is_empty()).then(|| Self { sprite: sprite.clone(), part: Part::Layers(layers, frame) })
     }
 
@@ -67,9 +67,13 @@ impl Excerpt {
             _ => (0..sprite.layers.len()).map(|layer| layers.contains(&layer)).collect(),
         };
         for layer in layers {
-            sprite.layers[layer].visible = true;
             let parents: Vec<_> = sprite.parents(layer).collect();
-            parents.into_iter().for_each(|parent| sprite.layers[parent].visible = true);
+            for index in parents.into_iter().chain([layer]) {
+                sprite.layers[index].visible = true;
+                if let Some(base) = sprite.base_of(index) {
+                    sprite.layers[base].visible = true;
+                }
+            }
         }
         sprite.with_only(&chosen).flatten(frame)
     }
@@ -310,7 +314,7 @@ impl<'a> Porter<'a> {
             return Err(CanvasError::TooManyLayers);
         }
         let (mut new, cels) = self.layer(layer, frames)?;
-        new.level = 0;
+        (new.level, new.clipped) = (0, false);
         new.cels.put(&cels, 0..=frames.len() - 1, at, false);
         new.cels.tidy();
         self.to.layers.push(new);

@@ -4,15 +4,13 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use crate::{
-    Bounds, BrushImage, Clip, Document, ExtensionData, Image, Properties, Selection, Sprite, TRANSPARENT, Tile, Tileset, Transform, Value,
+    Bounds, BrushImage, Clip, Document, Image, Selection, Sprite, TRANSPARENT, Tile, Tileset, Transform, Value,
+    clipping::{OWNER, with_property},
 };
 
 /// How far from the middle tiles can be, in any direction.
 pub const MAX_SHELF: i32 = 512;
 
-/// Whose properties they are in files. Files have it, so it stays even if the app
-/// gets another name.
-const OWNER: &str = "sqribu";
 const PROPERTY: &str = "shelf";
 
 /// Which tile is where. Copies share it until one of them changes.
@@ -166,17 +164,9 @@ impl Tileset {
         if let Some(shelf) = found.and_then(|(_, value)| Shelf::from_value(value)) {
             self.shelf = shelf;
             self.shelf.settle(self.tiles.len(), self.is_square());
-            self.user_data.extensions = with_property(&self.user_data.extensions, None);
+            self.user_data.extensions = with_property(&self.user_data.extensions, PROPERTY, None);
         }
     }
-}
-
-/// The same with another shelf, or none.
-fn with_property(data: &ExtensionData, value: Option<Value>) -> ExtensionData {
-    let mut own: Properties = data.get(OWNER).to_vec();
-    own.retain(|(name, _)| name != PROPERTY);
-    own.extend(value.map(|value| (PROPERTY.to_owned(), value)));
-    data.with(OWNER, own)
 }
 
 impl Sprite {
@@ -186,12 +176,10 @@ impl Sprite {
     }
 
     /// For files, which have the shelves among the properties of the tilesets.
-    pub(crate) fn with_shelves_as_data(&self) -> Self {
-        let mut sprite = self.clone();
-        for set in sprite.tilesets.iter_mut().filter(|set| !set.shelf.is_empty()) {
-            set.user_data.extensions = with_property(&set.user_data.extensions, Some(set.shelf.to_value()));
+    pub(crate) fn shelves_as_data(&mut self) {
+        for set in self.tilesets.iter_mut().filter(|set| !set.shelf.is_empty()) {
+            set.user_data.extensions = with_property(&set.user_data.extensions, PROPERTY, Some(set.shelf.to_value()));
         }
-        sprite
     }
 }
 

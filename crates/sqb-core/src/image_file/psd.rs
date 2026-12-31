@@ -563,6 +563,8 @@ fn build(header: &Header, records: Vec<Record>, notes: &mut Notes) -> Result<Spr
             cels: Cels::new(image, 1),
             continuous: false,
             background,
+            clipped: false,
+            only_shape: false,
             user_data: UserData { color: record.color, ..UserData::default() },
             id: None,
             key: Default::default(),

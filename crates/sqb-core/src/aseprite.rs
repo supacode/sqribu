@@ -435,6 +435,8 @@ impl Loader {
             cels: Cels::new(blank, self.sprite.frames.len()),
             continuous: flags & 16 != 0 && !is_group,
             background,
+            clipped: false,
+            only_shape: false,
             user_data: UserData::default(),
             id: id.map(Uuid),
             key: Default::default(),
@@ -910,6 +912,7 @@ impl Loader {
             self.sprite.external_files = ExternalFiles::new(self.external_files);
         }
         self.sprite.tilesets.iter_mut().for_each(Tileset::find_shelf);
+        self.sprite.layers.iter_mut().for_each(Layer::find_clipping);
         Loaded {
             has_profile: self.has_profile,
             sprite: self.sprite,
@@ -943,8 +946,11 @@ fn unpack(data: &[u8], count: usize, size: usize, zlib: bool) -> Result<Vec<u8>>
 // Writing.
 
 pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
-    if sprite.has_shelves() {
-        return encode(&sprite.with_shelves_as_data());
+    if sprite.has_shelves() || sprite.has_clipping() {
+        let mut sprite = sprite.clone();
+        sprite.shelves_as_data();
+        sprite.clipping_as_data();
+        return encode(&sprite);
     }
     encode(sprite)
 }
