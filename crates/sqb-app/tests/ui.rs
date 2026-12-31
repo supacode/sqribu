@@ -1975,6 +1975,16 @@ fn arranging_the_shelf() {
     let (from, to) = (shelf_at(&harness, 1, 0), shelf_at(&harness, 1, 1));
     drag_to(&mut harness, from, to);
     assert_eq!(on_shelf(&harness), [((0, 0), 1), ((0, 1), 5), ((1, 1), 2)]);
+    // What was moved is what is drawn with, even if that was something else before.
+    click_tile(&mut harness, 4, Modifiers::NONE);
+    let (from, to) = (shelf_at(&harness, 1, 1), shelf_at(&harness, 2, 1));
+    drag_to(&mut harness, from, to);
+    stroke(&mut harness, (25, 25), (25, 25));
+    assert_eq!(placed(&harness, 3, 3).0, 2);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    let pos = shelf_at(&harness, 1, 1);
+    drag_to(&mut harness, pos, pos);
     let (from, to) = (shelf_at(&harness, 1, 1), shelf_at(&harness, 1, 0));
     drag_colors(&mut harness, from, to, Modifiers::ALT);
     assert_eq!(on_shelf(&harness), [((0, 0), 1), ((1, 0), 2), ((0, 1), 5), ((1, 1), 2)]);
