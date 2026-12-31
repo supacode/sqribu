@@ -1,11 +1,14 @@
 //! The product name. To rename the app, change these constants, the
 //! README, and the texts in `locales/`. Crate names are internal and can stay as they are.
+//!
+//! Settings and backups are in a folder named after `APP_SLUG`. `disk/native.rs` in the app
+//! knows the earlier one, and moves it.
 
 /// Shown in window titles and used for the macOS bundle.
-pub const APP_NAME: &str = "Sprite";
+pub const APP_NAME: &str = "Sqribu";
 
 /// Lowercase, no spaces: executable file name and window class.
-pub const APP_SLUG: &str = "sprite";
+pub const APP_SLUG: &str = "sqribu";
 
 /// Reverse-DNS identifier for the macOS bundle.
-pub const BUNDLE_ID: &str = "dev.sprite.app";
+pub const BUNDLE_ID: &str = "dev.sqribu.app";

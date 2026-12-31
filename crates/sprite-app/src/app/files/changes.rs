@@ -270,7 +270,7 @@ impl App {
             for (from, to) in level {
                 // They may have each other's names, and then have to make way first.
                 if exists(to) && !is_same(from, to) {
-                    let unique = format!(".sprite-{}-{}", disk::run_number(), aside.len());
+                    let unique = format!(".sqribu-{}-{}", disk::run_number(), aside.len());
                     let free = free_path(from.parent().unwrap_or(from), &unique, "");
                     aside.push((from.clone(), free.clone()));
                     last.push((free, to.clone()));

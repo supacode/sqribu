@@ -38,7 +38,7 @@ impl Preset {
 
 #[rustfmt::skip]
 pub const PRESETS: &[Preset] = &[
-    Preset { name: "Sprite", author: "", names: &[], colors: &DEFAULT },
+    Preset { name: "Sqribu", author: "", names: &[], colors: &DEFAULT },
     Preset { name: "PICO-8", author: "Joseph White", names: &[], colors: &[
         rgb(0x000000), rgb(0x1d2b53), rgb(0x7e2553), rgb(0x008751), rgb(0xab5236), rgb(0x5f574f),
         rgb(0xc2c3c7), rgb(0xfff1e8), rgb(0xff004d), rgb(0xffa300), rgb(0xffec27), rgb(0x00e436),

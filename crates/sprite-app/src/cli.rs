@@ -132,7 +132,7 @@ mod tests {
         }
         assert!(out.lines().all(|line| line.chars().count() <= 100), "{out}");
         let (next, out, _) = told(&["-version"]);
-        assert_eq!((next, out), (Next::Exit(0), format!("Sprite {}\n", env!("CARGO_PKG_VERSION"))));
+        assert_eq!((next, out), (Next::Exit(0), format!("Sqribu {}\n", env!("CARGO_PKG_VERSION"))));
     }
 
     #[test]
@@ -147,7 +147,7 @@ mod tests {
     fn unknown_options() {
         let (next, out, err) = told(&["a.png", "--nonsense"]);
         assert_eq!((next, out.as_str()), (Next::Exit(2), ""));
-        assert_eq!(err, "sprite: There is no option --nonsense.\nTry sprite --help for all options.\n");
+        assert_eq!(err, "sqribu: There is no option --nonsense.\nTry sqribu --help for all options.\n");
         for (arguments, error) in [
             (&["--help=3"][..], "--help takes no value"),
             (&["-b", "--save-as"], "--save-as needs a value: <file>"),

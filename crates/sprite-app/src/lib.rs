@@ -19,3 +19,5 @@ pub mod web;
 mod widgets;
 
 pub use app::{App, SMALLEST, Tool};
+#[cfg(not(target_arch = "wasm32"))]
+pub use disk::move_earlier_storage;

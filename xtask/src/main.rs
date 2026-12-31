@@ -16,7 +16,7 @@ use sprite_core::brand::{APP_NAME, APP_SLUG, BUNDLE_ID};
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
 /// The binary cargo builds; renamed to `APP_SLUG` in `dist/`.
-const CARGO_BIN: &str = "sprite";
+const CARGO_BIN: &str = "sqribu";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn main() -> Result {

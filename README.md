@@ -2,21 +2,21 @@
 
 <img src=".github/images/icon.png" width="112" alt="logo">
 
-# Sprite
+# Sqribu
 
 **A modern pixel-art editor for Windows, macOS, Linux and the browser, written in Rust.**
 
 [Get started](#get-started) · [User guide](#user-guide) · [Shortcuts](#keyboard-and-mouse) · [Command line](#command-line) · [Scripting](#scripting) · [Development](#development)
 
-<img src=".github/images/editor-light.png" alt="The Sprite editor with an animated scene: the files of a game project, palette and color on the left, canvas and timeline in the middle, layers and preview on the right">
+<img src=".github/images/editor-light.png" alt="The Sqribu editor with an animated scene: the files of a game project, palette and color on the left, canvas and timeline in the middle, layers and preview on the right">
 
 </div>
 
-Sprite draws, animates and exports pixel art. It saves `.aseprite` files, so your work also opens in
+Sqribu draws, animates and exports pixel art. It saves `.aseprite` files, so your work also opens in
 Aseprite, and the same app runs on the desktop, in a browser tab and on the command line.
 
 > [!NOTE]
-> Sprite is at version 0.1 and still in its early days.
+> Sqribu is at version 0.1 and still in its early days.
 
 ## Highlights
 
@@ -54,13 +54,13 @@ Aseprite, and the same app runs on the desktop, in a browser tab and on the comm
 - [Command line](#command-line)
 - [Scripting](#scripting)
 - [Extensions](#extensions)
-- [Sprite in a browser](#sprite-in-a-browser)
+- [Sqribu in a browser](#sqribu-in-a-browser)
 - [Development](#development)
 - [Credits](#credits)
 
 ## Get started
 
-Sprite is built from source. You need [Rust](https://rustup.rs) 1.95 or newer.
+Sqribu is built from source. You need [Rust](https://rustup.rs) 1.95 or newer.
 
 ```sh
 cargo run          # try it right away
@@ -70,9 +70,9 @@ cargo xtask web    # version for browsers
 
 | Build | Output |
 | --- | --- |
-| `cargo xtask dist` on macOS | `dist/Sprite.app` |
-| `cargo xtask dist` on Windows | `dist/sprite.exe` |
-| `cargo xtask dist` on Linux | `dist/sprite` |
+| `cargo xtask dist` on macOS | `dist/Sqribu.app` |
+| `cargo xtask dist` on Windows | `dist/sqribu.exe` |
+| `cargo xtask dist` on Linux | `dist/sqribu` |
 | `cargo xtask web` | `dist/web/`, see [Building the web version](#building-the-web-version) |
 
 ### Your first animation
@@ -170,7 +170,7 @@ folders in the Files section, and a palette gives its colors to the sprite you s
 last files and folders.
 
 **Images with numbers**, such as `walk_01.png` and `walk_02.png`, can be opened as one animation. When you open
-one of them, Sprite asks. They can have different sizes, and any format that opens will do. Indexed ones keep their palettes.
+one of them, Sqribu asks. They can have different sizes, and any format that opens will do. Indexed ones keep their palettes.
 
 **Palettes and grays.** Images with a palette open as indexed sprites, and those are saved with their palette as
 PNG, BMP or TGA. BMP can't have transparent pixels then, and QOI has no palette, so saving asks for another
@@ -178,14 +178,14 @@ file in those cases. PNG files with nothing but grays open as grayscale sprites,
 
 **Photoshop files** open with their layers, groups, opacity, blend modes, hidden layers and slices, in RGB,
 grayscale or with a palette. Masks are applied. If there is something else in them, such as layer effects or
-adjustment layers, Sprite says what is missing. CMYK and Lab files can't be opened.
+adjustment layers, Sqribu says what is missing. CMYK and Lab files can't be opened.
 
-**Files are protected.** Files with features that Sprite does not have yet, such as tilemaps off the tile grid or
+**Files are protected.** Files with features that Sqribu does not have yet, such as tilemaps off the tile grid or
 animation in PNG files, open as a copy. What extensions of other programs have put into an `.aseprite` file is
 kept, also in copies, and is in the data of sprite sheets. Artwork very far outside of the canvas is kept, as long as that does not
 take too much memory. Saved and exported files only take the place of the old ones once they are complete.
 
-**Changes from outside.** When another program changes the file of an open sprite, Sprite asks whether to reload
+**Changes from outside.** When another program changes the file of an open sprite, Sqribu asks whether to reload
 it once you return, and before saving over such changes. Reloading is an undo step, so nothing that was drawn is lost.
 
 **Open With.** File → Open With opens the file in another program: the one that the system has for it, or another
@@ -425,7 +425,7 @@ may look different, and **Convert** changes them so that all layers, tiles, refe
   For all others, the colors are converted to sRGB.
 - Copying artwork between sprites with different profiles converts it too.
 - Settings → Colors has the profile for new sprites, what to do with files that have one or none (keep it, convert, assign, go without,
-  or ask), and the profile of the window. That is sRGB unless you choose that of your screen, as Sprite can't find it out itself.
+  or ask), and the profile of the window. That is sRGB unless you choose that of your screen, as Sqribu can't find it out itself.
 
 ## Selecting and transforming
 
@@ -645,7 +645,7 @@ a slice, which may be somewhere else on each frame.
 grid, extruded edges and merged duplicates. JSON data in the format of Aseprite can go next to the image, with tags, layers and slices.
 Its names follow patterns such as `{title}_{tag}`. It replaces an existing file only if that is sheet data too.
 
-**Series** are named by a pattern such as `{title}_{tag}_{frame01}`. If some of the files are there already, Sprite says how many and
+**Series** are named by a pattern such as `{title}_{tag}_{frame01}`. If some of the files are there already, Sqribu says how many and
 asks before it replaces them.
 
 **Animations** can have all frames or a tag, in any direction.
@@ -763,7 +763,7 @@ except that panning works with all of them. A click opens a menu. To paint with 
 
 # Keyboard and mouse
 
-These are the shortcuts Sprite starts with. On Windows and Linux, use `Ctrl` for `Cmd`. `Cmd+/` or `F1` shows them in the app, where you can change them.
+These are the shortcuts Sqribu starts with. On Windows and Linux, use `Ctrl` for `Cmd`. `Cmd+/` or `F1` shows them in the app, where you can change them.
 
 ### Tools
 
@@ -905,33 +905,33 @@ The arrow keys move the selection only with the tools that select.
 # Command line
 
 ```sh
-sprite hero.aseprite walk_01.png   # opens files, folders and palettes in the window
-sprite --batch …                   # does what the other options say, without a window
-sprite --help                      # all options
+sqribu hero.aseprite walk_01.png   # opens files, folders and palettes in the window
+sqribu --batch …                   # does what the other options say, without a window
+sqribu --help                      # all options
 ```
 
-On macOS, the program is in the app: `Sprite.app/Contents/MacOS/sprite`.
+On macOS, the program is in the app: `Sqribu.app/Contents/MacOS/sqribu`.
 
 ### Recipes
 
 ```sh
 # An animated GIF
-sprite -b walk.aseprite --save-as walk.gif
+sqribu -b walk.aseprite --save-as walk.gif
 
 # Every frame as an image, twice as large
-sprite -b walk.aseprite --scale 2 --save-as "large/{title}_{frame01}.png"
+sqribu -b walk.aseprite --scale 2 --save-as "large/{title}_{frame01}.png"
 
 # A GIF for each tag, without the sketch
-sprite -b hero.aseprite --ignore-layer sketch --save-as "{title}-{tag}.gif"
+sqribu -b hero.aseprite --ignore-layer sketch --save-as "{title}-{tag}.gif"
 
 # One packed sheet of two sprites, with data
-sprite -b --list-tags hero.aseprite foe.aseprite --trim --sheet-pack --sheet all.png --data all.json
+sqribu -b --list-tags hero.aseprite foe.aseprite --trim --sheet-pack --sheet all.png --data all.json
 
 # Another palette, dithered
-sprite -b hero.png --palette db32.gpl --dithering-algorithm ordered --color-mode indexed --save-as hero.aseprite
+sqribu -b hero.png --palette db32.gpl --dithering-algorithm ordered --color-mode indexed --save-as hero.aseprite
 
 # A script with a parameter
-sprite -b hero.aseprite --script-param scale=2 --script export.lua
+sqribu -b hero.aseprite --script-param scale=2 --script export.lua
 ```
 
 ### Order matters
@@ -976,7 +976,7 @@ file also has to come before it, except for the options about slices.
 
 # Scripting
 
-Scripts in Lua work on the sprite and on Sprite itself. The names and constants are the ones that many scripts for pixel art use
+Scripts in Lua work on the sprite and on Sqribu itself. The names and constants are the ones that many scripts for pixel art use
 already, so those often run as they are.
 
 ```lua
@@ -999,7 +999,7 @@ Every change can be undone. All pixels that a script draws in a row are one step
 | Any other file | Run Script File, and Run Last Script to run it again with what has changed |
 | By name or key | Run Command (`Ctrl+Space`), or a shortcut from "All commands" in Help → Keyboard Shortcuts |
 | One line | `@` in Run Command, or the field of the console |
-| Without a window | [`sprite -b --script`](#command-line) |
+| Without a window | [`sqribu -b --script`](#command-line) |
 
 **The console** (File → Scripts → Console) shows what scripts print and what goes wrong, with the line of the error, and opens by
 itself then. The arrow keys bring back earlier lines.
@@ -1007,7 +1007,7 @@ itself then. The arrow keys bring back earlier lines.
 **The debugger** (File → Scripts → Debugger) goes through scripts line by line. While it is on, scripts stop at their first line, at
 breakpoints, which are set beside a line, and at errors that they don't catch. Continue, Step Into, Step Over, Step Out and Stop go on from
 there, and Pause stops one that is running. The window shows the functions that have called each other with their variables, and its field runs Lua at
-that place, such as `count = 0`. Other scripts wait meanwhile. Breakpoints stay until Sprite is closed. Within functions that something like
+that place, such as `count = 0`. Other scripts wait meanwhile. Breakpoints stay until Sqribu is closed. Within functions that something like
 `table.sort` calls, scripts can't stop, and the console says so.
 
 ## Permissions
@@ -1175,7 +1175,7 @@ end
 
 ---
 
-# Sprite in a browser
+# Sqribu in a browser
 
 The web version has the same menus and works with your real files. They are not uploaded. The browser asks for a permission when you open a
 folder or save for the first time.

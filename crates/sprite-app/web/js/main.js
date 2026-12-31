@@ -1,4 +1,4 @@
-import start from "../pkg/sprite.js";
+import start from "../pkg/sqribu.js";
 import { find } from "./page/dom.js";
 
 const load = async () => {
