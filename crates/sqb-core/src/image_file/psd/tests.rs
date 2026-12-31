@@ -248,13 +248,60 @@ fn what_is_missing_is_named() {
     assert_eq!(notes, [
         "adjustment layers",
         "artwork far outside the canvas",
-        "clipping masks",
         "layer effects",
         "other blend modes",
         "smart objects",
         "text that can be edited",
         "vector masks",
     ]);
+}
+
+#[test]
+fn clipped_layers_are_kept() {
+    let clip = |piece: Piece| Piece { clipping: 1, ..piece };
+    let flags = |sprite: &Sprite| sprite.layers().iter().map(|layer| layer.clipped).collect::<Vec<_>>();
+    let green = [0, 255, 0, 255];
+    let base = |blocks, blend| Piece { blocks, blend, ..piece("base", (0, 0, 2, 1), RED) };
+    let stack = |base| vec![base, clip(piece("a", (1, 0, 3, 1), BLUE)), clip(piece("b", (3, 0, 1, 1), green))];
+    let open_row = |pieces: &[Piece]| open(&layered(PLAIN, (4, 1), Vec::new(), pieces));
+
+    let (sprite, notes) = open_row(&stack(base(vec![], b"norm")));
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(flags(&sprite), [false, true, true]);
+    assert_eq!(sprite.flatten(0).pixels(), [RED, BLUE, TRANSPARENT, TRANSPARENT]);
+    // Nothing of the pixels is gone, also after saving.
+    let again = crate::decode_aseprite(&encode_aseprite(&sprite)).unwrap().sprite;
+    assert_eq!((flags(&again), again.layers()[1].cel(0)), (flags(&sprite), sprite.layers()[1].cel(0)));
+
+    // The lowest ones have nothing to be clipped to, also in a group.
+    let pieces = [clip(piece("x", (0, 0, 1, 1), RED)), part("", 3, b"norm"), clip(piece("y", (1, 0, 1, 1), BLUE)), part("g", 1, b"pass")];
+    let (sprite, notes) = open_row(&pieces);
+    assert_eq!((flags(&sprite), notes.len()), (vec![false; 3], 0));
+
+    // Groups can be clipped, and be the base.
+    let inside = || vec![part("", 3, b"norm"), piece("in", (0, 0, 2, 1), BLUE)];
+    let (sprite, notes) = open_row(&[vec![piece("base", (0, 0, 1, 1), RED)], inside(), vec![clip(part("g", 1, b"pass"))]].into_iter().flatten().collect::<Vec<_>>());
+    assert_eq!((flags(&sprite), notes.len()), (vec![false, false, true], 0));
+    assert_eq!(sprite.flatten(0).pixels(), [BLUE, TRANSPARENT, TRANSPARENT, TRANSPARENT]);
+    let (sprite, notes) = open_row(&[inside(), vec![part("g", 1, b"pass"), clip(piece("a", (1, 0, 3, 1), RED))]].into_iter().flatten().collect::<Vec<_>>());
+    assert_eq!((flags(&sprite), notes.len()), (vec![false, false, true], 0));
+    assert_eq!(sprite.flatten(0).pixels(), [BLUE, RED, TRANSPARENT, TRANSPARENT]);
+
+    // Without the pixels of the base, all would be gone.
+    let fill = Piece { bounds: (0, 0, 0, 0), pixels: vec![], ..base(vec![block(b"SoCo", &[0; 4])], b"norm") };
+    let (sprite, notes) = open_row(&stack(fill));
+    assert_eq!((flags(&sprite), notes), (vec![false; 3], vec!["clipping masks", "fill layers"]));
+    assert_eq!(sprite.flatten(0).pixels(), [TRANSPARENT, BLUE, BLUE, green]);
+    // But one that is just empty hides them.
+    let empty = Piece { bounds: (0, 0, 0, 0), pixels: vec![], ..base(vec![], b"norm") };
+    let (sprite, notes) = open_row(&stack(empty));
+    assert!(sprite.flatten(0).is_blank() && notes.is_empty());
+
+    // Only matters if the base has a blend mode.
+    let apart = || vec![block(b"clbl", &[0; 4])];
+    assert!(open_row(&stack(base(apart(), b"norm"))).1.is_empty());
+    assert_eq!(open_row(&stack(base(apart(), b"mul "))).1, ["clipping masks that do not blend as a group"]);
+    assert!(open_row(&stack(base(vec![block(b"clbl", &[1, 0, 0, 0])], b"mul "))).1.is_empty());
 }
 
 #[test]

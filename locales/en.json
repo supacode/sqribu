@@ -1230,6 +1230,7 @@
   "formats.psd.artwork_far_outside": "artwork far outside the canvas",
   "formats.psd.blend_by_brightness": "blending that depends on the brightness",
   "formats.psd.clipping_masks": "clipping masks",
+  "formats.psd.clipping_masks_apart": "clipping masks that do not blend as a group",
   "formats.psd.damaged_groups": "groups that are damaged",
   "formats.psd.duotone_colors": "duotone colors",
   "formats.psd.editable_text": "text that can be edited",

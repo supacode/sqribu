@@ -226,6 +226,21 @@ struct Record<'a> {
     place: Place,
     mask: Option<Mask>,
     color: Option<Color>,
+    /// Whether it only shows on the closest layer below that does not have this.
+    clipped: bool,
+    /// Whether the blend mode is not for those that are clipped to it.
+    blends_alone: bool,
+    /// Whether it is made of settings, so that there may be no pixels of it.
+    generated: bool,
+}
+
+/// What matters about a layer if others are clipped to it, or it is to others.
+struct Clipping {
+    /// Whether it has artwork that is not known.
+    unknown: bool,
+    blends_alone: bool,
+    /// Whether it is a group with contents that mix with what is below it.
+    passes: bool,
 }
 
 /// Rows and columns that are too far away would be nothing but trouble.
@@ -366,9 +381,6 @@ impl<'a> Record<'a> {
         }
         let blend = reader.array()?;
         let [opacity, clipping, flags, _] = reader.array()?;
-        if clipping != 0 {
-            notes.insert(t!("formats.psd.clipping_masks"));
-        }
         let mut extra = section(reader, false)?;
         let mask = Mask::read(section(&mut extra, false)?)?;
         if mask.is_some() {
@@ -394,6 +406,9 @@ impl<'a> Record<'a> {
             place: Place::Layer,
             mask,
             color: None,
+            clipped: clipping != 0,
+            blends_alone: false,
+            generated: false,
         };
         while let Some((key, data)) = next_block(&mut extra, header.large)? {
             record.add(&key, data, notes)?;
@@ -410,6 +425,7 @@ impl<'a> Record<'a> {
                 let locks = be32(&mut data)?;
                 self.locked = locks & 0x8000_0000 != 0 || locks & 6 == 6;
             }
+            b"clbl" => self.blends_alone = data.u8()? == 0,
             b"lclr" => self.color = mark(be16(&mut data)?),
             b"lsct" | b"lsdk" => {
                 self.place = match be32(&mut data)? {
@@ -433,6 +449,7 @@ impl<'a> Record<'a> {
                     | b"mixr" | b"phfl" | b"blwh" | b"vibA" | b"clrL" | b"grdm" => t!("formats.psd.adjustment_layers"),
                     _ => return Ok(()),
                 };
+                self.generated |= what == t!("formats.psd.fill_layers") || what == t!("formats.psd.adjustment_layers");
                 notes.insert(what);
             }
         }
@@ -503,6 +520,7 @@ fn build(header: &Header, records: Vec<Record>, notes: &mut Notes) -> Result<Spr
     let area = |bounds: Bounds| bounds.width.max(0) as u64 * bounds.height.max(0) as u64;
     let mut pixels = 0;
     let mut layers: Vec<Layer> = Vec::new();
+    let mut clipping = Vec::new();
     let mut level: u16 = 0;
     // Groups that mix with what is below, and the others.
     let (mut passing, mut merging) = (false, false);
@@ -520,12 +538,14 @@ fn build(header: &Header, records: Vec<Record>, notes: &mut Notes) -> Result<Spr
             Place::Layer => LayerKind::Image,
         };
         let mut image = Arc::clone(&blank);
+        let mut unread = record.generated;
         if kind == LayerKind::Image && !record.bounds.is_empty() {
             let bounds = record.bounds;
             let kept = if is_near(bounds) { reachable(bounds, canvas) } else { Bounds::default() };
             // More than a layer can be read at all.
             if area(bounds) > MAX_LAYER {
                 notes.insert(t!("formats.psd.very_large_layers"));
+                unread = true;
             } else if is_near(bounds) {
                 pixels += area(bounds) + u64::from(canvas.0) * u64::from(canvas.1);
                 if pixels > MAX_PIXELS {
@@ -542,11 +562,11 @@ fn build(header: &Header, records: Vec<Record>, notes: &mut Notes) -> Result<Spr
                 notes.insert(t!("formats.psd.artwork_far_outside"));
             }
         }
-        if kind == LayerKind::Group {
-            let plain = record.blend.is_none() && record.opacity == 255;
-            passing |= record.blend.is_none() && has_blending(&layers, level);
-            merging |= !plain;
-        }
+        let passes = kind == LayerKind::Group && record.blend.is_none() && has_blending(&layers, level);
+        passing |= passes;
+        merging |= kind == LayerKind::Group && (record.blend.is_some() || record.opacity != 255);
+        let unknown = kind == LayerKind::Image && unread && image.is_blank();
+        clipping.push(Clipping { unknown, blends_alone: record.blends_alone, passes });
         // Files call the lowest layer that has no opacity the background.
         let solid = record.channels.iter().all(|(id, _)| *id >= 0);
         let covers = record.bounds == Bounds { x: 0, y: 0, width: canvas.0 as i32, height: canvas.1 as i32 };
@@ -563,7 +583,7 @@ fn build(header: &Header, records: Vec<Record>, notes: &mut Notes) -> Result<Spr
             cels: Cels::new(image, 1),
             continuous: false,
             background,
-            clipped: false,
+            clipped: record.clipped,
             only_shape: false,
             user_data: UserData { color: record.color, ..UserData::default() },
             id: None,
@@ -591,7 +611,36 @@ fn build(header: &Header, records: Vec<Record>, notes: &mut Notes) -> Result<Spr
     if !sprite.has_proper_background() {
         sprite.layers[0].background = false;
     }
+    settle_clipping(&mut sprite, &clipping, notes);
     Ok(sprite)
+}
+
+/// Releases layers that have nothing to be clipped to, and says what looks
+/// different from how it was. Groups without an end are not in `about`.
+fn settle_clipping(sprite: &mut Sprite, about: &[Clipping], notes: &mut Notes) {
+    // From the top, as a released one would be a base for those above.
+    for layer in (0..sprite.layers.len()).rev() {
+        sprite.layers[layer].clipped &= sprite.base_of(layer).is_some();
+    }
+    for (base, own) in about.iter().enumerate() {
+        let clipped = sprite.clipped_to(base);
+        if clipped.is_empty() {
+            continue;
+        }
+        if own.unknown {
+            // They would all be gone without its shape.
+            clipped.iter().for_each(|layer| sprite.layers[*layer].clipped = false);
+            notes.insert(t!("formats.psd.clipping_masks"));
+            continue;
+        }
+        if own.blends_alone && sprite.layers[base].blend != BlendMode::Normal {
+            notes.insert(t!("formats.psd.clipping_masks_apart"));
+        }
+        // Stacks are put together on their own.
+        if own.passes || clipped.iter().any(|layer| about.get(*layer).is_some_and(|about| about.passes)) {
+            notes.insert(t!("formats.psd.pass_through_groups"));
+        }
+    }
 }
 
 /// Whether something in the group that comes next on some level looks different
