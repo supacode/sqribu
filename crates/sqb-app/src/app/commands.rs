@@ -478,6 +478,7 @@ const BINDINGS: &[(&str, &[Binding])] = &[
             (Command::Tool(Tool::Curve), &[key(Key::K)]),
             (Command::Tool(Tool::Rectangle), &[key(Key::U)]),
             (Command::Tool(Tool::Ellipse), &[shift(Key::U)]),
+            (Command::Tool(Tool::IsometricBox), &[key(Key::O)]),
             (Command::Tool(Tool::Contour), &[key(Key::D)]),
             (Command::Tool(Tool::Polygon), &[shift(Key::D)]),
             (Command::Tool(Tool::Fill), &[key(Key::G)]),

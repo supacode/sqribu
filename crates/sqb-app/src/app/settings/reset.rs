@@ -136,6 +136,7 @@ impl App {
         (self.square_angle, self.line_angle, self.brush_size) = (0, 45, 1);
         self.freehand = Default::default();
         self.corner_radius = 0;
+        self.boxes = Default::default();
         self.dynamics = Default::default();
         self.stabilizer = Default::default();
         self.used_effects.clear();

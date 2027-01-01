@@ -437,6 +437,8 @@ mod tests {
         turn(&mut app, WheelAction::OtherTools, 1);
         assert_eq!(app.tool, Tool::FilledRectangle);
         turn(&mut app, WheelAction::SameTools, -1);
+        assert_eq!(app.tool, Tool::IsometricBox);
+        turn(&mut app, WheelAction::SameTools, -1);
         assert_eq!(app.tool, Tool::Rectangle);
         app.tool = Tool::Pencil;
         turn(&mut app, WheelAction::OtherTools, 1);

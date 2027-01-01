@@ -435,12 +435,12 @@ impl App {
                 match slot.new {
                     None => {}
                     Some(Held::Bounds(Bounds { x, y, width, height })) => {
-                        doc.set_grid(Grid { x: *x, y: *y, width: *width, height: *height });
+                        doc.set_grid(Grid { x: *x, y: *y, width: *width, height: *height, ..doc.sprite().grid() });
                         doc.commit();
                     }
                     Some(_) => return Err(wrong("a rectangle is expected here")),
                 }
-                let Grid { x, y, width, height } = doc.sprite().grid();
+                let Grid { x, y, width, height, .. } = doc.sprite().grid();
                 Ok(Some(Held::Bounds(Bounds { x, y, width, height })))
             }
             "tiled.mode" => {
@@ -539,7 +539,7 @@ impl App {
     pub(in crate::app) fn sprite_with_preferences(&self, sprite: sqb_core::Sprite) -> sqb_core::Sprite {
         match self.scripts.preferences.kept.get(&(About::AnySprite, "grid.bounds".into())) {
             Some((Held::Bounds(Bounds { x, y, width, height }), _)) if sprite.grid() == Grid::default() => {
-                sprite.with_grid(Grid { x: *x, y: *y, width: *width, height: *height })
+                sprite.with_grid(Grid { x: *x, y: *y, width: *width, height: *height, isometric: false })
             }
             _ => sprite,
         }

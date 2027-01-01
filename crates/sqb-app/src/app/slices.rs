@@ -6,7 +6,7 @@ use eframe::egui::{
     self, Align, Align2, CursorIcon, FontId, Layout, Modifiers, Painter, Pos2, Rect, Stroke, StrokeKind, Ui,
     Vec2, pos2, vec2,
 };
-use sqb_core::{Bounds, Region, Slice, SliceGrab, SliceKey, Sprite};
+use sqb_core::{Bounds, Grid, Region, Slice, SliceGrab, SliceKey, Sprite};
 
 use super::{App, Command, PNG, Section, Tool, export::{Export, file_safe}, theme, tool_hint};
 use crate::widgets::{check_box, color32, divider, numbers, trash_button};
@@ -259,7 +259,8 @@ impl App {
                 }
                 _ => (x, y),
             };
-            let to = grid.closest((edge.0 + delta.0, edge.1 + delta.1));
+            // Slices are upright, whatever the cells are.
+            let to = Grid { isometric: false, ..grid }.closest((edge.0 + delta.0, edge.1 + delta.1));
             (to.0 - edge.0, to.1 - edge.1)
         });
         if let Some(art) = &mut drag.art {

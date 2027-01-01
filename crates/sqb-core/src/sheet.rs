@@ -1204,7 +1204,7 @@ mod tests {
     #[test]
     fn trimming_by_whole_cells() {
         let mut doc = document();
-        doc.set_grid(crate::Grid { x: 1, y: 1, width: 2, height: 2 });
+        doc.set_grid(crate::Grid { x: 1, y: 1, width: 2, height: 2, ..crate::Grid::default() });
         let sheet = |trim| check(doc.sprite(), &SheetOptions { trim, trim_to_grid: true, ..Default::default() });
         // The dots are in the cells from 1 to 2, or 3 on, which the canvas cuts off.
         let sources: Vec<_> = sheet(SheetTrim::Frames).frames.iter().map(|frame| frame.source).collect();
@@ -1357,7 +1357,7 @@ mod tests {
     #[test]
     fn cells_of_the_grid() {
         let mut doc = document();
-        doc.set_grid(crate::Grid { x: 1, y: 0, width: 2, height: 2 });
+        doc.set_grid(crate::Grid { x: 1, y: 0, width: 2, height: 2, ..crate::Grid::default() });
         let options = SheetOptions { trim: SheetTrim::Frames, ..Default::default() };
         let parts = [SheetPart { split_grid: true, ..SheetPart::new(doc.sprite(), &options) }];
         let sheet = Sheet::of(&parts, &options).unwrap();

@@ -307,7 +307,7 @@ impl App {
             let by = (cell.0 - drag.from.0, cell.1 - drag.from.1);
             let by = if even { straight(by) } else { by };
             let corner = (drag.corner.0 + by.0, drag.corner.1 + by.1);
-            let corner = grid.map_or(corner, |grid| grid.closest(corner));
+            let corner = grid.map_or(corner, |grid| grid.closest_start(corner));
             if drag.edges {
                 doc.move_edges(corner);
             } else if drag.copies {

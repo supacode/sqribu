@@ -399,8 +399,8 @@ impl Document {
         let sprite = self.sprite();
         let at = self.wrap(at);
         let pixels = !self.places_tiles();
-        let limit = (options.stop_at_grid && pixels).then(|| self.layer_grid().cell_bounds(at));
-        let inside = |x, y| limit.is_none_or(|cell| cell.contains(x, y));
+        let limit = (options.stop_at_grid && pixels).then(|| self.layer_grid());
+        let inside = |x, y| limit.is_none_or(|grid| grid.is_same_cell(at, (x, y)));
         let cells = if options.all_layers && pixels {
             let image = sprite.flatten(self.active_frame());
             self.matching(at, options, |x, y| image.get(x, y).filter(|_| inside(x, y)))?
@@ -414,8 +414,8 @@ impl Document {
     /// The cells that filling replaces. The selection keeps it in.
     pub(crate) fn cells_to_fill(&self, at: (i32, i32), options: &FillOptions) -> Option<Selection> {
         let limit = options.stop_at_grid && !self.places_tiles();
-        let limit = limit.then(|| self.layer_grid().cell_bounds(at));
-        let selected = |x, y| self.is_selected(x, y) && limit.is_none_or(|cell| cell.contains(x, y));
+        let limit = limit.then(|| self.layer_grid());
+        let selected = |x, y| self.is_selected(x, y) && limit.is_none_or(|grid| grid.is_same_cell(at, (x, y)));
         if options.all_layers && !self.places_tiles() {
             let image = self.sprite().flatten(self.active_frame());
             let look = |x, y| image.get(x, y).filter(|_| selected(x, y));
@@ -1149,7 +1149,7 @@ mod tests {
         assert_eq!(count((3, 3), 5, true), Some(8));
         assert_eq!(count((8, 0), 0, true), None);
 
-        doc.set_grid(crate::Grid { x: 0, y: 0, width: 4, height: 4 });
+        doc.set_grid(crate::Grid { x: 0, y: 0, width: 4, height: 4, ..crate::Grid::default() });
         doc.select(doc.rectangle((0, 0), (0, 0)));
         let count = |options| doc.similar_by((5, 5), &options).map(|s| s.pixels().count());
         let options = FillOptions { stop_at_grid: true, ..FillOptions::default() };

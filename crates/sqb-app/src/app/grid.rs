@@ -124,8 +124,7 @@ impl App {
             let cell = doc.cell_at(at);
             doc.rectangle(cell, cell)
         } else {
-            let cell = doc.layer_grid().cell_bounds(at);
-            doc.rectangle((cell.x, cell.y), (cell.x + cell.width - 1, cell.y + cell.height - 1))
+            doc.grid_cell(at)
         };
         self.add_selection(new);
     }
@@ -134,7 +133,8 @@ impl App {
     pub(super) fn use_selection_as_grid(&mut self) {
         if let Some(bounds) = self.project.doc.selection().map(|selection| selection.bounds()) {
             let sqb_core::Bounds { x, y, width, height } = bounds;
-            self.project.doc.set_grid(Grid { x, y, width, height });
+            let Grid { isometric, .. } = self.project.doc.sprite().grid();
+            self.project.doc.set_grid(Grid { x, y, width, height, isometric });
             self.project.doc.commit();
             self.grid_view.grid.on = true;
         }
@@ -189,6 +189,10 @@ impl App {
             (t!("grid.width"), &mut grid.width, sizes.clone()),
             (t!("grid.height"), &mut grid.height, sizes),
         ]);
+        switch_row(ui, &mut grid.isometric, t!("grid.isometric")).on_hover_text(t!("grid.isometric.hint"));
+        if grid.isometric && !before.isometric && grid.width == grid.height {
+            grid.width = (2 * grid.width).min(most);
+        }
         if grid != before {
             self.project.doc.set_grid(grid);
             // Whoever changes it wants to see it.

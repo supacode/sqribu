@@ -416,7 +416,7 @@ mod tests {
                 continue;
             }
             let mut doc = parts();
-            doc.set_grid(sqb_core::Grid { x: 0, y: 0, width: 4, height: 4 });
+            doc.set_grid(sqb_core::Grid { x: 0, y: 0, width: 4, height: 4, isometric: false });
             folder.add("hero.aseprite", &doc);
             let data = folder.batch(&format!("{options} @hero.aseprite --sheet @s.png --list-tags"));
             assert_eq!(names(&data).join("|"), expected, "{options}");

@@ -218,7 +218,7 @@ pub fn decode_aseprite(bytes: &[u8]) -> Result<Loaded> {
     let grid = if grid_width == 0 || grid_height == 0 {
         Grid::default()
     } else {
-        Grid { x, y, width: grid_width, height: grid_height }.checked()
+        Grid { x, y, width: grid_width, height: grid_height, isometric: false }.checked()
     };
 
     if frame_count == 0 || width == 0 || height == 0 {
@@ -913,6 +913,7 @@ impl Loader {
         }
         self.sprite.tilesets.iter_mut().for_each(Tileset::find_shelf);
         self.sprite.layers.iter_mut().for_each(Layer::find_clipping);
+        self.sprite.find_grid();
         Loaded {
             has_profile: self.has_profile,
             sprite: self.sprite,
@@ -949,10 +950,11 @@ pub fn encode_aseprite(sprite: &Sprite) -> Vec<u8> {
     if sprite.has_shapes() {
         return encode_aseprite(&sprite.without_shapes());
     }
-    if sprite.has_shelves() || sprite.has_clipping() {
+    if sprite.has_shelves() || sprite.has_clipping() || sprite.grid().isometric {
         let mut sprite = sprite.clone();
         sprite.shelves_as_data();
         sprite.clipping_as_data();
+        sprite.grid_as_data();
         return encode(&sprite);
     }
     encode(sprite)
@@ -980,7 +982,7 @@ fn encode(sprite: &Sprite) -> Vec<u8> {
     put16(&mut out, sprite.palette_of(0).len() as u16);
     let (pixel_width, pixel_height) = sprite.pixel_shape.size();
     out.extend([pixel_width as u8, pixel_height as u8]);
-    let Grid { x, y, width, height } = sprite.grid;
+    let Grid { x, y, width, height, .. } = sprite.grid;
     for value in [x, y, width, height] {
         put16(&mut out, value as u16);
     }
@@ -1363,7 +1365,7 @@ mod tests {
         let mut doc = Document::new(20, 12);
         doc.line((3, 2), (15, 9), 2, [200, 40, 30, 255]);
         doc.rename_layer(0, "Körper");
-        doc.set_grid(Grid { x: -3, y: 5, width: 7, height: 300 });
+        doc.set_grid(Grid { x: -3, y: 5, width: 7, height: 300, ..Grid::default() });
         doc.add_layer();
         doc.add_frame(true);
         doc.stamp(19, 11, 1, [1, 2, 3, 77]);

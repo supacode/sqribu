@@ -277,6 +277,7 @@ discarded files have to be put back from the trash by hand.
 | Line | `L` | `Shift` for even steps |
 | Curve | `K` | Drag a line, then click twice to say what its start and its end bend towards. `Enter` finishes earlier |
 | Rectangle | `U`, again for filled | Round corners are in the bar, or hold `C` while dragging |
+| Isometric Box | `O` | Drag from one corner of its base to the one across. `Alt` while dragging changes the height, `Shift` keeps the sides even. Filled, each side has a shade of the color |
 | Ellipse | `Shift+U`, again for filled | `Shift` for circles |
 | Contour | `D` | Draw around a shape |
 | Polygon | `Shift+D` | Click the corners, then the first one again |
@@ -360,7 +361,8 @@ middle of the view afterwards, so that you can move, scale and turn it like some
   Draw on any repetition: what goes over an edge comes in at the opposite one.
 - **The grid** (`Cmd+'`) can have cells of any size. Its button has the size, where it starts, its color, and the same for the
   lines between pixels, or takes the size from the selection. The size is saved with the sprite, and tilemap layers go by
-  their tiles instead.
+  their tiles instead. **Isometric** makes the cells diamonds, twice as wide as high at first. Selecting a cell, fills that stop
+  at the grid and snapping go by those. Other programs show such a grid with upright cells of the same size.
 - **Snapping** (`Shift+S`) has rectangles, ellipses, marquees and slices cover whole cells, lines go from crossing to
   crossing, brushes put their corner on one, and moved things snap into place. Spray, fills and the lasso stay free.
 
@@ -823,6 +825,7 @@ These are the shortcuts Sqribu starts with. On Windows and Linux, use `Ctrl` for
 | Curve | `K` | | Magic Wand | `W` |
 | Rectangle, filled | `U`, `U` | | Move | `V` |
 | Ellipse, filled | `Shift+U`, `Shift+U` | | Slice | `S` |
+| Isometric box | `O` | | | |
 | Contour | `D` | | Text | `T` |
 | Polygon | `Shift+D` | | Eyedropper | `I`, or hold `Alt` |
 | Fill | `G` | | Zoom | `Z` |
@@ -1090,7 +1093,7 @@ Allow it once, always let this script do that, or trust it with everything; or s
 | `Palette(16)`, `Palette{ fromFile="sea.gpl" }`, `Palette{ fromResource="DB32" }` | A palette that no sprite has, with `getColor`, `setColor`, `resize` and `saveAs`. New sprites start with `app.defaultPalette` |
 | `sprite.tags`, `sprite:newTag(1, 4)`, `sprite:deleteTag` | Deleting takes the tag or its name |
 | `sprite.slices`, `sprite:newSlice(0, 0, 16, 16)`, `sprite:deleteSlice` | The same. Slices have the position of the first frame |
-| `sprite.tilesets`, `newTileset`, `deleteTileset`, `newTile`, `deleteTile`, `tileset:tile(1)` | Tilesets, their tiles, and the picture of one. `sprite.gridBounds` is the grid |
+| `sprite.tilesets`, `newTileset`, `deleteTileset`, `newTile`, `deleteTile`, `tileset:tile(1)` | Tilesets, their tiles, and the picture of one. `sprite.gridBounds` is the grid, and `sprite.isometricGrid` is whether its cells are diamonds |
 | `sprite.selection`, `Selection(0, 0, 8, 8)` | Both can `select`, `add`, `subtract` and `intersect` rectangles and each other |
 | `app.range` | The layers, frames, cels, colors, tiles and slices that are selected, to read and to change |
 | `color`, `data`, `properties` | On sprites, layers, cels, tags, slices, tilesets and tiles. `properties("me/my-script")` are those of an extension. Changing properties is only an undo step within `app.transaction` |

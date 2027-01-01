@@ -852,7 +852,7 @@ pub(super) mod tests {
         let (mut app, _) = ran("");
         (1..count).for_each(|_| app.project.doc.add_frame(false));
         app.project.doc.select_frame(0);
-        app.project.doc.set_grid(sqb_core::Grid { x: 0, y: 0, width: 8, height: 8 });
+        app.project.doc.set_grid(sqb_core::Grid { x: 0, y: 0, width: 8, height: 8, isometric: false });
         app.project.doc.commit();
         app
     }

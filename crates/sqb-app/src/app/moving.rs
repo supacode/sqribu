@@ -120,7 +120,7 @@ impl App {
         let by = (to.0 - drag.from.0, to.1 - drag.from.1);
         let by = if even { straight(by) } else { by };
         // By whole cells, as what is moved need not have a corner on the grid.
-        let whole = |grid: Grid| Grid { x: 0, y: 0, ..grid }.closest(by);
+        let whole = |grid: Grid| grid.closest_way(by);
         let by = self.snap_grid().map_or(by, whole);
         if by != drag.wanted {
             drag.wanted = by;
