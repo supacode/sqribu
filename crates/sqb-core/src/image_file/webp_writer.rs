@@ -94,7 +94,7 @@ pub(super) fn encode_animation(animated: &Animated<'_>, profile: Option<&IccProf
 
 /// The part that is not the same, if there is any. It can only start at even
 /// positions.
-fn changed(before: &Image, image: &Image) -> Option<Region> {
+pub(super) fn changed(before: &Image, image: &Image) -> Option<Region> {
     let width = image.width() as usize;
     let rows = || std::iter::zip(before.pixels().chunks(width), image.pixels().chunks(width));
     let mut rows_with = (0..).zip(rows()).filter(|(_, (a, b))| a != b).map(|(y, _)| y);
@@ -112,6 +112,6 @@ fn changed(before: &Image, image: &Image) -> Option<Region> {
     Some(Region { x, y, width: right as u32 + 1 - x, height: bottom + 1 - y })
 }
 
-fn part(image: &Image, region: Region) -> Image {
+pub(super) fn part(image: &Image, region: Region) -> Image {
     Image::from_fn(region.into(), |x, y| image.get(x, y).unwrap_or_default())
 }

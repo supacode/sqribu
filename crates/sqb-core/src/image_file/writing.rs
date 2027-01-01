@@ -3,8 +3,8 @@
 
 use std::{borrow::Cow, ops::Range};
 
-use super::{ImageError, ImageFormat, Numbers, Result, flic, ico, jpeg_writer, pcx, web, webp_writer};
-use crate::{BlendMode, Color, ColorMode, ColorProfile, Image, MAX_INDEXED, PixelShape, Sprite, StillScale, blend::blend, progress::counted, scaling::nearest, still::too_large};
+use super::{ImageError, ImageFormat, Numbers, Result, apng, flic, ico, jpeg_writer, pcx, web, webp_writer};
+use crate::{BlendMode, Color, ColorMode, ColorProfile, Image, MAX_INDEXED, PixelShape, Sprite, StillScale, blend::blend, png_io, progress::counted, scaling::nearest, still::too_large};
 
 /// What some formats leave a choice about. Each one only looks at what it knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,11 +61,11 @@ impl ImageFormat {
         match &sprite.color_profile {
             ColorProfile::None | ColorProfile::Srgb => true,
             ColorProfile::Gamma(gamma) => match self {
-                Self::Png => (7..).contains(gamma),
+                Self::Png | Self::Apng => (7..).contains(gamma),
                 _ => matches!(self, Self::Jpeg | Self::WebP),
             },
             ColorProfile::Icc(profile) => match self {
-                Self::Png => sprite.color_profile.is_for_grays() == sprite.is_gray(),
+                Self::Png | Self::Apng => sprite.color_profile.is_for_grays() == sprite.is_gray(),
                 Self::Jpeg => !sprite.color_profile.is_for_grays() && jpeg_writer::fits_profile(profile.bytes().len()),
                 Self::WebP => !sprite.color_profile.is_for_grays(),
                 _ => false,
@@ -80,7 +80,7 @@ impl ImageFormat {
         if self.keeps_profile(sprite) {
             return Cow::Borrowed(sprite);
         }
-        if self == Self::Png && sprite.is_gray() && !sprite.color_profile.is_for_grays() {
+        if matches!(self, Self::Png | Self::Apng) && sprite.is_gray() && !sprite.color_profile.is_for_grays() {
             let mut colors = sprite.clone();
             colors.make_rgb();
             return Cow::Owned(colors);
@@ -210,7 +210,7 @@ impl ImageFormat {
     /// Whether [`Self::export_animation`] can write it. For GIF, see
     /// [`crate::encode_gif`].
     pub fn can_export_animation(self) -> bool {
-        matches!(self, Self::WebP | Self::Ico | Self::Flic)
+        matches!(self, Self::Apng | Self::WebP | Self::Ico | Self::Flic)
     }
 
     /// Writes the given frames in that order.
@@ -232,6 +232,7 @@ impl ImageFormat {
                 let pictures: Result<Vec<_>> = animated.frames(0.0..1.0).map(|(image, _)| ico::Drawn::colors(&image)).collect();
                 ico::encode(&pictures?)
             }
+            Self::Apng => Ok(png_io::with_profile(apng::encode(&animated, sprite.is_gray())?, &sprite.color_profile)),
             Self::Flic => flic::encode(&animated),
             _ => webp_writer::encode_animation(&animated, sprite.color_profile.as_icc().as_ref()),
         }

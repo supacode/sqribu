@@ -169,6 +169,7 @@ unless you stop it.
 | --- | :-: | :-: | :-: | --- |
 | `.aseprite` | ✓ | ✓ | | Everything in the sprite |
 | PNG, BMP, TGA, QOI | ✓ | ✓ ¹ | ✓ | Palettes are kept, except in QOI |
+| Animated PNG, also `.apng` | ✓ | | ✓ | All colors and opacities, or a palette |
 | GIF | ✓ | | ✓ | Animated, up to 256 colors for each frame |
 | WebP | ✓ | | ✓ | Animated, lossless or smaller |
 | FLC, FLI | ✓ | | ✓ ² | Animated, up to 256 colors for each frame, nothing transparent |
@@ -199,8 +200,8 @@ file in those cases. PNG files with nothing but grays open as grayscale sprites,
 in RGB, grayscale or with a palette. Masks are applied. If there is something else in them, such as layer effects or
 adjustment layers, Sqribu says what is missing. CMYK and Lab files can't be opened.
 
-**Files are protected.** Files with features that Sqribu does not have yet, such as tilemaps off the tile grid or
-animation in PNG files, open as a copy. What extensions of other programs have put into an `.aseprite` file is
+**Files are protected.** Files with features that Sqribu does not have yet, such as tilemaps off the tile grid,
+open as a copy. What extensions of other programs have put into an `.aseprite` file is
 kept, also in copies, and is in the data of sprite sheets. Artwork very far outside of the canvas is kept, as long as that does not
 take too much memory. Saved and exported files only take the place of the old ones once they are complete.
 
@@ -670,7 +671,7 @@ All of these are in File → Export, show what you get, and can be enlarged up t
 | Sprite sheet | `Cmd+E` | An image, with JSON data if you like |
 | Current frame | `Cmd+Shift+E` | PNG, JPEG, WebP, BMP, TGA, QOI, ICO, PCX, SVG, CSS |
 | Series of images | | The same, for all frames, a tag or a range |
-| Animation | `Cmd+Alt+E` | GIF, WebP, FLC, or ICO with every frame as one of its pictures |
+| Animation | `Cmd+Alt+E` | GIF, animated PNG, WebP, FLC, or ICO with every frame as one of its pictures |
 | Tileset | | An image, with JSON data if you like |
 | The last export again | `Cmd+Shift+X` | With the same settings, to the same files |
 
@@ -689,6 +690,8 @@ asks before it replaces them.
 
 - **GIF** keeps up to 255 colors exactly. With more, each frame gets its own. Pixels are either opaque or fully transparent, so
   choose a background for artwork with faint colors. "Interlaced" shows a coarse picture while the file is still loading.
+- **APNG**, which is PNG with animation, has all colors and opacities exactly. Indexed sprites keep their palette. Programs that
+  know nothing of it show the first frame.
 - **WebP** has all colors and opacities, exactly or, with "Lossless" off, in smaller files.
 - **FLC**, for old programs, has up to 256 colors for each frame and nothing transparent.
 
@@ -956,8 +959,8 @@ On macOS, the program is in the app: `Sqribu.app/Contents/MacOS/sqribu`.
 ### Recipes
 
 ```sh
-# An animated GIF
-sqribu -b walk.aseprite --save-as walk.gif
+# An animated GIF, and an animated PNG
+sqribu -b walk.aseprite --save-as walk.gif --save-as walk.apng
 
 # Every frame as an image, twice as large
 sqribu -b walk.aseprite --scale 2 --save-as "large/{title}_{frame01}.png"

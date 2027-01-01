@@ -11582,6 +11582,15 @@ fn exporting_a_gif() {
     let sprite = loaded.sprite;
     assert_eq!((format, sprite.width(), sprite.frames().len()), (ImageFormat::WebP, 128, 3));
     assert_eq!(sprite.color_at(0, 4 * 4, 5 * 4), app(&harness).document().sprite().color_at(1, 4, 5));
+    // The name decides, and for PNG files it is about the kind with several frames.
+    let (format, loaded) = read(&mut harness, "tag.png");
+    assert_eq!((format, loaded.sprite.width(), loaded.sprite.frames().len()), (ImageFormat::Png, 128, 3));
+    choose(&mut harness, "Format");
+    pick(&mut harness, "APNG");
+    harness.get_by_label("Loop forever");
+    assert_eq!(read(&mut harness, "tag").1.sprite.frames().len(), 3);
+    choose(&mut harness, "Format");
+    pick(&mut harness, "WebP");
     click(&mut harness, "Lossless");
     type_into(&mut harness, Role::SpinButton, "Quality", "20");
     // The name decides, as far as it can.

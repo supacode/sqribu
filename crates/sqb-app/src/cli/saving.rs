@@ -446,7 +446,7 @@ mod tests {
     fn every_format() {
         let folder = Folder::new("formats");
         folder.add("walk.aseprite", &walk());
-        for (extension, files) in [("jpg", 3), ("pcx", 3), ("tga", 3), ("webp", 1), ("ico", 1), ("flc", 1), ("svg", 3), ("css", 3)] {
+        for (extension, files) in [("jpg", 3), ("pcx", 3), ("tga", 3), ("webp", 1), ("apng", 1), ("ico", 1), ("flc", 1), ("svg", 3), ("css", 3)] {
             folder.batch(&format!("@walk.aseprite --save-as @{extension}/a.{extension}"));
             let names = folder.files(extension);
             assert_eq!(names.len(), files, "{extension}");

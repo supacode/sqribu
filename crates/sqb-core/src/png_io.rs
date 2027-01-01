@@ -124,10 +124,32 @@ pub(crate) fn with_profile(mut image: Vec<u8>, profile: &ColorProfile) -> Vec<u8
     image
 }
 
+/// The colors of an indexed image.
+pub(crate) fn palette_of(info: &png::Info<'_>) -> Vec<Color> {
+    let opacity = info.trns.as_deref().unwrap_or_default().iter().copied().chain(std::iter::repeat(255));
+    let colors = info.palette.as_deref().unwrap_or_default().as_chunks().0.iter();
+    colors.zip(opacity).map(|(&[r, g, b], a)| [r, g, b, a]).collect()
+}
+
+/// One of the numbers in a row. Several share a byte if they have less than 8 bits.
+pub(crate) fn number_at(row: &[u8], x: usize, bits: usize) -> u8 {
+    let per_byte = 8 / bits;
+    let shift = 8 - bits * (x % per_byte + 1);
+    row[x / per_byte] >> shift & (0xFF >> (8 - bits))
+}
+
+pub(crate) fn set_palette<W: std::io::Write>(encoder: &mut png::Encoder<'_, W>, palette: &[Color]) {
+    encoder.set_palette(palette.iter().flat_map(|color| [color[0], color[1], color[2]]).collect::<Vec<u8>>());
+    // Only up to the last one that is not opaque.
+    if let Some(last) = palette.iter().rposition(|color| color[3] != 255) {
+        encoder.set_trns(palette[..=last].iter().map(|color| color[3]).collect::<Vec<u8>>());
+    }
+}
+
 /// An image the way it is, with its palette if it has one.
 pub(crate) struct Read {
     pub(crate) picture: Picture,
-    /// Only the first frame is read.
+    /// Whether there is more than this picture.
     pub(crate) animated: bool,
     pub(crate) profile: Option<ColorProfile>,
 }
@@ -150,22 +172,13 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Read, PngError> {
     if width > MAX_SIZE || height > MAX_SIZE {
         return Err(PngError::TooLarge { width, height });
     }
-    let opacity = info.trns.as_deref().unwrap_or_default().iter().copied().chain(std::iter::repeat(255));
-    let colors = info.palette.as_deref().unwrap_or_default().as_chunks().0.iter();
-    let palette: Vec<Color> = colors.zip(opacity).map(|(&[r, g, b], a)| [r, g, b, a]).collect();
-
-    // Several numbers share a byte if they have less than 8 bits.
+    let palette = palette_of(info);
     let bits = info.bit_depth as usize;
-    let per_byte = 8 / bits;
-    let length = (width as usize).div_ceil(per_byte);
+    let length = (width as usize).div_ceil(8 / bits);
     let mut raw = vec![0; length * height as usize];
     reader.next_frame(&mut raw).map_err(PngError::Decode)?;
-    let number = |row: &[u8], x: usize| {
-        let shift = 8 - bits * (x % per_byte + 1);
-        row[x / per_byte] >> shift & (0xFF >> (8 - bits))
-    };
     let rows = raw.chunks_exact(length);
-    let numbers: Vec<u8> = rows.flat_map(|row| (0..width as usize).map(move |x| number(row, x))).collect();
+    let numbers: Vec<u8> = rows.flat_map(|row| (0..width as usize).map(move |x| number_at(row, x, bits))).collect();
     Ok(Read { picture: Picture::indexed((width, height), &numbers, palette), animated, profile })
 }
 
@@ -178,11 +191,7 @@ pub(crate) fn encode_numbers(picture: &Numbers) -> Result<Vec<u8>, PngError> {
         4 => png::BitDepth::Four,
         _ => png::BitDepth::Eight,
     });
-    encoder.set_palette(picture.palette.iter().flat_map(|color| [color[0], color[1], color[2]]).collect::<Vec<u8>>());
-    // Only up to the last one that is not opaque.
-    if let Some(last) = picture.palette.iter().rposition(|color| color[3] != 255) {
-        encoder.set_trns(picture.palette[..=last].iter().map(|color| color[3]).collect::<Vec<u8>>());
-    }
+    set_palette(&mut encoder, &picture.palette);
     let mut writer = encoder.write_header().map_err(PngError::Encode)?;
     writer.write_image_data(&picture.rows().flatten().collect::<Vec<u8>>()).map_err(PngError::Encode)?;
     writer.finish().map_err(PngError::Encode)?;

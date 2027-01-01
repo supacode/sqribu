@@ -623,8 +623,9 @@ fn half_a_file_is_an_error() {
         assert!(decode_image(&bytes, extension).is_ok(), "{extension}");
         for end in 0..bytes.len() {
             // What comes at the very end may not matter. It must only not panic.
-            let result = decode_image(&bytes[..end], extension);
-            assert!(result.is_err() || end > bytes.len() / 2, "{extension} up to {end}");
+            // Or it says that something is missing.
+            let complete = decode_image(&bytes[..end], extension).is_ok_and(|(_, loaded)| loaded.unsupported.is_empty());
+            assert!(!complete || end > bytes.len() / 2, "{extension} up to {end}");
             let _ = decode_still(&bytes[..end], extension);
         }
         for at in 0..bytes.len().min(200) {
@@ -663,21 +664,6 @@ fn huge_images_are_refused() {
     let mut still = gif(&vec![(0, &[1][..], 1, None); 40]);
     still[6..10].copy_from_slice(&[0, 16, 0, 16]);
     assert_eq!(open(&still).frames().len(), 40);
-}
-
-#[test]
-fn animated_png_is_opened_as_a_copy() {
-    let mut out = Vec::new();
-    let mut encoder = png::Encoder::new(&mut out, 1, 1);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_animated(2, 0).unwrap();
-    let mut writer = encoder.write_header().unwrap();
-    writer.write_image_data(&RED).unwrap();
-    writer.write_image_data(&BLUE).unwrap();
-    writer.finish().unwrap();
-    let (_, loaded) = decode_image(&out, "").unwrap();
-    assert_eq!(loaded.sprite.color_at(0, 0, 0), Some(RED));
-    assert!(!loaded.unsupported.is_empty());
 }
 
 mod color_profiles {
