@@ -19,6 +19,8 @@ extern "C" {
     fn js_set_fullscreen(is: bool);
     #[wasm_bindgen(js_name = useKeys)]
     fn js_use_keys();
+    #[wasm_bindgen(js_name = onPen)]
+    fn js_on_pen(tell: &Closure<dyn FnMut(Option<f32>)>);
     #[wasm_bindgen(js_name = onPaste)]
     fn js_on_paste(tell: &Pasted);
     #[wasm_bindgen(js_name = askForClipboard)]
@@ -68,6 +70,7 @@ pub fn start() {
         let create = |cc: &eframe::CreationContext<'_>| {
             disk::use_window(&cc.egui_ctx);
             watch_clipboard(&cc.egui_ctx);
+            watch_pens();
             let mut app = App::new(&cc.egui_ctx);
             if let Some(storage) = cc.storage {
                 app.restore(storage);
@@ -114,6 +117,12 @@ fn watch_clipboard(ctx: &Context) {
     let tell = pasted(ctx);
     js_on_paste(&tell);
     // It is there as long as the page.
+    tell.forget();
+}
+
+fn watch_pens() {
+    let tell = Closure::new(crate::app::tell_pressure);
+    js_on_pen(&tell);
     tell.forget();
 }
 

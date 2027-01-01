@@ -5,6 +5,7 @@ import { saveAs, showInTab } from "../files/handing.js";
 export { askForClipboard, onPaste } from "./clipboard.js";
 export { isMac, useKeys } from "./keys.js";
 export { hideNote, showNote } from "./note.js";
+export { onPen } from "./pen.js";
 export { showPrivacy } from "./privacy.js";
 
 export const isFullscreen = () => document.fullscreenElement !== null;

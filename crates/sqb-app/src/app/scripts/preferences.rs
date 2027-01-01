@@ -10,7 +10,7 @@ use mlua::{FromLua, IntoLua, Lua, MetaMethod, UserData, UserDataFields, UserData
 use sqb_core::{Bounds, Combine, FillOptions, Grid, PickSource, Picking, Symmetry, Tiled, TilesetMode};
 
 use super::{
-    super::{App, Ink, Tool, freehand::Freehand, inks::Kind, moving::MoveTarget, new_sprite, onion::MAX_FRAMES, projects::Project, settings::Series},
+    super::{App, Ink, Tool, dynamics::Sensor, freehand::Freehand, inks::Kind, moving::MoveTarget, new_sprite, onion::MAX_FRAMES, projects::Project, settings::Series},
     brushes, commands,
     color::Color,
     geometry::Rectangle,
@@ -411,13 +411,21 @@ impl App {
             "spray.speed" => slot.number(&mut self.spray.rate, 1..=100),
             "dynamics.stabilizer" => slot.flag(&mut self.stabilizer.on),
             "dynamics.stabilizer_factor" => slot.number(&mut self.stabilizer.strength, 1..=100),
-            "dynamics.size" => slot.switch(&mut self.dynamics.size),
-            "dynamics.angle" => slot.switch(&mut self.dynamics.angle),
-            "dynamics.gradient" => slot.switch(&mut self.dynamics.color),
+            "dynamics.size" | "dynamics.angle" | "dynamics.gradient" => {
+                use Sensor::{Nothing, Pressure, Speed};
+                let sensor = match name {
+                    "dynamics.size" => &mut self.dynamics.size,
+                    "dynamics.angle" => &mut self.dynamics.angle,
+                    _ => &mut self.dynamics.color,
+                };
+                slot.choice(sensor, &[(0, Nothing), (1, Pressure), (2, Speed)])
+            }
             "dynamics.min_size" => slot.number(&mut self.dynamics.slow_size, 1..=sqb_core::MAX_BRUSH),
             "dynamics.min_angle" => slot.number(&mut self.dynamics.slow_angle, -180..=180),
-            "dynamics.min_velocity_threshold" => slot.part(&mut self.dynamics.slow),
-            "dynamics.max_velocity_threshold" => slot.part(&mut self.dynamics.fast),
+            "dynamics.min_velocity_threshold" => slot.part(&mut self.dynamics.speeds[0]),
+            "dynamics.max_velocity_threshold" => slot.part(&mut self.dynamics.speeds[1]),
+            "dynamics.min_pressure_threshold" => slot.part(&mut self.dynamics.pressures[0]),
+            "dynamics.max_pressure_threshold" => slot.part(&mut self.dynamics.pressures[1]),
             _ => Ok(None),
         }
     }
@@ -595,8 +603,6 @@ fn usual(about: About, name: &str) -> Held {
             "contiguous" => Flag(true),
             "filled" | "filled_preview" => Flag(false),
             "floodfill.stop_at_grid" | "floodfill.refer_to" | "floodfill.pixel_connectivity" => Number(0.0),
-            "dynamics.min_pressure_threshold" => Number(0.1),
-            "dynamics.max_pressure_threshold" => Number(0.9),
             "dynamics.color_from_to" => Number(0.0),
             _ => Held::Nothing,
         },

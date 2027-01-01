@@ -141,7 +141,7 @@ impl App {
             return;
         };
         if self.uses_brush() {
-            let outline = self.project.doc.dab_outline(self.dab(self.cell_at(drag.from), 0.0));
+            let outline = self.project.doc.dab_outline(self.dab(self.cell_at(drag.from), super::Levels::STILL));
             self.project.canvas.paint_brush(painter, self.canvas_rect, &outline, self.display.cursor.color());
         }
         let shown = drag.actions.iter().filter(|action| **action != WheelAction::Nothing);

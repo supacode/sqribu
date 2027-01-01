@@ -61,6 +61,7 @@ mod onion;
 mod open_with;
 mod outside;
 pub(crate) mod palettes;
+mod pen;
 mod picks;
 mod pixel_shapes;
 #[cfg(target_arch = "wasm32")]
@@ -163,6 +164,9 @@ use timeline_settings::TimelineSettings;
 use outside::{Known, Outside};
 use palettes::{OwnPreset, PaletteChoice};
 use swatches::{SwatchSize, Swatches};
+use pen::Pen;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use pen::say as tell_pressure;
 use playback::{FrameField, PlaybackSettings};
 use projects::{Closed, Preview, Project};
 use recent::Recent;
@@ -179,7 +183,7 @@ use value_drag::{DragSettings, ValueDrag};
 use view_tools::ZoomDrag;
 use wheel::WheelSettings;
 use dock::Dock;
-use dynamics::Dynamics;
+use dynamics::{Dynamics, Levels, Sensor};
 use guides::Guides;
 use import::SheetImport;
 use inks::InkSettings;
@@ -635,6 +639,7 @@ pub struct App {
     corner_radius: i32,
     boxes: BoxSettings,
     dynamics: Dynamics,
+    pen: Pen,
     stabilizer: Stabilizer,
     /// Settings to start with the next time.
     used_effects: Vec<(EffectKind, Effect, Channels)>,
@@ -809,6 +814,7 @@ impl App {
             corner_radius: 0,
             boxes: Default::default(),
             dynamics: Dynamics::default(),
+            pen: Pen::default(),
             stabilizer: Stabilizer::default(),
             used_effects: Vec::new(),
             move_target: MoveTarget::default(),
@@ -974,6 +980,7 @@ impl App {
         let ctx = ui.ctx().clone();
         // Sampled first: the click that closes a menu must not also paint.
         let popup_open = egui::Popup::is_any_open(&ctx);
+        ctx.input(|i| self.pen.follow(&i.events));
         self.project.doc.set_background_color(self.secondary.color);
         self.project.doc.set_chosen_cels(self.selected_cels());
         self.project.doc.set_opaque(self.selection_settings.opaque());
@@ -1733,7 +1740,7 @@ impl App {
                         let dab = match self.drag {
                             Some(Drag::Draw { last, .. }) => Dab { at: cell, ..last },
                             // As a click would leave it.
-                            _ => self.dab(cell, if line.is_some() { 1.0 } else { 0.0 }),
+                            _ => self.dab(cell, if line.is_some() { Levels::USUAL } else { Levels::STILL }),
                         };
                         self.project.doc.dab_outline(dab)
                     } else if writes {
@@ -1902,8 +1909,12 @@ impl App {
                     self.dynamics.follow(pos, ui.input(|i| i.unstable_dt));
                 }
                 let cell = self.cell_at(pos);
-                if !*drawn || last.at != cell {
-                    let dab = self.dab(cell, self.dynamics.level());
+                let dab = self.dab(cell, self.levels());
+                // Pressing down harder makes dots larger.
+                let grows = self.dynamics.size == Sensor::Pressure
+                    && self.freehand != Freehand::PixelPerfect
+                    && dab.size.round() > last.size.round();
+                if !*drawn || last.at != cell || grows {
                     let doc = &mut self.project.doc;
                     let from = if self.freehand == Freehand::Dots { dab } else { *last };
                     doc.stroke(from, dab, paint, self.freehand == Freehand::PixelPerfect);
@@ -2166,7 +2177,7 @@ impl App {
                 self.dynamics.start();
                 // The line has the usual brush, so that is what it goes on from.
                 let drawn = line.is_some();
-                let last = self.dab(cell, if drawn { 1.0 } else { 0.0 });
+                let last = self.dab(cell, if drawn { Levels::USUAL } else { self.levels() });
                 self.drag = Some(Drag::Draw { paint: self.paint(pixel, secondary), last, drawn });
             } else {
                 self.project.doc.commit();

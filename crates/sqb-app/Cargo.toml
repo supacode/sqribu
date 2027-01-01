@@ -55,10 +55,12 @@ web-sys = { version = "0.3", features = [
 [target.'cfg(target_os = "macos")'.dependencies]
 # For the menu bar, context menus, the trash and the apps that can open a file.
 objc2 = "0.6"
+# For being told about pens.
+block2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = [
     "std", "NSAppearance", "NSApplication", "NSCell", "NSColor", "NSEvent", "NSImage",
     "NSMenu", "NSMenuItem", "NSResponder", "NSView", "NSWindow", "NSWorkspace",
-    "objc2-core-foundation",
+    "block2", "objc2-core-foundation",
 ] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
     "std", "NSArray", "NSError", "NSFileManager", "NSGeometry", "NSString", "NSURL",

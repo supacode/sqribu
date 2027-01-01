@@ -1,7 +1,7 @@
 //! Drives the real interface headlessly.
 
 use eframe::egui::{
-    ColorImage, Color32, CursorIcon, DroppedFile, Event, HoveredFile, Key, Modifiers, MouseWheelSource, MouseWheelUnit, OutputCommand, PointerButton, Pos2, TouchPhase, Vec2, ViewportCommand, ViewportId,
+    ColorImage, Color32, CursorIcon, DroppedFile, Event, HoveredFile, Key, Modifiers, MouseWheelSource, MouseWheelUnit, OutputCommand, PointerButton, Pos2, TouchDeviceId, TouchId, TouchPhase, Vec2, ViewportCommand, ViewportId,
     accesskit::{Role, Toggled},
 };
 use egui_kittest::{
@@ -6158,7 +6158,7 @@ fn speed_changes_the_brush() {
     for _ in 0..6 {
         press(&mut harness, Modifiers::NONE, Key::CloseBracket);
     }
-    click(&mut harness, "Speed");
+    click(&mut harness, "Speed and Pressure");
     switch(&mut harness, "Size");
     press(&mut harness, Modifiers::NONE, Key::Escape);
     assert!(harness.query_by_role_and_label(Role::Switch, "Size").is_none());
@@ -6174,7 +6174,7 @@ fn speed_changes_the_brush() {
     assert_eq!(height(&harness, 18), 0);
 
     // From the color of the other button to this one, or a pattern of both.
-    click(&mut harness, "Speed");
+    click(&mut harness, "Speed and Pressure");
     switch(&mut harness, "Size");
     switch(&mut harness, "Color");
     press(&mut harness, Modifiers::NONE, Key::Escape);
@@ -6187,7 +6187,7 @@ fn speed_changes_the_brush() {
     assert_eq!((cel.get(0, 16), cel.get(15, 13)), (Some(other), Some(this)));
     assert!(cel.pixels().iter().any(|p| p[3] != 0 && *p != this && *p != other));
     undo(&mut harness);
-    click(&mut harness, "Speed");
+    click(&mut harness, "Speed and Pressure");
     click(&mut harness, "4×4");
     press(&mut harness, Modifiers::NONE, Key::Escape);
     quick_then_slow(&mut harness);
@@ -6198,6 +6198,56 @@ fn speed_changes_the_brush() {
     press(&mut harness, Modifiers::NONE, Key::E);
     stroke(&mut harness, (10, 16), (10, 16));
     assert_eq!(height(&harness, 10), 0);
+}
+
+#[test]
+fn pressing_a_pen_harder_changes_the_brush() {
+    let mut harness = harness();
+    let height = |harness: &Harness<'_, Option<App>>, x: i32| {
+        let cel = app(harness).document().active_cel();
+        (0..32).filter(|y| cel.get(x, *y).unwrap()[3] != 0).count()
+    };
+    let pen = |harness: &mut Harness<'_, Option<App>>, phase, x: i32, force: f32| {
+        let pos = at(harness, x, 16);
+        let force = Some(force).filter(|_| phase != TouchPhase::End);
+        let mut events = vec![Event::Touch { device_id: TouchDeviceId(0), id: TouchId(0), phase, pos, force }, Event::PointerMoved(pos)];
+        if phase != TouchPhase::Move {
+            let pressed = phase == TouchPhase::Start;
+            events.push(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+        }
+        // All of them come at once.
+        harness.input_mut().events.extend(events);
+        harness.run();
+    };
+    for _ in 0..8 {
+        press(&mut harness, Modifiers::NONE, Key::CloseBracket);
+    }
+    click(&mut harness, "Speed and Pressure");
+    harness.get_by_role_and_label(Role::Switch, "Size").click();
+    harness.run();
+    click(&mut harness, "Pressure");
+    harness.get_by_label("No pen has been used yet. A mouse draws as with a firm one.");
+    shot(&mut harness, "pressure.png");
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+
+    pen(&mut harness, TouchPhase::Start, 4, 0.05);
+    pen(&mut harness, TouchPhase::Move, 14, 0.5);
+    pen(&mut harness, TouchPhase::Move, 24, 1.0);
+    pen(&mut harness, TouchPhase::End, 24, 0.0);
+    assert_eq!([4, 14, 24].map(|x| height(&harness, x)), [1, 6, 9]);
+    let heights: Vec<_> = (4..25).map(|x| height(&harness, x)).collect();
+    assert!(heights.is_sorted(), "{heights:?}");
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    // Dots grow while the pen stays where it is, and do not shrink.
+    pen(&mut harness, TouchPhase::Start, 10, 0.05);
+    pen(&mut harness, TouchPhase::Move, 10, 0.5);
+    pen(&mut harness, TouchPhase::Move, 10, 0.2);
+    pen(&mut harness, TouchPhase::End, 10, 0.0);
+    assert_eq!(height(&harness, 10), 5);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    // A mouse has the usual brush.
+    stroke(&mut harness, (10, 16), (20, 16));
+    assert_eq!((height(&harness, 10), height(&harness, 20)), (9, 9));
 }
 
 #[test]
@@ -12078,7 +12128,7 @@ fn screenshots() {
         harness.run();
     }
     save(&mut harness, "brush-line.png");
-    click(&mut harness, "Speed");
+    click(&mut harness, "Speed and Pressure");
     for label in ["Size", "Angle", "Color"] {
         harness.get_by_role_and_label(Role::Switch, label).click();
         harness.run();
@@ -12113,7 +12163,7 @@ fn screenshots() {
     harness.get_by_role_and_label(Role::Switch, "Even out shaky lines").click();
     harness.run();
     press(&mut harness, Modifiers::NONE, Key::Escape);
-    click(&mut harness, "Speed");
+    click(&mut harness, "Speed and Pressure");
     for label in ["Size", "Angle", "Color"] {
         harness.get_by_role_and_label(Role::Switch, label).click();
         harness.run();

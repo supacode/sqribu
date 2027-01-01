@@ -50,6 +50,12 @@ impl App {
         self.slim = self.has_system_menus();
     }
 
+    /// Has the system say how hard pens are pressed.
+    #[cfg(target_os = "macos")]
+    pub fn use_pens(&self) {
+        super::pen::watch();
+    }
+
     pub(super) fn has_system_menus(&self) -> bool {
         self.system_menu.is_some()
     }
