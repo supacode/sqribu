@@ -1,6 +1,7 @@
 //! Pictures in files of other programs: what they open as, and which sprites
 //! they can hold.
 
+mod apng;
 mod bmp;
 mod flic;
 mod gif;
@@ -34,6 +35,8 @@ const MAX_PIXELS: u64 = 1 << 27;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageFormat {
     Png,
+    /// PNG with several frames. Only for writing, as they open like any other PNG.
+    Apng,
     Gif,
     Jpeg,
     WebP,
@@ -105,8 +108,9 @@ impl From<PngError> for ImageError {
 type Result<T> = std::result::Result<T, ImageError>;
 
 impl ImageFormat {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Png,
+        Self::Apng,
         Self::Gif,
         Self::Jpeg,
         Self::WebP,
@@ -124,6 +128,7 @@ impl ImageFormat {
     pub fn name(self) -> &'static str {
         match self {
             Self::Png => "PNG",
+            Self::Apng => "APNG",
             Self::Gif => "GIF",
             Self::Jpeg => "JPEG",
             Self::WebP => "WebP",
@@ -142,6 +147,8 @@ impl ImageFormat {
     pub fn extensions(self) -> &'static [&'static str] {
         match self {
             Self::Png => &["png"],
+            // Most programs only know the first.
+            Self::Apng => &["png", "apng"],
             Self::Gif => &["gif"],
             Self::Jpeg => &["jpg", "jpeg"],
             Self::WebP => &["webp"],
@@ -248,13 +255,18 @@ impl ImageFormat {
         let mut unsupported = Vec::new();
         let mut says_srgb = false;
         let mut sprite = match self {
-            Self::Png => {
+            Self::Png | Self::Apng => {
                 let png_io::Read { picture, animated, profile } = png_io::read(bytes)?;
-                if animated {
-                    unsupported.push(t!("formats.animated_png"));
-                }
                 says_srgb = profile == Some(ColorProfile::Srgb);
-                let mut sprite = picture.into_sprite();
+                let mut sprite = if animated && most > 1 {
+                    let (sprite, damaged) = apng::decode(bytes)?;
+                    if damaged {
+                        unsupported.push(t!("formats.damaged_pictures"));
+                    }
+                    sprite
+                } else {
+                    picture.into_sprite()
+                };
                 sprite.color_profile = profile.unwrap_or_default();
                 sprite
             }
@@ -332,6 +344,11 @@ fn fix_opacity(colors: &mut [Color]) {
     }
 }
 
+/// The first palette entry that is transparent.
+fn transparent_entry(palette: &[Color]) -> Option<u8> {
+    palette.iter().take(MAX_INDEXED).position(|color| color[3] == 0).map(|index| index as u8)
+}
+
 /// A picture as it is in a file.
 pub(crate) enum Picture {
     Colors(Image),
@@ -348,8 +365,7 @@ impl Picture {
 
     /// The first palette entry that is transparent becomes the one for that.
     pub(crate) fn indexed((width, height): (u32, u32), numbers: &[u8], palette: Vec<Color>) -> Self {
-        let clear = palette.iter().take(MAX_INDEXED).position(|color| color[3] == 0);
-        let clear = clear.map(|index| index as u8);
+        let clear = transparent_entry(&palette);
         let pixel = |number: &u8| if clear == Some(*number) { TRANSPARENT } else { index_pixel(*number) };
         let image = Image::from_pixels(width, height, numbers.iter().map(pixel).collect());
         Self::Indexed { image, palette, clear }

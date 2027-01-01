@@ -20,7 +20,9 @@ pub(crate) fn format(path: &Path) -> Option<ImageFormat> {
 /// The extensions of everything that opens as a sprite.
 pub(super) fn extensions() -> Vec<&'static str> {
     let images = ImageFormat::ALL.iter().filter(|format| format.can_read()).flat_map(|format| format.extensions());
-    ASEPRITE.iter().chain(images).copied().collect()
+    // Both kinds of PNG have the same one.
+    let images = images.enumerate().filter(|(index, extension)| *index == 0 || **extension != "png");
+    ASEPRITE.iter().chain(images.map(|(_, extension)| extension)).copied().collect()
 }
 
 /// Whether a file has a sprite or an image in it, going by its name.

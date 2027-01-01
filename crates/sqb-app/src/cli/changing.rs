@@ -251,7 +251,7 @@ mod tests {
         let seen = |name: &str| [0, 1].map(|frame| folder.read(name).flatten(frame).get(0, 0).unwrap());
         assert_eq!(seen("a.aseprite"), [RED, BLUE]);
         // Every kind of file has what each frame looks like.
-        for name in ["b.gif", "b.webp", "b.flc"] {
+        for name in ["b.gif", "b.apng", "b.webp", "b.flc"] {
             folder.batch(&format!("@a.aseprite --save-as @{name}"));
             assert_eq!(seen(name), [RED, BLUE], "{name}");
         }

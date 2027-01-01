@@ -119,7 +119,7 @@ mod tests {
         let bytes = encode_aseprite(&sprite);
         let work = || {
             let gif = encode_gif(&sprite, &order, &GifOptions::default());
-            let others = [ImageFormat::WebP, ImageFormat::Flic, ImageFormat::Ico];
+            let others = [ImageFormat::Apng, ImageFormat::WebP, ImageFormat::Flic, ImageFormat::Ico];
             let others = others.map(|format| format.export_animation(&sprite, &order, &AnimationOptions::default()).ok());
             let sheet = sprite.sheet(&SheetOptions::default()).ok().map(|sheet| sheet.image());
             (gif, others, sheet, decode_aseprite(&bytes).ok().map(|loaded| encode_aseprite(&loaded.sprite)))

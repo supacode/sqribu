@@ -263,7 +263,7 @@ impl App {
         });
         ui.add_space(4.0);
 
-        if matches!(gif.format, ImageFormat::Gif | ImageFormat::WebP) {
+        if matches!(gif.format, ImageFormat::Gif | ImageFormat::Apng | ImageFormat::WebP) {
             check_box(ui, &mut gif.options.loops, t!("export.loop_forever"));
         }
         if !self.project.doc.sprite().tags().is_empty() {
@@ -376,7 +376,7 @@ impl App {
     pub fn write_gif(&mut self, path: &Path) {
         let mut gif = self.project.gif.clone();
         let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or_default();
-        if let Some(format) = moving_formats().find(|format| ImageFormat::from_extension(extension) == Some(*format)) {
+        if let Some(format) = moving_formats().find(|format| format.extensions().iter().any(|known| extension.eq_ignore_ascii_case(known))) {
             gif.format = format;
         }
         gif.write.background = gif.behind.color(self.secondary.color);
