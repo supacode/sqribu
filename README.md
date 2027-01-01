@@ -301,8 +301,9 @@ is fast. Two more buttons in the bar shape them:
 
 - **Stabilizer**, the wave: the line is pulled along behind the pointer, which evens out a shaky hand. It catches up
   when you hold still, and when you let go. It is there for the pencil, the eraser and the contour tool.
-- **Speed**, the gauge: the size, the angle and the color of the brush change with how fast the pointer moves. Set what
-  the brush is like when slow, and which speeds count as slow and as fast. It is there for the pencil, the
+- **Speed and pressure**, the gauge: the size, the angle and the color of the brush each change with how fast the pointer
+  moves, or with how hard you press a pen. Set what the brush is like when slow or light, and what counts as slow, fast,
+  light and firm. Pressure works on macOS, on Windows and in browsers, but not on Linux yet. It is there for the pencil, the
   eraser, blur and jumble, with plain brushes.
 
 **Your own brushes.** Edit → New Brush (`Cmd+B`) makes one of what is selected. With nothing selected, drag over a part

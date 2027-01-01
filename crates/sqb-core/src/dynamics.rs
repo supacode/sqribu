@@ -201,18 +201,6 @@ impl Speed {
     pub fn level(&self) -> f32 {
         (self.speed / FULL_SPEED).clamp(0.0, 1.0)
     }
-
-    /// The same, but everything up to `slow` is 0, and from `fast` on it is 1.
-    pub fn between(&self, slow: f32, fast: f32) -> f32 {
-        let level = self.level();
-        if level <= slow {
-            0.0
-        } else if level >= fast {
-            1.0
-        } else {
-            (level - slow) / (fast - slow)
-        }
-    }
 }
 
 #[cfg(test)]
@@ -342,10 +330,10 @@ mod tests {
         speed.follow((500.0, 0.0), 0.01);
         assert_eq!(speed.level(), 0.0);
         speed.follow((900.0, 0.0), 0.05);
-        assert_eq!((speed.between(0.1, 0.9), speed.between(1.0, 1.0)), (1.0, 0.0));
+        assert!(speed.level() > 0.9);
         // After a pause.
         speed.follow((901.0, 0.0), 1.0);
-        assert_eq!(speed.between(0.1, 0.9), 0.0);
+        assert!(speed.level() < 0.1);
         speed.start();
         assert_eq!(speed.level(), 0.0);
     }

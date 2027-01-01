@@ -124,7 +124,10 @@ fn show_window(files: Vec<PathBuf>) -> eframe::Result {
             app.use_start_page();
             app.open_given(files);
             #[cfg(target_os = "macos")]
-            app.use_system_menus();
+            {
+                app.use_system_menus();
+                app.use_pens();
+            }
             Ok(Box::new(app))
         }),
     )

@@ -4,7 +4,7 @@ use eframe::egui::{Modifiers, Pos2, Ui};
 use serde::{Deserialize, Serialize};
 use sqb_core::{Pixel, TRANSPARENT, Trial};
 
-use super::{App, Tool, menu::Menu};
+use super::{App, Levels, Tool, menu::Menu};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum BrushPreview {
@@ -74,7 +74,7 @@ impl App {
             return None;
         }
         let cell = self.cell_at(pos);
-        let level = if self.line_to(cell, modifiers).is_some() { 1.0 } else { 0.0 };
+        let level = if self.line_to(cell, modifiers).is_some() { Levels::USUAL } else { Levels::STILL };
         let paint = self.paint(self.clicked_pixel(), false);
         Some(project.doc.try_brush(self.ink_for(false), self.dab(cell, level), &paint, fills))
     }
