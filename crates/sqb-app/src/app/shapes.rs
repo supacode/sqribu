@@ -46,11 +46,11 @@ enum Handling {
 /// The keys that are held while dragging.
 #[derive(Clone, Copy)]
 pub(super) struct Held {
-    modifiers: Modifiers,
-    space: bool,
+    pub(super) modifiers: Modifiers,
+    pub(super) space: bool,
     corners: bool,
     /// What to keep to, if anything.
-    grid: Option<Grid>,
+    pub(super) grid: Option<Grid>,
 }
 
 impl Held {

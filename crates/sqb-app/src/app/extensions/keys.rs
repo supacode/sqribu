@@ -28,6 +28,7 @@ fn tool(name: &str) -> Option<Tool> {
         "curve" => Tool::Curve,
         "rectangle" => Tool::Rectangle,
         "filled_rectangle" => Tool::FilledRectangle,
+        "isometric_box" => Tool::IsometricBox,
         "ellipse" => Tool::Ellipse,
         "filled_ellipse" => Tool::FilledEllipse,
         "contour" => Tool::Contour,

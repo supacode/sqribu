@@ -4,12 +4,12 @@ use std::sync::Arc;
 
 use mlua::{FromLua, Lua, MetaMethod, UserData, UserDataFields, UserDataMethods, Value};
 use sqb_core::{
-    Combine, Dab, Document, Figure, FillOptions, Gradient, Ink, PickSource, Pixel, Selection, Shape, TRANSPARENT, Tile,
+    Combine, Dab, Document, Figure, FillOptions, Gradient, Ink, IsometricBox, PickSource, Pixel, Selection, Shape, TRANSPARENT, Tile,
     TilesetMode, perfect_path,
 };
 
 use super::{
-    super::{App, Tool, freehand::Freehand, inks::Kind},
+    super::{App, Tool, freehand::Freehand, inks::Kind, isometric::{BoxSettings, draw_box}},
     app_parts::unpacked,
     brushes::Brush,
     color::Color,
@@ -21,7 +21,7 @@ use super::{
 };
 
 /// By the names that scripts have for them.
-const TOOLS: [(&str, Tool); 26] = [
+const TOOLS: [(&str, Tool); 27] = [
     ("pencil", Tool::Pencil),
     ("spray", Tool::Spray),
     ("eraser", Tool::Eraser),
@@ -36,6 +36,7 @@ const TOOLS: [(&str, Tool); 26] = [
     ("curve", Tool::Curve),
     ("rectangle", Tool::Rectangle),
     ("filled_rectangle", Tool::FilledRectangle),
+    ("isometric_box", Tool::IsometricBox),
     ("ellipse", Tool::Ellipse),
     ("filled_ellipse", Tool::FilledEllipse),
     ("contour", Tool::Contour),
@@ -252,6 +253,8 @@ struct Settings {
     fill: FillOptions,
     gradient: Gradient,
     radius: i32,
+    boxes: BoxSettings,
+    box_slope: (i32, i32),
     shade: Vec<sqb_core::Color>,
     spray: Vec<(i32, i32)>,
 }
@@ -300,6 +303,8 @@ impl App {
             fill,
             gradient: Gradient { kind: self.gradient.kind, dither: self.gradient.dither, pixels: [TRANSPARENT; 2] },
             radius: self.corner_radius,
+            boxes: self.boxes,
+            box_slope: self.box_slope(),
             shade: self.ink.shade.clone(),
             spray,
         };
@@ -400,7 +405,7 @@ fn draw(doc: &mut Document, by: &Use, settings: &Settings) {
     let own_colors = !by.secondary && by.tool != Tool::Eraser && !by.tool.mixes();
     let paints = !by.tool.selects() && by.tool != Tool::Gradient;
     let picture = by.brush.image_brush(doc.sprite(), on_background, own_colors).filter(|_| paints);
-    let fills = by.tool.is_filled() || matches!(by.tool, Tool::Contour | Tool::Polygon | Tool::Fill);
+    let fills = by.tool.is_filled() || (by.tool == Tool::IsometricBox && settings.boxes.filled) || matches!(by.tool, Tool::Contour | Tool::Polygon | Tool::Fill);
     doc.set_image_brush(picture.or_else(|| by.brush.line_brush().filter(|_| paints && !fills && !tiles)));
 
     // Points are on pixels, also for whole tiles.
@@ -446,6 +451,11 @@ fn draw(doc: &mut Document, by: &Use, settings: &Settings) {
             let shape = by.tool.shape().unwrap_or(Shape::Rectangle);
             let radius = if shape == Shape::Rectangle { settings.radius } else { 0 };
             doc.draw_figure(&Figure { radius, ..Figure::new(shape, from, to) }, size, filled, pixel);
+        }
+        Tool::IsometricBox => {
+            let BoxSettings { filled, height } = settings.boxes;
+            let shape = IsometricBox { from: first, to: last, height, slope: settings.box_slope };
+            draw_box(doc, &shape, size, filled, pixel);
         }
         Tool::Contour | Tool::Polygon => {
             let perfect = by.tool == Tool::Contour && by.freehand == Freehand::PixelPerfect;
@@ -553,6 +563,19 @@ false\ttest:4: 1073741824, 0 is too far away to draw there.");
         run(&mut app, "app.useTool{ tool='rectangle', color=r, brush=1, points={ {0, 0}, {3, 2} } }");
         assert_eq!(rows(&app), ["rrrr", "r..r", "rrrr", "...."]);
         assert_eq!(app.document().steps().last().unwrap(), "Rectangle");
+    }
+
+    #[test]
+    fn isometric_boxes() {
+        let mut app = app(8, 6);
+        app.boxes.height = 2;
+        let mut draw = || drawn(&mut app, "app.useTool{ tool='isometric_box', brush=1, color=r, points={ Point(0, 4), Point(8, 4) } }");
+        assert_eq!(draw(), ["...rr...", ".rr..rr.", ".rr..rr.", ".r.rr.r.", ".rrr.rr.", "...rr..."]);
+        // They follow the grid while it shows.
+        run(&mut app, "s = app.sprite s.gridBounds = Rectangle(0, 0, 8, 8) s.isometricGrid = true print(s.isometricGrid)");
+        assert_eq!((app.box_slope(), app.document().sprite().grid().isometric), ((2, 1), true));
+        app.grid_view.grid.on = true;
+        assert_eq!(app.box_slope(), (1, 1));
     }
 
     #[test]

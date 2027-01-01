@@ -43,6 +43,7 @@ pub(crate) mod images;
 mod import;
 mod inks;
 mod interface_font;
+mod isometric;
 mod keymap;
 mod layer_selection;
 mod layers;
@@ -190,6 +191,7 @@ use numbered::Numbered;
 use select::{EdgeSettings, MoveDrag, SelectDrag};
 use selection_settings::SelectionSettings;
 use settings::{Options, SettingsDialog, UndoSettings};
+use isometric::{BoxDrag, BoxSettings, box_hint};
 use shapes::{Held, RADIUS_WIDTH, ShapeDrag, shape_hint};
 use shortcuts::ShortcutsDialog;
 use slices::SliceDrag;
@@ -233,6 +235,7 @@ pub enum Tool {
     Curve,
     Rectangle,
     FilledRectangle,
+    IsometricBox,
     Ellipse,
     FilledEllipse,
     Contour,
@@ -255,7 +258,7 @@ pub enum Tool {
 }
 
 impl Tool {
-    const ALL: [(Self, &str); 26] = [
+    const ALL: [(Self, &str); 27] = [
         (Self::Pencil, icon::PENCIL_SIMPLE),
         (Self::Spray, icon::SPRAY_BOTTLE),
         (Self::Eraser, icon::ERASER),
@@ -263,6 +266,7 @@ impl Tool {
         (Self::Curve, icon::BEZIER_CURVE),
         (Self::Rectangle, icon::RECTANGLE),
         (Self::FilledRectangle, icon::RECTANGLE),
+        (Self::IsometricBox, icon::CUBE),
         (Self::Ellipse, icon::CIRCLE),
         (Self::FilledEllipse, icon::CIRCLE),
         (Self::Contour, icon::SCRIBBLE_LOOP),
@@ -298,6 +302,7 @@ impl Tool {
             Self::Curve => t!("tools.curve"),
             Self::Rectangle => t!("tools.rectangle"),
             Self::FilledRectangle => t!("tools.filled_rectangle"),
+            Self::IsometricBox => t!("tools.isometric_box"),
             Self::Ellipse => t!("tools.ellipse"),
             Self::FilledEllipse => t!("tools.filled_ellipse"),
             Self::Contour => t!("tools.contour"),
@@ -497,6 +502,7 @@ enum Drag {
     /// `drawn` says whether the last place is.
     Draw { paint: Paint, last: Dab, drawn: bool },
     Shape(ShapeDrag),
+    Box(BoxDrag),
     Artwork(ShiftDrag),
     Gradient(GradientDrag),
     Pick { secondary: bool },
@@ -627,6 +633,7 @@ pub struct App {
     freehand: Freehand,
     /// How round the corners of rectangles are, in pixels.
     corner_radius: i32,
+    boxes: BoxSettings,
     dynamics: Dynamics,
     stabilizer: Stabilizer,
     /// Settings to start with the next time.
@@ -800,6 +807,7 @@ impl App {
             brushes: Brushes::default(),
             freehand: Freehand::default(),
             corner_radius: 0,
+            boxes: Default::default(),
             dynamics: Dynamics::default(),
             stabilizer: Stabilizer::default(),
             used_effects: Vec::new(),
@@ -1311,6 +1319,7 @@ impl App {
                 | Tool::Curve
                 | Tool::Rectangle
                 | Tool::FilledRectangle
+                | Tool::IsometricBox
                 | Tool::Ellipse
                 | Tool::FilledEllipse
                 | Tool::Contour
@@ -1344,6 +1353,7 @@ impl App {
             Tool::Pencil | Tool::Spray | Tool::Eraser | Tool::Blur | Tool::Jumble | Tool::Line | Tool::Curve => true,
             Tool::Rectangle | Tool::Ellipse => true,
             Tool::Contour | Tool::Polygon => !self.fill_polygons,
+            Tool::IsometricBox => !self.boxes.filled,
             _ => false,
         }
     }
@@ -1361,6 +1371,9 @@ impl App {
             });
             ui.add_space(GAP);
         }
+        if self.tool == Tool::IsometricBox {
+            self.box_choice(ui);
+        }
         if self.uses_brush() {
             self.brush_size_field(ui);
             ui.add_space(GAP);
@@ -1372,6 +1385,9 @@ impl App {
             self.stabilizer_button(ui);
             ui.add_space(GAP);
         }
+        if self.tool == Tool::IsometricBox {
+            self.box_height_field(ui);
+        }
         if self.tool.shape() == Some(Shape::Rectangle) {
             self.radius_field(ui);
             ui.add_space(GAP);
@@ -1381,6 +1397,7 @@ impl App {
             Tool::Polygon if self.project.corners.is_some() => t!(CORNERS_HINT),
             Tool::Polygon => t!("tools.polygon.hint"),
             Tool::Curve => self.curve_hint(),
+            Tool::IsometricBox => &box_hint(),
             tool => &shape_hint(tool),
         };
         tool_hint(ui, hint);
@@ -1672,7 +1689,7 @@ impl App {
                 let pixel = self.project.canvas.pixel_at(pos, rect);
                 let modifiers = ui.input(|i| i.modifiers);
                 // Alt turns a shape that is being drawn.
-                let shaping = matches!(self.drag, Some(Drag::Shape(_)));
+                let shaping = matches!(self.drag, Some(Drag::Shape(_) | Drag::Box(_)));
                 let picking = self.tool == Tool::Eyedropper || (alt_picks && modifiers.alt && !shaping);
                 let useless = (matches!(self.tool, Tool::Gradient | Tool::Text) || self.tool.mixes()) && self.project.doc.places_tiles();
                 if self.project.typing.is_some() {
@@ -1897,6 +1914,9 @@ impl App {
             Some(Drag::Shape(shape)) => {
                 self.drag_shape(shape, cell, Held::now(ui, self.snap_grid()));
             }
+            Some(Drag::Box(drag)) => {
+                self.drag_box(drag, cell, &Held::now(ui, self.snap_grid()));
+            }
             Some(Drag::Artwork(artwork)) => {
                 let shift = ui.input(|i| i.modifiers.shift);
                 self.drag_artwork(artwork, position, shift);
@@ -2095,6 +2115,9 @@ impl App {
         } else if let Some(shape) = self.tool.shape() {
             self.project.playback = None;
             self.drag = Some(Drag::Shape(self.start_shape(shape, cell, pixel)));
+        } else if self.tool == Tool::IsometricBox {
+            self.project.playback = None;
+            self.drag = Some(Drag::Box(self.start_box(cell, pixel)));
         } else if self.tool == Tool::Contour {
             self.project.playback = None;
             let doc = &mut self.project.doc;

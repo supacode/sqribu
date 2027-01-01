@@ -7533,6 +7533,63 @@ fn skewing_what_is_selected() {
 }
 
 #[test]
+fn isometric_grids_and_boxes() {
+    let mut harness = harness();
+    click(&mut harness, "Grid");
+    harness.get_by_role_and_label(Role::Switch, "Show the grid").click();
+    harness.run();
+    harness.get_by_role_and_label(Role::Switch, "Isometric").click();
+    harness.run();
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    let grid = app(&harness).document().sprite().grid();
+    assert_eq!((grid.width, grid.height, grid.isometric), (32, 16, true));
+
+    // A double click selects a diamond.
+    press(&mut harness, Modifiers::NONE, Key::M);
+    let pos = at(&harness, 16, 8);
+    double_click(&mut harness, pos);
+    assert_eq!(selected(&harness), Some(((15, 0), (16, 15), 256)));
+    press(&mut harness, Modifiers::COMMAND, Key::D);
+
+    // Boxes go from corner to corner, and their height is that of the last one.
+    press(&mut harness, Modifiers::NONE, Key::O);
+    assert_eq!(app(&harness).tool(), Tool::IsometricBox);
+    click(&mut harness, "Filled");
+    press(&mut harness, Modifiers::SHIFT, Key::S);
+    let (from, to) = (at(&harness, 1, 23), at(&harness, 30, 25));
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(to));
+    harness.run();
+    assert_eq!(extent(&harness), ((1, 30), (0, 31)));
+    hold(&mut harness, Modifiers::ALT);
+    let lower = at(&harness, 30, 32);
+    harness.event(Event::PointerMoved(lower));
+    harness.run();
+    assert_eq!(extent(&harness), ((1, 30), (8, 31)));
+    shot(&mut harness, "isometric.png");
+    button(&mut harness, lower, false);
+    hold(&mut harness, Modifiers::NONE);
+    // The sides have shades of the color.
+    let colors: std::collections::HashSet<_> = colored(&harness).iter().map(|(x, y)| app(&harness).document().active_cel().get(*x, *y)).collect();
+    assert_eq!(colors.len(), 3);
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert!(colored(&harness).is_empty());
+
+    // Without the grid, edges start anywhere. Shift keeps them even, and they go
+    // around where it started with the command key.
+    press(&mut harness, Modifiers::SHIFT, Key::S);
+    click(&mut harness, "Filled");
+    let (from, to) = (at(&harness, 16, 20), at(&harness, 16, 24));
+    hold(&mut harness, Modifiers { shift: true, ..Modifiers::COMMAND });
+    button(&mut harness, from, true);
+    harness.event(Event::PointerMoved(to));
+    harness.run();
+    assert_eq!(extent(&harness), ((9, 22), (8, 23)));
+    button(&mut harness, to, false);
+    hold(&mut harness, Modifiers::NONE);
+}
+
+#[test]
 fn distorting_and_warping_what_is_selected() {
     let mut harness = harness();
     for y in 8..16 {

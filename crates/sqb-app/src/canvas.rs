@@ -565,7 +565,12 @@ impl Canvas {
             let step = vec2(grid.width as f32, grid.height as f32) * self.scale();
             if step.min_elem() >= CELL_FROM {
                 let corner = rect.min + vec2(grid.x as f32, grid.y as f32) * self.scale();
-                paint_grid(painter, corner, rect, viewport, step, Stroke::new(1.0, color));
+                let line = Stroke::new(1.0, color);
+                if grid.isometric {
+                    paint_diamonds(painter, corner, rect, viewport, step, line);
+                } else {
+                    paint_grid(painter, corner, rect, viewport, step, line);
+                }
             }
         }
         let border = Stroke::new(1.0, Color32::BLACK);
@@ -668,6 +673,34 @@ fn paint_grid(
     }
     for y in first.y as i32..=last.y as i32 {
         painter.hline(visible.x_range(), corner.y + y as f32 * step.y, line);
+    }
+}
+
+/// The same for cells that are diamonds in boxes as large as `step`.
+fn paint_diamonds(
+    painter: &egui::Painter,
+    corner: Pos2,
+    area: Rect,
+    viewport: Rect,
+    step: Vec2,
+    line: Stroke,
+) {
+    let visible = area.intersect(viewport);
+    if !visible.is_positive() {
+        return;
+    }
+    let painter = painter.with_clip_rect(visible.intersect(painter.clip_rect()));
+    // All of them go through the middle of the upper side of some box.
+    let start = corner.x + step.x / 2.0;
+    for direction in [1.0, -1.0] {
+        let shift = |y: f32| direction * (y - corner.y) / step.y * step.x;
+        let (top, bottom) = (shift(visible.top()), shift(visible.bottom()));
+        let first = ((visible.left() - start - top.max(bottom)) / step.x).ceil();
+        let last = ((visible.right() - start - top.min(bottom)) / step.x).floor();
+        for index in first as i32..=last as i32 {
+            let x = start + index as f32 * step.x;
+            painter.line_segment([pos2(x + top, visible.top()), pos2(x + bottom, visible.bottom())], line);
+        }
     }
 }
 

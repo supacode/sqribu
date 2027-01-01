@@ -38,6 +38,7 @@ impl App {
             Tool::Pencil | Tool::Eraser | Tool::Line | Tool::Curve | Tool::Rectangle | Tool::Ellipse => Some(false),
             Tool::Blur | Tool::Jumble => (!self.project.doc.places_tiles()).then_some(false),
             Tool::Contour | Tool::Polygon => Some(self.fill_polygons),
+            Tool::IsometricBox => Some(self.boxes.filled),
             Tool::Fill | Tool::FilledRectangle | Tool::FilledEllipse => Some(true),
             _ => None,
         }

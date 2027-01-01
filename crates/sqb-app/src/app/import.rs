@@ -35,7 +35,7 @@ impl App {
         self.project.playback = None;
         let doc = &self.project.doc;
         let sprite = doc.sprite();
-        let whole = Grid { x: 0, y: 0, width: sprite.width() as i32, height: sprite.height() as i32 };
+        let whole = Grid { x: 0, y: 0, width: sprite.width() as i32, height: sprite.height() as i32, isometric: false };
         // What is selected shows where the first cell is.
         let selected = doc.selection().map(|selection| selection.bounds());
         let selected = selected.map(|bounds| bounds.intersection(whole.cell_bounds((0, 0))));

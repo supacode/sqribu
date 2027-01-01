@@ -18,12 +18,19 @@ pub(super) fn fields<F: UserDataFields<SpriteRef>>(fields: &mut F) {
     tilesets::sprite_fields(fields);
     selections::sprite_fields(fields);
     fields.add_field_method_get("gridBounds", |_, this| {
-        let Grid { x, y, width, height } = this.doc(|doc| Ok(doc.sprite().grid()))?;
+        let Grid { x, y, width, height, .. } = this.doc(|doc| Ok(doc.sprite().grid()))?;
         Ok(Rectangle(sqb_core::Bounds { x, y, width, height }))
     });
     fields.add_field_method_set("gridBounds", |_, this, Rectangle(bounds): Rectangle| {
         this.change(|doc| {
-            doc.set_grid(Grid { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height });
+            doc.set_grid(Grid { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, ..doc.sprite().grid() });
+            Ok(())
+        })
+    });
+    fields.add_field_method_get("isometricGrid", |_, this| this.doc(|doc| Ok(doc.sprite().grid().isometric)));
+    fields.add_field_method_set("isometricGrid", |_, this, isometric: bool| {
+        this.change(|doc| {
+            doc.set_grid(Grid { isometric, ..doc.sprite().grid() });
             Ok(())
         })
     });

@@ -47,6 +47,7 @@ impl App {
                 t!("status.line", length = way(from, to))
             }
             Drag::Shape(drag) => drag.facts(),
+            Drag::Box(drag) => drag.facts(),
             Drag::Artwork(drag) => t!("status.moved", x = drag.by.0, y = drag.by.1),
             Drag::Move(drag) => {
                 let bounds = doc.selection()?.bounds();

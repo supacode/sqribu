@@ -17,7 +17,7 @@ const GROUPS: [&[Tool]; 14] = [
     &[Tool::Pencil, Tool::Spray],
     &[Tool::Eraser],
     &[Tool::Line, Tool::Curve],
-    &[Tool::Rectangle, Tool::FilledRectangle],
+    &[Tool::Rectangle, Tool::FilledRectangle, Tool::IsometricBox],
     &[Tool::Ellipse, Tool::FilledEllipse],
     &[Tool::Contour, Tool::Polygon],
     &[Tool::Fill, Tool::Gradient],

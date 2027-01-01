@@ -343,7 +343,7 @@ mod tests {
         doc.stamp(7, 7, 1, BLUE);
         doc.commit();
         doc.set_layers_visible(&[1], false);
-        doc.set_grid(sqb_core::Grid { x: 0, y: 0, width: 4, height: 4 });
+        doc.set_grid(sqb_core::Grid { x: 0, y: 0, width: 4, height: 4, isometric: false });
         folder.add("walk.aseprite", &doc);
         folder.batch("@walk.aseprite --crop 1,1,2,3 --save-as @crop.gif --save-as @crop.aseprite");
         assert_eq!((folder.size("crop.gif"), folder.size("crop.aseprite")), ((2, 3), (2, 3)));
