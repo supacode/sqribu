@@ -2309,6 +2309,7 @@ impl App {
                 self.project.doc.select(None);
                 self.project.doc.commit();
             }
+            Command::ToggleReshaping(reshaping) => self.toggle_reshaping(reshaping),
             Command::ToggleRightClickMenus => self.right_click_menus = !self.right_click_menus,
             Command::Tool(tool) => {
                 self.tool = self.tool_for_key(tool);

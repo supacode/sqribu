@@ -10,6 +10,7 @@ use sqb_core::{Color, Matching, PaletteOrder, Tile, Reshape, TilesetMode, Transf
 use super::{
     App, Section, Tool,
     effects::EffectKind,
+    handles::Reshaping,
     menu::{Entry, Menu},
     playback::speed_label,
     open_with::With,
@@ -109,6 +110,8 @@ pub(super) enum Command {
     Transform(Transform),
     /// The same. What goes over an edge comes in at the opposite one.
     ShiftAround { x: i32, y: i32 },
+    /// Other handles around what is selected.
+    ToggleReshaping(Reshaping),
     ToggleRightClickMenus,
 
     Tool(Tool),
@@ -769,6 +772,8 @@ impl Command {
                 Transform::Counterclockwise => t!("commands.rotate_90_counterclockwise"),
                 Transform::HalfTurn => t!("commands.rotate_180"),
             },
+            Self::ToggleReshaping(Reshaping::Warp) => t!("commands.warp"),
+            Self::ToggleReshaping(_) => t!("commands.distort"),
             Self::ToggleRightClickMenus => t!("commands.right_click_opens_menus"),
             Self::Tool(tool) => tool.name(),
             Self::SmallerBrush => t!("commands.smaller_brush"),
@@ -1083,6 +1088,8 @@ impl Command {
                 Transform::Counterclockwise => icon::ARROW_COUNTER_CLOCKWISE,
                 Transform::HalfTurn => icon::ARROWS_CLOCKWISE,
             },
+            Self::ToggleReshaping(Reshaping::Warp) => icon::WAVES,
+            Self::ToggleReshaping(_) => icon::PERSPECTIVE,
             Self::ToggleRightClickMenus => icon::MOUSE_RIGHT_CLICK,
             Self::Tool(tool) => tool.icon(),
             Self::SmallerBrush => icon::MINUS,
@@ -1520,6 +1527,7 @@ impl App {
                 self.uses_selection() && doc.selection().is_some() && possible
             }
             Command::Transform(transform) => doc.can_transform(transform),
+            Command::ToggleReshaping(_) => doc.placement().is_some(),
             Command::TurnBrush { .. } => self.uses_brush() && self.can_turn_brush(),
             Command::UseBrush(place) => self.has_saved_brush(place),
             Command::TransformBrush(_) if doc.places_tiles() => self.can_turn_tiles(command),

@@ -4,7 +4,7 @@ use eframe::egui::{self, DragValue, RichText, Ui, accesskit::Role, vec2};
 use egui_phosphor::regular as icon;
 use sqb_core::{MAX_SIZE, MAX_SKEW, Placement, Scaling};
 
-use super::{App, Tool, handles::is_turned, theme};
+use super::{App, Tool, handles::{Reshaping, is_turned}, theme};
 use crate::widgets::{toggle_button, with_math};
 
 /// What there is a number for.
@@ -22,7 +22,7 @@ const ALL: [Number; 6] = [Number::X, Number::Y, Number::Width, Number::Height, N
 /// Those that stay in the bar when there is little room.
 const FIRST: [Number; 3] = [Number::Width, Number::Height, Number::Angle];
 /// The room that all of them take, with the buttons after them.
-const ROOM: f32 = 520.0;
+const ROOM: f32 = 590.0;
 
 impl Number {
     fn name(self) -> &'static str {
@@ -197,6 +197,14 @@ impl App {
         let shown = turned || self.turning.show_pivot;
         if toggle_button(ui, icon::CROSSHAIR_SIMPLE, t!("selection_numbers.pivot"), hint, shown, !turned).clicked() {
             self.turning.show_pivot ^= true;
+        }
+        for (reshaping, icon, name, hint) in [
+            (Reshaping::Distort, icon::PERSPECTIVE, t!("selection_numbers.distort"), t!("selection_numbers.distort.hint")),
+            (Reshaping::Warp, icon::WAVES, t!("selection_numbers.warp"), t!("selection_numbers.warp.hint")),
+        ] {
+            if toggle_button(ui, icon, name, hint, self.turning.reshaping == reshaping, true).clicked() {
+                self.toggle_reshaping(reshaping);
+            }
         }
         let smooth = self.turning.how == Scaling::RotSprite;
         let hint = t!("selection_numbers.rotsprite.hint");
