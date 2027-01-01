@@ -506,6 +506,8 @@ fn symbol(icon: &str) -> &'static str {
         icon::GRID_FOUR => "squareshape.split.2x2",
         icon::HASH_STRAIGHT => "number",
         icon::MAGNET_STRAIGHT => "scope",
+        icon::PERSPECTIVE => "perspective",
+        icon::WAVES => "water.waves",
         icon::GRID_NINE => "rectangle.split.3x3",
         icon::TEXT_T => "textformat",
         icon::TEXTBOX => "character.cursor.ibeam",

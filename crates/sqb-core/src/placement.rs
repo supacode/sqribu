@@ -7,7 +7,8 @@
 use std::{collections::HashMap, f64::consts::PI, sync::Arc};
 
 use crate::{
-    Bounds, Document, Image, MAX_SIZE, Pixel, Scaling, Selection, TRANSPARENT,
+    Bend, Bounds, Document, Image, MAX_SIZE, Pixel, Scaling, Selection, TRANSPARENT,
+    bend::Origins,
     document::Merge,
     image::reachable,
     memory::Parts,
@@ -34,6 +35,8 @@ pub struct Placement {
     /// How far the sides lean to the right going down, before turning it. An angle
     /// in radians. The height stays the distance between the other two sides.
     pub skew: f64,
+    /// Before all of that.
+    pub bend: Bend,
 }
 
 impl Placement {
@@ -46,6 +49,7 @@ impl Placement {
             height,
             angle: 0.0,
             skew: 0.0,
+            bend: Bend::None,
         }
     }
 
@@ -56,7 +60,8 @@ impl Placement {
         }
     }
 
-    /// Where a position within the box is in the sprite.
+    /// Where a position within the box is in the sprite. For that of the artwork if it
+    /// is bent, see [`Self::shape_point`].
     pub fn point(&self, (across, down): (f64, f64)) -> (f64, f64) {
         let y = down * self.height;
         let (x, y) = rotate((across * self.width + y * self.skew.tan(), y), self.angle);
@@ -85,7 +90,10 @@ impl Placement {
     /// Whether another one is the same, except for rounding errors.
     fn is_close(&self, other: &Self) -> bool {
         let numbers = |p: &Self| [p.center.0, p.center.1, p.width, p.height, p.angle, p.skew];
-        std::iter::zip(numbers(self), numbers(other)).all(|(a, b)| (a - b).abs() < 1e-9)
+        let close = |(a, b): (f64, f64)| (a - b).abs() < 1e-9;
+        std::iter::zip(numbers(self), numbers(other)).all(close)
+            && std::mem::discriminant(&self.bend) == std::mem::discriminant(&other.bend)
+            && std::iter::zip(self.bend.numbers(), other.bend.numbers()).all(close)
     }
 
     /// The closest angle that looks good with pixels.
@@ -268,7 +276,7 @@ impl Original {
         let straight = (at.angle / (PI / 2.0)).fract().abs();
         let same = |a: f64, b: f64| (a.abs() - b).abs() < 1e-6;
         let size = self.size();
-        straight.min(1.0 - straight) < 1e-6 && at.skew == 0.0 && same(at.width, size.0) && same(at.height, size.1)
+        straight.min(1.0 - straight) < 1e-6 && at.skew == 0.0 && !at.is_bent() && same(at.width, size.0) && same(at.height, size.1)
     }
 
     /// An enlarged copy of a part, if that is needed.
@@ -279,6 +287,12 @@ impl Original {
 
     /// The pixels that a part may have somewhere else.
     fn area(&self, part: usize, at: &Placement) -> Bounds {
+        if at.is_bent() {
+            // What is not selected is not there, so nothing goes beyond.
+            let (least, most) = at.extent();
+            let (x, y) = (least.0.floor() as i32, least.1.floor() as i32);
+            return Bounds { x, y, width: most.0.ceil() as i32 - x, height: most.1.ceil() as i32 - y };
+        }
         let (content, offset) = &self.parts[part];
         let size = self.size();
         let own = content.bounds_at(*offset).union(self.shape.bounds());
@@ -319,13 +333,22 @@ impl Original {
         let index = |position: f64| (position + 1e-6).floor() as i32;
         let (sin, cos) = at.angle.sin_cos();
         let lean = at.skew.tan();
+        let origins = at.is_bent().then(|| Origins::of(at, area));
         let mut found = Vec::with_capacity(area.width as usize * area.height as usize);
         for row in top..top + area.height {
             for column in left..left + area.width {
-                let (x, y) = (f64::from(column) + 0.5 - at.center.0, f64::from(row) + 0.5 - at.center.1);
-                let (x, y) = (x * cos + y * sin, y * cos - x * sin);
-                let across = ((x - y * lean) / at.width + 0.5) * size.0;
-                let down = (y / at.height + 0.5) * size.1;
+                let (across, down) = if let Some(origins) = &origins {
+                    let Some((across, down)) = origins.get(column, row) else {
+                        found.push((false, TRANSPARENT));
+                        continue;
+                    };
+                    (across, down)
+                } else {
+                    let (x, y) = (f64::from(column) + 0.5 - at.center.0, f64::from(row) + 0.5 - at.center.1);
+                    let (x, y) = (x * cos + y * sin, y * cos - x * sin);
+                    ((x - y * lean) / at.width, y / at.height)
+                };
+                let (across, down) = ((across + 0.5) * size.0, (down + 0.5) * size.1);
                 let selected = self.shape.contains(index(across), index(down));
                 let pixel = from.get(index((across - start.0) * scale), index((down - start.1) * scale));
                 let pixel: Pixel = pixel.unwrap_or(TRANSPARENT);

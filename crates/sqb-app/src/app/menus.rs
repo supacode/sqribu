@@ -13,6 +13,7 @@ use super::{
     effects::EffectKind,
     extensions::Place,
     files::FileAction,
+    handles::Reshaping,
     menu::Menu,
     projects::TabAction,
     timeline_clipboard::Part,
@@ -187,6 +188,9 @@ impl App {
             self.item(&mut shift, Command::ShiftAround { x, y });
         }
         menu.submenu(icon::ARROWS_OUT_CARDINAL, t!("menus.shift_around"), shift);
+        for reshaping in [Reshaping::Distort, Reshaping::Warp] {
+            self.check_item(menu, self.turning.reshaping == reshaping, Command::ToggleReshaping(reshaping));
+        }
         menu.separator();
         self.check_item(menu, self.right_click_menus, Command::ToggleRightClickMenus);
     }

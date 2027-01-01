@@ -8,7 +8,7 @@ use eframe::egui::{
 use egui_phosphor::regular as icon;
 use sqb_core::{CelRange, Placement, Scaling};
 
-use super::{App, Dialog, Drag, theme};
+use super::{App, Dialog, Drag, Tool, theme};
 
 const SIZE: f32 = 8.0;
 /// How far outside the box they are, so that they cover no pixels.
@@ -22,6 +22,8 @@ const SKEW_REACH: f32 = 20.0;
 /// Shorter sides only have handles at their ends.
 const SHORT: f32 = 36.0;
 const PIVOT: f32 = 5.0;
+/// How many straight lines make a curved one.
+const STEPS: u8 = 24;
 
 /// By their direction: -1, 0 or 1 across and down.
 const HANDLES: [(i8, i8); 8] = [(-1, -1), (1, -1), (1, 1), (-1, 1), (0, -1), (1, 0), (0, 1), (-1, 0)];
@@ -33,6 +35,10 @@ enum Part {
     Turn,
     /// Dragging a side along itself.
     Skew((i8, i8)),
+    /// Dragging a corner or a side on its own.
+    Distort((i8, i8)),
+    /// Dragging one of nine points.
+    Warp((i8, i8)),
     Pivot,
 }
 
@@ -46,10 +52,21 @@ pub(super) struct HandleDrag {
     cels: CelRange,
 }
 
+/// What the handles do.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(super) enum Reshaping {
+    /// Scaling, turning and skewing the whole box.
+    #[default]
+    Box,
+    Distort,
+    Warp,
+}
+
 /// How to scale, turn and skew, for all sprites.
 #[derive(Default)]
 pub(super) struct Turning {
     pub(super) how: Scaling,
+    pub(super) reshaping: Reshaping,
     /// Whether to show the pivot even before anything is turned.
     pub(super) show_pivot: bool,
 }
@@ -81,8 +98,26 @@ impl App {
         self.project.canvas.screen_position(at, self.canvas_rect)
     }
 
+    /// Shows other handles, or those that scale again.
+    pub(super) fn toggle_reshaping(&mut self, reshaping: Reshaping) {
+        self.turning.reshaping = if self.turning.reshaping == reshaping { Reshaping::Box } else { reshaping };
+        // Only those tools have any.
+        if self.turning.reshaping != Reshaping::Box && !self.uses_selection() {
+            self.tool = Tool::Marquee;
+        }
+    }
+
     /// The handles with their places on screen.
     fn box_handles(&self, placement: &Placement) -> Vec<((i8, i8), Pos2)> {
+        if self.turning.reshaping != Reshaping::Box {
+            // Right where the artwork goes along.
+            let place = |handle: (i8, i8)| {
+                let at = (f64::from(handle.0) / 2.0, f64::from(handle.1) / 2.0);
+                (handle, self.on_screen(placement.shape_point(at)))
+            };
+            let middle = (self.turning.reshaping == Reshaping::Warp).then_some((0, 0));
+            return HANDLES.into_iter().chain(middle).map(place).collect();
+        }
         let corner = |x, y| self.on_screen(placement.point((x, y)));
         let (across, down) = (corner(0.5, -0.5) - corner(-0.5, -0.5), corner(-0.5, 0.5) - corner(-0.5, -0.5));
         let (long, high) = (across.length() >= SHORT, down.length() >= SHORT);
@@ -118,7 +153,14 @@ impl App {
         let (handle, at) = closest?;
         let distance = at.distance(pos);
         if distance <= REACH {
-            return Some(Part::Scale(*handle));
+            return Some(match self.turning.reshaping {
+                Reshaping::Box => Part::Scale(*handle),
+                Reshaping::Distort => Part::Distort(*handle),
+                Reshaping::Warp => Part::Warp(*handle),
+            });
+        }
+        if self.turning.reshaping != Reshaping::Box {
+            return None;
         }
         let within = placement.within(self.project.canvas.position_at(pos, self.canvas_rect));
         let outside = within.0.abs() > 0.5 || within.1.abs() > 0.5;
@@ -144,7 +186,7 @@ impl App {
         Some(match part {
             // Drawn by hand, as there is none for this.
             Part::Turn => CursorIcon::None,
-            Part::Pivot => CursorIcon::Move,
+            Part::Pivot | Part::Distort(_) | Part::Warp(_) => CursorIcon::Move,
             Part::Scale((x, y)) => {
                 let placement = self.project.doc.placement()?;
                 let across = f64::from(x) * placement.width.signum();
@@ -199,6 +241,8 @@ impl App {
                 let (pivot, _) = self.pivot(start);
                 start.skewed(handle, (at.0 - from.0, at.1 - from.1), start.within(pivot))
             }
+            Part::Distort(handle) => start.distorted(handle, (at.0 - from.0, at.1 - from.1), modifiers.shift),
+            Part::Warp(handle) => start.warped(handle, (at.0 - from.0, at.1 - from.1)),
             Part::Turn => {
                 let (pivot, _) = self.pivot(start);
                 let angle = |at: (f64, f64)| (at.1 - pivot.1).atan2(at.0 - pivot.0);
@@ -210,6 +254,20 @@ impl App {
             }
         };
         self.project.doc.set_placement(to, self.turning.how);
+    }
+
+    /// The sides of a bent box, and where its middle is while warping.
+    fn paint_shape(&self, painter: &Painter, placement: &Placement) {
+        let line = Stroke::new(1.0, theme::colors().accent_hover);
+        let places: &[f64] = if self.turning.reshaping == Reshaping::Warp { &[-0.5, 0.0, 0.5] } else { &[-0.5, 0.5] };
+        for place in places {
+            let along = |at: fn(f64, f64) -> (f64, f64)| {
+                let points = (0..=STEPS).map(|step| at(f64::from(step) / f64::from(STEPS) - 0.5, *place));
+                points.map(|at| self.on_screen(placement.shape_point(at))).collect::<Vec<_>>()
+            };
+            painter.line(along(|a, b| (a, b)), line);
+            painter.line(along(|a, b| (b, a)), line);
+        }
     }
 
     pub(super) fn paint_handles(&mut self, ui: &Ui, painter: &Painter, hovered: bool) {
@@ -230,7 +288,11 @@ impl App {
         let Some(placement) = self.handled_box().filter(|_| !trying) else {
             return;
         };
-        if is_turned(&placement) {
+        let reshaping = self.turning.reshaping;
+        if reshaping != Reshaping::Box || placement.is_bent() {
+            self.paint_shape(painter, &placement);
+        }
+        if is_turned(&placement) && reshaping == Reshaping::Box {
             let corners = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)];
             let corners = corners.map(|corner| self.on_screen(placement.point(corner)));
             let line = Stroke::new(1.0, theme::colors().accent_hover);

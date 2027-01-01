@@ -2671,6 +2671,9 @@ mod tests {
                             let sides = [(0, 1), (0, -1), (1, 0), (-1, 0)];
                             to = to.skewed(sides[random(4)], by, (0.2, -0.5));
                         }
+                        if random(3) == 0 {
+                            to = to.distorted(handle, by, random(2) == 0).warped(handle, by);
+                        }
                         doc.set_placement(to, [Scaling::Nearest, Scaling::RotSprite][random(2)]);
                     }
                 }

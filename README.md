@@ -485,6 +485,10 @@ of tilemaps. Then use the handles:
 | Turn | A little outside of a corner | `Shift` for angles that suit pixels |
 | Skew | Along a side, a little outside of its middle handle | |
 
+**Distort**, in the bar, drags each corner on its own, or a side with both of its corners, as if the artwork was seen at an angle.
+`Shift` moves the corner next to it the other way, for a floor or a wall. **Warp** has nine points to bend it with. Switch either
+off again to scale and turn the result. Both are also in the Edit menu.
+
 The position, size, angle and skew can also be typed in the bar, or in the settings next to it where there is no room. The pivot
 can be moved once anything is turned, or after switching it on in the bar. All of that starts from the pixels first
 selected, so nothing gets worse on the way until you deselect or draw. RotSprite, also in the bar, gives smoother edges.

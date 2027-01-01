@@ -7533,6 +7533,63 @@ fn skewing_what_is_selected() {
 }
 
 #[test]
+fn distorting_and_warping_what_is_selected() {
+    let mut harness = harness();
+    for y in 8..16 {
+        stroke(&mut harness, (8, y), (15, y));
+    }
+    press(&mut harness, Modifiers::NONE, Key::M);
+    stroke(&mut harness, (8, 8), (15, 15));
+    let row = |harness: &Harness<'_, Option<App>>, y| {
+        let cel = app(harness).document().active_cel();
+        (0..32).filter(|x| cel.get(*x, y).unwrap()[3] != 0).collect::<Vec<_>>()
+    };
+    let edge = |harness: &Harness<'_, Option<App>>, x, y| at(harness, x, y).lerp(at(harness, x - 1, y - 1), 0.5);
+    let before = app(&harness).document().sprite().clone();
+
+    // Only the corner goes along.
+    click(&mut harness, "Distort");
+    let (from, to) = (edge(&harness, 16, 8), edge(&harness, 20, 8));
+    drag_to(&mut harness, from, to);
+    assert_eq!((row(&harness, 8), row(&harness, 15)), ((8..20).collect(), (8..16).collect()));
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(app(&harness).document().sprite(), &before);
+    // With Shift, so does the one next to it, the other way.
+    hold(&mut harness, Modifiers::SHIFT);
+    drag_to(&mut harness, from, to);
+    hold(&mut harness, Modifiers::NONE);
+    assert_eq!((row(&harness, 8), row(&harness, 15)), ((4..20).collect(), (8..16).collect()));
+    shot(&mut harness, "distort.png");
+    press(&mut harness, Modifiers::COMMAND, Key::Z);
+
+    // A side bulges, and its ends stay.
+    click(&mut harness, "Warp");
+    let (from, to) = (edge(&harness, 16, 12), edge(&harness, 20, 12));
+    drag_to(&mut harness, from, to);
+    assert_eq!(row(&harness, 12), (8..20).collect::<Vec<_>>());
+    assert!(row(&harness, 8).len() < 11);
+    shot(&mut harness, "warp.png");
+    // Inside of it, away from the points, it can still be moved.
+    let (from, to) = (at(&harness, 10, 10), at(&harness, 10, 12));
+    drag_to(&mut harness, from, to);
+    assert_eq!(row(&harness, 14), (8..20).collect::<Vec<_>>());
+    // The handles for scaling are back, around all of it.
+    click(&mut harness, "Warp");
+    let (from, to) = (edge(&harness, 20, 18) + Vec2::splat(5.0), edge(&harness, 32, 18) + Vec2::splat(5.0));
+    drag_to(&mut harness, from, to);
+    let bounds = app(&harness).document().selection().unwrap().bounds();
+    assert_eq!((bounds.x, bounds.y, bounds.width, bounds.height), (8, 10, 24, 8));
+
+    // From the menu it also gets a tool with handles.
+    press(&mut harness, Modifiers::NONE, Key::B);
+    press(&mut harness, Modifiers::CTRL, Key::Space);
+    harness.event(Event::Text("distort".into()));
+    harness.run();
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(app(&harness).tool(), Tool::Marquee);
+}
+
+#[test]
 fn moving_what_is_selected_in_several_cels() {
     let mut harness = harness();
     stroke(&mut harness, (4, 4), (4, 4));
